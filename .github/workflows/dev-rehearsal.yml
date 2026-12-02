@@ -21,8 +21,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Run isolated source-schema, snapshot and SQL restore rehearsal
-        run: bash deploy/dev/rehearse.sh
-      - name: Stop local-only containers and volumes
-        if: always()
-        run: docker compose -f deploy/dev/compose.yml down --volumes --remove-orphans
+      - name: Run complete rehearsal twice to verify repeatability
+        run: |
+          bash deploy/dev/rehearse.sh
+          bash deploy/dev/rehearse.sh

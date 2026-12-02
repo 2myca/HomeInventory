@@ -5,29 +5,41 @@ cd "$(dirname "$0")/../.."
 mkdir -p .local/boxtrack-rehearsal
 umask 077
 
+# Each invocation uses fresh temporary volumes. Never remove older projects.
+project="boxtrack-run-$(date -u +%Y%m%d%H%M%S)-$RANDOM$RANDOM"
+compose=(docker compose -p "$project" -f deploy/dev/compose.yml)
+cleanup() {
+  result=$?
+  trap - EXIT
+  echo "Removing only this test project's disposable volumes: $project"
+  "${compose[@]}" down --volumes --remove-orphans || true
+  exit "$result"
+}
+trap cleanup EXIT
+
 echo "Starting private disposable MariaDB..."
-docker compose -f deploy/dev/compose.yml up -d --wait mariadb
+"${compose[@]}" up -d --wait mariadb
 
 echo "Seeding legacy schema and validating migration archive..."
-docker compose -f deploy/dev/compose.yml run --build --rm migration
+"${compose[@]}" run --build --rm migration
 
-dump=".local/boxtrack-rehearsal/synthetic-source-$(date -u +%Y%m%dT%H%M%SZ).sql"
+dump=".local/boxtrack-rehearsal/synthetic-source-${project}.sql"
 if [[ -e "$dump" ]]; then
   echo "Backup exists. Refusing to overwrite: $dump" >&2
   exit 1
 fi
 echo "Creating SQL backup (separate from migration ZIP)..."
-docker compose -f deploy/dev/compose.yml exec -T mariadb sh -c \
+"${compose[@]}" exec -T mariadb sh -c \
   'exec mariadb-dump --single-transaction --quick -u root -p"$MARIADB_ROOT_PASSWORD" box_inventory_dev' > "$dump"
 
 echo "Restoring into a new database in the same isolated MariaDB container..."
-docker compose -f deploy/dev/compose.yml exec -T mariadb sh -c \
+"${compose[@]}" exec -T mariadb sh -c \
   'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" -e "CREATE DATABASE box_inventory_restored CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"'
-docker compose -f deploy/dev/compose.yml exec -T mariadb sh -c \
+"${compose[@]}" exec -T mariadb sh -c \
   'exec mariadb -u root -p"$MARIADB_ROOT_PASSWORD" box_inventory_restored' < "$dump"
 
 echo "Validating every restored row and auto-increment value..."
-docker compose -f deploy/dev/compose.yml run --rm --entrypoint python migration tools/dev/verify_restore.py
+"${compose[@]}" run --rm --entrypoint python migration tools/dev/verify_restore.py
 
 echo "PASS: synthetic migration and SQL restore rehearsal completed."
 echo "Private outputs: .local/boxtrack-rehearsal/"

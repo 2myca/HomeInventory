@@ -25,25 +25,26 @@ A passing run establishes that the synthetic fixture survives capture, a first i
 
 Private synthetic archives, new-domain `domain-*.sqlite` test databases and SQL backup are written to `.local/boxtrack-rehearsal/`, which is Git-ignored. No MariaDB port is exposed. Docker does not create a project subnet: MariaDB has networking disabled, and the migration process shares its isolated network namespace to connect via `127.0.0.1`.
 
-For local database inspection inside the container:
+The script cleans up the ephemeral container after it completes. To inspect the database, open the generated `domain-*.sqlite` in a SQLite viewer, or run a standalone troubleshooting Compose session. An example MariaDB shell command for an active fixed-name stack (from older runs) is:
 
 ```sh
 docker compose -f deploy/dev/compose.yml exec mariadb \
   sh -c 'mariadb -u root -p"$MARIADB_ROOT_PASSWORD" box_inventory_dev'
 ```
 
-The database and synthetic images use named Docker volumes. The application files are mounted read-only in the migration container.
+Each run uses disposable named Docker volumes and cleans up only its own project on exit. The application files are mounted read-only in the migration container.
 
-## Run again (development volumes only)
+## Run again safely
 
-The rehearsal deliberately refuses to seed a database that already contains records. To reset the **local rehearsal only** and retry:
+Just run the same command a second time:
 
 ```sh
-docker compose -f deploy/dev/compose.yml down --volumes
 bash deploy/dev/rehearse.sh
 ```
 
-**Warning:** `down --volumes` deletes the project's named local rehearsal databases and synthetic images. It does not remove the saved `.local/` archives, and it cannot connect to your production HA MariaDB, but never run a `down --volumes` command against an unrelated Compose project.
+Each invocation uses a **fresh, uniquely named Compose project** with new synthetic database and image volumes. The script automatically deletes only that run's disposable containers and volumes (even if a step fails), while retaining the ZIP, new-domain SQLite database and SQL backup under `.local/boxtrack-rehearsal/`. It **does not delete** volumes created by older versions of the script. You do not need `docker compose down --volumes` to rerun.
+
+If you previously ran the fixed-name rehearsal, those older local volumes remain unchanged. Do not prune Docker networks or volumes globally.
 
 ## How real inventory fits later
 
@@ -56,7 +57,7 @@ GroundCore remains a development-only stub; no login/household integration is re
 ## Troubleshooting
 
 - **Port conflict:** none expected; the Compose file exposes no host ports.
-- **Second run refuses to seed:** expected; use the local-only reset command above if the synthetic data can be discarded.
+- **Second run refuses to seed:** update to this version; new runs use isolated fresh projects, so existing earlier data is not reused.
 - **Docker address pools exhausted:** this Compose setup uses `network_mode: none` for MariaDB and `network_mode: service:mariadb` for migration. It deliberately allocates **no new Docker subnet**. Do not run `docker network prune` or remove other applications' networks.
 - **Image download errors:** Docker Desktop must be running and have network access to download MariaDB/Python images and Python dependencies during image build.
 - **Permission errors writing `.local/`:** ensure the repository directory is writable by your Mac user and Docker Desktop has file-sharing access.
