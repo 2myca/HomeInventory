@@ -1,0 +1,43 @@
+name: BoxTrack PostgreSQL migration staging
+
+on:
+  pull_request:
+    paths:
+      - 'tools/domain/postgres_stage.py'
+      - 'tests/integration_postgres_staging.py'
+      - '.github/workflows/postgres-staging.yml'
+      - 'docs/POSTGRES-STAGING.md'
+  push:
+    branches: [step-9-postgres-import-staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_USER: staging_test
+          POSTGRES_DB: boxtrack_test
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd="pg_isready -U staging_test -d boxtrack_test"
+          --health-interval=3s --health-timeout=2s --health-retries=20
+    env:
+      BOXTRACK_POSTGRES_TEST_DSN: "host=127.0.0.1 port=55432 dbname=boxtrack_test user=staging_test password=ci-local-only sslmode=disable"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PostgreSQL client for staging checks
+        run: python -m pip install 'psycopg[binary]==3.2.9'
+      - name: Test transactional staging, replay and conflict rejection
+        run: python -m unittest discover -s tests -p integration_postgres_staging.py -v
