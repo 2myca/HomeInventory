@@ -15,13 +15,13 @@ Updated 2026-12-01. Phase 0 — data-model staging and API compatibility groundw
 
 ## Important boundary
 
-The transform accepts a separately obtained JSON table snapshot; **the source snapshot exporter, media archive/checksum validation, actual new-domain importer, read-back reconciliation and cutover tooling are not implemented yet**. Do not use the current JSON export as a complete backup. Existing HA data remains authoritative.
+The read-only snapshot exporter (`tools/migration/snapshot.py`) now captures all recognized source tables and image bytes into a checksum-verified archive. The staging/reconciliation CLI (`tools/migration/reconcile.py`) converts and checks every staged record, box number, reference and placement quantity. **These are preparation tools only**: actual new-domain importer, target read-back comparison, HA deployment-specific snapshot setup and production cutover remain unimplemented. The exporter requires all application writers to be stopped and never replaces the old convenience export. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
 
 The GroundCore stub has **not** been wired into Flask, and it is not real authentication. It is only a proof of the interface and may run solely when explicitly configured in local/test. No multi-household or Presents functionality may be deployed against it.
 
 ## Validation
 
-Source code and MariaDB table definitions were inspected. Unit tests were authored but **not executed** in a local or CI runtime in this session. No production data, API routes, image storage or HA configuration changed. Keep the PR in review until test execution and reconciliation design are accepted.
+Source code and MariaDB table definitions were inspected. Snapshot unit scenarios were exercised in an isolated local Python environment (8 passed); the exact branch test suite is now scheduled through lightweight PR CI and must be checked before merge. No live MariaDB/HA integration test or actual restore rehearsal has been run. No production data, API routes, image storage or HA configuration changed. Keep the PR in review until test execution and reconciliation design are accepted.
 
 ## Next implementation slice
 
