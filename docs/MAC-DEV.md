@@ -56,6 +56,7 @@ GroundCore remains a development-only stub; no login/household integration is re
 
 - **Port conflict:** none expected; the Compose file exposes no host ports.
 - **Second run refuses to seed:** expected; use the local-only reset command above if the synthetic data can be discarded.
-- **Docker address pools exhausted:** this Compose setup uses `network_mode: none` for MariaDB and `network_mode: service:mariadb` for migration. It deliberately allocates **no new Docker subnet**. Do not run `docker network prune` or remove other applications' networks.\n- **Image download errors:** Docker Desktop must be running and have network access to download MariaDB/Python images and Python dependencies during image build.
+- **Docker address pools exhausted:** this Compose setup uses `network_mode: none` for MariaDB and `network_mode: service:mariadb` for migration. It deliberately allocates **no new Docker subnet**. Do not run `docker network prune` or remove other applications' networks.
+- **Image download errors:** Docker Desktop must be running and have network access to download MariaDB/Python images and Python dependencies during image build.
 - **Permission errors writing `.local/`:** ensure the repository directory is writable by your Mac user and Docker Desktop has file-sharing access.
 - **Failure on schema initialization:** inspect `db.py` behavior and the error; do not patch production data or bypass migrations to force the rehearsal through.
