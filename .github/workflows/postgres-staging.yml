@@ -31,6 +31,7 @@ jobs:
           --health-cmd="pg_isready -U staging_test -d boxtrack_test"
           --health-interval=3s --health-timeout=2s --health-retries=20
     env:
+      BOXTRACK_ENABLE_INSECURE_TESTS: "1"
       BOXTRACK_POSTGRES_TEST_DSN: "host=127.0.0.1 port=55432 dbname=boxtrack_test user=staging_test password=ci-local-only sslmode=disable"
     steps:
       - uses: actions/checkout@v4
