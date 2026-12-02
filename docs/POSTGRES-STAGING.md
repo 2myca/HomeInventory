@@ -23,7 +23,9 @@ change an existing household.
 - Remote connections **require sslmode=verify-full** and a valid trusted
   certificate/hostname; configure PostgreSQL client root certificates normally.
   `--allow-insecure-local-test` refuses hosts other than explicit loopback
-  and must never be used against a hosted target.
+  and must never be used against a hosted target. It additionally requires
+  a database named `boxtrack_test` and
+  `BOXTRACK_ENABLE_INSECURE_TESTS=1`, set only in isolated CI.
 - The isolated `boxtrack_migration` schema is not reachable through the
   application API. It contains private photographs and complete warranty/locker
   metadata: restrict DB access, encryption/backups and retention appropriately.
