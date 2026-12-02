@@ -25,10 +25,14 @@ Source code and MariaDB table definitions were inspected. Snapshot unit scenario
 
 ## Next implementation slice
 
-1. Capture a complete, consistent read-only database snapshot plus image files in a test deployment and validate a restore (never touch real inventory first).
+1. Test snapshot/export and SQL backup/restore with synthetic data in a disposable MariaDB container—**no second Home Assistant environment needed**. Later capture existing HA source data read-only in a controlled maintenance window.
 2. Create a target domain mapping/OpenAPI from the staging graph, explicitly covering all records, identity, photos, warranties and old printed labels.
 3. Run the conversion + a target importer on synthetic and representative snapshots, with zero unexplained data loss.
 4. Add the first `/api/v1` compatibility adapter and generated Vue client while keeping `/api` and the HA frontend unchanged.
 5. Gradually replace legacy storage only after reconciliation, real-stack tests and rollback approval.
 
 See [PLAYBOOK.md](PLAYBOOK.md), [MIGRATION.md](MIGRATION.md), and [API-VERSIONING.md](API-VERSIONING.md).
+
+## Environment clarification (2026-12-01)
+
+The user has one production Home Assistant installation. Migration rehearsals must require **only disposable MariaDB/BoxTrack containers**, not a second Home Assistant. The logical migration archive is not by itself a MariaDB restore backup; maintain a separate, tested SQL backup and image copy. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
