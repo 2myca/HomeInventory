@@ -23,9 +23,8 @@ from snapshot import verify_archive
 from transform import transform, MigrationError
 from import_target import verify_target
 
-# Only these tables currently materialize their original rows directly into
-# dedicated, new-domain entities. Categories are flattened onto catalogue
-# items but standalone categories still need final modeling.
+# Distinguish public-facing typed inventory from private structured projections.
+# Private structural rows are NOT a promise of feature parity or API access.
 TYPED = {
     "rooms": "location",
     "boxes": "container",
@@ -34,19 +33,22 @@ TYPED = {
     "room_items": "placement",
     "images": "media",
 }
-PRESERVED_ONLY = {
-    "categories": "Category records are retained; categories are only projected onto catalogue item names.",
-    "item_metadata": "Serial, warranty and purchase metadata still need a full typed model.",
-    "credit_cards": "Warranty extension rules still need a full typed model.",
-    "storage_lockers": "Locker details and sensitive access fields still need protected typed models.",
-    "wizard_sessions": "In-progress wizard states still need explicit continuity decisions.",
-    "box_number_seq": "Sequence source rows are preserved; next AUTO_INCREMENT allocation is separately mapped.",
+PRIVATE_STRUCTURED = {
+    "categories": ("category", "Category management still needs an API and UI."),
+    "item_metadata": ("item_attribute", "Warranty, purchase and serial fields need protected feature logic."),
+    "credit_cards": ("warranty_policy", "Warranty extension calculations and access rules remain unimplemented."),
+    "storage_lockers": ("storage_locker", "Locker permissions and access information require protected functionality."),
+    "wizard_sessions": ("workflow_state", "Resume semantics require explicit product decisions."),
+    "box_number_seq": ("legacy_sequence_row", "Old sequence rows are retained, but next-number allocation needs production logic."),
 }
+PRESERVED_ONLY = {}
 
 
 def read_count(connection, table):
     if table not in ("location", "container", "catalogue_item", "placement",
-                     "media", "source_record", "legacy_allocator"):
+                     "media", "source_record", "legacy_allocator", "category",
+                     "item_attribute", "warranty_policy", "storage_locker",
+                     "workflow_state", "legacy_sequence_row"):
         raise MigrationError("Unknown target table")
     return connection.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
 
@@ -71,6 +73,12 @@ def build_report(archive, target):
             "catalogue_items": read_count(db, "catalogue_item"),
             "placements": read_count(db, "placement"),
             "photos": read_count(db, "media"),
+            "categories": read_count(db, "category"),
+            "item_attributes": read_count(db, "item_attribute"),
+            "warranty_policies": read_count(db, "warranty_policy"),
+            "storage_lockers": read_count(db, "storage_locker"),
+            "workflow_states": read_count(db, "workflow_state"),
+            "legacy_sequence_rows": read_count(db, "legacy_sequence_row"),
         }
         source_count = read_count(db, "source_record")
         provenance_counts = dict(db.execute(
@@ -126,6 +134,11 @@ def build_report(archive, target):
             "source_rows": counts[table],
             "target_entity": entity
         } for table, entity in TYPED.items()},
+        "private_structured": {table: {
+            "source_rows": counts[table],
+            "target_entity": info[0],
+            "functionality_pending": info[1]
+        } for table, info in PRIVATE_STRUCTURED.items()},
         "preserved_only": {table: {
             "source_rows": counts[table],
             "reason": reason
@@ -149,7 +162,7 @@ def build_report(archive, target):
         },
         "remaining_gates": [
             "Review unplaced catalogue entries and confirm they are expected.",
-            "Implement protected typed models and functional checks for legacy-only data.",
+            "Complete protected APIs and functional checks for private structured models.",
             "Verify a source SQL/image backup can be restored independently.",
             "Implement secure hosted target import and validate production storage read-back.",
             "Verify legacy printed QR/box URL resolution and rollback before cutover.",
@@ -183,8 +196,10 @@ def render_markdown(report):
     for table, count in s.items():
         if table in TYPED:
             mapping = "Dedicated typed " + TYPED[table] + " + original row retained"
+        elif table in PRIVATE_STRUCTURED:
+            mapping = "Private structured " + PRIVATE_STRUCTURED[table][0] + " + original retained; feature parity pending"
         else:
-            mapping = "Original row retained; final typed functionality pending"
+            mapping = "Original row retained; final functionality pending"
         lines.append(f"| `{table}` | {count:,} | {mapping} |")
     lines += [
         "",
