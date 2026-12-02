@@ -63,7 +63,8 @@ CREATE TABLE catalogue_item (
     household_id TEXT NOT NULL,
     name TEXT NOT NULL,
     upc TEXT,
-    category TEXT
+    category TEXT,
+    category_id TEXT REFERENCES category(id)
 );
 CREATE TABLE placement (
     id TEXT PRIMARY KEY,
@@ -203,9 +204,10 @@ def convert(archive, output, *, source, household):
                                 row["id"], json.dumps(row, sort_keys=True)))
                 categories = {r["id"]: r["name"] for r in tables["categories"]}
                 for row in tables["items"]:
-                    db.execute("INSERT INTO catalogue_item VALUES (?,?,?,?,?)",
+                    db.execute("INSERT INTO catalogue_item VALUES (?,?,?,?,?,?)",
                                (ident("items", row["id"]), household, row["name"],
-                                row.get("upc"), categories.get(row.get("category_id"))))
+                                row.get("upc"), categories.get(row.get("category_id")),
+                                ident("categories", row.get("category_id"))))
                 for row in tables["boxes"]:
                     db.execute("INSERT INTO container VALUES (?,?,?,?,?,?,?,?)",
                                (ident("boxes", row["id"]), household, row["box_number"],
@@ -358,10 +360,12 @@ def verify_target(target, snapshot, staged, manifest):
         for row in snapshot["tables"]["items"]:
             item_id = mapped[("items", str(row["id"]))]["id"]
             got = db.execute(
-                "SELECT name,upc,category FROM catalogue_item WHERE id=?",
+                "SELECT name,upc,category,category_id FROM catalogue_item WHERE id=?",
                 (item_id,)).fetchone()
             if got != (row["name"], row.get("upc"),
-                       category_names.get(row.get("category_id"))):
+                       category_names.get(row.get("category_id")),
+                       mapped[("categories", str(row["category_id"]))]["id"]
+                       if row.get("category_id") is not None else None):
                 raise MigrationError("Catalogue read-back mismatch")
         for row in snapshot["tables"]["boxes"]:
             target_id = mapped[("boxes", str(row["id"]))]["id"]
