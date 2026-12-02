@@ -10,7 +10,7 @@ PR #3 has been squash-merged. The migration snapshot, deterministic staging grap
 - Added `tools/dev/rehearse.py` to initialize the legacy schema and migrations, populate synthetic Box #42, loose shelf placement, photo, warranty, locker and packing state, then execute a full archive and staging reconciliation.
 - Added `deploy/dev/rehearse.sh` to generate a separate SQL backup, restore it into `box_inventory_restored` and invoke `tools/dev/verify_restore.py` to compare every source/restore table row and next auto-increment value.
 - Added [MAC-DEV.md](MAC-DEV.md) with Mac Docker usage, local-only reset, and scope boundaries.
-- Added a targeted Docker integration workflow to execute the rehearsal on a pull request. **CI status must be checked before merge.**
+- Added a targeted Docker integration workflow to execute the rehearsal on a pull request. **Checkpoint C:** [Docker rehearsal run 46835171530](https://github.com/Sna-ke/HomeInventory/actions/runs/46835171530) **passed**; Python unit tests [run 46835171234](https://github.com/Sna-ke/HomeInventory/actions/runs/46835171234) **passed**. These test only synthetic data and an isolated Docker database.
 
 ## Constraints
 
