@@ -10,6 +10,12 @@ on:
       - 'tests/test_domain_import.py'
       - 'spec/**'
       - '.github/workflows/dev-rehearsal.yml'
+  push:
+    branches: [step-2-domain-importer-api-contract]
+    paths:
+      - 'tools/domain/**'
+      - 'tests/test_domain_import.py'
+      - '.github/workflows/dev-rehearsal.yml'
   workflow_dispatch:
 
 permissions:
