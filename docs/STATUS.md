@@ -1,38 +1,27 @@
 # BoxTrack — Status
 
-Updated 2026-12-01. Phase 0 — data-model staging and API compatibility groundwork.
+Updated 2026-12-02. **Step 1: Mac Docker migration rehearsal** on branch `step-1-mac-docker-migration-rehearsal`.
 
-## Current branch
+## Current work
 
-`phase-0-lossless-backup-groundcore-stub` (separate PR; do not merge until review).
+PR #3 has been squash-merged. The migration snapshot, deterministic staging graph, reconciliation and GroundCore development-only stub are now on main. The next acceptance goal is to test those against **the existing MariaDB schema**, not merely in-memory synthetic dictionaries, without a second Home Assistant installation.
 
-- Confirmed PR #2 is merged into main.
-- Audited current export and import: `POST /api/export` does **not** include loose room placements, image binaries, warranty metadata, storage lockers and other tables, so it is not suitable as a full migration source.
-- Documented a new **information-preserving**, not schema-preserving, migration in [DATA-MIGRATION.md](DATA-MIGRATION.md).
-- Added a deterministic, read-only staging graph transform in `tools/migration/transform.py`, with proposed mapping and legacy source IDs; no target DB or production state is changed.
-- Added migration tests `tests/test_migration_transform.py` and a **local/test-only**, fail-closed GroundCore household identity stub in `tools/groundcore_stub.py` and its tests.
-- Documented parallel API versioning in [API-VERSIONING.md](API-VERSIONING.md): legacy unversioned HA routes, new `/api/v1` contract behind an adapter; no `v1` runtime routes or spec published yet.
+- Added `deploy/dev/compose.yml` with private Docker network, no database host ports, a disposable MariaDB container and isolated Python migration service.
+- Added `tools/dev/rehearse.py` to initialize the legacy schema and migrations, populate synthetic Box #42, loose shelf placement, photo, warranty, locker and packing state, then execute a full archive and staging reconciliation.
+- Added `deploy/dev/rehearse.sh` to generate a separate SQL backup, restore it into `box_inventory_restored` and invoke `tools/dev/verify_restore.py` to compare every source/restore table row and next auto-increment value.
+- Added [MAC-DEV.md](MAC-DEV.md) with Mac Docker usage, local-only reset, and scope boundaries.
+- Added a targeted Docker integration workflow to execute the rehearsal on a pull request. **Checkpoint C:** [Docker rehearsal run 46835171530](https://github.com/Sna-ke/HomeInventory/actions/runs/46835171530) **passed**; Python unit tests [run 46835171234](https://github.com/Sna-ke/HomeInventory/actions/runs/46835171234) **passed**. These test only synthetic data and an isolated Docker database.
 
-## Important boundary
+## Constraints
 
-The read-only snapshot exporter (`tools/migration/snapshot.py`) now captures all recognized source tables and image bytes into a checksum-verified archive. The staging/reconciliation CLI (`tools/migration/reconcile.py`) converts and checks every staged record, box number, future box-number allocator value, reference and placement quantity. **These are preparation tools only**: actual new-domain importer, target read-back comparison, HA deployment-specific snapshot setup and production cutover remain unimplemented. The exporter requires all application writers to be stopped and never replaces the old convenience export. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
+**No production data was accessed or modified.** Neither the old HA UI/API nor MariaDB schema/production add-on configuration was changed. No new BoxTrack domain database or importer is claimed yet. GroundCore remains development-only stubbed, not a production authentication mechanism.
 
-The GroundCore stub has **not** been wired into Flask, and it is not real authentication. It is only a proof of the interface and may run solely when explicitly configured in local/test. No multi-household or Presents functionality may be deployed against it.
+The rehearsal uses entirely fake fixture data. Even a passing SQL restore and staging reconciliation is *not* a demonstration of a successful new-domain migration or a live production backup/restore. Those are separate phases.
 
-## Validation
+## Next after CI/review
 
-Source code and MariaDB table definitions were inspected. Snapshot unit scenarios were exercised in an isolated local Python environment (8 passed); the exact branch test suite is now scheduled through lightweight PR CI and must be checked before merge. No live MariaDB/HA integration test or actual restore rehearsal has been run. No production data, API routes, image storage or HA configuration changed. Keep the PR in review until test execution and reconciliation design are accepted.
-
-## Next implementation slice
-
-1. Test snapshot/export and SQL backup/restore with synthetic data in a disposable MariaDB container—**no second Home Assistant environment needed**. Later capture existing HA source data read-only in a controlled maintenance window.
-2. Create a target domain mapping/OpenAPI from the staging graph, explicitly covering all records, identity, photos, warranties and old printed labels.
-3. Run the conversion + a target importer on synthetic and representative snapshots, with zero unexplained data loss.
-4. Add the first `/api/v1` compatibility adapter and generated Vue client while keeping `/api` and the HA frontend unchanged.
-5. Gradually replace legacy storage only after reconciliation, real-stack tests and rollback approval.
-
-See [PLAYBOOK.md](PLAYBOOK.md), [MIGRATION.md](MIGRATION.md), and [API-VERSIONING.md](API-VERSIONING.md).
-
-## Environment clarification (2026-12-01)
-
-The user has one production Home Assistant installation. Migration rehearsals must require **only disposable MariaDB/BoxTrack containers**, not a second Home Assistant. The logical migration archive is not by itself a MariaDB restore backup; maintain a separate, tested SQL backup and image copy. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
+1. Check Docker integration workflow against the actual legacy schema and correct any discrepancies.
+2. Define clean BoxTrack inventory domain/first `/api/v1` OpenAPI contract based on the normalized target entities and stable legacy mapping.
+3. Implement idempotent target importer, read-back reconciliation, photo checksum validation and `?box=N` legacy QR compatibility against a separate test database.
+4. Build Vue task-first Find → Box Detail → Quick Pack → Label slice against generated API types, leaving HA's original UI available.
+5. Rehearse real inventory capture with independently restorable SQL backup and no production writes at a later approved checkpoint.

@@ -19,6 +19,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [MIGRATION.md](MIGRATION.md) | From the existing HA app toward GroundCore |
 | [DATA-MIGRATION.md](DATA-MIGRATION.md) | New domain mapping, reconciliation and loss-prevention gates |
 | [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md) | Full-fidelity source archive, verification and dry-run operations |
+| [MAC-DEV.md](MAC-DEV.md) | Disposable Mac Docker migration rehearsal without Home Assistant |
 | [API-VERSIONING.md](API-VERSIONING.md) | Legacy /api compatibility and future /api/v1 contract |
 
 ## Documentation rules
