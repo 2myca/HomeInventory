@@ -1,30 +1,34 @@
 # BoxTrack — Status
 
-Updated 2026-12-01. **Phase 0: legacy API and storage audit started** on `phase-0-legacy-contract-audit`.
+Updated 2026-12-01. Phase 0 — data-model staging and API compatibility groundwork.
 
-## Current work
+## Current branch
 
-- PR #1's docs baseline is on `main`. The existing Home Assistant add-on remains the running implementation.
-- Completed initial source review of Flask app routing, legacy search, rooms, boxes, item catalogue, photos, UPC lookup, MariaDB tables/migrations and B1 label code. See [CODE-AUDIT.md](CODE-AUDIT.md).
-- Added a Python standard-library AST compatibility guard in `tests/test_legacy_surface.py`, covering key endpoints and storage structures. **This is only a static surface test**: it does not establish actual response contracts, runtime behavior, HA deployment safety or migration readiness.
-- No runtime application files or database migrations are changed in this slice.
+`phase-0-lossless-backup-groundcore-stub` (separate PR; do not merge until review).
 
-## Findings affecting migration
+- Confirmed PR #2 is merged into main.
+- Audited current export and import: `POST /api/export` does **not** include loose room placements, image binaries, warranty metadata, storage lockers and other tables, so it is not suitable as a full migration source.
+- Documented a new **information-preserving**, not schema-preserving, migration in [DATA-MIGRATION.md](DATA-MIGRATION.md).
+- Added a deterministic, read-only staging graph transform in `tools/migration/transform.py`, with proposed mapping and legacy source IDs; no target DB or production state is changed.
+- Added migration tests `tests/test_migration_transform.py` and a **local/test-only**, fail-closed GroundCore household identity stub in `tools/groundcore_stub.py` and its tests.
+- Documented parallel API versioning in [API-VERSIONING.md](API-VERSIONING.md): legacy unversioned HA routes, new `/api/v1` contract behind an adapter; no `v1` runtime routes or spec published yet.
 
-1. `room_items.location` already stores a free-text position for loose items; boxes have only a room foreign key. Preserve this field before designing nested location entities.
-2. Search and image routes have no standalone GroundCore household access layer. Public deployment or Presents data must wait for server-side authorization.
-3. Current QR labels encode direct/HA-dependent URLs and box numbers. Stable opaque IDs and old-label compatibility are required before retiring HA.
-4. Existing API is sufficient for the first browse/find/box UI; write semantics, UPC and image handling still need integration characterization.
-5. Present workspace must not use normal inventory storage without a security policy that excludes gift data from search, activity, labels, exports and offline caches.
+## Important boundary
 
-## Next checkpoint: Phase 0 characterization
+The transform accepts a separately obtained JSON table snapshot; **the source snapshot exporter, media archive/checksum validation, actual new-domain importer, read-back reconciliation and cutover tooling are not implemented yet**. Do not use the current JSON export as a complete backup. Existing HA data remains authoritative.
 
-- Prepare a disposable MariaDB fixture (no private household records) and test actual JSON responses, quantity increments, search priority/deduplication, missing images, ingestion limits and labels.
-- Inventory all routes and SQL migrations, measure scope of the current UI/JS coupling, and document rollback/export.
-- Author a versioned BoxTrack OpenAPI specification from verified behavior and generate typed client definitions.
-- Then build the new Vue Find → Box Detail → Quick Pack → Label slice alongside the existing HA page, initially behind a separate route/feature flag.
-- Test the existing UI and the new slice on a real Home Assistant instance before making the new interface the default.
+The GroundCore stub has **not** been wired into Flask, and it is not real authentication. It is only a proof of the interface and may run solely when explicitly configured in local/test. No multi-household or Presents functionality may be deployed against it.
 
-## Verification
+## Validation
 
-Initial static source audit complete. No MariaDB, Home Assistant runtime, native device, B1 print or GroundCore integration tests performed. The new source-inspection tests are provided for CI/local execution but are **not claimed as run** in this environment.
+Source code and MariaDB table definitions were inspected. Unit tests were authored but **not executed** in a local or CI runtime in this session. No production data, API routes, image storage or HA configuration changed. Keep the PR in review until test execution and reconciliation design are accepted.
+
+## Next implementation slice
+
+1. Capture a complete, consistent read-only database snapshot plus image files in a test deployment and validate a restore (never touch real inventory first).
+2. Create a target domain mapping/OpenAPI from the staging graph, explicitly covering all records, identity, photos, warranties and old printed labels.
+3. Run the conversion + a target importer on synthetic and representative snapshots, with zero unexplained data loss.
+4. Add the first `/api/v1` compatibility adapter and generated Vue client while keeping `/api` and the HA frontend unchanged.
+5. Gradually replace legacy storage only after reconciliation, real-stack tests and rollback approval.
+
+See [PLAYBOOK.md](PLAYBOOK.md), [MIGRATION.md](MIGRATION.md), and [API-VERSIONING.md](API-VERSIONING.md).
