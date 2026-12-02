@@ -41,7 +41,7 @@ class ReconciliationTests(unittest.TestCase):
     def test_changed_legacy_data_is_detected(self):
         data = source()
         stage = transform(data, "test-ha", "test-household")
-        stage["entities"][0]["legacy"]["name"] = "Changed"
+        stage["entities"][0]["legacy"] = dict(stage["entities"][0]["legacy"], name="Changed")
         with self.assertRaisesRegex(MigrationError, "changed"):
             reconcile(data, stage)
 
