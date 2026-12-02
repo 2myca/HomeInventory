@@ -34,3 +34,5 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 - Keep readable code, test-first changes, migration safety, and regular working slices.
 - Don't put credentials, real household details, private gift information or test data from production into documentation.
 - See [GroundCore docs](https://github.com/Sna-ke/GroundCore/tree/main/docs) for cross-app identity/security conventions.
+
+| [HA-COMPLETE-EXPORT.md](HA-COMPLETE-EXPORT.md) | Full ZIP export from the existing Home Assistant add-on, retaining legacy JSON compatibility |
