@@ -4,3 +4,6 @@
 .local/
 __pycache__/
 *.pyc
+
+# Local Python development virtualenv
+.venv/
