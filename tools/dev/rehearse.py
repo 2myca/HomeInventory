@@ -138,7 +138,7 @@ def main():
     finally:
         connection.close()
     ha_snapshot, ha_manifest = verify_archive(ha_archive)
-    assert ha_snapshot["tables"] == snapshot["tables"], "HA export lost source rows"
+    assert ha_snapshot["tables"] == recovered["tables"], "HA export lost source rows"
     assert ha_manifest["table_counts"] == {key: len(rows) for key, rows in snapshot["tables"].items()}
     addon_import = output / f"addon-domain-{name}.sqlite"
     addon_report = convert(ha_archive, addon_import, source="sample-ha-installation",
