@@ -7,7 +7,7 @@ on:
       - 'tests/**'
       - '.github/workflows/boxtrack-tests.yml'
   push:
-    branches: [main]
+    branches: [main, step-2-domain-importer-api-contract]
     paths:
       - 'tools/**'
       - 'tests/**'
