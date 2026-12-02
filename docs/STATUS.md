@@ -19,7 +19,7 @@ Updated 2026-12-02. **Step 3 — local-only versioned read API**, PR pending rev
 
 ## Validation
 
-GitHub Python CI installs the pinned Flask dependency and executes source, import and HTTP API tests. No tests use real household inventory. Record actual CI result before approving merge.
+**Checkpoint C:** [BoxTrack Python tests run 46933949957](https://github.com/Sna-ke/HomeInventory/actions/runs/46933949957) **passed all 46 tests**, covering import, archive integrity and HTTP contract/security checks with fake inventory. No tests use real household inventory. The subsequent edits only update documentation, the OpenAPI draft and workflow trigger configuration; application and test source are unchanged.
 
 ## Next
 
