@@ -81,6 +81,9 @@ class TargetImportTests(unittest.TestCase):
                     household="test-household")
             with sqlite3.connect(target) as db:
                 self.assertEqual(db.execute("SELECT name FROM category").fetchone()[0], "Camping")
+                category_id = db.execute("SELECT id FROM category").fetchone()[0]
+                self.assertEqual(db.execute(
+                    "SELECT category_id FROM catalogue_item").fetchone()[0], category_id)
                 self.assertEqual(db.execute("SELECT name FROM warranty_policy").fetchone()[0],
                                  "Sample warranty")
                 self.assertEqual(db.execute("SELECT name FROM storage_locker").fetchone()[0],
