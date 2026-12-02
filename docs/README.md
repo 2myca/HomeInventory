@@ -24,6 +24,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [V1-API-DEV.md](V1-API-DEV.md) | Step 3 runnable local-only v1 API and security boundaries |
 | [VUE-DEV.md](VUE-DEV.md) | Step 4 responsive Vue Find and Box Detail development setup |
 | [LOCAL-START.md](LOCAL-START.md) | One-command Docker development and real archive acceptance |
+| [HA-COMPLETE-EXPORT.md](HA-COMPLETE-EXPORT.md) | Complete HA ZIP export with legacy JSON compatibility |
 | [API-VERSIONING.md](API-VERSIONING.md) | Legacy /api compatibility and future /api/v1 contract |
 
 ## Documentation rules

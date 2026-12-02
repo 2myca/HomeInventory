@@ -5,13 +5,19 @@ on:
     paths:
       - 'tools/**'
       - 'services/**'
+      - 'box-inventory-tracker/app/full_migration_export.py'
+      - 'box-inventory-tracker/run.sh'
+      - 'box-inventory-tracker/config.yaml'
       - 'tests/**'
       - '.github/workflows/boxtrack-tests.yml'
   push:
-    branches: [main]
+    branches: [main, step-6-ha-complete-migration-export]
     paths:
       - 'tools/**'
       - 'tests/**'
+      - 'box-inventory-tracker/app/full_migration_export.py'
+      - 'box-inventory-tracker/run.sh'
+      - 'box-inventory-tracker/config.yaml'
       - '.github/workflows/boxtrack-tests.yml'
 
 permissions:
