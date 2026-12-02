@@ -14,7 +14,7 @@ on:
       - 'spec/**'
       - '.github/workflows/dev-rehearsal.yml'
   push:
-    branches: [step-6-ha-complete-migration-export]
+    branches: [step-7-private-migration-acceptance-report]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,20 @@ jobs:
           archive="$(find .local/boxtrack-rehearsal -maxdepth 1 -name 'synthetic-*.zip' -print -quit)"
           test -n "$archive"
           bash verify-import.sh "$archive"
+          report="$(find .local/migration-acceptance -maxdepth 1 -name '*.report.json' -print -quit)"
+          test -n "$report"
+          python - "$report" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              r = json.load(f)
+          assert r["status"] == "offline-readback-verified", r
+          assert not r["cutover_approved"] and not r["hosted_import_verified"], r
+          assert r["retained_source_rows"] == r["source_rows"] == 12, r
+          assert r["target_domain_counts"]["containers"] == 1, r
+          assert r["target_domain_counts"]["photos"] == 1, r
+          assert r["preserved_only"]["storage_lockers"]["source_rows"] == 1, r
+          print("PASS: standalone private acceptance report reconciled")
+          PY
       - name: Check repeat start with no data reset
         run: bash dev.sh
       - name: Clean only local preview after test
