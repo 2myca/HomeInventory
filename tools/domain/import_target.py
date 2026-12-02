@@ -77,6 +77,45 @@ CREATE TABLE placement (
     flagged INTEGER NOT NULL DEFAULT 0,
     CHECK ((container_id IS NOT NULL) != (location_id IS NOT NULL))
 );
+CREATE TABLE category (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    name TEXT NOT NULL
+);
+CREATE TABLE warranty_policy (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    name TEXT,
+    private_json TEXT NOT NULL
+);
+CREATE TABLE storage_locker (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    name TEXT,
+    location_id TEXT REFERENCES location(id),
+    private_json TEXT NOT NULL
+);
+CREATE TABLE item_attribute (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    attached_to_id TEXT NOT NULL REFERENCES source_record(id),
+    warranty_policy_id TEXT REFERENCES warranty_policy(id),
+    serial_number TEXT,
+    private_json TEXT NOT NULL
+);
+CREATE TABLE workflow_state (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    context TEXT,
+    phase TEXT,
+    private_json TEXT NOT NULL
+);
+CREATE TABLE legacy_sequence_row (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    original_id INTEGER NOT NULL,
+    private_json TEXT NOT NULL
+);
 CREATE TABLE media (
     id TEXT PRIMARY KEY,
     household_id TEXT NOT NULL,
@@ -134,6 +173,34 @@ def convert(archive, output, *, source, household):
                     db.execute("INSERT INTO location VALUES (?,?,?,?,?)",
                                (ident("rooms", row["id"]), household, row["name"], None,
                                 row.get("ha_area_id")))
+                # Structured private-domain projections; not public API resources.
+                for row in tables["categories"]:
+                    db.execute("INSERT INTO category VALUES (?,?,?)",
+                               (ident("categories", row["id"]), household, row["name"]))
+                for row in tables["credit_cards"]:
+                    db.execute("INSERT INTO warranty_policy VALUES (?,?,?,?)",
+                               (ident("credit_cards", row["id"]), household,
+                                row.get("name"), json.dumps(row, sort_keys=True)))
+                for row in tables["storage_lockers"]:
+                    db.execute("INSERT INTO storage_locker VALUES (?,?,?,?,?)",
+                               (ident("storage_lockers", row["id"]), household,
+                                row.get("name"), ident("rooms", row.get("room_id")),
+                                json.dumps(row, sort_keys=True)))
+                for row in tables["item_metadata"]:
+                    links = by_legacy[("item_metadata", str(row["id"]))]["links"]
+                    db.execute("INSERT INTO item_attribute VALUES (?,?,?,?,?,?)",
+                               (ident("item_metadata", row["id"]), household,
+                                links["attached_to"], links.get("credit_card_id"),
+                                row.get("serial_number"), json.dumps(row, sort_keys=True)))
+                for row in tables["wizard_sessions"]:
+                    db.execute("INSERT INTO workflow_state VALUES (?,?,?,?,?)",
+                               (ident("wizard_sessions", row["id"]), household,
+                                row.get("context"), row.get("phase"),
+                                json.dumps(row, sort_keys=True)))
+                for row in tables["box_number_seq"]:
+                    db.execute("INSERT INTO legacy_sequence_row VALUES (?,?,?,?)",
+                               (ident("box_number_seq", row["id"]), household,
+                                row["id"], json.dumps(row, sort_keys=True)))
                 categories = {r["id"]: r["name"] for r in tables["categories"]}
                 for row in tables["items"]:
                     db.execute("INSERT INTO catalogue_item VALUES (?,?,?,?,?)",
@@ -204,13 +271,21 @@ def verify_target(target, snapshot, staged, manifest):
             "catalogue_item": counts["items"],
             "placement": counts["box_items"] + counts["room_items"],
             "media": counts["images"],
+            "category": counts["categories"],
+            "warranty_policy": counts["credit_cards"],
+            "storage_locker": counts["storage_lockers"],
+            "item_attribute": counts["item_metadata"],
+            "workflow_state": counts["wizard_sessions"],
+            "legacy_sequence_row": counts["box_number_seq"],
         }
         for name, expected_count in expected_typed.items():
             actual = db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
             if actual != expected_count:
                 raise MigrationError(f"{name} read-back count mismatch")
         for table in ("source_record", "location", "container", "catalogue_item",
-                      "placement", "media"):
+                      "placement", "media", "category", "warranty_policy",
+                      "storage_locker", "item_attribute", "workflow_state",
+                      "legacy_sequence_row"):
             owners = db.execute(
                 "SELECT DISTINCT household_id FROM " + table).fetchall()
             if owners and owners != [(staged["destination_household"],)]:
