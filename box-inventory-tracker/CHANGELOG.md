@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.7
+- **New: Complete migration ZIP export** — export the full inventory for migration to BoxTrack, including boxes, items, room placements, warranty and storage locker details, and referenced photos. Preserves existing box numbers and records checksums for verification.
+- **Request the export from the add-on's Configuration tab** — enable `migration_export_on_start`, save and restart the add-on. The export runs before the web interface starts, and the log reports the resulting ZIP at `/share/boxtrack-migration/`. Disable the option again after exporting.
+- **Safer migration backups** — ZIP archives are verified, are not overwritten, and are saved with restricted permissions. If a complete export fails, add-on startup stops and reports the problem rather than continuing with an incomplete export.
+- **Existing Export button unchanged** — it still downloads the original JSON format for compatibility. Use the new complete ZIP for migration; the JSON export does not contain every inventory record or photograph.
+- **Before exporting:** make a normal Home Assistant/MariaDB backup, pause inventory changes, and keep the ZIP private. The migration ZIP is not a replacement for a restorable database backup. See `docs/HA-COMPLETE-EXPORT.md` in the repository for steps.
+
 ## 3.6.5
 - **Fixed: dest picker stays open after selecting + pushes content down** — the dropdown was using position:static so it flowed inline in the document, pushing all subsequent content downward. It also was not dismissing on selection because the onChoose callback ran before the dismiss. Rewrote both the destination picker and item suggestions to use position:fixed anchored via getBoundingClientRect() and appended to document.body — completely outside the overlay stacking context. Both now float over content correctly and dismiss immediately on selection
 
