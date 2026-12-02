@@ -8,9 +8,9 @@ The old `POST /api/export` convenience format omits images, loose room placement
 
 ## Safety prerequisites
 
-1. Obtain a separate Home Assistant/MariaDB backup and a copy of the image volume. **Prove the backup can be restored** in a disposable environment before relying on it.
+1. Obtain a backup of the existing MariaDB database and a copy of the image volume. **No second Home Assistant installation is required.** Rehearse database recovery in a disposable MariaDB container, and separately verify the image archive. A SQL-native backup is still needed for restoring the old application; the new migration ZIP is a staging snapshot, not a SQL restore file.
 2. Use a **maintenance window with every application writer stopped**, including photo uploads/deletion and automated HA sync. Merely opening a consistent DB transaction is insufficient for image consistency. The `--writes-paused` flag is an operator assertion, not an automated lock.
-3. Execute the snapshot tool in a maintenance/test container or host with read access to the MariaDB database and images volume, and Python with PyMySQL. Stopping the add-on means the CLI cannot be run *inside* that stopped process; use a separate environment.
+3. Execute the snapshot tool in a separate maintenance container or trusted host with read access to the MariaDB database and images volume, and Python with PyMySQL. This is not a second Home Assistant environment. Stopping the add-on means the CLI cannot be run *inside* that stopped process; use a separate environment.
 4. Provide DB connection credentials as environment variables: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`. Prefer a **read-only** DB user. Do not paste credentials into a shell command, issue or log.
 5. Choose a new output path on secured storage. The archive contains sensitive locker access codes, asset values, warranties and possibly private photos; a ZIP is **not encrypted**. Keep it off GitHub and cloud-sync/public folders unless separately encrypted.
 
@@ -46,7 +46,7 @@ python tools/migration/reconcile.py \
 
 The tool performs a **read-only** conversion and checks record coverage, relationships, box numbers, placement quantities and retained original fields. It cannot write to HA or the future BoxTrack database.
 
-Use test/synthetic records first. Do not upload real household snapshots to public CI or copy them into support chats.
+Use synthetic fixtures in a temporary MariaDB container first. Once backup and restore have been validated, perform a controlled read-only production capture during a short maintenance window. Do not upload real household snapshots to public CI or copy them into support chats.
 
 ## Required before any actual cutover
 
@@ -65,4 +65,14 @@ Use test/synthetic records first. Do not upload real household snapshots to publ
 python -m unittest discover -s tests -v
 ```
 
-These tests use synthetic data and do not require HA or MariaDB. A separate integration test against a disposable MariaDB install and image volume is still required.
+These tests use synthetic data and do not require HA or MariaDB. A separate integration test against a disposable MariaDB container and image volume is still required. No second HA installation is needed. The MariaDB backup/restore test must use a SQL-compatible backup, not an attempt to load the migration ZIP directly into MariaDB.
+
+## Test topology without a second Home Assistant
+
+1. Build a small, **synthetic** source schema in disposable MariaDB using the existing `db.py` setup logic (or an equivalent checked-in SQL fixture) and synthetic image files. Test the snapshot/export/verify flow.
+2. Exercise SQL backup and restoration of that disposable MariaDB database separately from staging conversion.
+3. Test the staging converter and reconciliation against the archive; later test a new-domain importer in a second disposable *database container*, not another HA instance.
+4. When ready, pause writes briefly on your existing HA add-on, capture a real full snapshot, and check it without modifying source rows. Keep private snapshots offline or encrypted.
+5. At final cutover, require a new target read-back, box-number/QR compatibility checks and an independently restorable production SQL backup.
+
+**Known limitation:** the present migration ZIP is a validated *logical staging archive*, not a full MariaDB physical/SQL restore mechanism. A production restore drill requires a separate SQL backup and disposable MariaDB instance. Also, the capture tool's writes-paused flag only records the operator's assertion; it cannot itself stop other writers.
