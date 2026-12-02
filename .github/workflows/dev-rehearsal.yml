@@ -59,7 +59,7 @@ jobs:
           assert r["retained_source_rows"] == r["source_rows"] == 12, r
           assert r["target_domain_counts"]["containers"] == 1, r
           assert r["target_domain_counts"]["photos"] == 1, r
-          assert r["preserved_only"]["storage_lockers"]["source_rows"] == 1, r
+          assert r["private_structured"]["storage_lockers"]["source_rows"] == 1, r
           print("PASS: standalone private acceptance report reconciled")
           PY
       - name: Check repeat start with no data reset
