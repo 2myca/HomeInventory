@@ -290,6 +290,44 @@ def verify_target(target, snapshot, staged, manifest):
                 "SELECT DISTINCT household_id FROM " + table).fetchall()
             if owners and owners != [(staged["destination_household"],)]:
                 raise MigrationError(f"{table} household assignment mismatch")
+        # Independently compare each private projection to its source row,
+        # its typed reference, and its full private payload.
+        mapped_private = {(e["source"]["table"], str(e["source"]["id"])): e
+                          for e in expected}
+        projections = (
+            ("categories", "category",
+             "SELECT name FROM category WHERE id=?",
+             lambda row, e: (row["name"],)),
+            ("credit_cards", "warranty_policy",
+             "SELECT name,private_json FROM warranty_policy WHERE id=?",
+             lambda row, e: (row.get("name"), json.dumps(row, sort_keys=True))),
+            ("storage_lockers", "storage_locker",
+             "SELECT name,location_id,private_json FROM storage_locker WHERE id=?",
+             lambda row, e: (
+                 row.get("name"),
+                 mapped_private[("rooms", str(row["room_id"]))]["id"]
+                 if row.get("room_id") is not None else None,
+                 json.dumps(row, sort_keys=True))),
+            ("item_metadata", "item_attribute",
+             "SELECT attached_to_id,warranty_policy_id,serial_number,private_json "
+             "FROM item_attribute WHERE id=?",
+             lambda row, e: (
+                 e["links"]["attached_to"], e["links"].get("credit_card_id"),
+                 row.get("serial_number"), json.dumps(row, sort_keys=True))),
+            ("wizard_sessions", "workflow_state",
+             "SELECT context,phase,private_json FROM workflow_state WHERE id=?",
+             lambda row, e: (row.get("context"), row.get("phase"),
+                             json.dumps(row, sort_keys=True))),
+            ("box_number_seq", "legacy_sequence_row",
+             "SELECT original_id,private_json FROM legacy_sequence_row WHERE id=?",
+             lambda row, e: (row["id"], json.dumps(row, sort_keys=True))),
+        )
+        for source_table, target_table, query, expected_fields in projections:
+            for original in snapshot["tables"][source_table]:
+                item = mapped_private[(source_table, str(original["id"]))]
+                actual = db.execute(query, (item["id"],)).fetchone()
+                if actual != expected_fields(original, item):
+                    raise MigrationError(f"{target_table} read-back mismatch")
         # Entity-to-entity placement linkage and quantity/location detail.
         mapped = {(e["source"]["table"], str(e["source"]["id"])): e for e in expected}
         for table in ("box_items", "room_items"):
