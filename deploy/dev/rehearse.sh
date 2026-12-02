@@ -6,7 +6,7 @@ mkdir -p .local/boxtrack-rehearsal
 umask 077
 
 # Each invocation uses fresh temporary volumes. Never remove older projects.
-project="boxtrack-run-$(date -u +%Y%m%d%H%M%S)-$"
+project="boxtrack-run-$(date -u +%Y%m%d%H%M%S)-$RANDOM$RANDOM"
 compose=(docker compose -p "$project" -f deploy/dev/compose.yml)
 cleanup() {
   result=$?
