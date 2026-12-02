@@ -27,3 +27,17 @@ If the page loads before dependencies are installed, give Docker a moment to ini
 The current synthetic export/import checks are successful, but *real existing inventory has not been tested*. Before any deployment/cutover we need a supervised, read-only export from your HA environment, a separate independently restorable SQL and image backup, a full migration ZIP (12 current tables plus media/allocator state), and a new-domain import into an isolated target. Verification must compare every source and target record, relationship, box number, image hash and exception. No cutover on missing or unexplained fields. Real-world importer acceptance will happen before we enable hosted inventory, and the same versioned archive will serve both local and hosted targets.
 
 The hosted workflow will be: verified source archive → authenticated migration/import endpoint or controlled administrator CLI → new BoxTrack domain store → target read-back + exception report → authorized household acceptance → cutover. The import must be idempotent, support resuming/errors and avoid putting private locker or gift information in a public-facing endpoint. Home Assistant must remain authoritative until the real import is reviewed and approved.
+
+## Verify a real HA migration archive before hosting
+
+Once a consistent export has been captured from HA (with its image files, in an authorized maintenance window), run from the repo root:
+
+```bash
+bash verify-import.sh /private/path/to/boxtrack-migration.zip
+```
+
+This runs an **offline, network-disabled Docker container**, validates the archive, converts all source records to the new model, and verifies them by reading back an isolated acceptance SQLite database. It never uploads anything, connects to HA, or serves the converted data through the development API. Review files are stored under Git-ignored `.local/migration-acceptance/` with private permissions.
+
+**Export acquisition remains a separate step**: the current HA JSON export endpoint is incomplete, so do not use it. The full source snapshot tool needs both database read access and the corresponding HA image directory while inventory writes are paused. Before that real capture, we must provide a supported HA-side capture workflow or an explicitly configured read-only database and secure photo transfer workflow. We cannot responsibly claim a live migration works until it has been rehearsed against your actual HA installation.
+
+Once the archive passes, importing it into a **hosted version** is the same mapping process, but must use a secure authenticated administration channel, explicit destination household, idempotent import, complete media transfer and independent target read-back. That hosted importer is **not implemented** and must be finished and tested before deployment. The new v1 read-only API is *not* an import API.
