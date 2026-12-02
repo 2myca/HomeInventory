@@ -1,28 +1,30 @@
 # BoxTrack — Status
 
-Updated 2026-12-02. **Step 7 — Private migration acceptance reporting**, on `step-7-private-migration-acceptance-report`.
+Updated 2026-12-02. **Step 8 — private structural domain projections**, branch `step-8-preserve-legacy-domain-details`.
 
-## Real-data checkpoint
+## Basis for this milestone
 
-A local, offline import of a full Home Assistant export has been verified with **2,765 source records**, 26 locations, 17 containers, 2,567 catalogue entries, 47 placements and 2 photos. The source ZIP and imported private acceptance database remain on the user's Mac and have **not** been uploaded to GitHub, this chat or CI.
+The latest private real-data acceptance report verified **2,765/2,765 source records**, including 26 rooms, 17 boxes, 2,567 catalogue entries, 39 box placements, 8 loose-room placements, 2 photos, 78 categories, 6 item metadata rows, one credit-card warranty policy, one wizard session and 20 historical sequence rows. It reported **46 unique placed** and **2,521 unplaced catalogue entries**; unplaced does not necessarily mean data loss. There are no storage locker rows in this particular archive.
 
-These observations are from a prior successful offline import; this branch's new acceptance report has **not yet been executed against the private real archive**. The tool cannot report the exact number of unplaced catalogue entries until it is run locally.
+## What's implemented in this PR
 
-## Implemented in this PR
+The isolated SQLite **acceptance datastore** now contains separate, household-scoped private structural projections for every previously source-only table:
 
-- `tools/domain/acceptance_report.py`: independently verifies the exact source archive and target SQLite datastore, checking manifest hash, every source row, typed projections, placement links/quantities, photos, and legacy allocation. Creates **aggregate-only** Markdown and JSON reports using private 0600 permissions. No inventory names, original IDs, photo filenames or private field values included.
-- Coverage explicitly separates six tables materialized into dedicated domain entities from six tables whose original records are preserved but still need full typed models (categories, item metadata, credit cards, lockers, wizard sessions and box-number-sequence source rows).
-- Counts distinct placed catalogue items, catalogue entries without placements, box/room quantity totals, and next printed box number.
-- `bash verify-import.sh /private/path/full-export.zip` now automatically outputs both reports beside the isolated acceptance database. Existing files are never overwritten.
-- Unit tests use only synthetic data and test integrity failures, wrong-archive rejection and confidentiality of report output.
+- `category` — category identity and name, independent of the flattened catalogue name
+- `warranty_policy` — warranty/card rule identity, name and complete private row
+- `item_attribute` — item/placement attachment, related warranty policy, serial and complete private row
+- `storage_locker` — locker identity, optional room relationship and private complete row
+- `workflow_state` — wizard context, phase and complete private row
+- `legacy_sequence_row` — historical sequence entries, in addition to the existing next-number allocator
 
-## Important limitations
+Each projection preserves stable source-linked IDs, explicit household assignment and the original private payload. The importer performs **independent SQL read-back of every projection field, relationship and private payload**, not merely the source audit record. It fails on mismatches or bad foreign keys.
 
-Passing offline import means **no lost source rows in the preserved audit layer**, not that all old features work in the new app. The report does **not** authorize production/hosted cutover. The current HA instance remains authoritative. A real, separately restored SQL/media backup, secure hosted service importer, private typed models, old QR redirects and target functional checks remain gates.
+The acceptance report now distinguishes **public-facing typed inventory**, **private structured projections with unfinished functionality**, and plain source provenance. Neither the public `/api/v1` routes nor the Vue frontend exposes any of these private records.
 
-## Next steps
+## Still unimplemented
 
-1. Run CI and review PR #14 without merging it automatically.
-2. Squash-merge, then re-run the **same** `bash verify-import.sh /private/path/to/full-export.zip` command already used successfully. It will create a fresh target with a private .report.md and .report.json alongside it.
-3. Review the locally generated *aggregate* coverage; check whether the high catalogue/unplaced ratio is expected. Keep the ZIP private.
-4. After acceptance, implement the secure and idempotent hosted importer, production datastore read-back, real authentication and QR-preserving cutover/rollback plan.
+These are structural migration projections, **not finished user features**: category management, warranty calculations, secure locker access policies, wizard resume behavior, production sequence allocation and sensitive metadata APIs require separate design and tests. SQLite is still test-only storage; this is not an authenticated hosted importer or production persistence design.
+
+## Verification and next
+
+CI tests synthetic import, cross-table references, tampering and report coverage. Run a full offline import against the private real HA ZIP only after squash-merge, and inspect the new aggregate report locally. Keep HA authoritative and preserve its recoverable backups. Next milestones are independently restorable source SQL/media backup, production datastore plus secure import, full functionality testing and legacy box/QR URL compatibility.
