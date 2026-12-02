@@ -1,23 +1,28 @@
 # BoxTrack — Status
 
-Updated 2026-12-02. **Step 6: Complete HA migration archive export** on `step-6-ha-complete-migration-export`.
+Updated 2026-12-02. **Step 7 — Private migration acceptance reporting**, on `step-7-private-migration-acceptance-report`.
 
-## What this PR fixes
+## Real-data checkpoint
 
-The existing Home Assistant `POST /api/export` returns legacy JSON that omits images, room-level placements, warranties, locker details and other tables. It remains intentionally unchanged for backward compatibility.
+A local, offline import of a full Home Assistant export has been verified with **2,765 source records**, 26 locations, 17 containers, 2,567 catalogue entries, 47 placements and 2 photos. The source ZIP and imported private acceptance database remain on the user's Mac and have **not** been uploaded to GitHub, this chat or CI.
 
-Added an **operator-only full ZIP exporter**, `box-inventory-tracker/app/full_migration_export.py`. It captures every known MariaDB table, images, checksums and box-number allocator metadata, self-verifies the ZIP, does not overwrite existing exports and writes a private file in the mounted HA share. No new HTTP download endpoint was created because the legacy app does not have secure production authorization; a complete archive can contain very sensitive information.
+These observations are from a prior successful offline import; this branch's new acceptance report has **not yet been executed against the private real archive**. The tool cannot report the exact number of unplaced catalogue entries until it is run locally.
 
-The existing migration verifier `verify-import.sh` accepts the new full ZIP, verifies every row/photo and imports into a separate private acceptance domain database. Synthetic integration tests exercise the **actual HA add-on exporter** against MariaDB and then use the independent importer.
+## Implemented in this PR
 
-See [HA-COMPLETE-EXPORT.md](HA-COMPLETE-EXPORT.md). **Real user inventory has not yet been exported or migrated**. The add-on now offers **migration_export_on_start** (default false). After a normal HA backup, the administrator can enable the option, restart the add-on and retrieve the verified ZIP from the private HA share—no container shell needed. The export happens before Gunicorn and HA area synchronization resume; it is not an unauthenticated HTTP endpoint. Explicitly disable the option after export. No actual production inventory has been exported yet.
+- `tools/domain/acceptance_report.py`: independently verifies the exact source archive and target SQLite datastore, checking manifest hash, every source row, typed projections, placement links/quantities, photos, and legacy allocation. Creates **aggregate-only** Markdown and JSON reports using private 0600 permissions. No inventory names, original IDs, photo filenames or private field values included.
+- Coverage explicitly separates six tables materialized into dedicated domain entities from six tables whose original records are preserved but still need full typed models (categories, item metadata, credit cards, lockers, wizard sessions and box-number-sequence source rows).
+- Counts distinct placed catalogue items, catalogue entries without placements, box/room quantity totals, and next printed box number.
+- `bash verify-import.sh /private/path/full-export.zip` now automatically outputs both reports beside the isolated acceptance database. Existing files are never overwritten.
+- Unit tests use only synthetic data and test integrity failures, wrong-archive rejection and confidentiality of report output.
 
-## Next acceptance steps
+## Important limitations
 
-1. CI validates the exact HA add-on exporter and independent target importer against synthetic MariaDB and image fixtures.
-2. Review and squash-merge, then update the HA add-on to version 3.6.7.
-3. Take an independently restorable HA/MariaDB backup and enable migration_export_on_start in HA add-on configuration, restart, verify logged counts, transfer ZIP privately, then disable the option.
-4. Verify privately on your Mac with `bash verify-import.sh /private/path/to/full.zip` and review any discrepancies. Never import real data into the local stub-authenticated UI.
-5. Create secure authenticated hosted import and read-back workflow; preserve old printed QR mappings; maintain HA as source until explicit cutover.
+Passing offline import means **no lost source rows in the preserved audit layer**, not that all old features work in the new app. The report does **not** authorize production/hosted cutover. The current HA instance remains authoritative. A real, separately restored SQL/media backup, secure hosted service importer, private typed models, old QR redirects and target functional checks remain gates.
 
-GroundCore integration, hosted production store and authorization, write API and further Vue features remain separate work.
+## Next steps
+
+1. Run CI and review PR #14 without merging it automatically.
+2. Squash-merge, then re-run the **same** `bash verify-import.sh /private/path/to/full-export.zip` command already used successfully. It will create a fresh target with a private .report.md and .report.json alongside it.
+3. Review the locally generated *aggregate* coverage; check whether the high catalogue/unplaced ratio is expected. Keep the ZIP private.
+4. After acceptance, implement the secure and idempotent hosted importer, production datastore read-back, real authentication and QR-preserving cutover/rollback plan.
