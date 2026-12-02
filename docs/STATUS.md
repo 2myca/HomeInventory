@@ -12,7 +12,7 @@ A separate `bash verify-import.sh /path/to/full-migration-archive.zip` verifies 
 
 ## Verified so far
 
-Previous migrations and source-schema rehearsals succeeded on synthetic data. The first Vue slice and versioned read-only Flask API are available on `main`. No real data has been accessed or migrated. Check the new local-stack CI run before merging this PR.
+[Mac Docker integration run 46939794771](https://github.com/Sna-ke/HomeInventory/actions/runs/46939794771) passed the **local-preview** job: one-command Docker startup, synthetic archive, new-domain read-back, Vue/API HTTP response, offline portable archive acceptance, and second startup. The existing Docker rehearsal job is separate. Earlier [run 46939328709](https://github.com/Sna-ke/HomeInventory/actions/runs/46939328709) passed the full original one-command sequence before the final offline-import ownership improvement. No real data has been accessed or migrated.
 
 ## Next engineering order
 
