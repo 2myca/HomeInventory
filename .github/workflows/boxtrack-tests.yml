@@ -4,10 +4,11 @@ on:
   pull_request:
     paths:
       - 'tools/**'
+      - 'services/**'
       - 'tests/**'
       - '.github/workflows/boxtrack-tests.yml'
   push:
-    branches: [main]
+    branches: [main, step-3-versioned-read-api]
     paths:
       - 'tools/**'
       - 'tests/**'
@@ -25,5 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run standard-library migration and legacy-surface tests
+      - name: Install backend dependency for API contract smoke tests
+        run: python -m pip install Flask==3.0.3
+      - name: Run inventory, migration, and versioned API tests
         run: python -m unittest discover -s tests -v
