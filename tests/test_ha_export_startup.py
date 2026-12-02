@@ -47,14 +47,18 @@ class StartupExportTests(unittest.TestCase):
             script = SCRIPT.read_text().replace("cd /app", f"cd {directory}")
             (directory / "run.sh").write_text(script)
             (directory / "python3").write_text(
-                "#!/bin/sh\\n"
-                "printf 'python:%s\\n' \\"$*\\" >> \\"$LOG_FILE\\"\\n"
-                "case \\"$*\\" in *full_migration_export.py*) "
-                "[ \\"$FAIL_EXPORT\\" = 1 ] && exit 3;; esac\\n"
-                "exit 0\\n"
+                '''#!/bin/sh
+printf 'python:%s\\n' "$*" >> "$LOG_FILE"
+case "$*" in
+  *full_migration_export.py*) [ "$FAIL_EXPORT" = 1 ] && exit 3 ;;
+esac
+exit 0
+'''
             )
             (directory / "gunicorn").write_text(
-                "#!/bin/sh\\nprintf 'gunicorn:%s\\n' \\"$*\\" >> \\"$LOG_FILE\\"\\n"
+                '''#!/bin/sh
+printf 'gunicorn:%s\\n' "$*" >> "$LOG_FILE"
+'''
             )
             for name in ("python3", "gunicorn"):
                 (directory / name).chmod(0o755)
