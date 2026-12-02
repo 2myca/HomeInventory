@@ -1,29 +1,29 @@
 # BoxTrack — Status
 
-Updated 2026-12-02. **Step 3 — local-only versioned read API**, PR pending review.
+Updated 2026-12-02. **Step 4: first responsive Vue Find → Box Details slice** on branch `step-4-vue-find-box-details`.
 
-## Implemented
+## Implemented in this branch
 
-- `services/boxtrack_api/app.py`: Flask `/api/v1/locations`, `/api/v1/containers`, `/api/v1/containers/{id}`, `/api/v1/containers/{id}/placements`, `/api/v1/catalogue-items`, and `/api/v1/search`.
-- Reads only the new domain-shaped SQLite test store from Step 2. Data is filtered by household, and `inventory.view` is required; auth relies on the explicit **test/local-only GroundCore stub**. Production mode fails closed.
-- `tests/test_v1_api.py` tests HTTP responses, inventory identity/placements, search, cross-household isolation, disabled/production identity, lack of write endpoints, and no source-provenance exposure.
-- [V1-API-DEV.md](V1-API-DEV.md) documents how to run and inspect the API on a Mac with **synthetic** inventory.
-- Existing HA Flask app and unversioned `/api/` routes are untouched.
+- New standalone `apps/web/` Vue 3 + Vite + TypeScript web app. It does **not** replace the Home Assistant add-on or legacy HTML/JavaScript.
+- Task-first Find and Boxes navigation, responsive from Mac to phone, with actual item/UPC/box search, visible location, box details and item quantities/notes.
+- All API types generated automatically from the versioned `spec/boxtrack-openapi.yaml`. Calls use typed `openapi-fetch`; no handwritten DTO definitions or direct legacy endpoint references.
+- Loopback-only Vite server proxies `/api/v1` to the Step-3 Flask dev API on `127.0.0.1:5051`; browser uses the same origin. Auth remains **test/local only** and is not production-safe.
+- Vue component tests for box list, search, detail, navigation and errors; TypeScript typecheck, tests and production bundle build in dedicated CI.
+- [VUE-DEV.md](VUE-DEV.md) provides Mac instructions to use the existing synthetic migration test database and run the first UI locally.
 
-## Not yet production-ready
+## Not implemented (intentional)
 
-- GroundCore is not yet integrated, and local dev stub authentication is not a secure replacement.
-- SQLite is a disposable acceptance store, not a final production database.
-- The `/api/v1` contract is still under development; no generated frontend types or Vue application is included.
-- No write methods, offline synchronization, gift privacy, real image serving, idempotent transactions or per-household production access controls are implemented.
+- Quick Pack, quantity/item changes, QR scanning, Niimbot printing, photo streaming, household login, private Presents, native apps and offline sync.
+- A production backend/database, finished write API contract, GroundCore authentication or a deployed Home Assistant preview route.
+- **No real household data was accessed, migrated or modified.** The existing Home Assistant UI remains default and fully independent.
 
-## Validation
+## Verification
 
-**Checkpoint C:** [BoxTrack Python tests run 46933949957](https://github.com/Sna-ke/HomeInventory/actions/runs/46933949957) **passed all 46 tests**, covering import, archive integrity and HTTP contract/security checks with fake inventory. No tests use real household inventory. The subsequent edits only update documentation, the OpenAPI draft and workflow trigger configuration; application and test source are unchanged.
+`BoxTrack Vue frontend` CI installs pinned dependencies, regenerates API definitions, typechecks, executes component tests and builds. Record the validated run before marking the PR ready for squash-merge.
 
-## Next
+## Next steps
 
-1. Confirm review/merge of the repeatable Mac rehearsal fix separately (PR #7).
-2. Review this Step-3 read API and OpenAPI contract.
-3. Select the production datastore, implement the GroundCore-bound security interface when its contracts are available, and generate TypeScript API types.
-4. Start the first responsive Vue Find → Box Detail slice against the dev API; keep old HA behavior running.
+1. Review and merge the first read-only Vue slice.
+2. Design versioned idempotent write contracts for packing and moving items, server-side household permissions and concurrency control.
+3. Extend Vue to Quick Pack → QR/Label flows, then build a Home Assistant preview entry without changing default UI.
+4. Replace development auth with GroundCore when its integration contracts are finalized.
