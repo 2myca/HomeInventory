@@ -1,0 +1,54 @@
+# BoxTrack — API Compatibility & Versioning
+
+Updated 2026-12-01. Target design proposal for review.
+
+## Recommendation
+
+Keep the **existing unversioned** `/api/...` endpoints as a compatibility interface for the Home Assistant (HA) frontend. Introduce **`/api/v1/...`** as the first versioned BoxTrack application API, described in a source-controlled OpenAPI contract under `spec/`. The number `v1` denotes a **contract version**, not a promise that the product is production-ready.
+
+The Vue client should consume generated types and API methods from the reviewed versioned contract, never hand-maintained fields. During migration, an adapter behind the `/api/v1` boundary can read/write existing data while presenting the **new** domain model. Do not simply rename the unversioned endpoints; that would falsely make legacy fields the permanent contract.
+
+```mermaid
+flowchart TD
+  HA[Legacy HA frontend] --> OLD[Unversioned /api]
+  VUE[New task-first Vue frontend] --> NEW[Versioned /api/v1]
+  NEW --> POL[Authorisation & domain validation]
+  POL --> ADP[Temporary legacy adapter]
+  ADP --> DATA[Current MariaDB and images]
+  POL --> CORE[Future BoxTrack domain service]
+  CORE --> NEXT[New data store]
+```
+
+### Coexistence rules
+
+1. Old and new UIs are **views of the same authoritative inventory** during the parallel period. Do not dual-write into independent databases without an explicit synchronization and recovery design.
+2. Existing HA routes retain documented behavior. Their removal is a **separate approval** after the new interface is proven and old printed QR links remain valid.
+3. If a new feature requires domain behavior that the legacy model cannot safely express (nested shelves, per-household auth, restricted Presents), do **not** emulate it by silently dropping fields. Delay exposure until the underlying service supports it.
+4. Add explicit versioned routes only with a validated OpenAPI definition and contract tests for both the new and legacy behaviors.
+5. Prefer additive updates within `v1`. Breaking request/response changes introduce `v2` or a carefully coordinated, tested transition. Record deprecation and support windows in decisions.
+6. Use operation IDs / idempotency keys for writes intended for offline replay, with backend enforcement.
+7. Separate data migrations from API version changes: the new API shape may remain stable while its implementation changes from a legacy adapter to the new inventory service.
+8. All authorization is server-side. A legacy endpoint is **not** suitable for exposing a new multi-household or private-gift data set without additional enforcement.
+
+### GroundCore boundary during development
+
+Depend on an explicit **household-context interface**, not a hard-coded user in application logic. A configurable development stub may provide a deterministic household and limited test roles **only when explicitly enabled in local/test environments**. Production or public deployment must fail closed without authenticated GroundCore verification (or another separately approved secure provider).
+
+Household role candidates: view, add, update, manage. Presents require a separate creator/private-share policy even when a member has broad household access.
+
+### Migration and rollout order
+
+1. Capture source data and relationships safely; define target data model independently.
+2. Establish legacy characterization tests; publish first small `v1` OpenAPI contract for search/box/room/packing/label.
+3. Implement a typed compatibility adapter and run both clients against one authoritative store.
+4. Introduce the revised domain store behind `v1`, using deterministic migration IDs and read-back reconciliation.
+5. Bring GroundCore integration online when its package/contracts are ready; replace dev stub without UI or application-business-rule rewrites.
+6. Enable offline/native clients against the same contract after auth, conflict handling and idempotency are verified.
+7. Retire HA and unversioned endpoints only after explicit migration and rollback sign-off.
+
+## Testing
+
+- Legacy regression tests and versioned schema contract tests run in CI.
+- Both UI paths must show identical box identity, quantity and location for shared records.
+- Runtime auth tests verify that dev stubs cannot activate in production and that unauthorized households cannot read/write.
+- A migration rehearsal must verify read-back and QR-compatibility, not merely HTTP 200s.

@@ -17,6 +17,9 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [INTEGRATIONS.md](INTEGRATIONS.md) | MealPlanner, Square, workspaces and transformations |
 | [PRESENTS.md](PRESENTS.md) | Gift lifecycle, confidential visibility and audience rules |
 | [MIGRATION.md](MIGRATION.md) | From the existing HA app toward GroundCore |
+| [DATA-MIGRATION.md](DATA-MIGRATION.md) | New domain mapping, reconciliation and loss-prevention gates |
+| [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md) | Full-fidelity source archive, verification and dry-run operations |
+| [API-VERSIONING.md](API-VERSIONING.md) | Legacy /api compatibility and future /api/v1 contract |
 
 ## Documentation rules
 
