@@ -225,6 +225,25 @@ def verify_target(target, snapshot, staged, manifest):
                 if got != (row["quantity"], row.get("location") if table == "room_items" else None,
                            want_item, want_container, want_location):
                     raise MigrationError("Placement value/read-back mismatch")
+        # Validate materialized location and catalogue fields independently of
+        # the full source-provenance row, so errors in new domain projections
+        # cannot be hidden by a correct legacy audit record.
+        category_names = {r["id"]: r["name"] for r in snapshot["tables"]["categories"]}
+        for row in snapshot["tables"]["rooms"]:
+            location_id = mapped[("rooms", str(row["id"]))]["id"]
+            got = db.execute(
+                "SELECT name,parent_id,legacy_area_id FROM location WHERE id=?",
+                (location_id,)).fetchone()
+            if got != (row["name"], None, row.get("ha_area_id")):
+                raise MigrationError("Location read-back mismatch")
+        for row in snapshot["tables"]["items"]:
+            item_id = mapped[("items", str(row["id"]))]["id"]
+            got = db.execute(
+                "SELECT name,upc,category FROM catalogue_item WHERE id=?",
+                (item_id,)).fetchone()
+            if got != (row["name"], row.get("upc"),
+                       category_names.get(row.get("category_id"))):
+                raise MigrationError("Catalogue read-back mismatch")
         for row in snapshot["tables"]["boxes"]:
             target_id = mapped[("boxes", str(row["id"]))]["id"]
             got = db.execute("SELECT number, label, description, location_id "
@@ -236,11 +255,15 @@ def verify_target(target, snapshot, staged, manifest):
                 raise MigrationError("Box read-back mismatch")
         for row in snapshot["tables"]["images"]:
             media_id = mapped[("images", str(row["id"]))]["id"]
-            found_media = db.execute("SELECT sha256, contents FROM media WHERE id=?",
+            found_media = db.execute("SELECT attached_to_id,name,mime_type,sha256,contents FROM media WHERE id=?",
                                      (media_id,)).fetchone()
-            if not found_media or hashlib.sha256(found_media[1]).hexdigest() != \
-               manifest["images"][row["filename"]]["sha256"] or \
-               found_media[0] != manifest["images"][row["filename"]]["sha256"]:
+            expected_parent = mapped[("images", str(row["id"]))]["links"]["attached_to"]
+            expected_sha = manifest["images"][row["filename"]]["sha256"]
+            if (not found_media or found_media[0] != expected_parent
+                    or found_media[1] != row["filename"]
+                    or found_media[2] != row.get("mime_type")
+                    or found_media[3] != expected_sha
+                    or hashlib.sha256(found_media[4]).hexdigest() != expected_sha):
                 raise MigrationError("Media read-back checksum mismatch")
         for name, value in snapshot.get("allocator_state", {}).items():
             got = db.execute("SELECT next_id FROM legacy_allocator WHERE table_name=?",
