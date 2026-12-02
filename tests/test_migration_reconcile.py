@@ -17,7 +17,8 @@ def source():
     tables["box_items"] = [{"id": 4, "box_id": 3, "item_id": 2, "quantity": 2}]
     tables["room_items"] = [{"id": 5, "room_id": 1, "item_id": 2,
                              "quantity": 1, "location": "Shelf 3"}]
-    return {"format": "boxtrack-legacy-snapshot-v1", "tables": tables}
+    return {"format": "boxtrack-legacy-snapshot-v1", "tables": tables,
+            "allocator_state": {"box_number_seq": 51}}
 
 
 class ReconciliationTests(unittest.TestCase):
@@ -28,6 +29,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(result["source_rows"], 5)
         self.assertEqual(result["staged_rows"], 5)
         self.assertEqual(result["box_numbers"], [42])
+        self.assertEqual(result["legacy_next_box_number"], 51)
         self.assertEqual(result["box_placement_quantity"], 2)
         self.assertEqual(result["room_placement_quantity"], 1)
 
@@ -43,6 +45,13 @@ class ReconciliationTests(unittest.TestCase):
         stage = transform(data, "test-ha", "test-household")
         stage["entities"][0]["legacy"] = dict(stage["entities"][0]["legacy"], name="Changed")
         with self.assertRaisesRegex(MigrationError, "changed"):
+            reconcile(data, stage)
+
+    def test_next_box_number_must_exceed_existing_printed_numbers(self):
+        data = source()
+        data["allocator_state"]["box_number_seq"] = 42
+        stage = transform(data, "test-ha", "test-household")
+        with self.assertRaisesRegex(MigrationError, "next box-number"):
             reconcile(data, stage)
 
     def test_duplicate_printed_box_number_is_rejected(self):
