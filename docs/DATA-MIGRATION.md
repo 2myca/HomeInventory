@@ -75,3 +75,5 @@ The target service should depend on a small identity/household context interface
 - MariaDB export implementation and validated restore plan in HA.
 - Policy for unfinished wizard sessions and storage-locker gate codes.
 - Dual-write vs short maintenance window at final cutover.
+
+**Box numbering:** The full source snapshot also captures each table's `AUTO_INCREMENT` state. In particular, `box_number_seq` can have gaps after deletions; the future allocator must never reuse an existing or previously assigned printed box number. Stage/reconciliation records the next sequence value independently from the current `boxes` rows.
