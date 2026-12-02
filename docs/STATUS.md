@@ -19,7 +19,7 @@ Updated 2026-12-02. **Step 4: first responsive Vue Find → Box Details slice** 
 
 ## Verification
 
-`BoxTrack Vue frontend` CI installs pinned dependencies, regenerates API definitions, typechecks, executes component tests and builds. Record the validated run before marking the PR ready for squash-merge.
+[BoxTrack Vue frontend run 46934508193](https://github.com/Sna-ke/HomeInventory/actions/runs/46934508193) **passed**: OpenAPI code generation, TypeScript/Vue typecheck, **6 component tests**, and Vite production build. A later code change also added stale search-response suppression; the subsequent validation job should be checked before merging.
 
 ## Next steps
 
