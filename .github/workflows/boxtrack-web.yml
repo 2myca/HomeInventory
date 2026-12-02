@@ -7,7 +7,7 @@ on:
       - 'spec/boxtrack-openapi.yaml'
       - '.github/workflows/boxtrack-web.yml'
   push:
-    branches: [step-4-vue-find-box-details]
+    branches: [main]
     paths:
       - 'apps/web/**'
       - 'spec/boxtrack-openapi.yaml'
