@@ -6,7 +6,6 @@ Run: python -m unittest discover -s tests -v
 """
 import ast
 from pathlib import Path
-import re
 import unittest
 
 APP = Path(__file__).resolve().parents[1] / "box-inventory-tracker" / "app"
@@ -79,9 +78,8 @@ class LegacySurfaceTests(unittest.TestCase):
         for table in ("rooms", "boxes", "items", "box_items", "room_items",
                       "categories", "images", "item_metadata", "storage_lockers"):
             with self.subTest(table=table):
-                self.assertRegex(source, rf"CREATE TABLE(?: IF NOT EXISTS)? {table} \\(")
+                self.assertIn(f"CREATE TABLE IF NOT EXISTS {table} (", source)
         self.assertIn("ADD COLUMN upc", source)
-        self.assertIn("ADD COLUMN room_items", source) if False else None
         self.assertIn("ADD COLUMN location", source)
 
     def test_legacy_frontend_remains_default(self):
