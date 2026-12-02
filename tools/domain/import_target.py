@@ -1,0 +1,279 @@
+"""Step 2: import the complete legacy migration archive into a NEW domain store.
+
+The store uses SQLite as an isolated *migration acceptance fixture*, not as a
+production database decision. This tool never talks to MariaDB, HA or GroundCore.
+A later API service may implement the same domain against PostgreSQL.
+
+Preservation policy: typed locations/containers/catalogue/placements plus an
+explicit mapping and lossless source payload for EVERY legacy row. Binary media
+are stored with content hashes in the test datastore. No silent exceptions.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "migration"))
+from snapshot import verify_archive
+from transform import MigrationError, transform
+from reconcile import reconcile
+
+DDL = """
+PRAGMA foreign_keys = ON;
+CREATE TABLE import_source (
+    installation TEXT NOT NULL,
+    household TEXT NOT NULL,
+    source_digest TEXT NOT NULL,
+    format TEXT NOT NULL
+);
+CREATE TABLE source_record (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    source_table TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    original_json TEXT NOT NULL,
+    links_json TEXT NOT NULL,
+    UNIQUE (source_table, source_id)
+);
+CREATE TABLE location (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    parent_id TEXT REFERENCES location(id),
+    legacy_area_id TEXT
+);
+CREATE TABLE container (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    number INTEGER NOT NULL UNIQUE,
+    label TEXT,
+    description TEXT,
+    location_id TEXT REFERENCES location(id),
+    move_status TEXT,
+    box_type TEXT
+);
+CREATE TABLE catalogue_item (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    upc TEXT,
+    category TEXT
+);
+CREATE TABLE placement (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    item_id TEXT NOT NULL REFERENCES catalogue_item(id),
+    container_id TEXT REFERENCES container(id),
+    location_id TEXT REFERENCES location(id),
+    location_note TEXT,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0),
+    notes TEXT,
+    flagged INTEGER NOT NULL DEFAULT 0,
+    CHECK ((container_id IS NOT NULL) != (location_id IS NOT NULL))
+);
+CREATE TABLE media (
+    id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL,
+    attached_to_id TEXT NOT NULL REFERENCES source_record(id),
+    name TEXT NOT NULL,
+    mime_type TEXT,
+    sha256 TEXT NOT NULL,
+    contents BLOB NOT NULL
+);
+CREATE TABLE legacy_allocator (
+    table_name TEXT PRIMARY KEY,
+    next_id INTEGER
+);
+"""
+
+def convert(archive, output, *, source, household):
+    """Create an exclusive new SQLite test store, fully validate, never overwrite."""
+    snapshot, manifest = verify_archive(archive)
+    staged = transform(snapshot, source, household)
+    report = reconcile(snapshot, staged)
+    records = staged["entities"]
+    by_legacy = {(r["source"]["table"], str(r["source"]["id"])): r for r in records}
+    tables = snapshot["tables"]
+
+    # Indexed relationship resolution is checked by transform() before writing.
+    def ident(table, id_value):
+        if id_value is None:
+            return None
+        return by_legacy[(table, str(id_value))]["id"]
+
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(target, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
+    try:
+        db = sqlite3.connect(target)
+        try:
+            db.executescript(DDL)
+            with db:
+                db.execute(
+                    "INSERT INTO import_source VALUES (?,?,?,?)",
+                    (source, household, manifest["snapshot_sha256"], "boxtrack-archive-v1"),
+                )
+                for item in records:
+                    src = item["source"]
+                    db.execute(
+                        "INSERT INTO source_record VALUES (?,?,?,?,?,?,?)",
+                        (item["id"], household, src["table"], str(src["id"]),
+                         item["kind"], json.dumps(item["legacy"], sort_keys=True),
+                         json.dumps(item["links"], sort_keys=True)),
+                    )
+                # Current rooms become typed physical locations; deeper nesting
+                # can be introduced without changing source or printed IDs.
+                for row in tables["rooms"]:
+                    db.execute("INSERT INTO location VALUES (?,?,?,?,?)",
+                               (ident("rooms", row["id"]), household, row["name"], None,
+                                row.get("ha_area_id")))
+                categories = {r["id"]: r["name"] for r in tables["categories"]}
+                for row in tables["items"]:
+                    db.execute("INSERT INTO catalogue_item VALUES (?,?,?,?,?)",
+                               (ident("items", row["id"]), household, row["name"],
+                                row.get("upc"), categories.get(row.get("category_id"))))
+                for row in tables["boxes"]:
+                    db.execute("INSERT INTO container VALUES (?,?,?,?,?,?,?,?)",
+                               (ident("boxes", row["id"]), household, row["box_number"],
+                                row.get("label"), row.get("description"),
+                                ident("rooms", row.get("room_id")), row.get("move_status"),
+                                row.get("box_type")))
+                for row in tables["box_items"]:
+                    db.execute("INSERT INTO placement VALUES (?,?,?,?,?,?,?,?,?)",
+                               (ident("box_items", row["id"]), household,
+                                ident("items", row["item_id"]),
+                                ident("boxes", row["box_id"]), None, None,
+                                row["quantity"], row.get("notes"), int(bool(row.get("flagged")))))
+                for row in tables["room_items"]:
+                    db.execute("INSERT INTO placement VALUES (?,?,?,?,?,?,?,?,?)",
+                               (ident("room_items", row["id"]), household,
+                                ident("items", row["item_id"]), None,
+                                ident("rooms", row["room_id"]), row.get("location"),
+                                row["quantity"], row.get("notes"), 0))
+                with zipfile.ZipFile(archive) as zipped:
+                    for row in tables["images"]:
+                        name = row["filename"]
+                        image = zipped.read("images/" + name)
+                        expected = manifest["images"][name]["sha256"]
+                        if hashlib.sha256(image).hexdigest() != expected:
+                            raise MigrationError("Image changed after verification")
+                        target_id = by_legacy[("images", str(row["id"]))]["links"]["attached_to"]
+                        db.execute("INSERT INTO media VALUES (?,?,?,?,?,?,?)",
+                                   (ident("images", row["id"]), household, target_id,
+                                    name, row.get("mime_type"), expected, image))
+                for table, next_id in snapshot.get("allocator_state", {}).items():
+                    db.execute("INSERT INTO legacy_allocator VALUES (?,?)", (table, next_id))
+            # Verify in a separate connection, not only in-memory pending inserts.
+        finally:
+            db.close()
+        readback = verify_target(target, snapshot, staged, manifest)
+        return readback
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+
+
+def verify_target(target, snapshot, staged, manifest):
+    """Read back from the new store and compare every legacy row and all media."""
+    expected = staged["entities"]
+    counts = staged["counts"]
+    db = sqlite3.connect(f"file:{Path(target).resolve()}?mode=ro", uri=True)
+    try:
+        source_rows = db.execute(
+            "SELECT id, household_id, source_table, source_id, kind, original_json, links_json "
+            "FROM source_record").fetchall()
+        if len(source_rows) != len(expected):
+            raise MigrationError("Source record coverage mismatch")
+        found = {row[0]: row for row in source_rows}
+        for item in expected:
+            row = found.get(item["id"])
+            if row is None or row[1] != staged["destination_household"] or \
+               row[2] != item["source"]["table"] or row[3] != str(item["source"]["id"]) or \
+               row[4] != item["kind"] or json.loads(row[5]) != item["legacy"] or \
+               json.loads(row[6]) != item["links"]:
+                raise MigrationError(f"Read-back mismatch: {item['source']}")
+        expected_typed = {
+            "location": counts["rooms"], "container": counts["boxes"],
+            "catalogue_item": counts["items"],
+            "placement": counts["box_items"] + counts["room_items"],
+            "media": counts["images"],
+        }
+        for name, expected_count in expected_typed.items():
+            actual = db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
+            if actual != expected_count:
+                raise MigrationError(f"{name} read-back count mismatch")
+        # Entity-to-entity placement linkage and quantity/location detail.
+        mapped = {(e["source"]["table"], str(e["source"]["id"])): e for e in expected}
+        for table in ("box_items", "room_items"):
+            for row in snapshot["tables"][table]:
+                expected_id = mapped[(table, str(row["id"]))]["id"]
+                got = db.execute(
+                    "SELECT quantity, location_note, item_id, container_id, location_id "
+                    "FROM placement WHERE id=?", (expected_id,)).fetchone()
+                want_item = mapped[("items", str(row["item_id"]))]["id"]
+                want_container = (mapped[("boxes", str(row["box_id"]))]["id"]
+                                  if table == "box_items" else None)
+                want_location = (mapped[("rooms", str(row["room_id"]))]["id"]
+                                 if table == "room_items" else None)
+                if got != (row["quantity"], row.get("location") if table == "room_items" else None,
+                           want_item, want_container, want_location):
+                    raise MigrationError("Placement value/read-back mismatch")
+        for row in snapshot["tables"]["boxes"]:
+            target_id = mapped[("boxes", str(row["id"]))]["id"]
+            got = db.execute("SELECT number, label, description, location_id "
+                             "FROM container WHERE id=?", (target_id,)).fetchone()
+            wanted_room = (mapped[("rooms", str(row["room_id"]))]["id"]
+                           if row.get("room_id") is not None else None)
+            if got != (row["box_number"], row.get("label"), row.get("description"),
+                       wanted_room):
+                raise MigrationError("Box read-back mismatch")
+        for row in snapshot["tables"]["images"]:
+            media_id = mapped[("images", str(row["id"]))]["id"]
+            found_media = db.execute("SELECT sha256, contents FROM media WHERE id=?",
+                                     (media_id,)).fetchone()
+            if not found_media or hashlib.sha256(found_media[1]).hexdigest() != \
+               manifest["images"][row["filename"]]["sha256"] or \
+               found_media[0] != manifest["images"][row["filename"]]["sha256"]:
+                raise MigrationError("Media read-back checksum mismatch")
+        for name, value in snapshot.get("allocator_state", {}).items():
+            got = db.execute("SELECT next_id FROM legacy_allocator WHERE table_name=?",
+                             (name,)).fetchone()
+            if got != (value,):
+                raise MigrationError("Auto-increment read-back mismatch")
+        if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise MigrationError("SQLite integrity check failed")
+        if db.execute("PRAGMA foreign_key_check").fetchall():
+            raise MigrationError("SQLite foreign key check failed")
+    finally:
+        db.close()
+    return {
+        "status": "target-readback-verified",
+        "source_rows": len(expected),
+        "locations": counts["rooms"],
+        "containers": counts["boxes"],
+        "catalogue_items": counts["items"],
+        "placements": counts["box_items"] + counts["room_items"],
+        "photos": counts["images"],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--household", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    report = convert(args.archive, args.out, source=args.source, household=args.household)
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
