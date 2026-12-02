@@ -3,10 +3,11 @@ info:
   title: BoxTrack Inventory API
   version: 0.1.0-draft.1
   description: |
-    Draft first versioned inventory read contract. These paths are NOT
-    implemented or publicly deployable in this PR. GroundCore identity,
-    household authorization and browser/native session transport must be
-    finalized before a service exposes them. All data belongs to a household.
+    Development-only versioned inventory read contract. Implemented by
+    services/boxtrack_api/app.py against a disposable domain test store.
+    This is NOT production-safe authentication or a public service.
+    GroundCore identity, household authorization and browser/native
+    session transport must be finalized before production exposure. All data belongs to a household.
 servers:
   - url: /
 tags:
@@ -31,6 +32,10 @@ paths:
                   $ref: '#/components/schemas/Location'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/containers:
     get:
       tags: [Containers]
@@ -47,6 +52,10 @@ paths:
                   $ref: '#/components/schemas/Container'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/containers/{containerId}:
     parameters:
       - name: containerId
@@ -66,6 +75,10 @@ paths:
                 $ref: '#/components/schemas/Container'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
         '404':
           $ref: '#/components/responses/NotFound'
   /api/v1/containers/{containerId}/placements:
@@ -89,6 +102,10 @@ paths:
                   $ref: '#/components/schemas/Placement'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
         '404':
           $ref: '#/components/responses/NotFound'
   /api/v1/catalogue-items:
@@ -107,6 +124,10 @@ paths:
                   $ref: '#/components/schemas/CatalogueItem'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /api/v1/search:
     get:
       tags: [Search]
@@ -116,8 +137,10 @@ paths:
         - name: q
           in: query
           required: true
-          schema: { type: string, minLength: 1 }
+          schema: { type: string, minLength: 1, maxLength: 200 }
       responses:
+        '400':
+          description: Query is empty or exceeds 200 characters
         '200':
           description: Inventory matches for the authorized household
           content:
@@ -128,10 +151,18 @@ paths:
                   $ref: '#/components/schemas/SearchMatch'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 components:
   responses:
     Unauthorized:
       description: Authentication required or expired
+    Forbidden:
+      description: Household permissions do not permit this operation
+    Unavailable:
+      description: Identity provider or local development datastore unavailable
     NotFound:
       description: Not found or not visible to the caller
   schemas:
