@@ -120,7 +120,7 @@ describe('BoxTrack first Vue slice', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('.results-list').exists()).toBe(true)
-    await wrapper.getAll('.nav-link')[1].trigger('click')
+    await wrapper.findAll('.nav-link')[1].trigger('click')
     expect(wrapper.find('.results-list').exists()).toBe(false)
     expect(wrapper.text()).toContain('All boxes')
   })
