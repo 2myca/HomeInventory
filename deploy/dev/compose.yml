@@ -1,0 +1,53 @@
+# Local-only migration rehearsal. Nothing connects to production Home Assistant.
+name: boxtrack-rehearsal
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${BOXTRACK_DEV_ROOT_PASSWORD:-local_rehearsal_root_only}
+      MARIADB_DATABASE: box_inventory_dev
+      MARIADB_USER: boxtrack_dev
+      MARIADB_PASSWORD: ${BOXTRACK_DEV_PASSWORD:-local_rehearsal_only}
+    volumes:
+      - rehearsal-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # Deliberately no ports: Mac or LAN clients cannot reach the database.
+    networks: [rehearsal]
+
+  migration:
+    build:
+      context: ../..
+      dockerfile: deploy/dev/Dockerfile
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_NAME: box_inventory_dev
+      DB_USER: boxtrack_dev
+      DB_PASSWORD: ${BOXTRACK_DEV_PASSWORD:-local_rehearsal_only}
+      UPLOAD_DIR: /images
+      HA_TOKEN: ""
+      BOXTRACK_ENV: local
+      BOXTRACK_DEV_FIXTURE: "1"
+    volumes:
+      - ../..:/workspace:ro
+      - rehearsal-images:/images
+      - ../../.local/boxtrack-rehearsal:/output
+    working_dir: /workspace
+    command: ["python", "tools/dev/rehearse.py"]
+    networks: [rehearsal]
+
+volumes:
+  rehearsal-db:
+  rehearsal-images:
+
+networks:
+  rehearsal:
+    internal: true
