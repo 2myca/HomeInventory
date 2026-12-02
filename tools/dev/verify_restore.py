@@ -17,7 +17,7 @@ def connect(name, user, password):
 def main():
     if (os.environ.get("BOXTRACK_ENV") != "local" or
         os.environ.get("BOXTRACK_DEV_FIXTURE") != "1" or
-        os.environ.get("DB_HOST") != "mariadb" or
+        os.environ.get("DB_HOST") != "127.0.0.1" or
         os.environ.get("DB_NAME") != "box_inventory_dev"):
         raise RuntimeError("Refusing to compare outside the local rehearsal")
 
