@@ -1,5 +1,7 @@
 # BoxTrack — Local migration rehearsal on a Mac
 
+> **Preferred setup:** from the repository root run `bash dev.sh`. It runs the entire Vue + API development environment in Docker. See [LOCAL-START.md](LOCAL-START.md). The manual steps below are retained only for debugging or contributors.
+
 This setup needs **Docker Desktop**, Git and a checkout of this repository. It does **not** need a second Home Assistant instance, an accessible Home Assistant MariaDB server, or access to your real inventory.
 
 ## Run the complete rehearsal
