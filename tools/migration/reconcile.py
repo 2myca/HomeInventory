@@ -30,6 +30,12 @@ def reconcile(snapshot, staged):
                 if link not in known_ids:
                     raise MigrationError(f"Broken staged relation in {table}:{row['id']}")
     numbers = [r["box_number"] for r in tables["boxes"]]
+    # MariaDB's sequence may exceed MAX(id) after deletions. Never reuse a printed number.
+    state = snapshot.get("allocator_state", {})
+    next_number = state.get("box_number_seq")
+    if next_number is not None and (not isinstance(next_number, int) or
+                                    next_number <= max(numbers, default=0)):
+        raise MigrationError("Invalid legacy next box-number sequence")
     if len(numbers) != len(set(numbers)):
         raise MigrationError("Duplicate printed box number")
     for table in ("box_items", "room_items"):
@@ -41,6 +47,7 @@ def reconcile(snapshot, staged):
         "staged_rows": len(actual),
         "counts": {table: len(rows) for table, rows in tables.items()},
         "box_numbers": sorted(numbers),
+        "legacy_next_box_number": next_number,
         "box_placement_quantity": sum(r["quantity"] for r in tables["box_items"]),
         "room_placement_quantity": sum(r["quantity"] for r in tables["room_items"]),
         "media_rows": len(tables["images"]),
