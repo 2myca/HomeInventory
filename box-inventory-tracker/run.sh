@@ -1,4 +1,5 @@
 #!/usr/bin/with-contenv bashio
+set -e
 
 if ! bashio::services.available "mysql"; then
     bashio::log.fatal "MariaDB service is not available. Please install and start the MariaDB add-on."
@@ -25,7 +26,23 @@ bashio::log.info "Vision backend: ${VISION_BACKEND}"
 
 cd /app
 
-python3 -c "from db import init_db, migrate_db, sync_ha_areas; init_db(); migrate_db(); sync_ha_areas()"
+# Initialize/update the source schema before export. No web server, HA area
+# sync or inventory writer is started until the snapshot finishes.
+python3 -c "from db import init_db, migrate_db; init_db(); migrate_db()"
+
+if bashio::config.true 'migration_export_on_start'; then
+    bashio::log.warning "Complete migration export requested: web UI is not running during capture."
+    bashio::log.warning "Ensure no other process is writing to this inventory database or image volume."
+    if ! python3 full_migration_export.py --writes-paused; then
+        bashio::log.fatal "Complete migration export failed. Aborting startup; original data unchanged."
+        exit 1
+    fi
+    bashio::log.info "Complete migration ZIP saved under /share/boxtrack-migration/."
+    bashio::log.warning "After retrieving the ZIP, set migration_export_on_start=false to avoid repeat exports on restart."
+fi
+
+# Normal HA area sync resumes only after the full export is verified.
+python3 -c "from db import sync_ha_areas; sync_ha_areas()"
 
 # Single worker with multiple threads.
 # SSE live-sync uses an in-memory client registry (_sse_clients) which must be
