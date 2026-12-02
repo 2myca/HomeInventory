@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'deploy/dev/**'
+      - 'deploy/local/**'
+      - 'dev.sh'
+      - 'verify-import.sh'
       - 'tools/dev/**'
       - 'tools/migration/**'
       - 'tools/domain/**'
@@ -25,3 +28,28 @@ jobs:
         run: |
           bash deploy/dev/rehearse.sh
           bash deploy/dev/rehearse.sh
+
+  local-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start UI and API using one command
+        run: bash dev.sh
+      - name: Confirm web and search are functional
+        run: |
+          curl -fsS http://127.0.0.1:5173/ | grep -q 'BoxTrack'
+          curl -fsS http://127.0.0.1:5173/api/v1/containers | grep -q '"number":42'
+          curl -fsS 'http://127.0.0.1:5173/api/v1/search?q=Lantern' | grep -q '"name":"Camping lantern"'
+      - name: Verify portable archive import in offline container
+        run: |
+          archive="$(find .local/boxtrack-rehearsal -maxdepth 1 -name 'synthetic-*.zip' -print -quit)"
+          test -n "$archive"
+          bash verify-import.sh "$archive"
+      - name: Check repeat start with no data reset
+        run: bash dev.sh
+      - name: Clean only local preview after test
+        if: always()
+        run: |
+          bash dev.sh down || true
+          docker compose -f deploy/local/compose.yml down --volumes --remove-orphans || true
