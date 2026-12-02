@@ -21,6 +21,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md) | Full-fidelity source archive, verification and dry-run operations |
 | [MAC-DEV.md](MAC-DEV.md) | Disposable Mac Docker migration rehearsal without Home Assistant |
 | [DOMAIN-MODEL.md](DOMAIN-MODEL.md) | Step 2 clean domain entities, test importer, and v1 draft contract |
+| [V1-API-DEV.md](V1-API-DEV.md) | Step 3 runnable local-only v1 API and security boundaries |
 | [API-VERSIONING.md](API-VERSIONING.md) | Legacy /api compatibility and future /api/v1 contract |
 
 ## Documentation rules
