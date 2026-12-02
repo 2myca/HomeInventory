@@ -18,6 +18,7 @@ from snapshot import capture_tables, save_archive, verify_archive
 from transform import transform, TABLES
 from reconcile import reconcile
 from import_target import convert
+from full_migration_export import export as addon_full_export
 
 
 def require_isolated_environment():
@@ -128,6 +129,23 @@ def main():
         connection.close()
     save_archive(snapshot, Path("/images"), archive)
     recovered, manifest = verify_archive(archive)
+    # Exercise the exact CLI exporter bundled in the HA add-on. The archive
+    # format must remain consumable by the independent new-domain importer.
+    ha_archive = output / f"ha-complete-{name}.zip"
+    connection = db.get_db()
+    try:
+        addon_full_export(connection, Path("/images"), ha_archive)
+    finally:
+        connection.close()
+    ha_snapshot, ha_manifest = verify_archive(ha_archive)
+    assert ha_snapshot["tables"] == snapshot["tables"], "HA export lost source rows"
+    assert ha_manifest["table_counts"] == {key: len(rows) for key, rows in snapshot["tables"].items()}
+    addon_import = output / f"addon-domain-{name}.sqlite"
+    addon_report = convert(ha_archive, addon_import, source="sample-ha-installation",
+                           household="sample-household")
+    assert addon_report["status"] == "target-readback-verified", addon_report
+    assert addon_report["photos"] == 1 and addon_report["containers"] == 1, addon_report
+    print("PASS: HA add-on complete ZIP exporter imports to the new domain model")
 
     staged = transform(recovered, "sample-ha-installation", "sample-household")
     report = reconcile(recovered, staged)
