@@ -50,7 +50,7 @@ def capture_tables(connection):
 
 def image_path(folder, filename):
     if not isinstance(filename, str) or filename in ("", ".", "..") or \
-       "/" in filename or "\\\\" in filename or Path(filename).name != filename:
+       "/" in filename or "\\" in filename or Path(filename).name != filename:
         raise MigrationError("Unsafe image filename")
     result = Path(folder) / filename
     if result.is_symlink() or not result.is_file():
@@ -118,7 +118,7 @@ def verify_archive(path):
         if set(names) != expected:
             raise MigrationError("Missing or unexpected archive member")
         for name, details in images.items():
-            if name in ("", ".", "..") or Path(name).name != name or "/" in name or "\\\\" in name:
+            if name in ("", ".", "..") or Path(name).name != name or "/" in name or "\\" in name:
                 raise MigrationError("Unsafe archived filename")
             contents = z.read("images/" + name)
             if len(contents) != details["bytes"] or \
