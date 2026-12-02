@@ -9,6 +9,14 @@ if [[ "$#" != 1 || ! -f "$1" ]]; then
   exit 2
 fi
 
+case "$1" in
+  *.json|*.JSON)
+    echo "This is the old Home Assistant JSON export, which is NOT a complete backup." >&2
+    echo "It omits photographs, loose room placements, warranty/locker metadata and allocator state." >&2
+    echo "Use the operator-only Complete Migration Export ZIP instead; see docs/HA-COMPLETE-EXPORT.md." >&2
+    exit 2
+    ;;
+esac
 archive="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
 output="$PWD/.local/migration-acceptance"
 mkdir -p "$output"
