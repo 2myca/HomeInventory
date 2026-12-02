@@ -209,6 +209,12 @@ def verify_target(target, snapshot, staged, manifest):
             actual = db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
             if actual != expected_count:
                 raise MigrationError(f"{name} read-back count mismatch")
+        for table in ("source_record", "location", "container", "catalogue_item",
+                      "placement", "media"):
+            owners = db.execute(
+                "SELECT DISTINCT household_id FROM " + table).fetchall()
+            if owners and owners != [(staged["destination_household"],)]:
+                raise MigrationError(f"{table} household assignment mismatch")
         # Entity-to-entity placement linkage and quantity/location detail.
         mapped = {(e["source"]["table"], str(e["source"]["id"])): e for e in expected}
         for table in ("box_items", "room_items"):
