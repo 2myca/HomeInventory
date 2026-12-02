@@ -8,7 +8,7 @@ on:
       - 'tests/**'
       - '.github/workflows/boxtrack-tests.yml'
   push:
-    branches: [main, step-3-versioned-read-api]
+    branches: [main]
     paths:
       - 'tools/**'
       - 'tests/**'
