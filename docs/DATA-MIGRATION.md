@@ -58,7 +58,7 @@ flowchart LR
 
 ## Non-equivalence of old export
 
-The existing `POST /api/export` JSON format currently includes rooms/categories/items/boxes/box contents, but does not include room item placements, image bytes, item metadata, lockers, credit-card warranty rules, wizard state and the box-number sequence. It is a convenience export, not a lossless migration source.
+The existing `POST /api/export` JSON format currently includes rooms/categories/items/boxes/box contents, but does not include room item placements, image bytes, item metadata, lockers, credit-card warranty rules, wizard state and the box-number sequence. It remains a convenience export for the existing UI. For migration use the new **full source snapshot** in `tools/migration/snapshot.py`; it captures every recognized table and image file, retains non-integer values without precision loss, rejects unknown tables or missing images, and verifies checksums. `tools/migration/reconcile.py` verifies source-to-staged coverage and legacy box/quantity invariants. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
 
 ## Initial tooling boundary
 
