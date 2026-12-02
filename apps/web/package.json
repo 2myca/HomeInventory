@@ -1,0 +1,28 @@
+{
+  "name": "@sna-ke/boxtrack-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "api:generate": "openapi-typescript ../../spec/boxtrack-openapi.yaml -o src/generated/schema.d.ts",
+    "dev": "npm run api:generate && vite --host 127.0.0.1",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run api:generate && vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@vueuse/core": "11.3.0",
+    "openapi-fetch": "0.13.8",
+    "vue": "3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.2.3",
+    "@vue/test-utils": "2.4.6",
+    "jsdom": "26.0.0",
+    "openapi-typescript": "7.6.1",
+    "typescript": "5.8.3",
+    "vite": "6.2.2",
+    "vitest": "3.0.9",
+    "vue-tsc": "2.2.8"
+  }
+}
