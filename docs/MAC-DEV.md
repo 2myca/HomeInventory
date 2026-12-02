@@ -14,15 +14,16 @@ The script starts a network-disabled MariaDB 11.4 container (Docker `network_mod
 
 1. Creates a new, full-table + photo migration ZIP using `snapshot.py`.
 2. Verifies checksums, source record counts, links, placements and next printed box number.
-3. Uses `mariadb-dump` to make an independently restorable SQL backup.
-4. Restores the SQL into `box_inventory_restored` on the isolated MariaDB container.
-5. Compares **every row in all 12 tables and every next AUTO_INCREMENT value** between source and restored databases.
+3. Imports the archive into a **new domain-shaped SQLite test database** with locations, containers, catalogue entries, placements and attached image bytes, then independently reads everything back and compares it to the source.
+4. Uses `mariadb-dump` to make an independently restorable SQL backup.
+5. Restores the SQL into `box_inventory_restored` on the isolated MariaDB container.
+6. Compares **every row in all 12 source and restored MariaDB tables and every next AUTO_INCREMENT value**.
 
-A passing run establishes that the synthetic fixture survives capture and SQL restore. It does **not** establish that your production inventory has migrated to the new BoxTrack model.
+A passing run establishes that the synthetic fixture survives capture, a first import into the **new inventory structure**, and independent SQL restore. It does **not** establish that your actual inventory has migrated or that the eventual production database service is ready. SQLite is only the test destination for this step.
 
 ## Inspect results
 
-Private synthetic archives and SQL backup are written to `.local/boxtrack-rehearsal/`, which is Git-ignored. No MariaDB port is exposed. Docker does not create a project subnet: MariaDB has networking disabled, and the migration process shares its isolated network namespace to connect via `127.0.0.1`.
+Private synthetic archives, new-domain `domain-*.sqlite` test databases and SQL backup are written to `.local/boxtrack-rehearsal/`, which is Git-ignored. No MariaDB port is exposed. Docker does not create a project subnet: MariaDB has networking disabled, and the migration process shares its isolated network namespace to connect via `127.0.0.1`.
 
 For local database inspection inside the container:
 

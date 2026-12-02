@@ -1,0 +1,194 @@
+openapi: 3.0.3
+info:
+  title: BoxTrack Inventory API
+  version: 0.1.0-draft.1
+  description: |
+    Draft first versioned inventory read contract. These paths are NOT
+    implemented or publicly deployable in this PR. GroundCore identity,
+    household authorization and browser/native session transport must be
+    finalized before a service exposes them. All data belongs to a household.
+servers:
+  - url: /
+tags:
+  - name: Locations
+  - name: Containers
+  - name: Catalogue
+  - name: Search
+paths:
+  /api/v1/locations:
+    get:
+      tags: [Locations]
+      operationId: listLocations
+      summary: List authorized physical locations
+      responses:
+        '200':
+          description: Authorized locations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Location'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/containers:
+    get:
+      tags: [Containers]
+      operationId: listContainers
+      summary: List authorized household containers
+      responses:
+        '200':
+          description: Household containers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Container'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/containers/{containerId}:
+    parameters:
+      - name: containerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Containers]
+      operationId: getContainer
+      summary: Get one container including expected physical placement
+      responses:
+        '200':
+          description: Authorized container
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Container'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/containers/{containerId}/placements:
+    parameters:
+      - name: containerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Containers]
+      operationId: listContainerPlacements
+      summary: View permitted item placements in a box
+      responses:
+        '200':
+          description: Permitted container contents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Placement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/catalogue-items:
+    get:
+      tags: [Catalogue]
+      operationId: listCatalogueItems
+      summary: List authorized household catalogue entries
+      responses:
+        '200':
+          description: Catalogue items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogueItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/search:
+    get:
+      tags: [Search]
+      operationId: searchInventory
+      summary: Search accessible inventory including its placement
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Inventory matches for the authorized household
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SearchMatch'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  responses:
+    Unauthorized:
+      description: Authentication required or expired
+    NotFound:
+      description: Not found or not visible to the caller
+  schemas:
+    Location:
+      type: object
+      additionalProperties: false
+      required: [id, householdId, name]
+      properties:
+        id: { type: string, format: uuid }
+        householdId: { type: string }
+        name: { type: string }
+        parentId: { type: string, format: uuid, nullable: true }
+    Container:
+      type: object
+      additionalProperties: false
+      required: [id, householdId, number, label, locationId]
+      properties:
+        id: { type: string, format: uuid }
+        householdId: { type: string }
+        number: { type: integer, minimum: 1, description: 'Legacy printed number retained' }
+        label: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        locationId: { type: string, format: uuid, nullable: true }
+        moveStatus: { type: string, nullable: true }
+    CatalogueItem:
+      type: object
+      additionalProperties: false
+      required: [id, householdId, name]
+      properties:
+        id: { type: string, format: uuid }
+        householdId: { type: string }
+        name: { type: string }
+        upc: { type: string, nullable: true }
+        category: { type: string, nullable: true }
+    Placement:
+      type: object
+      additionalProperties: false
+      required: [id, householdId, itemId, quantity]
+      properties:
+        id: { type: string, format: uuid }
+        householdId: { type: string }
+        itemId: { type: string, format: uuid }
+        containerId: { type: string, format: uuid, nullable: true }
+        locationId: { type: string, format: uuid, nullable: true }
+        locationNote: { type: string, nullable: true }
+        quantity: { type: integer, minimum: 0 }
+        notes: { type: string, nullable: true }
+    SearchMatch:
+      type: object
+      additionalProperties: false
+      required: [item, placement]
+      properties:
+        item:
+          $ref: '#/components/schemas/CatalogueItem'
+        placement:
+          $ref: '#/components/schemas/Placement'
+        container:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Container'

@@ -12,10 +12,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "box-inventory-tracker" / "app"))
 sys.path.insert(0, str(ROOT / "tools" / "migration"))
+sys.path.insert(0, str(ROOT / "tools" / "domain"))
 
 from snapshot import capture_tables, save_archive, verify_archive
 from transform import transform, TABLES
 from reconcile import reconcile
+from import_target import convert
 
 
 def require_isolated_environment():
@@ -135,6 +137,16 @@ def main():
     assert report["room_placement_quantity"] == 1, report
     assert report["media_rows"] == 1, report
 
+    target = output / f"domain-{name}.sqlite"
+    import_report = convert(archive, target, source="sample-ha-installation",
+                            household="sample-household")
+    assert import_report["status"] == "target-readback-verified", import_report
+    assert import_report["containers"] == 1, import_report
+    assert import_report["placements"] == 2, import_report
+    assert import_report["photos"] == 1, import_report
+
+    print("PASS: new-domain typed import and independent SQL read-back verified")
+    print(f"Domain test store: {target}")
     print("PASS: original MariaDB schema initialized and migrated")
     print("PASS: synthetic inventory, box #42 and room-shelf placements preserved")
     print("PASS: all table rows, IDs, references and media hashes reconciled")
