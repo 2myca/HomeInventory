@@ -16,25 +16,22 @@ The add-on now includes `/app/full_migration_export.py`, an **operator-only comm
 
 The file is compatible with `bash verify-import.sh /path/to/full.zip` on your Mac. The exact same archive can later be used as the input for an authenticated hosted migration importer, once that exists.
 
-## How to create the full ZIP
+## How to create the full ZIP (Home Assistant app settings)
 
-**This is not yet a UI button.** The existing Flask app exposes legacy APIs without trustworthy household authentication, and the complete archive may include *locker gate codes, purchase records and private photographs*. Adding a public HTTP download route would be unsafe.
+**No container shell is needed.** The new operator-controlled option in Home Assistant performs the complete export during add-on startup, **before the web application or Home Assistant area synchronization starts**. It is disabled by default and runs only when requested.
 
-The full export command ships **inside the Home Assistant Box Inventory add-on**, not the general HA Terminal environment. Before running it:
+1. First make a normal Home Assistant backup including MariaDB and Box Inventory app data. This separate backup is essential for recovery; the migration ZIP is not a SQL restore.
+2. Update the Box Inventory app to **version 3.6.7**. Stop packing/unpacking and make sure no other process or app is writing to its dedicated inventory database or image folder.
+3. Open **Settings → Apps → Box Inventory Tracker → Configuration**, enable **migration_export_on_start**, save, and **restart the Box Inventory app**.
+4. In the app log, confirm the entry **“Verified private migration archive”** together with row and photo counts. The startup process will create a new full ZIP in **/share/boxtrack-migration/**. The regular web service starts only after archive verification succeeds. If verification fails, startup stops and logs an error rather than running on an unverified export.
+5. Use your trusted Home Assistant share-file access or administrator-controlled transfer to copy the ZIP privately to your Mac. Do not paste the archive into this chat, GitHub, or an exposed web directory.
+6. **Turn migration_export_on_start OFF again** after capturing the ZIP and save the setting. Otherwise a future app restart will create another archive.
 
-1. Make a normal Home Assistant backup, including the MariaDB add-on and Box Inventory storage. Keep that as your separate rollback/recovery copy; a migration ZIP is not a SQL restore.
-2. Schedule a maintenance period and ensure **all inventory writes are paused**: nobody packing/unpacking, adding images or changing rooms, and no startup HA area sync. The CLI flag is an assertion, not a process lock.
-3. Open a trusted shell **inside the running Box Inventory add-on container**, using Home Assistant host administrator/console facilities. Do not assume that the ordinary Home Assistant Terminal & SSH add-on can access another add-on's files. Do not enable public SSH solely to obtain this ZIP.
-4. Within the Box Inventory add-on container run:
+The export folder is created with mode `0700`, the ZIP with `0600`. It may still be visible to Home Assistant administrators or other privileged add-ons with share access, so protect it accordingly and delete old copies once safely backed up. The archive may contain *storage locker gate codes, warranty/purchase records and photographs*.
 
-```sh
-cd /app
-python3 full_migration_export.py --writes-paused
-```
+This startup export prevents the **Box Inventory app itself** from writing during capture. The flag does not lock external MariaDB clients. Ensure no external process is writing to the same source data, and capture the referenced image files within the same maintenance window. The ordinary legacy JSON Export button remains available and unchanged; **it is not a full migration export**.
 
-The tool will report a file under `/share/boxtrack-migration/` and its row/photo counts. The add-on now mounts the Home Assistant shared directory; the export directory is created with mode `0700`, the ZIP with mode `0600`. Transfer this file **privately** to your Mac using an administrator-controlled method; do not place it in an unprotected web folder, attach it to GitHub or upload it to this chat.
-
-**If you do not have access to the add-on's container shell, do not improvise with an HTTP export or run SQL commands on the live database.** The follow-up should implement a secure supported operator export action for HA that does not expose the data through the legacy unprotected API. The export mechanism itself is now testable independently.
+The source has not yet been verified against an actual Home Assistant installation. Do not retire the old app or plan hosted cutover until the private ZIP passes an independent real-inventory import and reconciliation check.
 
 ## Verify on your Mac
 
