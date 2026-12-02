@@ -1,5 +1,7 @@
 # BoxTrack — First Vue UI slice
 
+> **Preferred setup:** from the repository root run `bash dev.sh`. It runs the entire Vue + API development environment in Docker. See [LOCAL-START.md](LOCAL-START.md). The manual steps below are retained only for debugging or contributors.
+
 Updated 2026-12-02. This is a **local-only, read-only** Vue web app for Find and Box Details. It does not replace the existing Home Assistant interface and does not access real inventory unless an operator later explicitly imports it into the isolated development datastore.
 
 ## What works
