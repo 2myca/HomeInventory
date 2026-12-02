@@ -57,11 +57,15 @@ async function search() {
   const term = query.value.trim()
   error.value = ''
   if (!term) {
+    ++searchVersion
+    searching.value = false
     matches.value = []
     submittedQuery.value = ''
     return
   }
   if (term.length > 200) {
+    ++searchVersion
+    searching.value = false
     error.value = 'Search must be 200 characters or fewer.'
     return
   }
@@ -119,6 +123,8 @@ function changeView(next: View) {
   view.value = next
   error.value = ''
   if (next === 'boxes') {
+    ++searchVersion
+    searching.value = false
     matches.value = []
     submittedQuery.value = ''
   }
