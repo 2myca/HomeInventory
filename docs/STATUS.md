@@ -15,7 +15,7 @@ Updated 2026-12-01. Phase 0 — data-model staging and API compatibility groundw
 
 ## Important boundary
 
-The read-only snapshot exporter (`tools/migration/snapshot.py`) now captures all recognized source tables and image bytes into a checksum-verified archive. The staging/reconciliation CLI (`tools/migration/reconcile.py`) converts and checks every staged record, box number, reference and placement quantity. **These are preparation tools only**: actual new-domain importer, target read-back comparison, HA deployment-specific snapshot setup and production cutover remain unimplemented. The exporter requires all application writers to be stopped and never replaces the old convenience export. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
+The read-only snapshot exporter (`tools/migration/snapshot.py`) now captures all recognized source tables and image bytes into a checksum-verified archive. The staging/reconciliation CLI (`tools/migration/reconcile.py`) converts and checks every staged record, box number, future box-number allocator value, reference and placement quantity. **These are preparation tools only**: actual new-domain importer, target read-back comparison, HA deployment-specific snapshot setup and production cutover remain unimplemented. The exporter requires all application writers to be stopped and never replaces the old convenience export. See [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md).
 
 The GroundCore stub has **not** been wired into Flask, and it is not real authentication. It is only a proof of the interface and may run solely when explicitly configured in local/test. No multi-household or Presents functionality may be deployed against it.
 
