@@ -39,6 +39,9 @@ def capture_tables(connection):
         if found != set(TABLES):
             raise MigrationError(f"Unexpected schema: missing={sorted(set(TABLES)-found)}, "
                                  f"extra={sorted(found-set(TABLES))}")
+        cur.execute("SELECT TABLE_NAME, AUTO_INCREMENT FROM information_schema.TABLES "
+                    "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'")
+        allocator_state = {row["TABLE_NAME"]: row["AUTO_INCREMENT"] for row in cur.fetchall()}
         tables = {}
         for table in TABLES:
             if not re.fullmatch("[a-z][a-z0-9_]*", table):
@@ -46,7 +49,8 @@ def capture_tables(connection):
             cur.execute(f"SELECT * FROM `{table}` ORDER BY id")
             tables[table] = cur.fetchall()
         connection.commit()
-    return {"format": "boxtrack-legacy-snapshot-v1", "tables": tables}
+    return {"format": "boxtrack-legacy-snapshot-v1", "tables": tables,
+            "allocator_state": allocator_state}
 
 def image_path(folder, filename):
     if not isinstance(filename, str) or filename in ("", ".", "..") or \
