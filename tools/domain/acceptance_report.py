@@ -76,7 +76,12 @@ def build_report(archive, target):
         provenance_counts = dict(db.execute(
             "SELECT source_table, COUNT(*) FROM source_record GROUP BY source_table"
         ).fetchall())
-        if source_count != sum(counts.values()) or provenance_counts != counts:
+        # SQL GROUP BY does not produce a row for an empty source table.
+        # Treat absence as zero, but still reject unexpected table names.
+        if (source_count != sum(counts.values())
+                or set(provenance_counts) - set(counts)
+                or any(provenance_counts.get(table, 0) != count
+                       for table, count in counts.items())):
             raise MigrationError("Per-table provenance coverage differs from archive")
 
         assigned = db.execute(
