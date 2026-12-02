@@ -36,6 +36,7 @@ services:
       HA_TOKEN: ""
       BOXTRACK_ENV: local
       BOXTRACK_DEV_FIXTURE: "1"
+      BOXTRACK_DEV_ROOT_PASSWORD: ${BOXTRACK_DEV_ROOT_PASSWORD:-local_rehearsal_root_only}
     volumes:
       - ../..:/workspace:ro
       - rehearsal-images:/images
