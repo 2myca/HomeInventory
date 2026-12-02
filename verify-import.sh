@@ -18,7 +18,7 @@ target="$name.sqlite"
 
 echo "Verifying a migration archive and importing to a new, isolated acceptance store..."
 echo "This does not contact Home Assistant, GroundCore, or a hosted server."
-docker run --rm --network none \
+docker run --rm --network none --user "$(id -u):$(id -g)" \
   -v "$PWD:/workspace:ro" \
   -v "$(dirname "$archive"):/input:ro" \
   -v "$output:/output" \
