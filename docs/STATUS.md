@@ -1,30 +1,30 @@
 # BoxTrack — Status
 
-Updated 2026-11-24. Documentation planning branch: `docs/boxtrack-groundcore-transition`.
+Updated 2026-12-01. **Phase 0: legacy API and storage audit started** on `phase-0-legacy-contract-audit`.
 
-## Current implementation (reviewed repository layout)
+## Current work
 
-- Home Assistant add-on under `box-inventory-tracker/`, with Python Flask routes, MariaDB, a large server-rendered `app/templates/index.html`, static CSS and JavaScript.
-- Implemented routes/modules include boxes, rooms, items, categories, dashboard, images, wizard, lockers, metadata, vision, imports, export/reset.
-- Existing capabilities include box numbering, room and loose-item placement, QR label preview/print, search, quick packing, images, item purchase/warranty metadata and storage locker records.
-- `app/static/js/labels.js` already has Niimbot B1 sizes (`50x30`, `40x30`, `40x40`, `50x50`, `40x60`, `40x70`, `50x70`, `50x80`), portrait/landscape layout and QR generation.
-- Current QR base resolution includes HA ingress/direct URL assumptions; the standalone design must replace this with secure, stable routes.
-- The current application is **not** confirmed to support GroundCore auth, offline local database/sync, full nested shelf QR placement, Presents, adaptive workspaces, or a standalone native app.
+- PR #1's docs baseline is on `main`. The existing Home Assistant add-on remains the running implementation.
+- Completed initial source review of Flask app routing, legacy search, rooms, boxes, item catalogue, photos, UPC lookup, MariaDB tables/migrations and B1 label code. See [CODE-AUDIT.md](CODE-AUDIT.md).
+- Added a Python standard-library AST compatibility guard in `tests/test_legacy_surface.py`, covering key endpoints and storage structures. **This is only a static surface test**: it does not establish actual response contracts, runtime behavior, HA deployment safety or migration readiness.
+- No runtime application files or database migrations are changed in this slice.
 
-## This documentation change
+## Findings affecting migration
 
-Create a GroundCore-style docs/ entry point with design, decisions, playbook, requirements, UX, migration, integrations, offline, scanning, and Presents threat model. **Documentation only: no application logic, database or existing deployment changed.**
+1. `room_items.location` already stores a free-text position for loose items; boxes have only a room foreign key. Preserve this field before designing nested location entities.
+2. Search and image routes have no standalone GroundCore household access layer. Public deployment or Presents data must wait for server-side authorization.
+3. Current QR labels encode direct/HA-dependent URLs and box numbers. Stable opaque IDs and old-label compatibility are required before retiring HA.
+4. Existing API is sufficient for the first browse/find/box UI; write semantics, UPC and image handling still need integration characterization.
+5. Present workspace must not use normal inventory storage without a security policy that excludes gift data from search, activity, labels, exports and offline caches.
 
-## Next
+## Next checkpoint: Phase 0 characterization
 
-1. Review the documented requirements and especially the Presents security boundary.
-2. Run a full code/API/schema inventory; capture current database schema and actual behavior with regression tests.
-3. Define versioned BoxTrack OpenAPI contract and migration/compatibility mapping.
-4. Design the first task-first Vue slice (find -> box -> add photo/UPC -> label), feature-flagged alongside HA UI.
-5. Add shelf/location scan pair, activity trail, and offline queue tests before implementation.
-6. Integrate GroundCore household roles and ensure legacy Home Assistant permissions do not leak across tenants.
-7. Pilot native packaging, camera and B1 printing with real devices, then roll out additional workspaces.
+- Prepare a disposable MariaDB fixture (no private household records) and test actual JSON responses, quantity increments, search priority/deduplication, missing images, ingestion limits and labels.
+- Inventory all routes and SQL migrations, measure scope of the current UI/JS coupling, and document rollback/export.
+- Author a versioned BoxTrack OpenAPI specification from verified behavior and generate typed client definitions.
+- Then build the new Vue Find → Box Detail → Quick Pack → Label slice alongside the existing HA page, initially behind a separate route/feature flag.
+- Test the existing UI and the new slice on a real Home Assistant instance before making the new interface the default.
 
 ## Verification
 
-GroundCore documentation layout inspected; existing HomeInventory route/module and label code inspected. **No CI, physical device, migration or security tests have been run for this docs-only branch.** Future PRs must report test evidence and unresolved gaps.
+Initial static source audit complete. No MariaDB, Home Assistant runtime, native device, B1 print or GroundCore integration tests performed. The new source-inspection tests are provided for CI/local execution but are **not claimed as run** in this environment.
