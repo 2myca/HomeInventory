@@ -1,0 +1,25 @@
+name: Mac Docker migration rehearsal
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/dev/**'
+      - 'tools/dev/**'
+      - 'tools/migration/**'
+      - '.github/workflows/dev-rehearsal.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated source-schema, snapshot and SQL restore rehearsal
+        run: bash deploy/dev/rehearse.sh
+      - name: Stop local-only containers and volumes
+        if: always()
+        run: docker compose -f deploy/dev/compose.yml down --volumes --remove-orphans
