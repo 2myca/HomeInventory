@@ -10,7 +10,7 @@ From the root of the HomeInventory repository:
 bash deploy/dev/rehearse.sh
 ```
 
-The script starts a private, unexposed MariaDB 11.4 container, initializes the **existing application schema** through `db.init_db()` and `db.migrate_db()`, and inserts a synthetic fixture (Garage, Box #42, loose item on Shelf 3, UPC, warranty, locker, photo and unfinished packing session). It then:
+The script starts a network-disabled MariaDB 11.4 container (Docker `network_mode: none`) and runs the migration container in the same isolated network namespace (via localhost, without a new subnet), initializes the **existing application schema** through `db.init_db()` and `db.migrate_db()`, and inserts a synthetic fixture (Garage, Box #42, loose item on Shelf 3, UPC, warranty, locker, photo and unfinished packing session). It then:
 
 1. Creates a new, full-table + photo migration ZIP using `snapshot.py`.
 2. Verifies checksums, source record counts, links, placements and next printed box number.
@@ -22,7 +22,7 @@ A passing run establishes that the synthetic fixture survives capture and SQL re
 
 ## Inspect results
 
-Private synthetic archives and SQL backup are written to `.local/boxtrack-rehearsal/`, which is Git-ignored. No MariaDB port is exposed and the Compose network is isolated.
+Private synthetic archives and SQL backup are written to `.local/boxtrack-rehearsal/`, which is Git-ignored. No MariaDB port is exposed. Docker does not create a project subnet: MariaDB has networking disabled, and the migration process shares its isolated network namespace to connect via `127.0.0.1`.
 
 For local database inspection inside the container:
 
@@ -56,6 +56,6 @@ GroundCore remains a development-only stub; no login/household integration is re
 
 - **Port conflict:** none expected; the Compose file exposes no host ports.
 - **Second run refuses to seed:** expected; use the local-only reset command above if the synthetic data can be discarded.
-- **Docker networking or image download errors:** Docker Desktop must be running and have network access to download MariaDB and Python images and the small Python dependencies.
+- **Docker address pools exhausted:** this Compose setup uses `network_mode: none` for MariaDB and `network_mode: service:mariadb` for migration. It deliberately allocates **no new Docker subnet**. Do not run `docker network prune` or remove other applications' networks.\n- **Image download errors:** Docker Desktop must be running and have network access to download MariaDB/Python images and Python dependencies during image build.
 - **Permission errors writing `.local/`:** ensure the repository directory is writable by your Mac user and Docker Desktop has file-sharing access.
 - **Failure on schema initialization:** inspect `db.py` behavior and the error; do not patch production data or bypass migrations to force the rehearsal through.
