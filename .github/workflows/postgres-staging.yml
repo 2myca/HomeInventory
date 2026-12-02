@@ -7,8 +7,6 @@ on:
       - 'tests/integration_postgres_staging.py'
       - '.github/workflows/postgres-staging.yml'
       - 'docs/POSTGRES-STAGING.md'
-  push:
-    branches: [step-9-postgres-import-staging]
   workflow_dispatch:
 
 permissions:
