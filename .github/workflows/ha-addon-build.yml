@@ -1,0 +1,33 @@
+name: Home Assistant add-on Docker build
+
+on:
+  pull_request:
+    paths:
+      - 'box-inventory-tracker/Dockerfile'
+      - 'box-inventory-tracker/app/requirements.txt'
+      - 'box-inventory-tracker/app/**'
+      - 'box-inventory-tracker/run.sh'
+      - 'box-inventory-tracker/config.yaml'
+      - '.github/workflows/ha-addon-build.yml'
+  push:
+    branches: [fix-ha-addon-python-dependency-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the actual HA add-on Dockerfile on current amd64 base
+        run: |
+          docker build --pull --no-cache --progress plain \
+            --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest \
+            -t boxtrack-ha-addon:ci box-inventory-tracker
+      - name: Confirm installed Python dependencies import cleanly
+        run: |
+          docker run --rm --entrypoint python3 boxtrack-ha-addon:ci -c \
+            'import sys; import flask, flask_cors, pymysql, gunicorn, anthropic, requests; from PIL import Image; print("Python", sys.version); print("Pillow", Image.__version__)'

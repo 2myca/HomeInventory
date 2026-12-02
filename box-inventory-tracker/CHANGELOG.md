@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.8
+- **Fixed: Home Assistant add-on update failing during Python dependency installation** — updated Pillow to a release with Python 3.14 Alpine Linux wheel support. Recent Home Assistant base images use newer Python versions, which can make the old Pillow 10.4.0 package fail to install during image builds.
+- **Added add-on image-build validation** — a GitHub Actions check now builds the actual Home Assistant add-on Dockerfile and smoke-tests its Python imports, so dependency and base-image compatibility issues are detected before a future release.
+- **No inventory data changes** — existing MariaDB records, photographs, legacy JSON export and the new complete ZIP export remain unchanged.
+
 ## 3.6.7
 - **New: Complete migration ZIP export** — export the full inventory for migration to BoxTrack, including boxes, items, room placements, warranty and storage locker details, and referenced photos. Preserves existing box numbers and records checksums for verification.
 - **Request the export from the add-on's Configuration tab** — enable `migration_export_on_start`, save and restart the add-on. The export runs before the web interface starts, and the log reports the resulting ZIP at `/share/boxtrack-migration/`. Disable the option again after exporting.
