@@ -80,8 +80,12 @@ def require_connection_settings(dsn, local_test):
         raise MigrationError("BOXTRACK_MIGRATION_DSN is required (never put secrets in CLI args)")
     settings = conninfo_to_dict(dsn)
     if local_test:
-        if settings.get("host") not in ("localhost", "127.0.0.1", "::1"):
-            raise MigrationError("Insecure local test is restricted to explicit loopback hosts")
+        if (settings.get("host") not in ("localhost", "127.0.0.1", "::1")
+                or settings.get("dbname") != "boxtrack_test"
+                or os.environ.get("BOXTRACK_ENABLE_INSECURE_TESTS") != "1"):
+            raise MigrationError(
+                "Insecure local test requires explicit loopback, boxtrack_test DB "
+                "and BOXTRACK_ENABLE_INSECURE_TESTS=1")
     elif settings.get("sslmode") != "verify-full":
         raise MigrationError("Hosted staging requires TLS sslmode=verify-full")
     return settings
