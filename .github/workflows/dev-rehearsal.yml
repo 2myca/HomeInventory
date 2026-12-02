@@ -10,6 +10,8 @@ on:
       - 'tests/test_domain_import.py'
       - 'spec/**'
       - '.github/workflows/dev-rehearsal.yml'
+  push:
+    branches: [fix-repeatable-mac-rehearsal]
   workflow_dispatch:
 
 permissions:
