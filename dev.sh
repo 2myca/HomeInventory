@@ -42,8 +42,21 @@ fi
 echo "Starting BoxTrack API and Vue in Docker (no host npm/Python setup)..."
 "${compose[@]}" up -d --build
 port="${BOXTRACK_DEV_WEB_PORT:-5173}"
-echo "Local BoxTrack address: http://127.0.0.1:$port"
-echo "The first Docker Node dependency install may continue after startup."
-echo "Check readiness: curl -fsS http://127.0.0.1:$port/api/v1/containers"
-echo "View logs: docker compose -f deploy/local/compose.yml logs -f web"
+echo "Checking the Vue-to-API connection..."
+ready=0
+for attempt in {1..90}; do
+  if curl --silent --fail --max-time 2 "http://127.0.0.1:$port/api/v1/containers" | grep -q '"number":42'; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != "1" ]]; then
+  echo "BoxTrack did not become ready. Container logs:" >&2
+  "${compose[@]}" logs --tail=80 >&2
+  exit 1
+fi
+echo "PASS: Vue server and versioned BoxTrack API are reachable."
+echo "Open: http://127.0.0.1:$port"
+echo "Logs: docker compose -f deploy/local/compose.yml logs -f"
 echo "Stop: bash dev.sh down"
