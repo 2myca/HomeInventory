@@ -55,6 +55,42 @@ class AcceptanceReportTests(unittest.TestCase):
                 self.assertNotIn(private, text)
             self.assertIn("preserved", text.lower())
 
+    def test_empty_source_tables_are_preserved_as_zero_not_missing(self):
+        # Real HA installations legitimately have empty optional tables.
+        # SQL GROUP BY omits them, but the source archive correctly lists
+        # them with zero rows.
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = sample()
+            for table in ("credit_cards", "storage_lockers", "wizard_sessions",
+                          "item_metadata", "room_items"):
+                source["tables"][table] = []
+            (root / "test.png").write_bytes(b"synthetic-image")
+            archive = root / "empty-optional.zip"
+            save_archive(source, root, archive)
+            target = root / "target.sqlite"
+            convert(archive, target, source="synthetic-only", household="offline-only")
+            result = build_report(archive, target)
+            self.assertEqual(result["source_rows"], 7)
+            self.assertEqual(result["retained_source_rows"], 7)
+            self.assertEqual(result["source_table_counts"]["storage_lockers"], 0)
+            self.assertEqual(result["preserved_only"]["credit_cards"]["source_rows"], 0)
+            self.assertEqual(result["target_domain_counts"]["placements"], 1)
+            self.assertEqual(result["placement_summary"]["room_quantity"], 0)
+            self.assertEqual(result["status"], "offline-readback-verified")
+
+    def test_reject_unexpected_source_provenance_table(self):
+        with TemporaryDirectory() as folder:
+            archive, target = self.fixture(folder)
+            with sqlite3.connect(target) as db:
+                db.execute(
+                    "INSERT INTO source_record VALUES (?,?,?,?,?,?,?)",
+                    ("extra", "offline-only", "new_unknown_table", "1",
+                     "unknown", "{}", "{}"),
+                )
+            with self.assertRaises(MigrationError):
+                build_report(archive, target)
+
     def test_reject_mismatched_source_archive(self):
         with TemporaryDirectory() as folder:
             archive, target = self.fixture(folder)
