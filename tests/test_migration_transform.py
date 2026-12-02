@@ -75,6 +75,22 @@ class MigrationTests(unittest.TestCase):
         with self.assertRaisesRegex(migration.MigrationError, "missing boxes ID"):
             migration.transform(data, "ha-one", "household-1")
 
+    def test_legacy_metadata_falls_back_to_item_id_when_placement_is_null(self):
+        data = sample()
+        data["tables"]["item_metadata"][0].update(
+            {"placement_type": "item", "placement_id": None, "item_id": 20})
+        graph = migration.transform(data, "ha-one", "household-1")
+        self.assertEqual(
+            by_source(graph, "item_metadata", 60)["links"]["attached_to"],
+            by_source(graph, "items", 20)["id"],
+        )
+
+    def test_metadata_without_any_attachment_is_rejected(self):
+        data = sample()
+        data["tables"]["item_metadata"][0]["placement_id"] = None
+        with self.assertRaisesRegex(migration.MigrationError, "missing attachment"):
+            migration.transform(data, "ha-one", "household-1")
+
     def test_invalid_stock_quantity_rejected(self):
         data = sample()
         data["tables"]["box_items"][0]["quantity"] = -3
