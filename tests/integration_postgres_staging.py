@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import psycopg
 
@@ -105,6 +106,20 @@ class PostgreSQLStagingTests(unittest.TestCase):
             with psycopg.connect(self.dsn) as db:
                 with self.assertRaisesRegex(MigrationError, "media bytes"):
                     stage_archive(db, archive, installation="synthetic-D", household="H1")
+
+    def test_failed_post_write_verification_rolls_back_entire_batch(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                with patch("postgres_stage.verify_rows",
+                           side_effect=MigrationError("simulated target readback failure")):
+                    with self.assertRaisesRegex(MigrationError, "simulated"):
+                        stage_archive(db, archive, installation="synthetic-rollback",
+                                      household="H1")
+            with psycopg.connect(self.dsn) as db:
+                for table in ("batch", "source_row", "asset", "allocator"):
+                    self.assertEqual(db.execute(
+                        "SELECT COUNT(*) FROM boxtrack_migration." + table).fetchone()[0], 0)
 
     def test_empty_optional_tables_and_exact_household_scope(self):
         with TemporaryDirectory() as folder:
