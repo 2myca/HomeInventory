@@ -1,3 +1,17 @@
+## New BoxTrack development preview (Docker)
+
+From the repository root, with Docker Desktop running:
+
+```bash
+bash dev.sh
+```
+
+Open **http://127.0.0.1:5173**. The script starts the new Vue frontend, the versioned read API, and a verified synthetic inventory automatically. No separate Node/Python setup and **no access to your current Home Assistant inventory**. Stop with `bash dev.sh down`.
+
+See [one-page local startup and migration acceptance guidance](docs/LOCAL-START.md). The existing Home Assistant app described below remains unchanged.
+
+---
+
 # Box Inventory Tracker — Home Assistant App
 
 Track packed items in boxes across rooms, with QR code label printing. Backed by the MariaDB Home Assistant app.

@@ -1,0 +1,46 @@
+# Local-only BoxTrack preview. Reuses Docker's existing bridge; no new subnet.
+name: boxtrack-local
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/local/api.Dockerfile
+    network_mode: bridge
+    environment:
+      BOXTRACK_ENV: local
+      BOXTRACK_USE_DEV_AUTH: "1"
+      BOXTRACK_DEV_HOUSEHOLD: sample-household
+      BOXTRACK_DEV_ACTOR: local-developer
+      BOXTRACK_DEV_PERMISSIONS: inventory.view
+      BOXTRACK_DOMAIN_DB: /data/domain.sqlite
+    volumes:
+      - ../../.local/boxtrack-dev/domain.sqlite:/data/domain.sqlite:ro
+    # The API port is never published to the Mac or local network.
+    ports:
+      - "127.0.0.1:${BOXTRACK_DEV_WEB_PORT:-5173}:5173"
+    command:
+      - python
+      - -c
+      - |
+        from services.boxtrack_api.app import create_app
+        create_app().run(host="0.0.0.0", port=5051, debug=False, use_reloader=False)
+    working_dir: /workspace
+
+  web:
+    image: node:22-bookworm-slim
+    # Share API loopback; no Docker subnet/DNS required for interservice traffic.
+    network_mode: service:api
+    depends_on: [api]
+    working_dir: /workspace/apps/web
+    volumes:
+      - ../../apps/web:/workspace/apps/web
+      - ../../spec:/workspace/spec:ro
+      - node_modules:/workspace/apps/web/node_modules
+    command:
+      - sh
+      - -c
+      - npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0
+
+volumes:
+  node_modules:

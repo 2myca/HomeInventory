@@ -1,5 +1,7 @@
 # BoxTrack — Step 3 local versioned read API
 
+> **Preferred setup:** from the repository root run `bash dev.sh`. It runs the entire Vue + API development environment in Docker. See [LOCAL-START.md](LOCAL-START.md). The manual steps below are retained only for debugging or contributors.
+
 This is a **local development-only** Flask service implementing the first read operations in `spec/boxtrack-openapi.yaml`. It does **not** connect to Home Assistant, run GroundCore authentication, or expose private gift data.
 
 ## Architecture and safety

@@ -41,5 +41,13 @@ echo "Restoring into a new database in the same isolated MariaDB container..."
 echo "Validating every restored row and auto-increment value..."
 "${compose[@]}" run --rm --entrypoint python migration tools/dev/verify_restore.py
 
+# The migration container runs as root, but the next local Docker stack needs
+# the generated 0600 synthetic archive and domain database to be readable by
+# the invoking Mac/Linux user. Change owner, not file permissions.
+# This runs before the isolated project's EXIT cleanup, while MariaDB is alive.
+echo "Setting private synthetic output ownership to the invoking user..."
+"${compose[@]}" run --rm --no-deps --entrypoint sh migration -c \
+  "chown -R $(id -u):$(id -g) /output"
+
 echo "PASS: synthetic migration and SQL restore rehearsal completed."
 echo "Private outputs: .local/boxtrack-rehearsal/"
