@@ -17,7 +17,7 @@ Home Assistant deployment, unversioned `/api/` endpoints and existing MariaDB re
 
 ## Validation
 
-Tests are run by the `BoxTrack Python tests` and `Mac Docker migration rehearsal` GitHub Actions workflows on the PR. Record actual results before proposing merge. A successful synthetic rehearsal is **not** a read of real inventory or acceptance of a production cutover.
+**Checkpoint C evidence (synthetic data, December 2, 2026):** [Python tests run 46931312214](https://github.com/Sna-ke/HomeInventory/actions/runs/46931312214) **passed 35 tests**; [Docker domain-import rehearsal run 46931314882](https://github.com/Sna-ke/HomeInventory/actions/runs/46931314882) **passed**, including legacy MariaDB fixture, verified snapshot, new-domain typed import and read-back, independent source SQL backup and restore. The CI-tested code is unchanged by subsequent workflow-trigger cleanup and documentation commits. A successful synthetic rehearsal is **not** a read of real inventory or acceptance of a production cutover.
 
 ## Next
 
