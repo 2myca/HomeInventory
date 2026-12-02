@@ -106,6 +106,26 @@ class TargetImportTests(unittest.TestCase):
                     self.assertEqual(db.execute(
                         "SELECT household_id FROM " + table).fetchone()[0], "test-household")
 
+    def test_metadata_warranty_relationship_is_preserved(self):
+        with TemporaryDirectory() as folder:
+            data = sample()
+            data["tables"]["item_metadata"][0]["credit_card_id"] = 10
+            archive = self.create_source(folder, data)
+            target = Path(folder) / "target.sqlite"
+            convert(archive, target, source="test-install",
+                    household="test-household")
+            with sqlite3.connect(target) as db:
+                actual = db.execute(
+                    "SELECT warranty_policy_id FROM item_attribute"
+                ).fetchone()[0]
+                expected = db.execute("SELECT id FROM warranty_policy").fetchone()[0]
+                self.assertEqual(actual, expected)
+                location_id = db.execute(
+                    "SELECT location_id FROM storage_locker"
+                ).fetchone()[0]
+                self.assertEqual(location_id,
+                                 db.execute("SELECT id FROM location").fetchone()[0])
+
     def test_private_projection_tampering_is_detected(self):
         with TemporaryDirectory() as folder:
             archive = self.create_source(folder)
