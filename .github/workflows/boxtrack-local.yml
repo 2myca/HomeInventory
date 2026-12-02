@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'dev.sh'
+      - 'verify-import.sh'
       - 'deploy/local/**'
       - 'docs/LOCAL-START.md'
       - '.github/workflows/boxtrack-local.yml'
@@ -27,6 +28,11 @@ jobs:
           curl --fail --silent http://127.0.0.1:5173/ | grep -q 'BoxTrack'
           curl --fail --silent http://127.0.0.1:5173/api/v1/containers | grep -q '"number":42'
           curl --fail --silent 'http://127.0.0.1:5173/api/v1/search?q=Lantern' | grep -q '"name":"Camping lantern"'
+      - name: Test offline portable archive acceptance
+        run: |
+          archive="$(find .local/boxtrack-rehearsal -maxdepth 1 -name 'synthetic-*.zip' -print -quit)"
+          test -n "$archive"
+          bash verify-import.sh "$archive"
       - name: Verify the same script works on a second invocation
         run: bash dev.sh
       - name: Stop only this local preview
