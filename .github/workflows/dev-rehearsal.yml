@@ -13,6 +13,8 @@ on:
       - 'tests/test_domain_import.py'
       - 'spec/**'
       - '.github/workflows/dev-rehearsal.yml'
+  push:
+    branches: [step-6-ha-complete-migration-export]
   workflow_dispatch:
 
 permissions:
