@@ -96,7 +96,12 @@ def transform(snapshot, source, household):
                 if target is None:
                     raise MigrationError(f"item_metadata:{row['id']}: invalid placement_type")
                 # Modern rows have placement_id; older installs can have item_id.
-                original_id = row.get("placement_id", row.get("item_id"))
+                original_id = (row.get("placement_id")
+                               if row.get("placement_id") is not None
+                               else row.get("item_id"))
+                if original_id is None:
+                    raise MigrationError(
+                        f"item_metadata:{row['id']}: missing attachment reference")
                 links["attached_to"] = link(target, original_id, f"item_metadata:{row['id']}")
             if table in ("box_items", "room_items") and (
                 not isinstance(row.get("quantity"), int) or row["quantity"] < 0
