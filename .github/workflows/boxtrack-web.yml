@@ -1,0 +1,40 @@
+name: BoxTrack Vue frontend
+
+on:
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - 'spec/boxtrack-openapi.yaml'
+      - '.github/workflows/boxtrack-web.yml'
+  push:
+    branches: [step-4-vue-find-box-details]
+    paths:
+      - 'apps/web/**'
+      - 'spec/boxtrack-openapi.yaml'
+      - '.github/workflows/boxtrack-web.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  vue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install exact pinned development dependencies
+        run: npm install --no-audit --no-fund
+      - name: Generate API response and operation types from OpenAPI
+        run: npm run api:generate
+      - name: Type-check Vue and API paths
+        run: npm run typecheck
+      - name: Run component tests
+        run: npm run test
+      - name: Build production assets
+        run: npm run build
