@@ -17,7 +17,8 @@ services:
       timeout: 5s
       retries: 30
     # Deliberately no ports: Mac or LAN clients cannot reach the database.
-    networks: [rehearsal]
+    # No Docker subnet is allocated. MariaDB is unreachable from the host/LAN.
+    network_mode: none
 
   migration:
     build:
@@ -27,7 +28,7 @@ services:
       mariadb:
         condition: service_healthy
     environment:
-      DB_HOST: mariadb
+      DB_HOST: 127.0.0.1
       DB_PORT: "3306"
       DB_NAME: box_inventory_dev
       DB_USER: boxtrack_dev
@@ -43,12 +44,9 @@ services:
       - ../../.local/boxtrack-rehearsal:/output
     working_dir: /workspace
     command: ["python", "tools/dev/rehearse.py"]
-    networks: [rehearsal]
+    network_mode: service:mariadb
 
 volumes:
   rehearsal-db:
   rehearsal-images:
 
-networks:
-  rehearsal:
-    internal: true
