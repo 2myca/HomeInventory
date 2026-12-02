@@ -73,6 +73,51 @@ class TargetImportTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT next_id FROM legacy_allocator WHERE "
                                             "table_name='box_number_seq'").fetchone()[0], 43)
 
+    def test_private_structural_entities_and_references_read_back(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_source(folder)
+            target = Path(folder) / "target.sqlite"
+            convert(archive, target, source="test-install",
+                    household="test-household")
+            with sqlite3.connect(target) as db:
+                self.assertEqual(db.execute("SELECT name FROM category").fetchone()[0], "Camping")
+                self.assertEqual(db.execute("SELECT name FROM warranty_policy").fetchone()[0],
+                                 "Sample warranty")
+                self.assertEqual(db.execute("SELECT name FROM storage_locker").fetchone()[0],
+                                 "Locker")
+                metadata = db.execute(
+                    "SELECT attached_to_id,warranty_policy_id,serial_number,private_json "
+                    "FROM item_attribute"
+                ).fetchone()
+                self.assertEqual(metadata[2], "AA-123")
+                self.assertIn("AA-123", metadata[3])
+                self.assertEqual(metadata[0], db.execute(
+                    "SELECT id FROM source_record WHERE source_table='box_items'"
+                ).fetchone()[0])
+                self.assertEqual(db.execute("SELECT context FROM workflow_state").fetchone()[0],
+                                 "packing")
+                self.assertEqual(db.execute(
+                    "SELECT original_id FROM legacy_sequence_row").fetchone()[0], 42)
+                for table in ("category", "warranty_policy", "storage_locker",
+                              "item_attribute", "workflow_state", "legacy_sequence_row"):
+                    self.assertEqual(db.execute(
+                        "SELECT household_id FROM " + table).fetchone()[0], "test-household")
+
+    def test_private_projection_tampering_is_detected(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_source(folder)
+            target = Path(folder) / "target.sqlite"
+            convert(archive, target, source="test-install",
+                    household="test-household")
+            with sqlite3.connect(target) as db:
+                db.execute("UPDATE storage_locker SET name='changed'")
+            from snapshot import verify_archive
+            from transform import transform
+            snapshot, manifest = verify_archive(archive)
+            staged = transform(snapshot, "test-install", "test-household")
+            with self.assertRaisesRegex(MigrationError, "storage_locker read-back mismatch"):
+                verify_target(target, snapshot, staged, manifest)
+
     def test_never_overwrite_a_prior_import(self):
         with TemporaryDirectory() as folder:
             archive = self.create_source(folder)
