@@ -36,7 +36,21 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     --household "offline-review-only" \
     --out "/output/$target"
 
+echo "Generating independent, aggregate-only migration acceptance reports..."
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$PWD:/workspace:ro" \
+  -v "$(dirname "$archive"):/input:ro" \
+  -v "$output:/output" \
+  -w /workspace python:3.12-slim \
+  python tools/domain/acceptance_report.py "/input/$(basename "$archive")" \
+    --target "/output/$target" \
+    --json "/output/$name.report.json" \
+    --markdown "/output/$name.report.md"
+
 echo "PASS: verified archive imported to an isolated store and read back."
+echo "Private acceptance report: $output/$name.report.md"
+echo "Machine-readable report: $output/$name.report.json"
+echo "Review unplaced catalogue items and legacy-only models before approving any hosted import."
 echo "Private acceptance database: $output/$target"
 echo "Keep this database and the source archive secure; both may contain sensitive household data."
 echo "This does NOT authorize migration to a hosted service or make the new database production-ready."
