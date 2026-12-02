@@ -20,13 +20,14 @@ def reconcile(snapshot, staged):
     if len(actual) != len(set(actual)) or set(actual) != expected:
         raise MigrationError("Staging lost or duplicated a source record")
     mapping = {(e["source"]["table"], str(e["source"]["id"])): e for e in staged["entities"]}
+    known_ids = {entity["id"] for entity in staged["entities"]}
     for table, rows in tables.items():
         for row in rows:
             entity = mapping[(table, str(row["id"]))]
             if entity["legacy"] != row:
                 raise MigrationError(f"Staging changed {table}:{row['id']} values")
             for link in entity["links"].values():
-                if link not in {e["id"] for e in staged["entities"]}:
+                if link not in known_ids:
                     raise MigrationError(f"Broken staged relation in {table}:{row['id']}")
     numbers = [r["box_number"] for r in tables["boxes"]]
     if len(numbers) != len(set(numbers)):
