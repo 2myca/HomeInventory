@@ -30,7 +30,7 @@ python tools/migration/snapshot.py verify \
 
 The exporter writes **a new archive only** (never overwrites), and fails if database tables change unexpectedly, referenced media is missing, image filenames are unsafe, or archived hashes do not verify. The verifier rereads the archive and confirms every declared record/image entry and its SHA-256 digest.
 
-The ZIP records a typed JSON snapshot, image payloads and a checksum/count manifest. This allows the new model to be designed independently while retaining the original values.
+The ZIP records a typed JSON snapshot, image payloads, the source AUTO_INCREMENT allocator state (including the next printed box number), and a checksum/count manifest. This allows the new model to be designed independently while retaining the original values.
 
 ## Dry-run staging and reconciliation
 
