@@ -84,6 +84,26 @@ class PostgreSQLStagingTests(unittest.TestCase):
                 self.assertEqual(db.execute(
                     "SELECT COUNT(*) FROM boxtrack_migration.batch").fetchone()[0], 1)
 
+    def test_two_installations_can_coexist_without_cross_household_rows(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="source-one", household="H1")
+                stage_archive(db, archive, installation="source-two", household="H2")
+            with psycopg.connect(self.dsn) as db:
+                batches = dict(db.execute(
+                    "SELECT source_installation,household_id FROM boxtrack_migration.batch"
+                ).fetchall())
+                self.assertEqual(batches, {"source-one": "H1", "source-two": "H2"})
+                for installation, household in batches.items():
+                    self.assertEqual(db.execute(
+                        "SELECT COUNT(*) FROM boxtrack_migration.source_row "
+                        "WHERE source_installation=%s AND household_id=%s",
+                        (installation, household),
+                    ).fetchone()[0], 12)
+                self.assertEqual(db.execute(
+                    "SELECT COUNT(*) FROM boxtrack_migration.asset").fetchone()[0], 2)
+
     def test_missing_foreign_key_aborts_without_committing_rows(self):
         with TemporaryDirectory() as folder:
             bad = sample()
