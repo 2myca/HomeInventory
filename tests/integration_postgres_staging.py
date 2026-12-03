@@ -18,6 +18,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from postgres_stage import SCHEMA, require_connection_settings, stage_archive
 from postgres_audit import audit_committed
+from legacy_box_resolver import (VerifiedInventoryReader, LegacyBoxDenied,
+                                 resolve_printed_box, parse_legacy_box_query)
 from snapshot import save_archive
 from transform import MigrationError
 from test_domain_import import sample
@@ -191,6 +193,78 @@ class PostgreSQLStagingTests(unittest.TestCase):
             with psycopg.connect(self.dsn) as db:
                 with self.assertRaisesRegex(MigrationError, "box-number map"):
                     stage_archive(db, archive, installation="audited-source", household="H1")
+
+    def test_legacy_qr_query_parser_rejects_ambiguity(self):
+        self.assertEqual(parse_legacy_box_query("?box=42"), 42)
+        self.assertEqual(parse_legacy_box_query("?box=9223372036854775807"),
+                         9223372036854775807)
+        for invalid in ("", "box=42", "?box=", "?box=0", "?box=042",
+                        "?box=-1", "?box=+1", "?box=42&box=42",
+                        "?box=42&household=H1", "?box=%34%32", "?box= 42",
+                        "?BOX=42", "?box=42#fragment", "?box=99999999999999999999999"):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(parse_legacy_box_query(invalid))
+
+    def test_legacy_resolution_requires_verified_household_permission(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="legacy-install", household="H1")
+            approved = VerifiedInventoryReader(
+                household_id="H1", allowed_source_installations=frozenset({"legacy-install"}),
+                can_view_inventory=True,
+            )
+            with psycopg.connect(self.dsn) as db:
+                container_id = resolve_printed_box(
+                    db, source_installation="legacy-install",
+                    number=42, decision=approved,
+                )
+                self.assertEqual(container_id, db.execute(
+                    "SELECT id::text FROM boxtrack_migration.source_row "
+                    "WHERE source_table='boxes'"
+                ).fetchone()[0])
+                self.assertIsNone(resolve_printed_box(
+                    db, source_installation="legacy-install",
+                    number=99, decision=approved,
+                ))
+                self.assertIsNone(resolve_printed_box(
+                    db, source_installation="legacy-install",
+                    number=True, decision=approved,
+                ))
+                for unauthorized in (
+                    VerifiedInventoryReader("H2", frozenset({"legacy-install"}), True),
+                    VerifiedInventoryReader("H1", frozenset({"other-install"}), True),
+                    VerifiedInventoryReader("H1", frozenset({"legacy-install"}), False),
+                    VerifiedInventoryReader("", frozenset({"legacy-install"}), True),
+                ):
+                    with self.assertRaises(LegacyBoxDenied):
+                        resolve_printed_box(
+                            db, source_installation="legacy-install",
+                            number=42, decision=unauthorized,
+                        )
+                with self.assertRaises(LegacyBoxDenied):
+                    resolve_printed_box(
+                        db, source_installation="legacy-install",
+                        number=42, decision={"household_id": "H1"},
+                    )
+
+    def test_legacy_resolution_fails_on_corrupt_map_or_deleted_source(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="legacy-install", household="H1")
+            approved = VerifiedInventoryReader(
+                "H1", frozenset({"legacy-install"}), True,
+            )
+            with psycopg.connect(self.dsn) as db:
+                db.execute("UPDATE boxtrack_migration.box_number_map "
+                           "SET container_id=%s",
+                           ("00000000-0000-0000-0000-000000000001",))
+            with psycopg.connect(self.dsn) as db:
+                self.assertIsNone(resolve_printed_box(
+                    db, source_installation="legacy-install",
+                    number=42, decision=approved,
+                ))
 
     def test_missing_foreign_key_aborts_without_committing_rows(self):
         with TemporaryDirectory() as folder:
