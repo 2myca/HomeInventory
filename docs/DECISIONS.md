@@ -1,5 +1,16 @@
 # BoxTrack — Decisions
 
+## 2026-12-02 — PostgreSQL evaluated for migration staging only
+
+| Status | Direction | Rationale |
+| --- | --- | --- |
+| **Implemented proof; not final architecture** | Isolated PostgreSQL `boxtrack_migration` schema to test transactional archive import, media checksums, repeated-import behavior and household binding | Advances hosted import readiness without deciding production datastore or granting live user access |
+| **Confirmed constraint** | Existing HA installation remains authoritative; no hosted cutover without independently restored SQL/media backup, secure household authorization, API privacy and target read-back | Record preservation is necessary but not equivalent to functional readiness |
+| **Not decided** | Adopt PostgreSQL vs other storage for production BoxTrack, media object storage, import approval roles and user-driven migration | Must be explicitly reviewed rather than assumed from a staging test |
+
+---
+# BoxTrack — Decisions
+
 Updated 2026-11-24. Record new decisions newest first, including alternatives and affected documents. Distinguish user direction from proposed implementation detail.
 
 ## 2026-11-24 — Staged transition and household authorization

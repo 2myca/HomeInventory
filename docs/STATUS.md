@@ -1,30 +1,25 @@
 # BoxTrack — Status
 
-Updated 2026-12-02. **Step 8 — private structural domain projections**, branch `step-8-preserve-legacy-domain-details`.
+Updated 2026-12-02. **Step 9 — Private PostgreSQL import staging proof** on `step-9-postgres-import-staging`.
 
-## Basis for this milestone
+## Actual HA migration acceptance
 
-The latest private real-data acceptance report verified **2,765/2,765 source records**, including 26 rooms, 17 boxes, 2,567 catalogue entries, 39 box placements, 8 loose-room placements, 2 photos, 78 categories, 6 item metadata rows, one credit-card warranty policy, one wizard session and 20 historical sequence rows. It reported **46 unique placed** and **2,521 unplaced catalogue entries**; unplaced does not necessarily mean data loss. There are no storage locker rows in this particular archive.
+The owner's local report `acceptance-20261202T225321-20808.report.md` confirms **2,765/2,765 original rows preserved and independently read back**, including 26 locations, 17 containers, 2,567 catalogue records, 47 placements and 2 verified photos. Newly structured private projections cover 78 categories, 6 metadata records, 1 warranty policy, 20 sequence records, 1 wizard state, and no storage-locker records. 46 unique catalogue items have placements and 2,521 do not. The report declares **hosted import/cutover NOT APPROVED**.
 
-## What's implemented in this PR
+The report alone does not prove category/warranty feature parity, backup restore, production authorization, live hosted import, or QR/cutover safety. Private source archive and acceptance database are kept on the owner's Mac and were not used in CI.
 
-The isolated SQLite **acceptance datastore** now contains separate, household-scoped private structural projections for every previously source-only table:
+## This branch
 
-- `category` — category identity and name, independent of the flattened catalogue name
-- `warranty_policy` — warranty/card rule identity, name and complete private row
-- `item_attribute` — item/placement attachment, related warranty policy, serial and complete private row
-- `storage_locker` — locker identity, optional room relationship and private complete row
-- `workflow_state` — wizard context, phase and complete private row
-- `legacy_sequence_row` — historical sequence entries, in addition to the existing next-number allocator
+The new `tools/domain/postgres_stage.py` is an **operator-only PostgreSQL staging importer** for complete verified migration archives, with explicit source installation and destination household, TLS certificate/hostname verification for remote DBs, no API endpoint, no dev-auth use, no credentials in CLI args and a loopback-only test override.
 
-Each projection preserves stable source-linked IDs, explicit household assignment and the original private payload. The importer performs **independent SQL read-back of every projection field, relationship and private payload**, not merely the source audit record. It fails on mismatches or bad foreign keys.
+It performs source verification, deterministic mapping and link checks; writes source records, image bytes/hashes and allocator state in a single PostgreSQL transaction; reads back all records and images before commit; and rejects changed archives, household reassignment, missing relationships or corrupted stored data on replay. Existing installation IDs cannot be silently overwritten. The default operational command only creates tables when expressly passed `--initialize`.
 
-The acceptance report now distinguishes **public-facing typed inventory**, **private structured projections with unfinished functionality**, and plain source provenance. Neither the public `/api/v1` routes nor the Vue frontend exposes any of these private records.
+**Important:** PostgreSQL is a *candidate staging environment*, not a user-approved production database choice or live BoxTrack domain. This step neither deploys a hosted service nor makes source data available to users. Schema is isolated under `boxtrack_migration` and contains sensitive records. See [POSTGRES-STAGING.md](POSTGRES-STAGING.md).
 
-## Still unimplemented
+## Validation
 
-These are structural migration projections, **not finished user features**: category management, warranty calculations, secure locker access policies, wizard resume behavior, production sequence allocation and sensitive metadata APIs require separate design and tests. SQLite is still test-only storage; this is not an authenticated hosted importer or production persistence design.
+GitHub Actions provisions a disposable PostgreSQL 17 service and tests atomic initial import, exact replay, conflict rejection, rollback on failed target verification, missing links, media integrity and local connection security. No real HA archive or production credentials used.
 
-## Verification and next
+## Remaining release gates
 
-CI tests synthetic import, cross-table references, tampering and report coverage. Run a full offline import against the private real HA ZIP only after squash-merge, and inspect the new aggregate report locally. Keep HA authoritative and preserve its recoverable backups. Next milestones are independently restorable source SQL/media backup, production datastore plus secure import, full functionality testing and legacy box/QR URL compatibility.
+Independently restore a source SQL/photo backup; confirm unplaced catalogue semantics; decide the production persistence architecture, media retention and GroundCore authorization; build approved production import and access-controlled APIs; independently verify hosted target data; preserve printed box/QR resolutions; rehearse rollback and obtain explicit cutover approval. HA remains authoritative.
