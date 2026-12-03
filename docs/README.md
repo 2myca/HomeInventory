@@ -26,6 +26,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [LOCAL-START.md](LOCAL-START.md) | One-command Docker development and real archive acceptance |
 | [HA-COMPLETE-EXPORT.md](HA-COMPLETE-EXPORT.md) | Complete HA ZIP export with legacy JSON compatibility |
 | [POSTGRES-STAGING.md](POSTGRES-STAGING.md) | Isolated PostgreSQL import-staging proof and security limitations |
+| [LEGACY-BOX-RESOLUTION.md](LEGACY-BOX-RESOLUTION.md) | Household-scoped private legacy label lookup and authentication limits |
 | [API-VERSIONING.md](API-VERSIONING.md) | Legacy /api compatibility and future /api/v1 contract |
 
 ## Documentation rules
