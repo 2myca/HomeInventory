@@ -145,6 +145,28 @@ class PostgreSQLStagingTests(unittest.TestCase):
             with self.assertRaisesRegex(MigrationError, "box-number map"):
                 self.audited(archive)
 
+    def test_post_commit_audit_catches_tampered_source_or_media(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="audited-source", household="H1")
+            with psycopg.connect(self.dsn) as db:
+                db.execute(
+                    "UPDATE boxtrack_migration.source_row SET kind='tampered' "
+                    "WHERE source_table='boxes'"
+                )
+            with self.assertRaisesRegex(MigrationError, "read-back mismatch"):
+                self.audited(archive)
+            with psycopg.connect(self.dsn) as db:
+                db.execute(
+                    "UPDATE boxtrack_migration.source_row SET kind='container' "
+                    "WHERE source_table='boxes'"
+                )
+                db.execute("UPDATE boxtrack_migration.asset SET contents=%s",
+                           (b"corrupted-media",))
+            with self.assertRaisesRegex(MigrationError, "media bytes"):
+                self.audited(archive)
+
     def test_audit_rejects_household_and_zip_mismatch(self):
         with TemporaryDirectory() as folder:
             archive = self.create_archive(folder)
