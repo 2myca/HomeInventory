@@ -98,3 +98,36 @@ only, not for connecting the real HA ZIP to the insecure local Vue stub.
 5. Verify all records and image bytes from the final production store, old
    printed `?box=N` URL/QR behavior and rollback against a test cutover.
 6. Only then explicitly authorize cutover. **Home Assistant stays authoritative.**
+
+## Step 10 — independent committed audit and old box labels
+
+After the staging command has **successfully committed**, use a *new* trusted
+operator process and PostgreSQL connection to audit the exact same archive:
+
+```sh
+python tools/domain/postgres_audit.py /private/path/full-migration.zip \
+  --source original-ha-installation \
+  --household approved-destination-household
+```
+
+This operates within an explicitly **READ ONLY** PostgreSQL transaction.
+It verifies all committed source rows, linked values, media bytes/hashes,
+allocator counters, and the entire private `box_number_map` against the
+original ZIP and household. A different ZIP, changed photo, reassigned
+household, deleted row or relabeled printed box fails. Output is aggregate-only
+and still says `cutover_approved: false`.
+
+The printed box-number mapping is a **private staging lookup** only; it does
+not serve an HTTP redirect, make a label scannable in BoxTrack, or authorize
+anyone to see private inventory.
+
+If Step 9 staging tables already exist from an older disposable test, rerun
+the staging command with `--initialize` to create the new map table **before**
+attempting a Step 10 audit. Existing staged batches without mappings are
+not silently marked verified; they must be safely re-created in an isolated
+test database rather than backfilled without an explicit verified migration.
+Do not delete anything from a production or shared database to do so.
+
+Independent committed read-back confirms persistent staging integrity,
+**not** production schema activation, end-user authorization, safe HTTP
+legacy QR compatibility or verified final cutover.

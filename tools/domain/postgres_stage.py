@@ -70,6 +70,15 @@ CREATE TABLE IF NOT EXISTS boxtrack_migration.allocator (
   next_id BIGINT,
   PRIMARY KEY (source_installation, table_name)
 );
+CREATE TABLE IF NOT EXISTS boxtrack_migration.box_number_map (
+  source_installation TEXT NOT NULL REFERENCES boxtrack_migration.batch(source_installation)
+    ON DELETE RESTRICT,
+  household_id TEXT NOT NULL,
+  legacy_box_number BIGINT NOT NULL CHECK (legacy_box_number > 0),
+  container_id UUID NOT NULL,
+  PRIMARY KEY (source_installation, legacy_box_number),
+  UNIQUE (source_installation, container_id)
+);
 REVOKE ALL ON SCHEMA boxtrack_migration FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA boxtrack_migration FROM PUBLIC;
 """
@@ -170,6 +179,18 @@ def stage_archive(connection, archive, *, installation, household):
                         (installation, household, entity["id"], entity["links"]["attached_to"],
                          sha, name, contents),
                     )
+            # Preserve physical label lookup as a private migration mapping.
+            # This table does NOT enable any HTTP QR redirect or access.
+            for box in snapshot["tables"]["boxes"]:
+                number = box["box_number"]
+                if type(number) is not int or number <= 0:
+                    raise MigrationError("Invalid legacy printed box number")
+                cursor.execute(
+                    "INSERT INTO boxtrack_migration.box_number_map "
+                    "VALUES (%s,%s,%s,%s)",
+                    (installation, household, number,
+                     by_source[("boxes", str(box["id"]))]["id"]),
+                )
             for name, number in snapshot.get("allocator_state", {}).items():
                 cursor.execute("INSERT INTO boxtrack_migration.allocator VALUES (%s,%s,%s)",
                                (installation, name, number))
@@ -218,6 +239,25 @@ def verify_rows(connection, installation, household, entities, snapshot, manifes
         )
         if dict(cursor.fetchall()) != snapshot.get("allocator_state", {}):
             raise MigrationError("Staging allocator mismatch")
+        cursor.execute(
+            "SELECT legacy_box_number,container_id::text,household_id "
+            "FROM boxtrack_migration.box_number_map WHERE source_installation=%s",
+            (installation,),
+        )
+        mapped_boxes = {
+            number: (identifier, owner) for number, identifier, owner in cursor.fetchall()
+        }
+        source_by_box = {
+            row["box_number"]: row for row in snapshot["tables"]["boxes"]
+        }
+        if len(source_by_box) != len(snapshot["tables"]["boxes"]):
+            raise MigrationError("Duplicate source printed box number")
+        if len(mapped_boxes) != len(source_by_box):
+            raise MigrationError("Printed box-number map count mismatch")
+        for number, source_box in source_by_box.items():
+            entity = source_by_id[("boxes", str(source_box["id"]))]
+            if mapped_boxes.get(number) != (entity["id"], household):
+                raise MigrationError("Printed box-number map mismatch")
         cursor.execute(
             "SELECT COUNT(*) FROM boxtrack_migration.source_row "
             "WHERE source_installation=%s AND household_id <> %s",

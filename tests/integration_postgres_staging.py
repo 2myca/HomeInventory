@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools" / "migration"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from postgres_stage import SCHEMA, require_connection_settings, stage_archive
+from postgres_audit import audit_committed
 from snapshot import save_archive
 from transform import MigrationError
 from test_domain_import import sample
@@ -35,7 +36,7 @@ class PostgreSQLStagingTests(unittest.TestCase):
 
     def setUp(self):
         with psycopg.connect(self.dsn) as db:
-            for table in ("asset", "allocator", "source_row", "batch"):
+            for table in ("asset", "allocator", "box_number_map", "source_row", "batch"):
                 db.execute("DELETE FROM boxtrack_migration." + table)
 
     def create_archive(self, folder, data=None):
@@ -104,6 +105,93 @@ class PostgreSQLStagingTests(unittest.TestCase):
                 self.assertEqual(db.execute(
                     "SELECT COUNT(*) FROM boxtrack_migration.asset").fetchone()[0], 2)
 
+    def audited(self, archive, *, installation="audited-source", household="H1"):
+        # A fresh connection and an explicitly read-only transaction enforce
+        # that audit works after a commit and cannot silently repair data.
+        with psycopg.connect(self.dsn, autocommit=True) as db:
+            with db.transaction():
+                db.execute("SET TRANSACTION READ ONLY")
+                return audit_committed(db, archive,
+                                       installation=installation, household=household)
+
+    def test_post_commit_audit_and_printed_number_map(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="audited-source", household="H1")
+            report = self.audited(archive)
+            self.assertEqual(report["source_rows"], 12)
+            self.assertEqual(report["printed_box_numbers"], 1)
+            self.assertEqual(report["photos"], 1)
+            self.assertFalse(report["cutover_approved"])
+            self.assertFalse(report["hosted_domain_activated"])
+            with psycopg.connect(self.dsn) as db:
+                row = db.execute(
+                    "SELECT legacy_box_number,household_id FROM "
+                    "boxtrack_migration.box_number_map"
+                ).fetchone()
+                self.assertEqual(row, (42, "H1"))
+
+    def test_audit_rejects_changed_box_number_map_after_commit(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="audited-source", household="H1")
+            with psycopg.connect(self.dsn) as db:
+                db.execute(
+                    "UPDATE boxtrack_migration.box_number_map "
+                    "SET legacy_box_number=99"
+                )
+            with self.assertRaisesRegex(MigrationError, "box-number map"):
+                self.audited(archive)
+
+    def test_post_commit_audit_catches_tampered_source_or_media(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="audited-source", household="H1")
+            with psycopg.connect(self.dsn) as db:
+                db.execute(
+                    "UPDATE boxtrack_migration.source_row SET kind='tampered' "
+                    "WHERE source_table='boxes'"
+                )
+            with self.assertRaisesRegex(MigrationError, "read-back mismatch"):
+                self.audited(archive)
+            with psycopg.connect(self.dsn) as db:
+                db.execute(
+                    "UPDATE boxtrack_migration.source_row SET kind='container' "
+                    "WHERE source_table='boxes'"
+                )
+                db.execute("UPDATE boxtrack_migration.asset SET contents=%s",
+                           (b"corrupted-media",))
+            with self.assertRaisesRegex(MigrationError, "media bytes"):
+                self.audited(archive)
+
+    def test_audit_rejects_household_and_zip_mismatch(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="audited-source", household="H1")
+            with self.assertRaisesRegex(MigrationError, "does not match"):
+                self.audited(archive, household="other-household")
+            changed = sample()
+            changed["tables"]["boxes"][0]["label"] = "Another description"
+            with TemporaryDirectory() as folder2:
+                different = self.create_archive(folder2, changed)
+                with self.assertRaisesRegex(MigrationError, "does not match"):
+                    self.audited(different)
+
+    def test_staging_replay_rejects_qr_mapping_tamper(self):
+        with TemporaryDirectory() as folder:
+            archive = self.create_archive(folder)
+            with psycopg.connect(self.dsn) as db:
+                stage_archive(db, archive, installation="audited-source", household="H1")
+            with psycopg.connect(self.dsn) as db:
+                db.execute("DELETE FROM boxtrack_migration.box_number_map")
+            with psycopg.connect(self.dsn) as db:
+                with self.assertRaisesRegex(MigrationError, "box-number map"):
+                    stage_archive(db, archive, installation="audited-source", household="H1")
+
     def test_missing_foreign_key_aborts_without_committing_rows(self):
         with TemporaryDirectory() as folder:
             bad = sample()
@@ -137,7 +225,7 @@ class PostgreSQLStagingTests(unittest.TestCase):
                         stage_archive(db, archive, installation="synthetic-rollback",
                                       household="H1")
             with psycopg.connect(self.dsn) as db:
-                for table in ("batch", "source_row", "asset", "allocator"):
+                for table in ("batch", "source_row", "asset", "allocator", "box_number_map"):
                     self.assertEqual(db.execute(
                         "SELECT COUNT(*) FROM boxtrack_migration." + table).fetchone()[0], 0)
 

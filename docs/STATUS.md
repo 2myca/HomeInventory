@@ -1,6 +1,6 @@
 # BoxTrack — Status
 
-Updated 2026-12-02. **Step 9 — Private PostgreSQL import staging proof** on `step-9-postgres-import-staging`.
+Updated 2026-12-03. **Step 10 — Independent PostgreSQL staging audit** on `step-9-postgres-import-staging`.
 
 ## Actual HA migration acceptance
 
@@ -23,3 +23,16 @@ GitHub Actions provisions a disposable PostgreSQL 17 service and tests atomic in
 ## Remaining release gates
 
 Independently restore a source SQL/photo backup; confirm unplaced catalogue semantics; decide the production persistence architecture, media retention and GroundCore authorization; build approved production import and access-controlled APIs; independently verify hosted target data; preserve printed box/QR resolutions; rehearse rollback and obtain explicit cutover approval. HA remains authoritative.
+
+## Step 10 update
+
+`tools/domain/postgres_audit.py` opens a separate connection after staging
+commit and verifies the full committed PostgreSQL batch in a read-only
+transaction. Staging now includes a unique mapping of each printed HA box
+number to its preserved container identity and household, and replay verifies
+the entire map. Test fixtures cover corrupted or missing mapping, wrong
+household/archive and post-commit integrity checks.
+
+The mapping is not a public QR resolver and no inventory data is activated.
+The source HA app remains authoritative. See
+[POSTGRES-STAGING.md](POSTGRES-STAGING.md).
