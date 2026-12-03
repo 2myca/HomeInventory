@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tools/domain/postgres_stage.py'
+      - 'tools/domain/postgres_audit.py'
       - 'tests/integration_postgres_staging.py'
       - '.github/workflows/postgres-staging.yml'
       - 'docs/POSTGRES-STAGING.md'
