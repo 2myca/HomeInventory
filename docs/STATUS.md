@@ -37,11 +37,10 @@ GroundCore's `groupId` (UUIDv7) and `/api/boxtrack/v1`.
 The Step 2 generator and contract tests are being developed on branch
 `step-2-groundcore-070-cloud-spec`, against tagged
 `spec-v0.7.0`'s shared API components. The existing local/HA API specs
-and data are unchanged. The generated cloud YAML has not yet passed its
-tagged-toolkit check: GitHub Actions needs read-only permission to clone
-the separate **private** `2myca/GroundCore` repository. Configure the
-`GROUNDCORE_READ_TOKEN` repository Actions secret, limited to contents-read
-of that repository, before treating the new cloud specification as complete.
+and data are unchanged. The `GROUNDCORE_READ_TOKEN` Actions secret is configured. The generator
+checked out the private `2myca/GroundCore` `spec-v0.7.0` tag, generated
+`spec/boxtrack-cloud-openapi.yaml`, and passed the generator and contract
+tests. The committed output is now checked through the pull-request gate.
 
 Cloud gateway registration, real authorization and HA GroundCore trial login
 remain unimplemented. HA-local mode must remain enabled in the existing
