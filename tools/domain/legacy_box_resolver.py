@@ -9,7 +9,6 @@ Future GroundCore integration must provide a separately verified decision.
 No Flask route or redirect is installed by this module.
 """
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 
@@ -47,7 +46,7 @@ def parse_legacy_box_query(value: str) -> int | None:
     number = query[4:]
     if not number.isascii() or not number.isdigit() or number.startswith("0"):
         return None
-    if len(number) > 18:
+    if len(number) > 19:
         return None
     parsed = int(number)
     return parsed if 0 < parsed <= 9223372036854775807 else None
