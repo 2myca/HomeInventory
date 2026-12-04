@@ -1,0 +1,84 @@
+"""Contract checks for the generated GroundCore 0.7.0 BoxTrack API.
+
+Run against the generated spec, using only artificial schemas and no data.
+No Flask API, HA route or production GroundCore service is started.
+"""
+import unittest
+from pathlib import Path
+import yaml
+
+ROOT = Path(__file__).resolve().parent
+DOC = ROOT / "boxtrack-cloud-openapi.yaml"
+LEGACY = ROOT / "boxtrack-openapi.yaml"
+
+
+class CloudSpecContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = yaml.safe_load(DOC.read_text(encoding="utf-8"))
+
+    def test_separate_cloud_namespace(self):
+        self.assertEqual(self.spec["openapi"], "3.1.0")
+        self.assertEqual(self.spec["servers"][0]["url"],
+                         "https://apps.example.com/api/boxtrack/v1")
+        self.assertEqual(
+            set(self.spec["paths"]),
+            {"/locations", "/containers", "/containers/{containerId}",
+             "/containers/{containerId}/placements", "/catalogue-items", "/search"},
+        )
+        self.assertTrue(LEGACY.is_file())
+        self.assertIn("/api/v1/locations", LEGACY.read_text())
+        self.assertNotIn("boxtrack-cloud-openapi", LEGACY.read_text())
+
+    def test_group_id_is_groundcore_issued_uuid_not_local_household_string(self):
+        schemas = self.spec["components"]["schemas"]
+        for name in ("Location", "Container", "CatalogueItem", "Placement"):
+            with self.subTest(name=name):
+                entity = schemas[name]
+                self.assertIn("groupId", entity["required"])
+                self.assertEqual(entity["properties"]["groupId"]["format"], "uuid")
+                self.assertNotIn("householdId", entity["properties"])
+                self.assertNotIn("householdId", str(entity))
+        self.assertNotIn("householdId", str(self.spec))
+
+    def test_all_six_reads_have_groundcore_envelopes_and_errors(self):
+        for path, methods in self.spec["paths"].items():
+            with self.subTest(path=path):
+                self.assertEqual(list(methods), ["get"])
+                operation = methods["get"]
+                responses = operation["responses"]
+                self.assertEqual(set(("200", "400", "401", "403", "404",
+                                      "429", "503")) - set(responses), set())
+                content = responses["200"]["content"]["application/json"]["schema"]
+                self.assertTrue(content["$ref"].endswith(("Envelope", "Page")))
+                for error_status in ("401", "403", "404", "429", "503"):
+                    error_ref = responses[error_status]["$ref"]
+                    self.assertTrue(error_ref.startswith("#/components/responses/"))
+        self.assertIn("ProblemDetails", self.spec["components"]["schemas"])
+        self.assertIn("Meta", self.spec["components"]["schemas"])
+        self.assertIn("PageMeta", self.spec["components"]["schemas"])
+
+    def test_no_client_supplied_group_id_parameter_or_public_auth(self):
+        self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
+        for methods in self.spec["paths"].values():
+            for operation in methods.values():
+                self.assertNotEqual(operation.get("security"), [])
+                for parameter in operation.get("parameters", []):
+                    target = parameter.get("$ref")
+                    if target:
+                        component = target.rsplit("/", 1)[-1]
+                        definition = self.spec["components"]["parameters"][component]
+                    else:
+                        definition = parameter
+                    self.assertNotIn(definition["name"],
+                                     ("groupId", "householdId", "authDisabled"))
+
+    def test_shared_retry_after_for_unavailable_and_rate_limit(self):
+        responses = self.spec["components"]["responses"]
+        for name in ("ServiceUnavailable", "RateLimited"):
+            self.assertIn("Retry-After", responses[name]["headers"])
+            self.assertIn("application/problem+json", responses[name]["content"])
+
+
+if __name__ == "__main__":
+    unittest.main()

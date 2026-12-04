@@ -11,11 +11,11 @@ Cloud/standalone BoxTrack targets **GroundCore 0.7.0** throughout:
 - Toolkit usage: the app API's YAML must be **generated**, never hand-edited; do not migrate the current handwritten `spec/boxtrack-openapi.yaml` to a GroundCore contract by guessing field names
 
 References:
-- [Tagged app guide](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/docs/APPS.md)
-- [Tagged Python package](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/packages/python/groundcore/README.md)
-- [Tagged Vue package](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/packages/ts/vue/README.md)
-- [Tagged client-core package](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/packages/ts/client-core/README.md)
-- [Tagged spec toolkit](https://github.com/Sna-ke/GroundCore/blob/spec-v0.7.0/spec/README.md)
+- [Tagged app guide](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/docs/APPS.md)
+- [Tagged Python package](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/packages/python/groundcore/README.md)
+- [Tagged Vue package](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/packages/ts/vue/README.md)
+- [Tagged client-core package](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/packages/ts/client-core/README.md)
+- [Tagged spec toolkit](https://github.com/2myca/GroundCore/blob/spec-v0.7.0/spec/README.md)
 
 The existing local Vue preview is still a **legacy/dev-only prototype**, not a GroundCore-authenticated cloud application. Its dependencies must be upgraded as a separate tested integration slice rather than silently modifying its security behavior.
 
@@ -48,3 +48,26 @@ The HA add-on is currently **not a multi-user application**. A trial after login
 7. Run GroundCore contract testing.
 
 Until those integrations are built and approved, **do not enable GroundCore trial mode in HA expecting a login screen**. It fails closed, and returning to local mode requires changing the option back to `true` and restarting.
+
+## 2026-12-04 — Confirmed cloud contract choices and Step 2
+
+The owner confirmed that GroundCore's platform-issued `groupId` (UUIDv7)
+is BoxTrack's cloud household identity, and `/api/boxtrack/v1` is its
+versioned gateway namespace. Home Assistant local data and cloud groups remain
+separate. A client-supplied group ID can never establish permission.
+
+The new generator `spec/gen_boxtrack.py` produces a **separate** cloud
+`spec/boxtrack-cloud-openapi.yaml` with GroundCore's tagged
+`groundcore_spec` 0.7.0. The earlier handwritten development contract
+`spec/boxtrack-openapi.yaml` is deliberately unchanged; moving its API
+to GroundCore will require a separate, authenticated implementation.
+
+GroundCore was also transferred to `2myca/GroundCore`. The CI runner for
+HomeInventory needs an explicit **read-only cross-repository Actions secret**
+`GROUNDCORE_READ_TOKEN` to check out `2myca/GroundCore` at
+`spec-v0.7.0`. See [spec/README.md](../spec/README.md). No copy of
+GroundCore package internals is maintained in BoxTrack.
+
+**No app registration, gateway route, hosted auth, active household database,
+or cutover exists as a result of Step 2.** APPS.md Step 3 follows only
+after the generated YAML has been produced and checked.
