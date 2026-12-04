@@ -1,6 +1,6 @@
 name: "Box Inventory Tracker"
 description: "Track packed items in boxes across rooms, with QR code label printing."
-version: "3.6.8"
+version: "3.6.9"
 slug: "box_inventory"
 init: false
 arch:
@@ -33,12 +33,16 @@ ports:
 ports_description:
   5000/tcp: "Web UI (direct access)"
 options:
+  groundcore_authentication_disabled: true
+  groundcore_origin: ""
   migration_export_on_start: false
   vision_backend: "none"
   anthropic_api_key: ""
   ollama_url: "http://homeassistant.local:11434"
   ollama_model: "llava"
 schema:
+  groundcore_authentication_disabled: bool
+  groundcore_origin: str
   migration_export_on_start: bool
   vision_backend: "list(none|anthropic|ollama)"
   anthropic_api_key: str

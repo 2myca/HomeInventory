@@ -38,7 +38,7 @@ class StartupExportTests(unittest.TestCase):
         self.assertIn('bashio::log.fatal "Complete migration export failed', script)
         self.assertIn("exit 1", script)
 
-    def _run_mock_startup(self, request_export, fail_export=False):
+    def _run_mock_startup(self, request_export, fail_export=False, groundcore_disabled=True):
         # Execute a temporary copy of run.sh with only its hard-coded /app
         # directory replaced. Bashio functions, Python commands and Gunicorn
         # are stubbed so no database or Home Assistant is touched.
@@ -69,7 +69,13 @@ printf 'gunicorn:%s\\n' "$*" >> "$LOG_FILE"
 bashio::services.available() { return 0; }
 bashio::services() { printf 'test-db'; }
 bashio::config() { printf 'none'; }
-bashio::config.true() { [ "$MOCK_EXPORT_REQUESTED" = 1 ]; }
+bashio::config.true() {
+  if [ "$1" = "groundcore_authentication_disabled" ]; then
+    [ "$MOCK_GROUNDCORE_DISABLED" = 1 ]
+  else
+    [ "$MOCK_EXPORT_REQUESTED" = 1 ]
+  fi
+}
 bashio::log.warning() { :; }
 bashio::log.info() { :; }
 bashio::log.fatal() { :; }
@@ -78,6 +84,7 @@ source "$MOCK_RUN_SH"
             env = dict(os.environ, PATH=str(directory) + os.pathsep + os.environ["PATH"],
                        MOCK_RUN_SH=str(directory / "run.sh"),
                        MOCK_EXPORT_REQUESTED="1" if request_export else "0",
+                       MOCK_GROUNDCORE_DISABLED="1" if groundcore_disabled else "0",
                        FAIL_EXPORT="1" if fail_export else "0",
                        LOG_FILE=str(log_path), SUPERVISOR_TOKEN="fake")
             result = subprocess.run(
@@ -107,6 +114,17 @@ source "$MOCK_RUN_SH"
         self.assertNotEqual(code, 0)
         self.assertEqual(len(lines), 2)
         self.assertIn("full_migration_export.py", lines[1])
+
+    def test_groundcore_enabled_never_initializes_legacy_database_or_server(self):
+        code, lines = self._run_mock_startup(
+            request_export=True, groundcore_disabled=False)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(lines, [])
+
+    def test_local_mode_environment_is_explicit(self):
+        script = SCRIPT.read_text()
+        self.assertIn('export BOXTRACK_DEPLOYMENT="home-assistant"', script)
+        self.assertIn('export BOXTRACK_GROUNDCORE_AUTHENTICATION_DISABLED="true"', script)
 
     def test_legacy_json_export_preserved(self):
         legacy = LEGACY_EXPORT.read_text()

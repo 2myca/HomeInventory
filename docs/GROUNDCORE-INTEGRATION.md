@@ -1,0 +1,50 @@
+# GroundCore integration — version pin and dual deployment security boundary
+
+## Step 1 — Pinned GroundCore version
+
+Cloud/standalone BoxTrack targets **GroundCore 0.7.0** throughout:
+- Platform packages: `packages-v0.7.0`
+- Shared OpenAPI generator toolkit: `spec-v0.7.0`
+- Python library: `groundcore==0.7.0` at the matching packages tag, if/when the service uses it
+- Web libraries: `@sna-ke/groundcore-client-core@0.7.0` and `@sna-ke/groundcore-vue@0.7.0` when integrated
+- Vue host peers: Vue `^3.5.42`, Pinia `^4.0.0`, Vue Router `^5.0.0` and `@vue/devtools-api` as described by the 0.7.0 guide/changelog
+- Toolkit usage: the app API's YAML must be **generated**, never hand-edited; do not migrate the current handwritten `spec/boxtrack-openapi.yaml` to a GroundCore contract by guessing field names
+
+References:
+- [Tagged app guide](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/docs/APPS.md)
+- [Tagged Python package](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/packages/python/groundcore/README.md)
+- [Tagged Vue package](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/packages/ts/vue/README.md)
+- [Tagged client-core package](https://github.com/Sna-ke/GroundCore/blob/packages-v0.7.0/packages/ts/client-core/README.md)
+- [Tagged spec toolkit](https://github.com/Sna-ke/GroundCore/blob/spec-v0.7.0/spec/README.md)
+
+The existing local Vue preview is still a **legacy/dev-only prototype**, not a GroundCore-authenticated cloud application. Its dependencies must be upgraded as a separate tested integration slice rather than silently modifying its security behavior.
+
+## Authentication configurations
+
+| Runtime | `groundcore_authentication_disabled` | Behavior |
+| --- | --- | --- |
+| HA add-on, default | `true` | Existing single-user HA-local inventory, no GroundCore or sharing |
+| HA add-on, trial requested | `false` | **3.6.9 refuses to start the legacy UI** until GroundCore gateway integration exists; no fallback |
+| Cloud/standalone container, default | unset / `false` | GroundCore authentication **required**; legacy HA Flask app cannot start |
+| Cloud/standalone container, attempted `true` | `true` | Legacy HA Flask app **still cannot start** because deployment is not HA |
+
+The controlling process reads an explicit HA deployment identifier. It does not infer authentication mode from whether GroundCore can be reached, whether a cookie exists, or whether login succeeded. There is no fallback between these modes.
+
+`groundcore_origin` is exposed as a configuration string for future integration. It has **no login behavior in 3.6.9**, and there is no supported trial login in this release. GroundCore must eventually use the official hosted sign-in/gateway route and package contracts.
+
+## Data isolation when switching modes
+
+Switching the HA option must not magically convert legacy single-user data into a GroundCore household. The local MariaDB/source images remain isolated and authoritative. A future authenticated mode will require an explicitly authorized household selection and an independently verified migration into separately authorized storage. Turning GroundCore off later must **never make cloud household data visible through the local UI**. No automatic shared DB reuse, implicit household defaults or backdoor routes.
+
+The HA add-on is currently **not a multi-user application**. A trial after login requires cloud-capable application API, household-bound datastore, permissions/visibility checks, gateway registration and documented schema/Redis provisioning. Its old Flask endpoint must not be served in GroundCore mode.
+
+## Remaining order from APPS.md
+
+2. Generate a new app OpenAPI spec using tagged `groundcore_spec`; do not manually edit the spec.
+3. Register the app with the platform (App spec and app registry).
+4. Register the gateway route and audience.
+5. Compose beside GroundCore with per-service DB schema/role and Redis user (depends on platform Step 12).
+6. Implement platform events.
+7. Run GroundCore contract testing.
+
+Until those integrations are built and approved, **do not enable GroundCore trial mode in HA expecting a login screen**. It fails closed, and returning to local mode requires changing the option back to `true` and restarting.
