@@ -12,7 +12,7 @@ Install from spec/requirements.txt (spec-v0.7.0); never edit generated YAML.
 from pathlib import Path
 
 from groundcore_spec import (
-    NF, PAGED, RL, STD, SU, PARAMETERS, arr, build_document, i,
+    NF, PAGED, RL, STD, SU, PARAMETERS, build_document, i,
     nullable, obj, ok, op, p, page, path_id, ref,
     register_shared_components, s, schema, uid, envelope, write_document,
 )
