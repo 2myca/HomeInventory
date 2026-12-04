@@ -41,7 +41,7 @@ repo-root/
             └── index.html
 ```
 
-> ⚠️ **Before pushing to GitHub**, edit `repository.json` and replace `YOUR_USERNAME` and `YOUR_REPO_NAME` with your actual GitHub username and repo name.
+**Canonical repository:** [2myca/HomeInventory](https://github.com/2myca/HomeInventory). The root `repository.json` already points to this location after the organization transfer; do not replace it with the previous owner.
 
 ---
 
@@ -89,9 +89,9 @@ EXIT;
 
 ### Option B — GitHub Custom Repository
 
-1. Push this entire repo to GitHub (make sure `repository.json` is at the root, not inside a subfolder).
+1. Confirm `repository.json` is at the root of [2myca/HomeInventory](https://github.com/2myca/HomeInventory).
 2. In Home Assistant: **Settings → Apps → App Store → ⋮ (top right) → Repositories**
-3. Paste your GitHub repo URL, e.g.: `https://github.com/your-username/your-repo-name`
+3. Paste the canonical GitHub repository URL: `https://github.com/2myca/HomeInventory`
 4. Click **Add**. HA will validate the repo — it looks for `repository.json` at the root.
 5. **Box Inventory Tracker** will appear in the App Store. Install it.
 
