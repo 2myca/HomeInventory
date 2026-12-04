@@ -23,6 +23,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
+      - name: Verify cross-repository read credential is configured
+        env:
+          GROUNDCORE_READ_TOKEN: ${{ secrets.GROUNDCORE_READ_TOKEN }}
+        run: |
+          if [ -z "$GROUNDCORE_READ_TOKEN" ]; then
+            echo "::error::Configure GROUNDCORE_READ_TOKEN as an Actions secret with read-only contents access to the private 2myca/GroundCore repository."
+            exit 1
+          fi
       - name: Read the exact tagged GroundCore toolkit
         uses: actions/checkout@v4
         with:
@@ -30,7 +38,7 @@ jobs:
           ref: spec-v0.7.0
           path: .groundcore-toolkit
           persist-credentials: false
-          token: ${{ secrets.GROUNDCORE_READ_TOKEN || github.token }}
+          token: ${{ secrets.GROUNDCORE_READ_TOKEN }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
