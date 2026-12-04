@@ -231,8 +231,14 @@ class PostgreSQLStagingTests(unittest.TestCase):
                     db, source_installation="legacy-install",
                     number=True, decision=approved,
                 ))
+                # A valid decision for a different household must not
+                # reveal whether another household owns this box number.
+                self.assertIsNone(resolve_printed_box(
+                    db, source_installation="legacy-install", number=42,
+                    decision=VerifiedInventoryReader(
+                        "H2", frozenset({"legacy-install"}), True),
+                ))
                 for unauthorized in (
-                    VerifiedInventoryReader("H2", frozenset({"legacy-install"}), True),
                     VerifiedInventoryReader("H1", frozenset({"other-install"}), True),
                     VerifiedInventoryReader("H1", frozenset({"legacy-install"}), False),
                     VerifiedInventoryReader("", frozenset({"legacy-install"}), True),
