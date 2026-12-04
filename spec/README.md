@@ -75,3 +75,10 @@ After the generated cloud YAML and CI gate are approved, follow tagged
 `APPS.md` Step 3, using the platform's `App` schema and
 `deploy/apps/README.md` for the registration. Do not infer service
 routing or credentials from source implementation.
+
+## Verification completed on 2026-12-04
+
+The owner added `GROUNDCORE_READ_TOKEN`. The tagged toolkit checkout and
+cloud spec tests passed on rerun. A branch push generated and committed
+`boxtrack-cloud-openapi.yaml` using the exact 0.7.0 toolkit. The PR gate
+also checks for stale generated output. Keep the secret for future CI runs.
