@@ -1,38 +1,21 @@
 # BoxTrack — Status
 
-Updated 2026-12-03. **Step 10 — Independent PostgreSQL staging audit** on `step-9-postgres-import-staging`.
+Updated 2026-12-04. **GroundCore 0.7.0 authentication-mode safety checkpoint.**
 
-## Actual HA migration acceptance
+GroundCore integration follows the tagged `packages-v0.7.0` APPS.md in order. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The existing cloud/dev API and handwritten draft API spec are **not yet** a production GroundCore implementation; the next required operation is a toolkit-generated app spec.
 
-The owner's local report `acceptance-20261202T225321-20808.report.md` confirms **2,765/2,765 original rows preserved and independently read back**, including 26 locations, 17 containers, 2,567 catalogue records, 47 placements and 2 verified photos. Newly structured private projections cover 78 categories, 6 metadata records, 1 warranty policy, 20 sequence records, 1 wizard state, and no storage-locker records. 46 unique catalogue items have placements and 2,521 do not. The report declares **hosted import/cutover NOT APPROVED**.
+## Home Assistant compatibility / security
 
-The report alone does not prove category/warranty feature parity, backup restore, production authorization, live hosted import, or QR/cutover safety. Private source archive and acceptance database are kept on the owner's Mac and were not used in CI.
+HA add-on version **3.6.9** adds `groundcore_authentication_disabled` (default `true`) and `groundcore_origin` (currently inert). The single-user HA mode continues to use its existing local MariaDB and UI; there is no multi-household sharing in that mode.
 
-## This branch
+When the option is `false`, this version stops before DB init, synchronization or web-server startup: **real GroundCore gateway sign-in is not integrated yet**. The unauthenticated Flask server itself checks the explicit HA-local mode environment and will refuse to start in cloud/other modes. There is **no fallback** to HA access if GroundCore cannot be reached. Cloud household records are never exposed by local HA mode.
 
-The new `tools/domain/postgres_stage.py` is an **operator-only PostgreSQL staging importer** for complete verified migration archives, with explicit source installation and destination household, TLS certificate/hostname verification for remote DBs, no API endpoint, no dev-auth use, no credentials in CLI args and a loopback-only test override.
+See [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md) for the pinned GroundCore package contracts, mode isolation, planned gateway flow and outstanding requirements.
 
-It performs source verification, deterministic mapping and link checks; writes source records, image bytes/hashes and allocator state in a single PostgreSQL transaction; reads back all records and images before commit; and rejects changed archives, household reassignment, missing relationships or corrupted stored data on replay. Existing installation IDs cannot be silently overwritten. The default operational command only creates tables when expressly passed `--initialize`.
+## Migration status
 
-**Important:** PostgreSQL is a *candidate staging environment*, not a user-approved production database choice or live BoxTrack domain. This step neither deploys a hosted service nor makes source data available to users. Schema is isolated under `boxtrack_migration` and contains sensitive records. See [POSTGRES-STAGING.md](POSTGRES-STAGING.md).
+The latest verified offline full HA ZIP contains **2,765 preserved records**, **26 rooms, 17 boxes, 2,567 catalogue items, 47 placements, 2 photos** and private structures. Original HA remains authoritative. PostgreSQL import remains a staging proof, not active cloud data; no source archive uploaded or cutover authorized.
 
-## Validation
+## Next
 
-GitHub Actions provisions a disposable PostgreSQL 17 service and tests atomic initial import, exact replay, conflict rejection, rollback on failed target verification, missing links, media integrity and local connection security. No real HA archive or production credentials used.
-
-## Remaining release gates
-
-Independently restore a source SQL/photo backup; confirm unplaced catalogue semantics; decide the production persistence architecture, media retention and GroundCore authorization; build approved production import and access-controlled APIs; independently verify hosted target data; preserve printed box/QR resolutions; rehearse rollback and obtain explicit cutover approval. HA remains authoritative.
-
-## Step 10 update
-
-`tools/domain/postgres_audit.py` opens a separate connection after staging
-commit and verifies the full committed PostgreSQL batch in a read-only
-transaction. Staging now includes a unique mapping of each printed HA box
-number to its preserved container identity and household, and replay verifies
-the entire map. Test fixtures cover corrupted or missing mapping, wrong
-household/archive and post-commit integrity checks.
-
-The mapping is not a public QR resolver and no inventory data is activated.
-The source HA app remains authoritative. See
-[POSTGRES-STAGING.md](POSTGRES-STAGING.md).
+In APPS.md order: produce generated BoxTrack API spec, then app registration and token-audience gateway route, then deploy/service initialization, platform events and contract testing. Do not promise a working GroundCore login until the gateway and protected domain API are actually available and independently verified.
