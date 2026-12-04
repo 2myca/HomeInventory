@@ -1,0 +1,58 @@
+name: BoxTrack GroundCore 0.7.0 cloud spec
+
+on:
+  push:
+    branches: [step-2-groundcore-070-cloud-spec]
+    paths:
+      - 'spec/**'
+      - '.github/workflows/cloud-spec.yml'
+  pull_request:
+    paths:
+      - 'spec/**'
+      - '.github/workflows/cloud-spec.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generated-spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Read the exact tagged GroundCore toolkit
+        uses: actions/checkout@v4
+        with:
+          repository: 2myca/GroundCore
+          ref: spec-v0.7.0
+          path: .groundcore-toolkit
+          persist-credentials: false
+          token: ${{ secrets.GROUNDCORE_READ_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned 0.7.0 toolkit from the tagged checkout
+        run: python -m pip install ./.groundcore-toolkit/spec
+      - name: Check pinned toolkit version
+        run: python -c "import groundcore_spec; assert groundcore_spec.__version__ == '0.7.0'"
+      - name: Generate the cloud-only API specification
+        run: python spec/gen_boxtrack.py
+      - name: Check generated output and schema contract
+        run: |
+          python spec/gen_boxtrack.py --check
+          python -m unittest discover -s spec -p test_cloud_spec.py -v
+      - name: Commit generated YAML only on the integration branch
+        if: github.event_name == 'push' && github.ref_name == 'step-2-groundcore-070-cloud-spec'
+        run: |
+          git add -- spec/boxtrack-cloud-openapi.yaml
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'spec: generate cloud OpenAPI from GroundCore 0.7.0 toolkit'
+            git push origin HEAD:step-2-groundcore-070-cloud-spec
+          fi
+      - name: Ensure PR generated YAML is unchanged
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --exit-code -- spec/boxtrack-cloud-openapi.yaml
