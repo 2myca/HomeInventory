@@ -15,6 +15,12 @@ Structure:
     frontend.py      — index page
 """
 import logging
+from auth_mode import require_ha_local_mode
+
+# Fail before routes, the database, or sensitive content can be initialized.
+# A cloud container must never load the unauthenticated HA Flask surface.
+require_ha_local_mode()
+
 from flask import Flask
 from flask_cors import CORS
 
