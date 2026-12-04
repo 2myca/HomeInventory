@@ -1,6 +1,19 @@
 #!/usr/bin/with-contenv bashio
 set -e
 
+# GroundCore is the container default. Only an explicit HA configuration may
+# launch the legacy single-user server; no fallback on auth/provider errors.
+export BOXTRACK_DEPLOYMENT="home-assistant"
+if bashio::config.true 'groundcore_authentication_disabled'; then
+    export BOXTRACK_GROUNDCORE_AUTHENTICATION_DISABLED="true"
+    bashio::log.info "Home Assistant single-user local mode selected."
+else
+    export BOXTRACK_GROUNDCORE_AUTHENTICATION_DISABLED="false"
+    bashio::log.fatal "GroundCore mode requested. The authenticated gateway is not yet integrated into this HA add-on; refusing to launch the legacy UI."
+    bashio::log.fatal "Re-enable groundcore_authentication_disabled to return to the isolated single-user HA mode."
+    exit 1
+fi
+
 if ! bashio::services.available "mysql"; then
     bashio::log.fatal "MariaDB service is not available. Please install and start the MariaDB add-on."
     exit 1
