@@ -1,20 +1,20 @@
-# GroundCore integration — version pin and dual deployment security boundary
+# GroundCore integration — v0.7.2 package pin and dual deployment security boundary
 
-## Step 1 — Pinned GroundCore version
+## Step 1 — Pinned GroundCore package version
 
-Cloud/standalone BoxTrack targets **GroundCore 0.7.0** throughout:
-- Platform packages: `packages-v0.7.0`
-- Shared OpenAPI generator toolkit: `spec-v0.7.0`
-- Python library: `groundcore==0.7.0` at the matching packages tag, if/when the service uses it
-- Web libraries: `@sna-ke/groundcore-client-core@0.7.0` and `@sna-ke/groundcore-vue@0.7.0` when integrated
+Cloud/standalone BoxTrack targets **GroundCore packages-v0.7.2**. The shared spec toolkit separately remains **groundcore-spec 0.7.0**:
+- Platform packages: `packages-v0.7.2`
+- Shared OpenAPI generator toolkit: `spec-v0.7.0` (no 0.7.2 toolkit release)
+- Python library: `groundcore==0.7.2` at the packages-v0.7.2 tag, when the service uses it
+- Web libraries: `@2myca/groundcore-client-core@0.7.2` and `@2myca/groundcore-vue@0.7.2` when integrated
 - Vue host peers: Vue `^3.5.42`, Pinia `^4.0.0`, Vue Router `^5.0.0` and `@vue/devtools-api` as described by the 0.7.0 guide/changelog
 - Toolkit usage: the app API's YAML must be **generated**, never hand-edited; do not migrate the current handwritten `spec/boxtrack-openapi.yaml` to a GroundCore contract by guessing field names
 
 References:
-- [Tagged app guide](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/docs/APPS.md)
-- [Tagged Python package](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/packages/python/groundcore/README.md)
-- [Tagged Vue package](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/packages/ts/vue/README.md)
-- [Tagged client-core package](https://github.com/2myca/GroundCore/blob/packages-v0.7.0/packages/ts/client-core/README.md)
+- [Tagged app guide](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/docs/APPS.md)
+- [Tagged Python package](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/packages/python/groundcore/README.md)
+- [Tagged Vue package](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/packages/ts/vue/README.md)
+- [Tagged client-core package](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/packages/ts/client-core/README.md)
 - [Tagged spec toolkit](https://github.com/2myca/GroundCore/blob/spec-v0.7.0/spec/README.md)
 
 The existing local Vue preview is still a **legacy/dev-only prototype**, not a GroundCore-authenticated cloud application. Its dependencies must be upgraded as a separate tested integration slice rather than silently modifying its security behavior.
@@ -71,3 +71,28 @@ GroundCore package internals is maintained in BoxTrack.
 **No app registration, gateway route, hosted auth, active household database,
 or cutover exists as a result of Step 2.** APPS.md Step 3 follows only
 after the generated YAML has been produced and checked.
+
+## 2026-12-04 — GroundCore 0.7.2 and approved app registration
+
+GroundCore **packages-v0.7.2** is the first complete release from
+`2myca`; npm imports and package names must use `@2myca`, not the
+retired `@sna-ke` scope. Update `.npmrc` to
+`@2myca:registry=https://npm.pkg.github.com` when integrating the
+hosted client. The Python install source is `2myca/GroundCore` and
+the NuGet feed is under `2myca`. The published
+`groundcore-spec` **remains at 0.7.0**. Do not change the generator's
+`spec-v0.7.0` pin or regenerate YAML with an imagined `spec-v0.7.2`.
+
+The owner approved the Step 3 registration choices in
+[HomeInventory issue #24](https://github.com/2myca/HomeInventory/issues/24).
+The registration is proposed in
+[GroundCore PR #141](https://github.com/2myca/GroundCore/pull/141):
+app ID/audience `homeInventory`, prefix `boxtrack`, only ordinary
+household `inventory` area; guardian/adult view/add/update,
+teen view/add, viewer view-only. Web-only for now, with no
+cross-app scopes, native callbacks or private gifts.
+This is **not** a gateway service or a working login.
+
+Note: unlike existing Home Assistant local mode, the cloud
+deployment must always enforce GroundCore household membership
+and permissions. No fallback to local authentication.
