@@ -1,6 +1,10 @@
 #!/usr/bin/with-contenv bashio
 set -e
 
+# Reserved for the future authenticated gateway integration; never used as
+# a redirect or sign-in URL by the unauthenticated legacy app.
+export BOXTRACK_GROUNDCORE_ORIGIN="$(bashio::config 'groundcore_origin')"
+
 # GroundCore is the container default. Only an explicit HA configuration may
 # launch the legacy single-user server; no fallback on auth/provider errors.
 export BOXTRACK_DEPLOYMENT="home-assistant"
