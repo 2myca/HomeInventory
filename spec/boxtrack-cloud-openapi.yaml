@@ -1,0 +1,651 @@
+openapi: 3.1.0
+info:
+  title: BoxTrack Cloud Inventory API
+  version: 1.0.0-draft.1
+  license:
+    name: Private; all rights reserved
+    identifier: LicenseRef-Private
+  description: 'GroundCore-hosted BoxTrack reads. The platform authenticates callers and supplies household membership/permissions;
+    only data belonging to an authorized platform groupId may be returned. No legacy HA authentication, guessed household
+    IDs or access by QR possession. This generated specification is not a deployed/authorized API.
+
+
+    ## Conventions (shared by every platform app)
+
+    - **Envelope.** Success: `{ data, meta }`. Paged lists: `meta.totalCount`, `meta.page`, `meta.pageSize`. Errors: RFC 9457
+    Problem Details (`application/problem+json`) with `type`, `title`, `status`, `detail?`, `instance?` and GroundCore''s
+    extension members `code`, `errors: [{ code, message, field? }]` and `requestId`; clients switch on `code`. The OAuth endpoints
+    (`/oauth/token`, `/oauth/revoke`, `/connect/token`) answer the standard OAuth error body `{ error, error_description }`
+    (RFC 6749 section 5.2) instead, as OAuth client libraries expect. Clients unwrap centrally (platform client-core package).
+
+    - **Auth.** Every app signs people in on GroundCore''s hosted sign-in page with OpenID Connect (authorization code with
+    PKCE; `/api/platform/v1/oauth/authorize` and `/oauth/token`, discovery at `/.well-known/openid-configuration`). Browser
+    apps hold no tokens: they call their own origin''s gateway with the HttpOnly `__Host-gc-session` cookie and an `X-CSRF:
+    1` header, and the gateway attaches the app''s access token. Native apps sign in through the system browser, keep tokens
+    in the Keychain or Keystore and send `Authorization: Bearer <token>`. A token works only for its app and the platform.
+    Risky actions return 403 `STEP_UP_REQUIRED` until the person confirms with MFA (`POST /me/step-up`).
+
+    - **Units.** Canonical only: g, ml, each, kcal, mg, minutes, kg, cm, secPerKm. Clients convert for display using `Account.unitPreference`.
+
+    - **Time.** Timestamps are RFC 3339 with offset. Calendar dates (`YYYY-MM-DD`) and clock times (`HH:mm`) are in the group''s
+    timezone.
+
+    - **IDs.** UUIDv7 strings; fields are named `<entity>Id`. `profileId`, `accountId` and `groupId` always come from the
+    platform.
+
+    - **Concurrency.** Versioned resources carry `version`; mutating calls send `If-Match: "<version>"` (428 if missing, 412
+    on mismatch).
+
+    - **Idempotency.** `Idempotency-Key` on creates; required for offline-queued writes.
+
+    - **Visibility.** Entries are `shared`, `guardianOnly` or `private`. Responses include only what the caller may see; guardianOnly
+    data is never returned to the child''s own account, and its author is shown only as "a guardian" (`EntryAuthor.accountId`
+    null unless it is the caller''s own). 404 replaces 403 where existence itself is sensitive.
+
+    - **Minors.** Self-registration under 16 returns 422 `MINOR_REDIRECT`.
+
+    - **Server errors.** Any operation may return 500 `INTERNAL`; one that calls an outside service may return 502 `INTEGRATION_ERROR`;
+    one that must check with another GroundCore service and cannot reach it, or that reaches a service which hasn''t yet heard
+    about a new account, returns 503 `SERVICE_UNAVAILABLE` with `Retry-After` and changes nothing. All use the Problem Details
+    error body.
+
+    - **Cross-app data.** An app reads another app''s data about a profile only through platform APIs and only with that profile''s
+    consent scope.'
+servers:
+- url: https://apps.example.com/api/boxtrack/v1
+  description: Placeholder host; one gateway serves every app
+security:
+- bearerAuth: []
+tags:
+- name: Locations
+  description: Household physical places, with room and sublocation structure.
+- name: Containers
+  description: Household boxes, printed numbers and their contents.
+- name: Catalogue
+  description: Reusable household item definitions, whether placed or unplaced.
+- name: Search
+  description: Search inventory within the authorized GroundCore household.
+paths:
+  /catalogue-items:
+    get:
+      tags:
+      - Catalogue
+      summary: List authorized household catalogue entries
+      operationId: listCatalogueItems
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueItemPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /containers:
+    get:
+      tags:
+      - Containers
+      summary: List authorized household containers
+      operationId: listContainers
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /containers/{containerId}:
+    get:
+      tags:
+      - Containers
+      summary: Get authorized container
+      operationId: getContainer
+      parameters:
+      - $ref: '#/components/parameters/containerId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /containers/{containerId}/placements:
+    get:
+      tags:
+      - Containers
+      summary: List authorized container contents
+      operationId: listContainerPlacements
+      parameters:
+      - $ref: '#/components/parameters/containerId'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacementPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /locations:
+    get:
+      tags:
+      - Locations
+      summary: List authorized locations
+      operationId: listLocations
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /search:
+    get:
+      tags:
+      - Search
+      summary: Find authorized inventory placements
+      operationId: searchInventory
+      parameters:
+      - $ref: '#/components/parameters/SearchQuery'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchMatchPage'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token issued by the platform Identity service for one app (its audience); accepted by that app and
+        by the platform.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-gc-session
+      description: 'Browser apps only (backend for frontend): HttpOnly, Secure, SameSite=Lax, Path=/, set by the gateway on
+        the app''s own origin. Every request carrying it must also send `X-CSRF: 1`. The gateway keeps the app''s tokens;
+        the browser never sees them.'
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    SearchQuery:
+      name: q
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      description: Search within the currently authorized GroundCore group.
+    containerId:
+      name: containerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Opaque BoxTrack container identity; not a printed QR number.
+  responses:
+    Forbidden:
+      description: Authenticated but not allowed (FORBIDDEN, VISIBILITY_DENIED, MODULE_DISABLED, MFA_REQUIRED, DOB_LOCKED,
+        CONSENT_REQUIRED, APP_NOT_LINKED, PASSWORD_CHANGE_REQUIRED, STEP_UP_REQUIRED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: Resource does not exist or is not visible to the caller
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    RateLimited:
+      description: Too many requests; see Retry-After
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying (RFC 9110)
+          schema:
+            type: integer
+            minimum: 0
+    ServiceUnavailable:
+      description: Another GroundCore service this operation depends on could not be reached, or this service hasn't yet heard
+        about the caller's new account from Identity; nothing was changed (SERVICE_UNAVAILABLE). Safe to retry after Retry-After
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying (RFC 9110)
+          schema:
+            type: integer
+            minimum: 0
+    Unauthorized:
+      description: Missing, invalid or expired token, or a wrong MFA code (UNAUTHORIZED, TOKEN_EXPIRED, MFA_INVALID)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ValidationFailed:
+      description: Request failed validation (VALIDATION_FAILED, MINOR_REDIRECT is 422)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    CatalogueItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+          description: GroundCore household/group that owns this catalogue entry
+        name:
+          type: string
+        upc:
+          oneOf:
+          - type: string
+          - type: 'null'
+        category:
+          oneOf:
+          - type: string
+          - type: 'null'
+      required:
+      - id
+      - groupId
+      - name
+    CatalogueItemPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogueItem'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      required:
+      - data
+      - meta
+    Container:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+          description: GroundCore household/group that owns this container
+        number:
+          type: integer
+          minimum: 1
+          description: Preserved legacy printed box number; not an access credential
+        label:
+          oneOf:
+          - type: string
+          - type: 'null'
+        description:
+          oneOf:
+          - type: string
+          - type: 'null'
+        locationId:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        moveStatus:
+          oneOf:
+          - type: string
+          - type: 'null'
+      required:
+      - id
+      - groupId
+      - number
+      - label
+      - locationId
+    ContainerEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/Container'
+        meta:
+          $ref: '#/components/schemas/Meta'
+      required:
+      - data
+      - meta
+    ContainerPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Container'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      required:
+      - data
+      - meta
+    Error:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: Human-readable; never contains sensitive data
+        field:
+          type: string
+          description: JSON path of the offending field, for validation errors
+      required:
+      - code
+      - message
+    ErrorCode:
+      type: string
+      enum:
+      - VALIDATION_FAILED
+      - UNAUTHORIZED
+      - TOKEN_EXPIRED
+      - MFA_REQUIRED
+      - MFA_INVALID
+      - FORBIDDEN
+      - VISIBILITY_DENIED
+      - NOT_FOUND
+      - CONFLICT
+      - SHARING_PAUSED
+      - VERSION_MISMATCH
+      - PRECONDITION_REQUIRED
+      - MINOR_REDIRECT
+      - DOB_LOCKED
+      - CONSENT_REQUIRED
+      - MODULE_DISABLED
+      - APP_NOT_LINKED
+      - PASSWORD_CHANGE_REQUIRED
+      - STEP_UP_REQUIRED
+      - RATE_LIMITED
+      - INTEGRATION_ERROR
+      - SERVICE_UNAVAILABLE
+      - INTERNAL
+    Location:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+          description: GroundCore household/group that owns this location
+        name:
+          type: string
+        parentId:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      required:
+      - id
+      - groupId
+      - name
+    LocationPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      required:
+      - data
+      - meta
+    Meta:
+      type: object
+      properties:
+        requestId:
+          type: string
+          description: Correlates logs across gateway and services
+        version:
+          type: integer
+          description: Resource version for optimistic concurrency, when the resource is versioned
+      required:
+      - requestId
+      description: Present on every response.
+    PageMeta:
+      type: object
+      properties:
+        requestId:
+          type: string
+        totalCount:
+          type: integer
+          description: Total items matching the query
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 200
+      required:
+      - requestId
+      - totalCount
+      - page
+      - pageSize
+    Placement:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+          description: GroundCore household/group that owns this placement
+        itemId:
+          type: string
+          format: uuid
+        containerId:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        locationId:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        locationNote:
+          oneOf:
+          - type: string
+          - type: 'null'
+        quantity:
+          type: integer
+          minimum: 0
+        notes:
+          oneOf:
+          - type: string
+          - type: 'null'
+      required:
+      - id
+      - groupId
+      - itemId
+      - quantity
+    PlacementPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Placement'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      required:
+      - data
+      - meta
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          description: 'A URI naming the kind of problem (RFC 9457). Informational: clients switch on `code`'
+        title:
+          type: string
+          description: Short summary of the kind of problem, the same for every occurrence
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: The HTTP status code, repeated for convenience
+        detail:
+          type: string
+          description: Human-readable explanation of this occurrence; never contains sensitive data
+        instance:
+          type: string
+          description: The request path that failed
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/Error'
+          minItems: 1
+        requestId:
+          type: string
+          description: The request ID, also sent as the X-Request-Id header
+      required:
+      - type
+      - title
+      - status
+      - code
+      - errors
+      - requestId
+    SearchMatch:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/CatalogueItem'
+        placement:
+          $ref: '#/components/schemas/Placement'
+        container:
+          oneOf:
+          - $ref: '#/components/schemas/Container'
+          - type: 'null'
+      required:
+      - item
+      - placement
+    SearchMatchPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchMatch'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      required:
+      - data
+      - meta
