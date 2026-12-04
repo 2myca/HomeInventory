@@ -1,21 +1,29 @@
 # BoxTrack — Status
 
-Updated 2026-12-04. **GroundCore 0.7.0 authentication-mode safety checkpoint.**
+Updated 2026-12-04. **GroundCore 0.7.0 authentication-mode safety checkpoint**, after Step 11 legacy printed-box resolution.
 
-GroundCore integration follows the tagged `packages-v0.7.0` APPS.md in order. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The existing cloud/dev API and handwritten draft API spec are **not yet** a production GroundCore implementation; the next required operation is a toolkit-generated app spec.
+## GroundCore 0.7.0 integration
 
-## Home Assistant compatibility / security
+GroundCore integration follows the tagged `packages-v0.7.0` APPS.md in order. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The current cloud/development API and handwritten draft API spec are **not yet** a production GroundCore implementation. The next step is a toolkit-generated app specification using the agreed cloud household `groupId` and `/api/boxtrack/v1` namespace.
 
-HA add-on version **3.6.9** adds `groundcore_authentication_disabled` (default `true`) and `groundcore_origin` (currently inert). The single-user HA mode continues to use its existing local MariaDB and UI; there is no multi-household sharing in that mode.
+## Home Assistant compatibility and authentication security
 
-When the option is `false`, this version stops before DB init, synchronization or web-server startup: **real GroundCore gateway sign-in is not integrated yet**. The unauthenticated Flask server itself checks the explicit HA-local mode environment and will refuse to start in cloud/other modes. There is **no fallback** to HA access if GroundCore cannot be reached. Cloud household records are never exposed by local HA mode.
+HA add-on version **3.6.9** adds `groundcore_authentication_disabled` (default `true`) and `groundcore_origin` (currently inert). HA-local mode continues to use the existing single-user MariaDB and UI, without household sharing.
 
-See [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md) for the pinned GroundCore package contracts, mode isolation, planned gateway flow and outstanding requirements.
+When the option is `false`, this version stops before database initialization, synchronization or web-server startup: **real GroundCore gateway sign-in is not integrated yet**. The unauthenticated Flask server separately requires an explicit HA-local deployment configuration and refuses to load in cloud/GroundCore mode. There is **no fallback** to HA access if GroundCore cannot be reached. GroundCore household data is never exposed by the local HA mode.
+
+See [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md) for pinned package contracts, configuration and outstanding integration requirements.
+
+## Legacy printed-box resolution (Step 11, PR #19)
+
+PR #18 is merged; a second PostgreSQL connection can independently audit committed staging data, including printed box-number mappings. PR #19 adds `tools/domain/legacy_box_resolver.py`, a private read-only lookup for existing numbers. It requires an explicit household/source-installation permission decision, strictly parses `?box=N`, and returns only the opaque mapped container identity. Wrong-household and unknown numbers reveal no private inventory; denied permissions fail closed. **No public Flask route or HTTP redirect has been added.**
+
+The decision object is a future authorization adapter boundary, **not itself GroundCore authentication**. GroundCore must supply a verified server-side decision before it can be used in the cloud. See [LEGACY-BOX-RESOLUTION.md](LEGACY-BOX-RESOLUTION.md).
 
 ## Migration status
 
-The latest verified offline full HA ZIP contains **2,765 preserved records**, **26 rooms, 17 boxes, 2,567 catalogue items, 47 placements, 2 photos** and private structures. Original HA remains authoritative. PostgreSQL import remains a staging proof, not active cloud data; no source archive uploaded or cutover authorized.
+The verified offline full HA ZIP contains **2,765 preserved source records**, **26 rooms**, **17 boxes**, **2,567 catalogue items**, **47 placements**, **2 photos**, and private source structures. Only **46 unique catalogue items** have placements; the remainder must not be assumed lost. The original HA installation remains authoritative. PostgreSQL import and QR mapping remain isolated staging proofs, not active cloud data. No real ZIP was uploaded or production cutover approved.
 
-## Next
+## Next steps and release gates
 
-In APPS.md order: produce generated BoxTrack API spec, then app registration and token-audience gateway route, then deploy/service initialization, platform events and contract testing. Do not promise a working GroundCore login until the gateway and protected domain API are actually available and independently verified.
+Follow APPS.md order: generate the new BoxTrack API spec, then register the app and token-audience gateway route, provision isolated services, implement events and contract tests. Protect household and media reads; verify compatibility for old QR hostnames and independently restore backups; test rollback before any explicitly approved hosted cutover. **Do not promise a working GroundCore login until the authenticated gateway and protected domain API are available and independently verified.**
