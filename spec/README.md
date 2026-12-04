@@ -82,3 +82,13 @@ The owner added `GROUNDCORE_READ_TOKEN`. The tagged toolkit checkout and
 cloud spec tests passed on rerun. A branch push generated and committed
 `boxtrack-cloud-openapi.yaml` using the exact 0.7.0 toolkit. The PR gate
 also checks for stale generated output. Keep the secret for future CI runs.
+
+## GroundCore release coordination
+
+The GroundCore **application packages** have moved to
+`packages-v0.7.2` (including the `@2myca` npm scope). The
+**spec toolkit is still `groundcore-spec 0.7.0`** at
+`spec-v0.7.0`, unchanged by the package release. This generator
+must continue to use its pinned `spec/requirements.txt` and
+the exact `spec-v0.7.0` checkout until a new spec toolkit is
+explicitly tagged.
