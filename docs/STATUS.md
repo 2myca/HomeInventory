@@ -27,3 +27,22 @@ The verified offline full HA ZIP contains **2,765 preserved source records**, **
 ## Next steps and release gates
 
 Follow APPS.md order: generate the new BoxTrack API spec, then register the app and token-audience gateway route, provision isolated services, implement events and contract tests. Protect household and media reads; verify compatibility for old QR hostnames and independently restore backups; test rollback before any explicitly approved hosted cutover. **Do not promise a working GroundCore login until the authenticated gateway and protected domain API are available and independently verified.**
+
+## 2026-12-04 — GroundCore Step 2 (cloud API specification)
+
+PRs #19, #20 and #22 were squash-merged. BoxTrack and GroundCore are
+now both in the `2myca` organization. The confirmed cloud contract uses
+GroundCore's `groupId` (UUIDv7) and `/api/boxtrack/v1`.
+
+The Step 2 generator and contract tests are being developed on branch
+`step-2-groundcore-070-cloud-spec`, against tagged
+`spec-v0.7.0`'s shared API components. The existing local/HA API specs
+and data are unchanged. The generated cloud YAML has not yet passed its
+tagged-toolkit check: GitHub Actions needs read-only permission to clone
+the separate **private** `2myca/GroundCore` repository. Configure the
+`GROUNDCORE_READ_TOKEN` repository Actions secret, limited to contents-read
+of that repository, before treating the new cloud specification as complete.
+
+Cloud gateway registration, real authorization and HA GroundCore trial login
+remain unimplemented. HA-local mode must remain enabled in the existing
+installation; no hosted cutover is authorized.
