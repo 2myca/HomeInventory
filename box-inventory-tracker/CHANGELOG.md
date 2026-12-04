@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.9
+- **Authentication-mode safety boundary** — new `groundcore_authentication_disabled` HA add-on option defaults to `true`, keeping the existing single-user local application running without GroundCore.
+- **GroundCore trial setting (not yet functional)** — when the option is set to `false`, this release deliberately refuses to start the legacy interface, rather than falling back to it without authentication. GroundCore sign-in will be activated in a later release after the gateway and app registration are integrated and tested. Restore the option to `true` and restart to resume local operation.
+- **Future GroundCore endpoint setting** — `groundcore_origin` can be configured for a later authenticated deployment but is **not used to sign in** in 3.6.9.
+- **Fail-closed protection** — even direct legacy Flask startup is rejected unless both the HA deployment and its explicitly disabled-GroundCore flag are present. No changes to existing MariaDB records, images, export formats or production cloud login.
+
 ## 3.6.8
 - **Fixed: Home Assistant add-on update failing during Python dependency installation** — updated Pillow to a release with Python 3.14 Alpine Linux wheel support. Recent Home Assistant base images use newer Python versions, which can make the old Pillow 10.4.0 package fail to install during image builds.
 - **Added add-on image-build validation** — a GitHub Actions check now builds the actual Home Assistant add-on Dockerfile and smoke-tests its Python imports, so dependency and base-image compatibility issues are detected before a future release.
