@@ -51,3 +51,12 @@ A future protected service may join dedicated GroundCore networks only
 after the platform overlay and its authorization/event requirements are
 reviewed. No data volume or local-auth switch is part of the cloud
 foundation. See [CLOUD-SERVICE.md](CLOUD-SERVICE.md).
+
+## Shared persistence
+
+The on-prem MariaDB and cloud PostgreSQL targets share SQLAlchemy models,
+queries and Alembic migrations. Authentication selection is independent
+but cloud always requires GroundCore. PostgreSQL RLS supplements explicit
+household predicates; MariaDB does not have equivalent RLS. No parallel
+domain implementations or automatic legacy database upgrades. See
+[SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md).
