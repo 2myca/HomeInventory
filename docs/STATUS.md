@@ -45,3 +45,16 @@ tests. The committed output is now checked through the pull-request gate.
 Cloud gateway registration, real authorization and HA GroundCore trial login
 remain unimplemented. HA-local mode must remain enabled in the existing
 installation; no hosted cutover is authorized.
+
+## 2026-12-04 — GroundCore package release and app registration
+
+GroundCore packages **0.7.2** supersede 0.7.0 (new npm scope
+`@2myca`). GroundCore shared spec toolkit is **still 0.7.0**,
+so the Step 2 generated cloud OpenAPI contract remains pinned to
+`spec-v0.7.0`. No new user API operations were assumed.
+
+The Step 3 app registration, approved in HomeInventory issue #24,
+is in [2myca/GroundCore PR #141](https://github.com/2myca/GroundCore/pull/141).
+It has ordinary household inventory permissions only. The registration
+does not enable a secure cloud API, an authenticated HA trial login,
+or migration cutover. The original HA installation remains authoritative.
