@@ -42,3 +42,12 @@ A workspace is a registered view: query/filter, navigation, field groups, action
 Keep the Home Assistant deployment working while extracting reusable service and Vue UI pieces in tested slices. Target: standalone responsive web plus iOS/Android/tablet clients with offline cache; the app **will not depend on Home Assistant in production**. Current endpoints and SQL are a source for migration mapping, not the final API contract.
 
 References: [MIGRATION.md](MIGRATION.md), [SCANNING-LABELS.md](SCANNING-LABELS.md), [OFFLINE.md](OFFLINE.md).
+
+## Cloud process boundary (Step 5a)
+
+The cloud service is built separately from the HA server and development
+preview; the initial disposable image exposes only process liveness.
+A future protected service may join dedicated GroundCore networks only
+after the platform overlay and its authorization/event requirements are
+reviewed. No data volume or local-auth switch is part of the cloud
+foundation. See [CLOUD-SERVICE.md](CLOUD-SERVICE.md).

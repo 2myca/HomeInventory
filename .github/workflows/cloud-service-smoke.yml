@@ -1,0 +1,87 @@
+name: BoxTrack isolated cloud service smoke
+
+on:
+  pull_request:
+    paths:
+      - 'services/boxtrack_cloud_api/**'
+      - 'deploy/cloud/**'
+      - 'deploy/gateway/routes/**'
+      - '.github/workflows/cloud-service-smoke.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/boxtrack_cloud_api/**'
+      - 'deploy/cloud/**'
+      - 'deploy/gateway/routes/**'
+      - '.github/workflows/cloud-service-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cloud foundation dependencies
+        run: python -m pip install -r services/boxtrack_cloud_api/requirements.txt
+      - name: Run cloud boundary regression tests
+        run: python -m unittest discover -s services/boxtrack_cloud_api -p 'test_*.py' -v
+      - name: Check resolved Compose isolation
+        run: |
+          docker compose -f deploy/cloud/compose.smoke.yml config --format json > /tmp/boxtrack-smoke.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("/tmp/boxtrack-smoke.json").read_text())
+          assert set(config["services"]) == {"boxtrack-cloud-api"}
+          service = config["services"]["boxtrack-cloud-api"]
+          for field in ("ports", "volumes", "secrets", "env_file", "privileged", "network_mode"):
+              assert not service.get(field), field
+          assert service["read_only"] is True
+          assert service["user"] == "10001:10001"
+          assert "ALL" in service["cap_drop"]
+          assert "no-new-privileges:true" in service["security_opt"]
+          assert set(service["networks"]) == {"smoke"}
+          assert set(config["networks"]) == {"smoke"}
+          assert config["networks"]["smoke"]["internal"] is True
+          assert not config["networks"]["smoke"].get("external")
+          PY
+      - name: Build and start the disposable service
+        run: docker compose -f deploy/cloud/compose.smoke.yml up -d --build --wait
+      - name: Check actual running service is isolated and exposes no inventory
+        run: |
+          id=$(docker compose -f deploy/cloud/compose.smoke.yml ps -q boxtrack-cloud-api)
+          docker inspect "$id" > /tmp/boxtrack-container.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          container = json.loads(Path("/tmp/boxtrack-container.json").read_text())[0]
+          assert not container["HostConfig"]["PortBindings"]
+          assert container["HostConfig"]["ReadonlyRootfs"]
+          assert container["Config"]["User"] == "10001:10001"
+          assert set(container["NetworkSettings"]["Networks"]) == {"boxtrack-cloud-smoke_smoke"}
+          PY
+          docker compose -f deploy/cloud/compose.smoke.yml exec -T boxtrack-cloud-api python - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+          base = "http://127.0.0.1:8080"
+          with urllib.request.urlopen(base + "/healthz", timeout=3) as response:
+              assert json.load(response) == {"status": "ok"}
+          for path in ("/api/boxtrack/v1/locations", "/api/boxtrack/v1/search", "/api/rooms", "/"):
+              try:
+                  urllib.request.urlopen(base + path, timeout=3)
+              except urllib.error.HTTPError as error:
+                  assert error.code == 404, (path, error.code)
+              else:
+                  raise AssertionError(path)
+          PY
+      - name: Remove disposable containers and network
+        if: always()
+        run: docker compose -f deploy/cloud/compose.smoke.yml down --remove-orphans

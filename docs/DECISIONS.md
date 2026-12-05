@@ -1,5 +1,13 @@
 # BoxTrack — Decisions
 
+## 2026-12-05 — Cloud service foundation
+
+| Status | Direction | Rationale |
+| --- | --- | --- |
+| **Proposed implementation detail** | Dedicated non-root Python cloud service, internal smoke network, only liveness until real auth | Prove the isolation boundary without using HA or development authentication |
+| **Proposed for review** | PostgreSQL role/schema `boxtrack_inventory`, Redis user `boxtrack_inventory`, contributor `boxtrackInventory`; separate platform networks | Matches GroundCore Step 12; actual production storage and activation remain undecided |
+| **Pending** | Configure real HTTPS origin; verify staged registration CI; approve production datastore and platform provisioning; implement auth and lifecycle events | Avoid broken platform startup, cross-household reads, or stalled platform export/delete jobs |
+
 ## 2026-12-04 — Staged GroundCore gateway routing
 
 | Status | Direction | Rationale |
