@@ -123,3 +123,13 @@ the registration is reviewed, the cloud-only service is protected, and
 live-stack positive and negative authorization tests pass.
 The route file can be reviewed independently without inventing a hostname.
 The existing HA installation, authentication settings and data are unchanged.
+
+## Step 5a — Isolated service image
+
+See [CLOUD-SERVICE.md](CLOUD-SERVICE.md). The new cloud process runs
+independently in a disposable internal network. No inventory endpoint
+exists until the real GroundCore authorization adapter is implemented.
+Do not attach the smoke project to the gateway or provision production
+secrets. GroundCore PR #141 now stages its approved JSON outside the
+auto-loaded registration directory because Identity requires at least
+one redirect URI. The actual origin is still outstanding.

@@ -1,6 +1,6 @@
 # BoxTrack — Status
 
-Updated 2026-12-04. **GroundCore 0.7.2 package / 0.7.0 spec checkpoint**, after Step 11 legacy printed-box resolution.
+Updated 2026-12-05. **GroundCore 0.7.2 package / 0.7.0 spec checkpoint**, after Step 11 legacy printed-box resolution.
 
 ## GroundCore 0.7.0 integration
 
@@ -70,3 +70,18 @@ No Compose mount, live gateway route, real service, household authorization,
 or HA authentication change is introduced. Step 5 provisioning and cloud
 service authorization remain outstanding. The original HA data stays
 authoritative, and production migration remains unapproved.
+
+## Step 5a — Isolated cloud service foundation
+
+PR #26 merged with both cloud specification and migration rehearsal CI
+passing. GroundCore PR #141's original web-only registration failed
+Identity startup because a redirect URI is required. The correction
+stages the registration outside the auto-loaded app folder pending a
+real origin and activation review; rerun results are not yet verified.
+
+The new cloud-only image and disposable internal Compose project expose
+only process liveness. No inventory data, secrets, published ports,
+GroundCore networks or legacy code are present. See
+[CLOUD-SERVICE.md](CLOUD-SERVICE.md). Production datastore, platform
+overlay, authorization and event handling are still pending. No hosted
+migration or HA auth change is authorized.

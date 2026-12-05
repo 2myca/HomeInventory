@@ -1,0 +1,23 @@
+# Disposable cloud service smoke test. Never join GroundCore or Home Assistant.
+name: boxtrack-cloud-smoke
+
+services:
+  boxtrack-cloud-api:
+    build:
+      context: ../../services/boxtrack_cloud_api
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+    networks: [smoke]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+networks:
+  smoke:
+    internal: true
