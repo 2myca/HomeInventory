@@ -85,3 +85,14 @@ GroundCore networks or legacy code are present. See
 [CLOUD-SERVICE.md](CLOUD-SERVICE.md). Production datastore, platform
 overlay, authorization and event handling are still pending. No hosted
 migration or HA auth change is authorized.
+
+## Step 5b — Approved PostgreSQL foundation
+
+Q1–Q3 of issue #28 approved on 2026-12-05. The actual HTTPS origin
+value remains unspecified. PR #27 smoke and Python tests passed; the
+cloud datastore migration and synthetic isolation checks are staged in
+this dependent PR. PostgreSQL is the selected cloud database, role/schema
+`boxtrack_inventory`; HA MariaDB and migration staging stay separate.
+See [CLOUD-POSTGRES.md](CLOUD-POSTGRES.md). No live database, gateway,
+registration, real data or HA settings changed. Claude Code owns all
+GroundCore implementation; platform changes are a separate handoff.

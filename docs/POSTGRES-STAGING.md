@@ -90,9 +90,8 @@ only, not for connecting the real HA ZIP to the insecure local Vue stub.
 1. Independently restore a separate backup of HA SQL and photographs.
 2. Confirm the 2,521 unplaced catalogue entries are expected definitions,
    not missing physical locations.
-3. Decide production target database and media storage/retention strategy
-   (PostgreSQL in this PR is an **evaluated staging candidate**, not a settled
-   architecture decision).
+3. PostgreSQL cloud storage is now approved (issue #28); keep this staging
+   schema separate. Decide media storage/retention and verified migration mapping.
 4. Implement audited administrator/household authorization and import approval,
    production domain writes and media access controls.
 5. Verify all records and image bytes from the final production store, old

@@ -51,3 +51,11 @@ A future protected service may join dedicated GroundCore networks only
 after the platform overlay and its authorization/event requirements are
 reviewed. No data volume or local-auth switch is part of the cloud
 foundation. See [CLOUD-SERVICE.md](CLOUD-SERVICE.md).
+
+## Ordinary cloud inventory storage (Step 5b)
+
+PostgreSQL is approved for the cloud inventory store. Use tenant-qualified
+keys, composite foreign keys, and forced row-level policies as defence in
+depth; never use a database scope setting in place of GroundCore authorization.
+HA MariaDB and the private staging schema remain separate. See
+[CLOUD-POSTGRES.md](CLOUD-POSTGRES.md) for the synthetic foundation and gates.

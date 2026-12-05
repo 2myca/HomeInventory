@@ -5,8 +5,8 @@
 | Status | Direction | Rationale |
 | --- | --- | --- |
 | **Proposed implementation detail** | Dedicated non-root Python cloud service, internal smoke network, only liveness until real auth | Prove the isolation boundary without using HA or development authentication |
-| **Proposed for review** | PostgreSQL role/schema `boxtrack_inventory`, Redis user `boxtrack_inventory`, contributor `boxtrackInventory`; separate platform networks | Matches GroundCore Step 12; actual production storage and activation remain undecided |
-| **Pending** | Configure real HTTPS origin; verify staged registration CI; approve production datastore and platform provisioning; implement auth and lifecycle events | Avoid broken platform startup, cross-household reads, or stalled platform export/delete jobs |
+| **Approved (issue #28, 2026-12-05)** | PostgreSQL role/schema `boxtrack_inventory`, Redis user `boxtrack_inventory`, contributor `boxtrackInventory`; separate platform networks | Matches GroundCore Step 12; PostgreSQL selected for cloud storage; activation remains separate |
+| **Pending** | Configure real HTTPS origin; verify staged registration CI; complete platform provisioning; implement auth and lifecycle events | Avoid broken platform startup, cross-household reads, or stalled platform export/delete jobs |
 
 ## 2026-12-04 — Staged GroundCore gateway routing
 
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | **Implemented proof; not final architecture** | Isolated PostgreSQL `boxtrack_migration` schema to test transactional archive import, media checksums, repeated-import behavior and household binding | Advances hosted import readiness without deciding production datastore or granting live user access |
 | **Confirmed constraint** | Existing HA installation remains authoritative; no hosted cutover without independently restored SQL/media backup, secure household authorization, API privacy and target read-back | Record preservation is necessary but not equivalent to functional readiness |
-| **Not decided** | Adopt PostgreSQL vs other storage for production BoxTrack, media object storage, import approval roles and user-driven migration | Must be explicitly reviewed rather than assumed from a staging test |
+| **Superseded for database choice by issue #28; remaining decisions** | Media object storage, import approval roles and user-driven migration | Must be explicitly reviewed rather than assumed from a staging test |
 
 ---
 # BoxTrack — Decisions
@@ -56,7 +56,7 @@ Updated 2026-11-24. Record new decisions newest first, including alternatives an
 ## Pending decisions
 
 - Exact household role matrix, household-member/guardian visibility rules for Presents, explicit sharing behavior and revocation.
-- Standalone deployment path, database conversion (MariaDB -> PostgreSQL or interim MariaDB), image storage and migration cutover.
+- Standalone deployment path, image storage, migration mapping and cutover. PostgreSQL cloud storage is approved; HA MariaDB remains separate.
 - Native camera/UPC library and supported scanners/printer transport for B1.
 - Gift giver attribution: labels such as "Santa" are fiction in the UI; restrictions and disclosures require careful product rules.
 - Gift redemption/transfer after delivery: recipient can be given ownership explicitly without leaking the hidden pre-gift record.
