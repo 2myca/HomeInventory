@@ -1,10 +1,35 @@
-"""Domain-oriented read queries, not a generic ORM wrapper."""
+"""Shared ordinary inventory read queries for MariaDB and PostgreSQL.
+
+The reader receives an already scoped transaction; no client identity or
+authorization decisions are accepted here. HTTP envelopes remain the job of
+the future API adapter using the GroundCore package.
+"""
+from dataclasses import dataclass
+from typing import Generic, TypeVar
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .models import CatalogueItem, Container, Location, Placement
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class Page(Generic[T]):
+    """Internal query result, not a replacement for GroundCore's envelope."""
+    items: tuple[T, ...]
+    total_count: int
+    page: int
+    page_size: int
+
+
+@dataclass(frozen=True)
+class SearchMatch:
+    item: CatalogueItem
+    placement: Placement
+    container: Container | None
 
 
 class InventoryReader:
@@ -15,35 +40,99 @@ class InventoryReader:
         self._group = session.info.get("boxtrack_group_id")
         if self._group is None or not session.in_transaction():
             raise ValueError("Inventory requires a scoped transaction")
+        self._transaction = session.get_transaction()
 
-    def locations(self):
-        return self._list(Location)
+    def locations(self, *, page: int = 1, page_size: int = 50) -> Page[Location]:
+        return self._list(Location, page, page_size)
 
-    def containers(self):
-        return self._list(Container)
+    def containers(self, *, page: int = 1, page_size: int = 50) -> Page[Container]:
+        return self._list(Container, page, page_size)
 
-    def catalogue_items(self):
-        return self._list(CatalogueItem)
+    def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
+        return self._list(CatalogueItem, page, page_size)
 
-    def container(self, container_id: UUID):
+    def container(self, container_id: UUID) -> Container | None:
         self._check_scope()
         return self._session.scalar(select(Container).where(
             Container.group_id == self._group, Container.id == container_id,
         ))
 
-    def container_placements(self, container_id: UUID):
+    def container_placements(self, container_id: UUID, *, page: int = 1,
+                             page_size: int = 50) -> Page[Placement] | None:
         self._check_scope()
-        return list(self._session.scalars(select(Placement).where(
+        self._validate_page(page, page_size)
+        # Missing and foreign-household IDs are indistinguishable. An existing
+        # empty container instead returns an empty page.
+        if self.container(container_id) is None:
+            return None
+        statement = select(Placement).where(
             Placement.group_id == self._group, Placement.container_id == container_id,
-        ).order_by(Placement.id)))
+        ).order_by(Placement.id)
+        return self._page(statement, page, page_size)
+
+    def search(self, query: str, *, page: int = 1,
+               page_size: int = 50) -> Page[SearchMatch]:
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip():
+            raise ValueError("Search query must contain 1 to 200 characters")
+        query = query.strip()
+        # Keep the established preview's literal, case-insensitive substring
+        # semantics. SQLAlchemy binds values and escapes LIKE metacharacters.
+        fields = (CatalogueItem.name, CatalogueItem.upc, CatalogueItem.category,
+                  Container.label, Placement.location_note)
+        statement = (
+            select(CatalogueItem, Placement, Container)
+            .select_from(Placement)
+            .join(CatalogueItem, and_(
+                CatalogueItem.group_id == Placement.group_id,
+                CatalogueItem.id == Placement.item_id,
+            ))
+            .outerjoin(Container, and_(
+                Container.group_id == Placement.group_id,
+                Container.id == Placement.container_id,
+            ))
+            .where(
+                Placement.group_id == self._group,
+                or_(*(field.icontains(query, autoescape=True, escape="!")
+                      for field in fields)),
+            )
+            .order_by(Placement.id)
+        )
+        return self._page(statement, page, page_size, search=True)
 
     def _check_scope(self):
         if (not self._session.in_transaction()
+                or self._session.get_transaction() is not self._transaction
                 or self._session.info.get("boxtrack_group_id") != self._group):
             raise RuntimeError("Inventory transaction is no longer scoped")
 
-    def _list(self, model):
+    @staticmethod
+    def _validate_page(page: int, page_size: int):
+        # Match generated cloud spec Page and PageSize. Reject bools and
+        # non-integer values instead of silently coercing them.
+        if (type(page) is not int or page < 1
+                or type(page_size) is not int or not 1 <= page_size <= 200):
+            raise ValueError("page must be >= 1 and page_size must be 1 to 200")
+
+    def _list(self, model, page, page_size):
         self._check_scope()
-        return list(self._session.scalars(select(model).where(
+        statement = select(model).where(
             model.group_id == self._group,
-        ).order_by(model.id)))
+        ).order_by(model.id)
+        return self._page(statement, page, page_size)
+
+    def _page(self, statement, page, page_size, *, search=False):
+        self._validate_page(page, page_size)
+        count = self._session.scalar(
+            select(func.count()).select_from(statement.order_by(None).subquery())
+        )
+        offset = (page - 1) * page_size
+        if offset >= count:
+            return Page((), count, page, page_size)
+        window = statement.offset(offset).limit(page_size)
+        if search:
+            items = tuple(SearchMatch(*row) for row in self._session.execute(window))
+        else:
+            items = tuple(self._session.scalars(window))
+        return Page(items, count, page, page_size)

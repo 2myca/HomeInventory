@@ -96,3 +96,12 @@ established libraries. See [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md).
 No API data routes, live schema application, HA changes or GroundCore code
 changes. GroundCore #142 is the provisioning and auth-contract handoff.
 Actual HTTPS origin still pending.
+
+## Shared inventory read queries
+
+PR #31 merged at 0a89fef with green dual-engine and regression CI.
+The next slice adds bounded pagination and literal placement search on
+the shared ORM for both deployment types, with compound tenant joins,
+not-found/empty-container distinction and isolation regressions. No HTTP
+routes or GroundCore authorization bypass introduced. GroundCore issue
+#142 awaits Claude Code's contract handoff. HA remains authoritative.

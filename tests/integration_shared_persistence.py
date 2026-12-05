@@ -8,7 +8,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from services.boxtrack_persistence.database import inventory_session, make_engine
-from services.boxtrack_persistence.inventory import InventoryReader
+from services.boxtrack_persistence.inventory import InventoryReader, Page
 from services.boxtrack_persistence.migrate import upgrade
 from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
 
@@ -66,14 +66,97 @@ class PersistenceTests(unittest.TestCase):
         for group, offset, other in ((A, 10, 20), (B, 20, 10)):
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 reader = InventoryReader(session)
-                self.assertEqual([r.id for r in reader.locations()], [identifier(offset)])
-                self.assertEqual([r.id for r in reader.containers()], [identifier(offset+1)])
-                self.assertEqual([r.id for r in reader.catalogue_items()], [identifier(offset+2)])
-                self.assertEqual([r.id for r in reader.container_placements(identifier(offset+1))], [identifier(offset+3)])
+                self.assertEqual([r.id for r in reader.locations().items], [identifier(offset)])
+                self.assertEqual([r.id for r in reader.containers().items], [identifier(offset+1)])
+                self.assertEqual([r.id for r in reader.catalogue_items().items], [identifier(offset+2)])
+                self.assertEqual([r.id for r in reader.container_placements(identifier(offset+1)).items], [identifier(offset+3)])
                 self.assertIsNone(reader.container(identifier(other+1)))
-                self.assertEqual(reader.container_placements(identifier(other+1)), [])
+                self.assertIsNone(reader.container_placements(identifier(other+1)))
             with self.assertRaises(RuntimeError):
                 reader.locations()
+
+    def test_paging_and_literal_search_on_both_engines(self):
+        # Separate household fixtures preserve the original constraint tests.
+        # Identical IDs across households expose missing tenant join predicates
+        # on MariaDB, where no PostgreSQL RLS is available.
+        group = identifier(100)
+        other = identifier(200)
+        for scope in (group, other):
+            with inventory_session(self.engine, authorized_group_id=scope) as session:
+                session.add_all([
+                    Location(group_id=scope, id=identifier(101), name="Room"),
+                    Location(group_id=scope, id=identifier(102), name="Garage"),
+                    CatalogueItem(group_id=scope, id=identifier(110),
+                                  name="Cable 50%_!", upc="123456789", category="Tools"),
+                    CatalogueItem(group_id=scope, id=identifier(111),
+                                  name="Unplaced cable"),
+                    CatalogueItem(group_id=scope, id=identifier(112),
+                                  name="Other thing" if scope == group else "Secret cable"),
+                ])
+                session.flush()
+                session.add_all([
+                    Container(group_id=scope, id=identifier(120), number=1,
+                              label="Blue box" if scope == group else "Secret box"),
+                    Container(group_id=scope, id=identifier(121), number=2),
+                ])
+                session.flush()
+                session.add_all([
+                    Placement(group_id=scope, id=identifier(130), item_id=identifier(110),
+                              container_id=identifier(120), quantity=1),
+                    Placement(group_id=scope, id=identifier(131), item_id=identifier(110),
+                              container_id=identifier(120), quantity=2),
+                    Placement(group_id=scope, id=identifier(132), item_id=identifier(112),
+                              location_id=identifier(102), location_note="Top shelf", quantity=1),
+                ])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            reader = InventoryReader(session)
+            for method, expected in (
+                (reader.locations, [101, 102]),
+                (reader.containers, [120, 121]),
+                (reader.catalogue_items, [110, 111, 112]),
+                (lambda **kwargs: reader.container_placements(identifier(120), **kwargs), [130, 131]),
+            ):
+                first = method(page_size=1)
+                self.assertEqual((first.total_count, first.page, first.page_size),
+                                 (len(expected), 1, 1))
+                self.assertEqual([row.id for row in first.items], [identifier(expected[0])])
+                second = method(page=2, page_size=1)
+                self.assertEqual([row.id for row in second.items], [identifier(expected[1])])
+                self.assertEqual(method(page=10**30, page_size=1),
+                                 Page((), len(expected), 10**30, 1))
+            self.assertEqual(reader.container_placements(identifier(121)), Page((), 0, 1, 50))
+            self.assertIsNone(reader.container_placements(identifier(999)))
+
+            first = reader.search("CABLE", page_size=1)
+            second = reader.search("cable", page=2, page_size=1)
+            self.assertEqual(first.total_count, 2)  # unplaced catalogue item is not a placement
+            self.assertEqual([m.placement.id for m in first.items + second.items],
+                             [identifier(130), identifier(131)])
+            for match in first.items + second.items:
+                self.assertEqual(match.item.group_id, group)
+                self.assertEqual(match.placement.group_id, group)
+                self.assertEqual(match.container.group_id, group)
+                self.assertEqual(match.container.label, "Blue box")
+            for query in ("50%_!", "%", "_", "!", "123456789", "tools", "BLUE BOX"):
+                self.assertEqual(reader.search(query).total_count, 2, query)
+            for query in ("secret", "missing", "%_!missing", "' OR 1=1 --"):
+                self.assertEqual(reader.search(query).total_count, 0, query)
+            loose = reader.search("top shelf")
+            self.assertEqual(loose.total_count, 1)
+            self.assertIsNone(loose.items[0].container)
+            self.assertEqual(loose.items[0].placement.location_id, identifier(102))
+
+    def test_invalid_paging_and_search_parameters(self):
+        with inventory_session(self.engine, authorized_group_id=A) as session:
+            reader = InventoryReader(session)
+            for page, size in ((0, 50), (-1, 50), (1, 0), (1, 201), (True, 50), (1, 1.5)):
+                with self.subTest(page=page, page_size=size), self.assertRaises(ValueError):
+                    reader.locations(page=page, page_size=size)
+                with self.assertRaises(ValueError):
+                    reader.search("item", page=page, page_size=size)
+            for query in ("", "   ", "x" * 201, None):
+                with self.subTest(query=query), self.assertRaises(ValueError):
+                    reader.search(query)
 
     def assert_constraint_violation(self, operation, *, kind):
         """Check the actual database diagnostic, not just its exception wrapper.
@@ -139,7 +222,7 @@ class PersistenceTests(unittest.TestCase):
                 session.flush()
                 raise RuntimeError("rollback")
         with inventory_session(self.engine, authorized_group_id=A) as session:
-            self.assertEqual(len(InventoryReader(session).locations()), 1)
+            self.assertEqual(len(InventoryReader(session).locations().items), 1)
 
     def test_postgres_rls_extra_defense(self):
         if not self.postgres:
