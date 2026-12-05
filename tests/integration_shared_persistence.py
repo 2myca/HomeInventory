@@ -4,7 +4,7 @@ import unittest
 from uuid import UUID
 
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from services.boxtrack_persistence.database import inventory_session, make_engine
@@ -75,24 +75,58 @@ class PersistenceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 reader.locations()
 
+    def assert_constraint_violation(self, operation, *, kind):
+        """Check the actual database diagnostic, not just its exception wrapper.
+
+        PyMySQL maps MariaDB CHECK error 4025 to OperationalError. Other
+        operational errors (lost connection, syntax, permissions) must fail.
+        """
+        postgres_codes = {"check": "23514", "foreign_key": "23503", "unique": "23505"}
+        mariadb_codes = {"check": 4025, "foreign_key": 1452, "unique": 1062}
+        expected = IntegrityError if self.postgres or kind != "check" else OperationalError
+        with self.assertRaises(expected) as caught:
+            operation()
+        original = caught.exception.orig
+        if self.postgres:
+            self.assertEqual(original.sqlstate, postgres_codes[kind])
+        else:
+            self.assertEqual(original.args[0], mariadb_codes[kind])
+
     def test_constraints_and_cross_group_foreign_keys(self):
         candidates = (
-            Location(group_id=A, id=identifier(30), name="Child", parent_id=identifier(20)),
-            Location(group_id=A, id=identifier(30), name="Self", parent_id=identifier(30)),
-            Container(group_id=A, id=identifier(31), number=2, location_id=identifier(20)),
-            Container(group_id=A, id=identifier(31), number=1),
-            Container(group_id=A, id=identifier(31), number=0),
-            Placement(group_id=A, id=identifier(32), item_id=identifier(22), quantity=1),
-            Placement(group_id=A, id=identifier(32), item_id=identifier(12), container_id=identifier(21), quantity=1),
-            Placement(group_id=A, id=identifier(32), item_id=identifier(12), location_id=identifier(20), quantity=1),
-            Placement(group_id=A, id=identifier(32), item_id=identifier(12), quantity=-1),
+            ("foreign_key", Location(group_id=A, id=identifier(30), name="Child", parent_id=identifier(20))),
+            ("check", Location(group_id=A, id=identifier(30), name="Self", parent_id=identifier(30))),
+            ("foreign_key", Container(group_id=A, id=identifier(31), number=2, location_id=identifier(20))),
+            ("unique", Container(group_id=A, id=identifier(31), number=1)),
+            ("check", Container(group_id=A, id=identifier(31), number=0)),
+            ("foreign_key", Placement(group_id=A, id=identifier(32), item_id=identifier(22), quantity=1)),
+            ("foreign_key", Placement(group_id=A, id=identifier(32), item_id=identifier(12), container_id=identifier(21), quantity=1)),
+            ("foreign_key", Placement(group_id=A, id=identifier(32), item_id=identifier(12), location_id=identifier(20), quantity=1)),
+            ("check", Placement(group_id=A, id=identifier(32), item_id=identifier(12), quantity=-1)),
         )
-        for candidate in candidates:
-            with self.subTest(model=type(candidate).__name__):
-                with self.assertRaises(IntegrityError):
+        for kind, candidate in candidates:
+            with self.subTest(model=type(candidate).__name__, constraint=kind):
+                def insert_candidate():
                     with inventory_session(self.engine, authorized_group_id=A) as session:
                         session.add(candidate)
                         session.flush()
+
+                self.assert_constraint_violation(insert_candidate, kind=kind)
+
+    def test_database_rejects_non_uuidv7_group_even_without_application_validation(self):
+        invalid = UUID("018f0000-0000-4000-8000-000000000099")
+
+        def insert_invalid():
+            with Session(self.engine) as session, session.begin():
+                if self.postgres:
+                    # Set the same invalid group only in this isolated test to
+                    # exercise the CHECK rather than the preceding RLS policy.
+                    session.execute(text("SELECT set_config('boxtrack.group_id', :group_id, true)"),
+                                    {"group_id": str(invalid)})
+                session.add(Location(group_id=invalid, id=identifier(30), name="Invalid"))
+                session.flush()
+
+        self.assert_constraint_violation(insert_invalid, kind="check")
 
     def test_rollback_and_uuidv7_validation(self):
         invalid = UUID("018f0000-0000-4000-8000-000000000099")
