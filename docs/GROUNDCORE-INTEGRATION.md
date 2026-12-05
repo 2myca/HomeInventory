@@ -96,3 +96,30 @@ This is **not** a gateway service or a working login.
 Note: unlike existing Home Assistant local mode, the cloud
 deployment must always enforce GroundCore household membership
 and permissions. No fallback to local authentication.
+
+## Step 4 — Staged gateway route contract
+
+The proposed BoxTrack-owned route file is
+`deploy/gateway/routes/boxtrack.json`. It follows the [tagged gateway
+README](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/services/gateway/README.md)
+and the app-owned route-file deployment pattern documented in APPS.md Step 5.
+It uses the approved token audience `homeInventory` and namespace
+`/api/boxtrack/v1`. Only the six paths in the generated cloud read API
+are listed, with no anonymous route or wildcard catch-all.
+
+The proposed internal service name/address is
+`inventory` / `http://boxtrack-cloud-api:8080`. This is a new, future
+cloud-only upstream, not the existing Flask HA or disposable preview API.
+There is deliberately no Compose mount, published port, DNS entry or running
+upstream in this step. The route declaration controls paths and audience,
+not HTTP methods or household access: the future service must enforce
+the generated GET-only contract, independently verify GroundCore tokens,
+and enforce the authorized household and inventory area server-side.
+No service is to be connected to this route until those controls exist.
+
+GroundCore PR #141 remains draft. Do not activate registration or the route
+until the HTTPS app origin, sign-in callback and allowed origins are agreed,
+the registration is reviewed, the cloud-only service is protected, and
+live-stack positive and negative authorization tests pass.
+The route file can be reviewed independently without inventing a hostname.
+The existing HA installation, authentication settings and data are unchanged.

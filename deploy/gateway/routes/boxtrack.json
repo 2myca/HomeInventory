@@ -1,0 +1,34 @@
+{
+  "app": "boxtrack",
+  "audience": "homeInventory",
+  "pathPrefix": "/api/boxtrack/v1",
+  "services": {
+    "inventory": "http://boxtrack-cloud-api:8080"
+  },
+  "routes": [
+    {
+      "path": "/locations",
+      "service": "inventory"
+    },
+    {
+      "path": "/containers",
+      "service": "inventory"
+    },
+    {
+      "path": "/containers/{containerId}",
+      "service": "inventory"
+    },
+    {
+      "path": "/containers/{containerId}/placements",
+      "service": "inventory"
+    },
+    {
+      "path": "/catalogue-items",
+      "service": "inventory"
+    },
+    {
+      "path": "/search",
+      "service": "inventory"
+    }
+  ]
+}
