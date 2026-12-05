@@ -17,7 +17,7 @@ from groundcore_spec import (
     register_shared_components, s, schema, uid, envelope, write_document,
 )
 
-SPEC_VERSION = "1.0.0-draft.1"
+SPEC_VERSION = "1.0.0-draft.2"
 OUTPUT = Path(__file__).with_name("boxtrack-cloud-openapi.yaml")
 PREFIX = "/api/boxtrack/v1"
 
@@ -29,6 +29,8 @@ TAGS = {
 }
 
 register_shared_components()
+GROUP = "/groups/{groupId}"
+GROUP_PARAM = [path_id("groupId", "Platform-issued household selection; not proof of authorization.")]
 path_id("containerId", "Opaque BoxTrack container identity; not a printed QR number.")
 
 # All cloud ownership is the platform-issued UUIDv7 groupId. Never accept a
@@ -78,20 +80,20 @@ schema("SearchMatch", obj({
 # Shared responses from the pinned toolkit: {data, meta}, pagination and
 # RFC 9457 Problem Details, including the standard 503 Retry-After header.
 ERRORS = STD + [NF, RL, SU]
-op("get", "/locations", "Locations", "List authorized locations",
-   "listLocations", params=PAGED, resp=ok(page("Location")), errors=ERRORS)
-op("get", "/containers", "Containers", "List authorized household containers",
-   "listContainers", params=PAGED, resp=ok(page("Container")), errors=ERRORS)
-op("get", "/containers/{containerId}", "Containers", "Get authorized container",
-   "getContainer", params=[p("containerId")],
+op("get", GROUP + "/locations", "Locations", "List authorized locations",
+   "listLocations", params=GROUP_PARAM + PAGED, resp=ok(page("Location")), errors=ERRORS)
+op("get", GROUP + "/containers", "Containers", "List authorized household containers",
+   "listContainers", params=GROUP_PARAM + PAGED, resp=ok(page("Container")), errors=ERRORS)
+op("get", GROUP + "/containers/{containerId}", "Containers", "Get authorized container",
+   "getContainer", params=GROUP_PARAM + [p("containerId")],
    resp=ok(envelope("Container")), errors=ERRORS)
-op("get", "/containers/{containerId}/placements", "Containers",
+op("get", GROUP + "/containers/{containerId}/placements", "Containers",
    "List authorized container contents", "listContainerPlacements",
-   params=[p("containerId")] + PAGED,
+   params=GROUP_PARAM + [p("containerId")] + PAGED,
    resp=ok(page("Placement")), errors=ERRORS)
-op("get", "/catalogue-items", "Catalogue",
+op("get", GROUP + "/catalogue-items", "Catalogue",
    "List authorized household catalogue entries",
-   "listCatalogueItems", params=PAGED,
+   "listCatalogueItems", params=GROUP_PARAM + PAGED,
    resp=ok(page("CatalogueItem")), errors=ERRORS)
 
 PARAMETERS["SearchQuery"] = {
@@ -101,8 +103,8 @@ PARAMETERS["SearchQuery"] = {
     "schema": s(minLength=1, maxLength=200),
     "description": "Search within the currently authorized GroundCore group.",
 }
-op("get", "/search", "Search", "Find authorized inventory placements",
-   "searchInventory", params=[p("SearchQuery")] + PAGED,
+op("get", GROUP + "/search", "Search", "Find authorized inventory placements",
+   "searchInventory", params=GROUP_PARAM + [p("SearchQuery")] + PAGED,
    resp=ok(page("SearchMatch")), errors=ERRORS)
 
 doc = build_document(
@@ -112,8 +114,9 @@ doc = build_document(
     tags=TAGS,
     intro=(
         "GroundCore-hosted BoxTrack reads. The platform authenticates callers "
-        "and supplies household membership/permissions; only data belonging "
-        "to an authorized platform groupId may be returned. No legacy HA "
+        "and supplies household membership/permissions. Every path selects a "
+        "platform-issued groupId; the service must verify live area access "
+        "and app enabled state before returning data. No legacy HA "
         "authentication, guessed household IDs or access by QR possession. "
         "This generated specification is not a deployed/authorized API."
     ),

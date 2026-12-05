@@ -7,27 +7,27 @@
   },
   "routes": [
     {
-      "path": "/locations",
+      "path": "/groups/{groupId}/locations",
       "service": "inventory"
     },
     {
-      "path": "/containers",
+      "path": "/groups/{groupId}/containers",
       "service": "inventory"
     },
     {
-      "path": "/containers/{containerId}",
+      "path": "/groups/{groupId}/containers/{containerId}",
       "service": "inventory"
     },
     {
-      "path": "/containers/{containerId}/placements",
+      "path": "/groups/{groupId}/containers/{containerId}/placements",
       "service": "inventory"
     },
     {
-      "path": "/catalogue-items",
+      "path": "/groups/{groupId}/catalogue-items",
       "service": "inventory"
     },
     {
-      "path": "/search",
+      "path": "/groups/{groupId}/search",
       "service": "inventory"
     }
   ]

@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-05 — Explicit cloud household selection
+
+GroundCore #142 reviewed contract: use required groupId path selection on all six cloud reads; no header or implicit group. Live area access plus enabled app required; 404 for denied area, 503 if Groups is unavailable. Do not ship Python auth on 0.7.2; wait for #144 fixes and released packages. No live activation. This supersedes the earlier unscoped paths. Owner requests PRs opened ready for review even while CI runs.
+
 ## 2026-12-05 — Shared persistence and library-first development
 
 Owner approved #28 Q1–Q3 and directed one shared backend for MariaDB on-prem and PostgreSQL cloud (#30). Use established, supported open-source libraries: SQLAlchemy 2.x, Alembic, PyMySQL and Psycopg 3. Prefer small domain modules over custom frameworks; preserve regression tests. One migration lineage, explicit group predicates on both engines, PostgreSQL RLS in addition. New MariaDB database `boxtrack_inventory` is a proposed implementation detail; legacy HA remains untouched. Actual HTTPS origin remains unspecified. Claude Code owns GroundCore code; BoxTrack raises platform issues only.

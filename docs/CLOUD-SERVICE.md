@@ -46,3 +46,8 @@ the real GroundCore Python package and permission contract, not implement
 a local variant or reuse the dev authorization stub. Only after approved
 provisioning, real household authorization, supported event handling,
 and integration tests may the service be connected to the staged gateway.
+
+
+The draft.2 cloud contract uses `/groups/{groupId}/...` on every staged
+read route per the GroundCore #142 response. No route is served yet;
+Python token/access client fixes are pending GroundCore #144.

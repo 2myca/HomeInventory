@@ -25,8 +25,10 @@ class CloudSpecContractTests(unittest.TestCase):
                          "https://apps.example.com/api/boxtrack/v1")
         self.assertEqual(
             set(self.spec["paths"]),
-            {"/locations", "/containers", "/containers/{containerId}",
-             "/containers/{containerId}/placements", "/catalogue-items", "/search"},
+            {"/groups/{groupId}/locations", "/groups/{groupId}/containers",
+             "/groups/{groupId}/containers/{containerId}",
+             "/groups/{groupId}/containers/{containerId}/placements",
+             "/groups/{groupId}/catalogue-items", "/groups/{groupId}/search"},
         )
         self.assertTrue(LEGACY.is_file())
         self.assertIn("/api/v1/locations", LEGACY.read_text())
@@ -81,11 +83,14 @@ class CloudSpecContractTests(unittest.TestCase):
         self.assertIn("Meta", self.spec["components"]["schemas"])
         self.assertIn("PageMeta", self.spec["components"]["schemas"])
 
-    def test_no_client_supplied_group_id_parameter_or_public_auth(self):
+    def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        for methods in self.spec["paths"].values():
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.2")
+        for path, methods in self.spec["paths"].items():
+            self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
                 self.assertNotEqual(operation.get("security"), [])
+                selectors = []
                 for parameter in operation.get("parameters", []):
                     target = parameter.get("$ref")
                     if target:
@@ -93,8 +98,14 @@ class CloudSpecContractTests(unittest.TestCase):
                         definition = self.spec["components"]["parameters"][component]
                     else:
                         definition = parameter
-                    self.assertNotIn(definition["name"],
-                                     ("groupId", "householdId", "authDisabled"))
+                    self.assertNotIn(definition["name"], ("householdId", "authDisabled"))
+                    if definition["name"] == "groupId":
+                        selectors.append(definition)
+                self.assertEqual(len(selectors), 1)
+                selector = selectors[0]
+                self.assertEqual(selector["in"], "path")
+                self.assertIs(selector["required"], True)
+                self.assertEqual(selector["schema"]["format"], "uuid")
 
     def test_shared_retry_after_for_unavailable_and_rate_limit(self):
         responses = self.spec["components"]["responses"]

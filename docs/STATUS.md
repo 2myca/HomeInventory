@@ -105,3 +105,11 @@ the shared ORM for both deployment types, with compound tenant joins,
 not-found/empty-container distinction and isolation regressions. No HTTP
 routes or GroundCore authorization bypass introduced. GroundCore issue
 #142 awaits Claude Code's contract handoff. HA remains authoritative.
+
+## Cloud contract draft.2 — explicit group selection
+
+PR #32 merged. Claude Code answered GroundCore #142: groupId is a required
+path selector, not authorization; Python authentication and permissions are
+blocked on GroundCore #144. The new spec and gateway route use explicit
+household paths; no data endpoint is activated. See GROUNDCORE-INTEGRATION.md.
+Continue shared app-service work while waiting for the supported package.

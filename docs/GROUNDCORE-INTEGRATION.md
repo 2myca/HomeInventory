@@ -133,3 +133,24 @@ Do not attach the smoke project to the gateway or provision production
 secrets. GroundCore PR #141 now stages its approved JSON outside the
 auto-loaded registration directory because Identity requires at least
 one redirect URI. The actual origin is still outstanding.
+
+## 2026-12-05 — GroundCore Python contract handoff (#142)
+
+[Claude Code's response](https://github.com/2myca/GroundCore/issues/142#issuecomment-7444922757)
+is authoritative for the next integration slice. The cloud API now selects
+an explicit household via `/api/boxtrack/v1/groups/{groupId}/...` in all
+six read paths (draft.2). The UI obtains choices from getMe memberships;
+no implicit default or group header. The path names a household, not an
+authorization decision. For every request verify a person token for audience
+homeInventory, then live Groups area access and app enabled state; denial
+is 404 and dependency outage 503. No role-based permission reimplementation.
+
+GroundCore 0.7.2 Python authentication is **not sufficient**: the handoff
+identifies person-token client_id/sid handling, ES256 dependency and MFA
+checks, service token/access clients, app-enabled/permission checks,
+transactional outbox and fixtures in GroundCore #144. Wait for released and
+verified fixes (proposed 0.7.3 and 0.8.0, not yet assumed published).
+Keep the health-only service, writes disabled, no lifecycle publishing or
+contributor registration. Export destination (#130) remains pending.
+No GroundCore code changes are made by BoxTrack. Platform activation #143
+remains separate. The existing HA and development APIs are unchanged.
