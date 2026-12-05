@@ -1,5 +1,6 @@
 """Same synthetic inventory contract on real MariaDB and PostgreSQL."""
 import os
+import json
 import unittest
 from uuid import UUID
 
@@ -7,6 +8,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound
 from services.boxtrack_persistence.database import inventory_session, make_engine
 from services.boxtrack_persistence.inventory import InventoryReader, Page
 from services.boxtrack_persistence.migrate import upgrade
@@ -145,6 +147,50 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(loose.total_count, 1)
             self.assertIsNone(loose.items[0].container)
             self.assertEqual(loose.items[0].placement.location_id, identifier(102))
+
+    def test_application_reads_return_plain_contract_values_and_recheck_access(self):
+        # The test policy is synthetic, NOT a GroundCore adapter. A successful
+        # read followed by revocation must fail before a second database read.
+        account = identifier(900)
+        allowed = {A}
+        checks = []
+
+        def check_access(account_id, group_id):
+            checks.append((account_id, group_id))
+            return account_id == account and group_id in allowed
+
+        service = InventoryReadService(self.engine, check_access=check_access)
+        scope = {"account_id": account, "group_id": A}
+        locations = service.locations(**scope)
+        self.assertEqual(locations.items, ({
+            "id": str(identifier(10)), "groupId": str(A), "name": "Room", "parentId": None,
+        },))
+        self.assertEqual((locations.total_count, locations.page, locations.page_size), (1, 1, 50))
+        box = service.container(identifier(11), **scope)
+        self.assertEqual(box, {"id": str(identifier(11)), "groupId": str(A), "number": 1,
+                              "label": None, "description": None, "locationId": str(identifier(10)),
+                              "moveStatus": None})
+        self.assertEqual(service.containers(**scope).items, (box,))
+        item = service.catalogue_items(**scope).items[0]
+        self.assertEqual(item, {"id": str(identifier(12)), "groupId": str(A), "name": "Item",
+                                "upc": None, "category": None})
+        placement = service.container_placements(identifier(11), **scope).items[0]
+        self.assertEqual(placement, {"id": str(identifier(13)), "groupId": str(A),
+                                     "itemId": str(identifier(12)), "containerId": str(identifier(11)),
+                                     "locationId": None, "locationNote": None, "quantity": 1,
+                                     "notes": None})
+        result = service.search("item", **scope)
+        self.assertEqual(result.items, ({"item": item, "placement": placement, "container": box},))
+        # JSON serializable after the ORM transaction has been closed.
+        self.assertEqual(json.loads(json.dumps(result.items)), list(result.items))
+        with self.assertRaisesRegex(InventoryNotFound, "^Inventory not found$"):
+            service.container(identifier(21), **scope)
+        with self.assertRaisesRegex(InventoryNotFound, "^Inventory not found$"):
+            service.locations(account_id=account, group_id=B)
+        allowed.clear()
+        with self.assertRaisesRegex(InventoryNotFound, "^Inventory not found$"):
+            service.locations(**scope)
+        self.assertEqual(checks, [(account, A)] * 7 + [(account, B), (account, A)])
 
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:
