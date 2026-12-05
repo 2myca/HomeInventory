@@ -40,3 +40,15 @@ These phases suggest dependency order, not committed release dates. Presents nee
 ## First proposed engineering slice
 
 Use existing Flask endpoints behind adapters if possible. Build responsive Vue routes for Universal Find, Location/Box detail, Quick Pack, and Label Preview. Preserve existing stored data and endpoint behavior. Add real API fixtures, not a fabricated second data model. A next slice can address shelf QR and event history. **Do not** silently replace the current HA interface.
+
+## Library-first and repository ownership
+
+Prefer established, maintained open-source libraries when they fit; review
+compatibility, licence, security and maintainability before adding a dependency.
+Do not recreate ORM, migration, routing or platform capabilities. Maintain
+one shared domain and persistence path for MariaDB and PostgreSQL, and test
+both actual engines. Claude Code owns GroundCore implementation; raise issues
+or proposals there, never modify its code/branches/PRs. Each commit needs a
+meaningful subject and body describing changes, rationale, scope and actual
+validation (or pending checks); PR descriptions must include implementation,
+security/compatibility impact and merge prerequisites, not attribution alone.

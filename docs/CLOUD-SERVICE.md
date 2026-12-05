@@ -32,11 +32,11 @@ probes unavailable data paths. This is not a live-stack permission test.
 
 Follow GroundCore [APPS.md at packages-v0.7.2](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/docs/APPS.md).
 The platform half belongs in a separate reviewed GroundCore PR.
-Propose PostgreSQL role/schema `boxtrack_inventory`, Redis user
+Owner approved PostgreSQL role/schema `boxtrack_inventory`, Redis user
 `boxtrack_inventory`, and contributor `boxtrackInventory`, with five
 separate internal networks for PostgreSQL, Redis, Identity, Groups and
-gateway, analogous to the MealPlan overlay. These names and the final
-production datastore are proposals, not provisioned resources.
+gateway, analogous to the MealPlan overlay. These names and cloud PostgreSQL are approved, not provisioned resources.
+See [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md) for the MariaDB/PostgreSQL shared layer.
 
 No gateway mount, service-client scopes, KEK, live database connection,
 or Groups job contributor registration yet. In particular, do not add

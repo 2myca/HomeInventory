@@ -85,3 +85,14 @@ GroundCore networks or legacy code are present. See
 [CLOUD-SERVICE.md](CLOUD-SERVICE.md). Production datastore, platform
 overlay, authorization and event handling are still pending. No hosted
 migration or HA auth change is authorized.
+
+## Step 5b — Shared persistence checkpoint
+
+#27 is merged to main. #29 was squash-merged to #27's development branch,
+not main; its PostgreSQL design is incorporated into the new portable
+SQLAlchemy/Alembic migration and real-engine CI in this slice (#30).
+Owner approved PostgreSQL cloud, MariaDB on-prem, and shared code with
+established libraries. See [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md).
+No API data routes, live schema application, HA changes or GroundCore code
+changes. GroundCore #142 is the provisioning and auth-contract handoff.
+Actual HTTPS origin still pending.

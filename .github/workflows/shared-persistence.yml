@@ -1,0 +1,63 @@
+name: BoxTrack shared MariaDB and PostgreSQL persistence
+
+on:
+  pull_request:
+    paths:
+      - 'services/boxtrack_persistence/**'
+      - 'tests/integration_shared_persistence.py'
+      - '.github/workflows/shared-persistence.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/boxtrack_persistence/**'
+      - 'tests/integration_shared_persistence.py'
+      - '.github/workflows/shared-persistence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dual-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgresql, mariadb]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: cloud_test
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_DB: boxtrack_cloud_test
+        ports:
+          - 127.0.0.1:55433:5432
+        options: >-
+          --health-cmd="pg_isready -U cloud_test -d boxtrack_cloud_test"
+          --health-interval=3s --health-timeout=2s --health-retries=20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root-only
+          MARIADB_DATABASE: boxtrack_inventory
+          MARIADB_USER: boxtrack_inventory
+          MARIADB_PASSWORD: ci-app-only
+        ports:
+          - 127.0.0.1:55434:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=3s --health-retries=30
+    env:
+      BOXTRACK_PERSISTENCE_CI: "1"
+      BOXTRACK_TEST_DATABASE: ${{ matrix.database }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned shared persistence dependencies
+        run: python -m pip install -r services/boxtrack_persistence/requirements.txt
+      - name: Test migrations and shared queries on the selected database
+        run: python -m unittest discover -s tests -p integration_shared_persistence.py -v
