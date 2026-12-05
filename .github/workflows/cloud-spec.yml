@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'spec/**'
+      - 'deploy/gateway/routes/**'
       - '.github/workflows/cloud-spec.yml'
   workflow_dispatch:
 

@@ -1,10 +1,10 @@
 # BoxTrack — Status
 
-Updated 2026-12-04. **GroundCore 0.7.0 authentication-mode safety checkpoint**, after Step 11 legacy printed-box resolution.
+Updated 2026-12-04. **GroundCore 0.7.2 package / 0.7.0 spec checkpoint**, after Step 11 legacy printed-box resolution.
 
 ## GroundCore 0.7.0 integration
 
-GroundCore integration follows the tagged `packages-v0.7.0` APPS.md in order. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The current cloud/development API and handwritten draft API spec are **not yet** a production GroundCore implementation. The next step is a toolkit-generated app specification using the agreed cloud household `groupId` and `/api/boxtrack/v1` namespace.
+GroundCore integration follows the tagged `packages-v0.7.2` APPS.md in order. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The current cloud/development API and handwritten draft API spec are **not yet** a production GroundCore implementation. The toolkit-generated app specification uses the agreed cloud household `groupId` and `/api/boxtrack/v1` namespace.
 
 ## Home Assistant compatibility and authentication security
 
@@ -58,3 +58,15 @@ is in [2myca/GroundCore PR #141](https://github.com/2myca/GroundCore/pull/141).
 It has ordinary household inventory permissions only. The registration
 does not enable a secure cloud API, an authenticated HA trial login,
 or migration cutover. The original HA installation remains authoritative.
+
+## Step 4 — Gateway route definition (not deployed)
+
+The app-owned `deploy/gateway/routes/boxtrack.json` proposes six explicit
+cloud API paths, audience `homeInventory`, and a separate future internal
+`boxtrack-cloud-api:8080` upstream. Cloud spec tests check route alignment
+and the absence of anonymous or wildcard routes. The GroundCore registration
+PR #141 is still draft; no origin or sign-in redirect has been guessed.
+No Compose mount, live gateway route, real service, household authorization,
+or HA authentication change is introduced. Step 5 provisioning and cloud
+service authorization remain outstanding. The original HA data stays
+authoritative, and production migration remains unapproved.

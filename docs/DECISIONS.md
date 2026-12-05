@@ -1,5 +1,13 @@
 # BoxTrack — Decisions
 
+## 2026-12-04 — Staged GroundCore gateway routing
+
+| Status | Direction | Rationale |
+| --- | --- | --- |
+| **Confirmed (issue #24 and prior cloud contract)** | Audience `homeInventory`, prefix `boxtrack`, API namespace `/api/boxtrack/v1` | Match approved app identity and generated cloud API |
+| **Proposed implementation detail** | App-owned gateway JSON; six explicit cloud paths; future dedicated `boxtrack-cloud-api:8080` internal upstream | Avoid mounting or forwarding to existing HA and development services; minimize exposed paths |
+| **Pending** | Actual HTTPS app origin, callback registration, service provisioning and live authorization tests | Do not activate registration or gateway traffic until the protected service is verified |
+
 ## 2026-12-02 — PostgreSQL evaluated for migration staging only
 
 | Status | Direction | Rationale |
