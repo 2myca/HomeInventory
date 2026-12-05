@@ -25,7 +25,7 @@ database-level behavior, so the trusted local authorization adapter and
 explicit predicates are essential. Composite foreign keys and
 per-household box numbers are enforced on both engines. No HTTP route
 or deployment auth changes yet. The new models are not in the running
-HA image or cloud container. Search, paging, writes and full migration
+HA image or cloud container. Shared search and paging are implemented below; writes and full migration
 mapping are subsequent work.
 
 PR #29 was merged into PR #27's development branch, not main. Its
@@ -40,3 +40,27 @@ FK rejection, transaction cleanup and PostgreSQL-only RLS tests.
 The synthetic CI fixtures never target a deployed database. Do not
 enable the new persistence layer in HA or cloud until authorization,
 real data migration and parity are independently verified.
+
+## Shared read operations (next increment)
+
+All five list/search operations follow the generated cloud spec defaults:
+page 1, size 50 (1–200). Use stable ID order and a household-filtered
+total count. Missing and foreign containers return the same internal
+not-found result; an existing empty container returns an empty page.
+Search returns placement matches, including loose placements with no
+container. Unplaced catalogue definitions remain visible in the catalogue
+list. Search matches literal, case-insensitive substrings across item
+name, UPC, category, container label and placement location note; use
+SQLAlchemy bound parameters and LIKE autoescaping. Unicode/collation
+behavior may differ between engines; identical accent-sensitive ranking
+is not promised. No full-text index or relevance ranking introduced.
+A count and page are separate statements; no snapshot guarantee during
+concurrent writes. Large catalogues need measured performance review.
+
+Internal Page/SearchMatch results are not HTTP DTOs or platform envelopes.
+GroundCore package integration and request validation/error mapping remain
+separate; no public endpoint is enabled by this work. Search joins use
+both group and ID even on PostgreSQL; tests repeat identical entity IDs
+across two households and verify counts, nullable containers, escaped
+wildcards, stable pages and no leaked cross-household results on both
+real engines.
