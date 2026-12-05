@@ -3,6 +3,7 @@
 Run against the generated spec, using only artificial schemas and no data.
 No Flask API, HA route or production GroundCore service is started.
 """
+import json
 import unittest
 from pathlib import Path
 import yaml
@@ -10,6 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent
 DOC = ROOT / "boxtrack-cloud-openapi.yaml"
 LEGACY = ROOT / "boxtrack-openapi.yaml"
+GATEWAY_ROUTE = ROOT.parent / "deploy" / "gateway" / "routes" / "boxtrack.json"
 
 
 class CloudSpecContractTests(unittest.TestCase):
@@ -29,6 +31,27 @@ class CloudSpecContractTests(unittest.TestCase):
         self.assertTrue(LEGACY.is_file())
         self.assertIn("/api/v1/locations", LEGACY.read_text())
         self.assertNotIn("boxtrack-cloud-openapi", LEGACY.read_text())
+
+    def test_gateway_routes_match_cloud_contract_and_require_app_token(self):
+        route = json.loads(GATEWAY_ROUTE.read_text(encoding="utf-8"))
+        self.assertEqual(set(route),
+                         {"app", "audience", "pathPrefix", "services", "routes"})
+        self.assertEqual(route["app"], "boxtrack")
+        self.assertEqual(route["audience"], "homeInventory")
+        self.assertEqual(route["pathPrefix"], "/api/boxtrack/v1")
+        self.assertTrue(self.spec["servers"][0]["url"].endswith(route["pathPrefix"]))
+        self.assertEqual(route["services"],
+                         {"inventory": "http://boxtrack-cloud-api:8080"})
+        paths = [entry["path"] for entry in route["routes"]]
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertEqual(set(paths), set(self.spec["paths"]))
+        for entry in route["routes"]:
+            with self.subTest(path=entry["path"]):
+                # No anonymous flag, catch-all, or undeclared upstream.
+                self.assertEqual(set(entry), {"path", "service"})
+                self.assertEqual(entry["service"], "inventory")
+                self.assertNotIn("*", entry["path"])
+                self.assertNotIn("..", entry["path"])
 
     def test_group_id_is_groundcore_issued_uuid_not_local_household_string(self):
         schemas = self.spec["components"]["schemas"]
