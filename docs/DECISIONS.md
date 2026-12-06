@@ -121,3 +121,11 @@ Updated 2026-11-24. Record new decisions newest first, including alternatives an
 - API contract/spec ownership and build/publish versioning for BoxTrack.
 
 Do not infer that a proposal is approved because it appears in a mockup.
+
+## 2026-12-06 — Local creation transport and proposed HA Ingress identity
+
+Mount only three creates in isolated local app, retaining trusted add policy
+and existing transactional receipt logic. Local draft.2; hosted unchanged.
+Owner proposed seamless HA authentication with optional extra BoxTrack
+login. Record explicit provider choice and trusted ingress mapping for
+review; no automatic owner mapping or fallback. See HA-LOCAL-AUTH.md.
