@@ -6,7 +6,7 @@ lock, cache, commit or retry loop lives here.
 """
 import hashlib
 import json
-import time
+from time import time
 from collections.abc import Callable
 from uuid import UUID
 
@@ -60,7 +60,7 @@ def create_once(session: Session, *, account_id: UUID, operation: str,
     )
     if receipt is None:
         raise RuntimeError("Creation receipt claim was lost")
-    now = int(time.time())
+    now = int(time())
     if receipt.response is not None and receipt.expires_at > now:
         if receipt.payload_digest != fingerprint:
             raise CreationConflict("Idempotency key already used for different input")
@@ -69,6 +69,6 @@ def create_once(session: Session, *, account_id: UUID, operation: str,
     result = create()
     receipt.payload_digest = fingerprint
     receipt.response = result
-    receipt.expires_at = int(time.time()) + REPLAY_SECONDS
+    receipt.expires_at = int(time()) + REPLAY_SECONDS
     session.flush()
     return result

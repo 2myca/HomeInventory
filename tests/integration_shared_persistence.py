@@ -50,8 +50,9 @@ class PersistenceTests(unittest.TestCase):
             raise ValueError("Unsupported disposable database")
         cls.engine = make_engine(url)
         cls.postgres = dialect == "postgresql"
-        upgrade(cls.engine)
-        upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
+        upgrade(cls.engine, revision="0001_inventory")
+        # Seed data at the previous revision, then exercise a real upgrade.
+
         for group, offset in ((A, 10), (B, 20)):
             with inventory_session(cls.engine, authorized_group_id=group) as session:
                 session.add(Location(group_id=group, id=identifier(offset), name="Room"))
@@ -61,6 +62,9 @@ class PersistenceTests(unittest.TestCase):
                 session.flush()
                 session.add(Placement(group_id=group, id=identifier(offset+3), item_id=identifier(offset+2),
                                       container_id=identifier(offset+1), quantity=1))
+
+        upgrade(cls.engine)
+        upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
     @classmethod
     def tearDownClass(cls):
@@ -295,12 +299,12 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(InventoryReader(session).catalogue_items().total_count, 0)
             self.assertEqual(session.scalars(select(CreationReceipt).where(
                 CreationReceipt.group_id == group)).all(), [])
-        with patch("services.boxtrack_persistence.creation_receipts.time.time", return_value=100000):
+        with patch("services.boxtrack_persistence.creation_receipts.time", return_value=100000):
             first = service.create_catalogue_item({"name": "Recovered"}, **scope, idempotency_key="rollback")
-        with patch("services.boxtrack_persistence.creation_receipts.time.time", return_value=186399):
+        with patch("services.boxtrack_persistence.creation_receipts.time", return_value=186399):
             self.assertEqual(first, service.create_catalogue_item(
                 {"name": "Recovered"}, **scope, idempotency_key="rollback"))
-        with patch("services.boxtrack_persistence.creation_receipts.time.time", return_value=186400):
+        with patch("services.boxtrack_persistence.creation_receipts.time", return_value=186400):
             second = service.create_catalogue_item({"name": "New"}, **scope, idempotency_key="rollback")
         self.assertNotEqual(first["id"], second["id"])
         with inventory_session(self.engine, authorized_group_id=group) as session:

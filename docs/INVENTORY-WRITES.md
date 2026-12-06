@@ -104,7 +104,9 @@ A real retention job and lifecycle export/delete handling are release gates;
 expired receipts are not yet automatically purged. Until implemented,
 do not mount these writes. No actual user data or production migration.
 
-CI tests both engines with simultaneous identical and different payloads,
+CI seeds both engines at revision 0001 before upgrading to 0002, then
+replays the migration and verifies existing inventory. It also tests
+simultaneous identical and different payloads,
 scope isolation, permission revocation before replay, cross-group parent
 denial, normalization, barcode leading zeroes, rollback after record flush,
 and expiry. The read service and create service share the same field mappers.
