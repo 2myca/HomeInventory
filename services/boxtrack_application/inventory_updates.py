@@ -10,9 +10,10 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.models import CatalogueItem, Container, Location
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
-from .records import catalogue_record, location_record, container_record
+from .records import (catalogue_record, location_record, container_record, container_snapshot,
+                      CONTAINER_DETAIL_FIELDS)
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
-                               normalize_idempotency_key, parse_body_uuid)
+                               normalize_idempotency_key, parse_body_uuid, normalize_container_details)
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -73,6 +74,18 @@ class InventoryUpdateService:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
         return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record)
 
+    def update_container_details(self, container_id: UUID, payload: Mapping, *, account_id: UUID,
+                                 group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, container_id, expected_version)
+        allowed = {"label", "description"} | set(CONTAINER_DETAIL_FIELDS)
+        if not isinstance(payload, Mapping) or not payload or set(payload) - allowed:
+            raise ValueError("Invalid container details body")
+        fields = normalize_container_details(payload)
+        for name, limit in (("label", 200), ("description", 2000)):
+            if name in payload:
+                fields[name] = normalize_text(payload[name], name, limit, optional=True)
+        return self._update(Container, container_id, group_id, expected_version, fields, container_record)
+
     def relocate_container(self, container_id: UUID, payload: Mapping, *, account_id: UUID,
                            group_id: UUID, expected_version: int | None = None,
                            idempotency_key: str | None = None) -> dict:
@@ -105,8 +118,9 @@ class InventoryUpdateService:
                     box.version += 1
                     session.flush()
                     return container_record(box)
-                return create_once(session, account_id=account_id, operation="relocateContainer",
-                                   key=key, payload=normalized, create=relocate)
+                result = create_once(session, account_id=account_id, operation="relocateContainer",
+                                     key=key, payload=normalized, create=relocate)
+                return container_snapshot(result)
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 

@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Descriptive boxes and optional QR labels
+
+User requested quick-packed, passed-on and stored-for containers with unknown or summarized contents, physical type, relative size, body/lid colours. Preserve internal number/UUID regardless of label printing. Add nullable descriptive metadata, user-reported QR/cataloguing status and independent container search. Custody note is not ownership/authorization. See DESCRIPTIVE-CONTAINERS.md. Photos/presets and actual UI pending.
+
 ## 2026-12-06 — Whole-container relocation (proposed for review)
 
 Version the container and update its physical location atomically with retry receipt. Contents inherit its effective location without rewriting placements. Same destination is not a move; physical confirmation is a separate operation. Preserve printed number, identity and move status. Search exposes effectiveLocationId with container precedence. No deployed writes.

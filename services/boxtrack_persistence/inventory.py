@@ -45,8 +45,22 @@ class InventoryReader:
     def locations(self, *, page: int = 1, page_size: int = 50) -> Page[Location]:
         return self._list(Location, page, page_size)
 
-    def containers(self, *, page: int = 1, page_size: int = 50) -> Page[Container]:
-        return self._list(Container, page, page_size)
+    def containers(self, *, page: int = 1, page_size: int = 50,
+                   query: str | None = None) -> Page[Container]:
+        if query is None:
+            return self._list(Container, page, page_size)
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip():
+            raise ValueError("Search query must contain 1 to 200 characters")
+        fields = (Container.label, Container.description, Container.container_type,
+                  Container.relative_size, Container.body_color, Container.lid_color,
+                  Container.stored_for)
+        statement = select(Container).where(
+            Container.group_id == self._group,
+            or_(*(field.icontains(query.strip(), autoescape=True, escape="!") for field in fields)),
+        ).order_by(Container.id)
+        return self._page(statement, page, page_size)
 
     def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
         return self._list(CatalogueItem, page, page_size)

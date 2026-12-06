@@ -12,6 +12,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
+from services.boxtrack_application.records import CONTAINER_DETAIL_FIELDS
 from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound, InventoryAccessUnavailable
 from services.boxtrack_application.inventory_creates import InventoryCreateService, InventoryWriteForbidden
 from services.boxtrack_application.stock_transfers import StockTransferService, StockConflict
@@ -103,6 +104,7 @@ class PersistenceTests(unittest.TestCase):
                 operation="createContainer", key_digest=digest("legacy-box"),
                 payload_digest=digest(json.dumps(box_payload, sort_keys=True, separators=(",", ":"))),
                 expires_at=9999999999, response=box_response))
+        upgrade(cls.engine, revision="0006_container_versions")
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
@@ -218,7 +220,7 @@ class PersistenceTests(unittest.TestCase):
         box = service.container(identifier(11), **scope)
         self.assertEqual(box, {"id": str(identifier(11)), "groupId": str(A), "number": 1,
                               "label": None, "description": None, "locationId": str(identifier(10)),
-                              "moveStatus": None, "version": 1})
+                              "moveStatus": None, "version": 1, **dict.fromkeys(CONTAINER_DETAIL_FIELDS)})
         self.assertEqual(service.containers(**scope).items, (box,))
         item = service.catalogue_items(**scope).items[0]
         self.assertEqual(item, {"id": str(identifier(12)), "groupId": str(A), "name": "Item",
@@ -711,6 +713,55 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(str(session.get(Container, (group, box)).location_id), winner["locationId"])
             self.assertEqual(len(session.scalars(select(CreationReceipt).where(
                 CreationReceipt.group_id == group)).all()), 1)
+
+    def test_descriptive_boxes_without_placements(self):
+        group, other, account, room = (identifier(n) for n in range(880, 884))
+        scope = {"account_id": account, "group_id": group}
+        allowed = {group, other}
+        access = lambda a, g: g in allowed
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=lambda *_: True)
+        updates = InventoryUpdateService(self.engine, check_access=access, check_permission=lambda *_: True)
+        reads = InventoryReadService(self.engine, check_access=access)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(Location(group_id=group, id=room, name="Shelf"))
+            initialize_number_sequence(session, historical_next_number=1)
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            initialize_number_sequence(session, historical_next_number=1)
+        payload = {"description": "Kitchen junk 50%_", "containerType": "Cardboard box",
+                   "size": "medium", "qrStatus": "unlabelled", "contentsStatus": "summary",
+                   "locationId": str(room)}
+        first = creates.create_container(payload, **scope, idempotency_key="quick")
+        self.assertEqual(first, creates.create_container({**payload, "lidColor": None},
+                                                         **scope, idempotency_key="quick"))
+        with self.assertRaises(CreationConflict):
+            creates.create_container({**payload, "size": "large"}, **scope, idempotency_key="quick")
+        sue = creates.create_container({"storedFor": "Sue", "containerType": "Heavy-duty plastic tote",
+                                        "size": "large", "bodyColor": "black", "lidColor": "yellow",
+                                        "qrStatus": "unlabelled", "contentsStatus": "unknown"}, **scope)
+        creates.create_container({"storedFor": "Sue"}, account_id=account, group_id=other)
+        self.assertEqual(reads.containers(**scope, query="SUE").items, (sue,))
+        self.assertEqual(reads.containers(**scope, query="yellow").items, (sue,))
+        self.assertEqual(reads.containers(**scope, query="50%_").items, (first,))
+        self.assertEqual(reads.containers(**scope, query="cardboard").items, (first,))
+        self.assertEqual(reads.containers(**scope, query="%").total_count, 1)
+        self.assertEqual(reads.containers(**scope, query="sue", page=2, page_size=1).items, ())
+        self.assertEqual(reads.container_placements(UUID(first["id"]), **scope).total_count, 0)
+        self.assertEqual(reads.search("Kitchen", **scope).total_count, 0)
+        changed = updates.update_container_details(UUID(sue["id"]),
+            {"qrStatus": "labelled", "contentsStatus": "partial", "description": "A few books",
+             "lidColor": None}, **scope, expected_version=1)
+        self.assertEqual((changed["number"], changed["version"], changed["storedFor"],
+                          changed["qrStatus"], changed["lidColor"]), (sue["number"], 2, "Sue", "labelled", None))
+        with self.assertRaises(InventoryVersionMismatch):
+            updates.update_container_details(UUID(sue["id"]), {"size": "small"}, **scope, expected_version=1)
+        self.assertEqual(reads.containers(**scope, query="yellow").total_count, 0)
+        self.assertEqual(reads.container_placements(UUID(sue["id"]), **scope).total_count, 0)
+        self.assertEqual(reads.containers(**scope, query="books").items, (changed,))
+        with self.assertRaises(ValueError):
+            reads.containers(**scope, query=" ")
+        allowed.clear()
+        with self.assertRaises(InventoryNotFound):
+            reads.containers(**scope, query="Sue")
 
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:

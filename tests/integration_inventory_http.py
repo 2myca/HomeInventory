@@ -20,6 +20,7 @@ from services.boxtrack_application.inventory_reads import (
 )
 from services.boxtrack_http.inventory_reads import PREFIX, create_inventory_read_blueprint
 from services.boxtrack_persistence.inventory import Page
+from services.boxtrack_application.records import CONTAINER_DETAIL_FIELDS
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNT = UUID("018f0000-0000-7000-8000-000000000001")
@@ -31,7 +32,8 @@ PLACE = UUID("018f0000-0000-7000-8000-000000000006")
 BASE = f"{PREFIX}/groups/{GROUP}"
 LOCATION = {"id": str(PLACE), "groupId": str(GROUP), "name": "Garage", "parentId": None, "version": 1}
 CONTAINER = {"id": str(BOX), "groupId": str(GROUP), "number": 1, "label": None,
-             "locationId": str(PLACE), "description": None, "moveStatus": None, "version": 1}
+             "locationId": str(PLACE), "description": None, "moveStatus": None, "version": 1,
+             **dict.fromkeys(CONTAINER_DETAIL_FIELDS)}
 CATALOGUE = {"id": str(ITEM), "groupId": str(GROUP), "name": "Cable", "upc": None, "category": None, "version": 1}
 PLACEMENT = {"id": str(PLACE), "groupId": str(GROUP), "itemId": str(ITEM), "quantity": 2,
              "containerId": str(BOX), "locationId": None, "locationNote": None, "notes": None, "version": 1}
@@ -86,6 +88,18 @@ class HttpContractTests(unittest.TestCase):
         self.assertEqual(self.client.post(BASE + f"/containers/{BOX}/relocate").status_code, 404)
         self.assertEqual(self.client.post(BASE + f"/containers/{BOX}/placements").status_code, 405)
         self.assertEqual(self.client.get(PREFIX + "/locations").status_code, 404)
+
+    def test_optional_container_search_without_placements(self):
+        record = {**CONTAINER, "storedFor": "Sue", "qrStatus": "unlabelled",
+                  "contentsStatus": "unknown"}
+        self.service.containers.return_value = Page((record,), 1, 1, 50)
+        response = self.client.get(BASE + "/containers?q=Sue")
+        self.assertEqual(self.validate(response, "/groups/{groupId}/containers")["data"], [record])
+        self.service.containers.assert_called_once_with(**self.scope, page=1, page_size=50, query="Sue")
+        for suffix in ("?q=", "?q=%20", "?q=a&q=b", "?q=" + "x" * 201):
+            self.validate(self.client.get(BASE + "/containers" + suffix), "/groups/{groupId}/containers", 400)
+        self.assertEqual(self.service.containers.call_count, 1)
+        self.assertEqual(self.client.patch(BASE + f"/containers/{BOX}").status_code, 405)
 
     def test_all_six_operations_match_schema_and_forward_selected_scope(self):
         cases = (
