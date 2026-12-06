@@ -49,3 +49,10 @@ cleared at new destination. Existing legacy metadata migration, units,
 batch/serial tracking, stock adjustment/disposal, activity history,
 container moves, real HTTP write adapter and GroundCore lifecycle/outbox
 remain separate gates. No HA or production data change.
+
+## Local HTTP checkpoint
+
+Both counted-stock operations are exposed in the isolated authenticated
+HA-local app (local draft.4); see INVENTORY-HTTP.md. Real MariaDB HTTP tests
+cover acquisition replay, partial unpack, full repack, preserved quantity,
+rollback, stale version and inaccessible destination. No deployed routes.

@@ -37,3 +37,10 @@ run the same tests. HTTP write handlers remain unmounted, gateway route
 is staged only. Activity history (move vs physical confirmation vs scan),
 QR resolution, location filtering/breadcrumbs, frontend and GroundCore
 lifecycle/outbox are later slices. No production migration or deployment.
+
+## Local HTTP checkpoint
+
+Relocation now has a local draft.4 authenticated route in the isolated app.
+The same version and receipt semantics apply; MariaDB HTTP tests verify
+contents unchanged and effective search location updated. No physical
+confirmation route, real HA deployment or hosted activation.

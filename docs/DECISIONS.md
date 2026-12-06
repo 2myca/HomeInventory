@@ -137,3 +137,10 @@ request guards and shared application service. Single quoted If-Match,
 428 missing, 412 stale; no replay key on PATCH. Keep location moves,
 stock transfers and physical confirmation separate. No changes to
 HA Ingress proposal, hosted spec or deployed runtime.
+
+## 2026-12-06 — Local stock movement transport
+
+Expose existing acquisition, transfer and relocation operations with
+local draft.4, shared schemas and existing permission/version/replay
+semantics. No stock merging or adjustment, scan-as-confirmation, new
+persistence or provider-specific domain logic. Next typed frontend client.
