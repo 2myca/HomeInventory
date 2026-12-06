@@ -114,7 +114,8 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
     <main v-else class="local-auth-main">
       <section class="detail local-auth-card" aria-label="BoxTrack sign-in">
         <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>
-        <h1 v-if="state === 'anonymous'">Welcome to BoxTrack.</h1>
+        <h1 v-if="busy && state === 'authenticated'">Signing out…</h1>
+        <h1 v-else-if="state === 'anonymous'">Welcome to BoxTrack.</h1>
         <h1 v-else-if="state === 'unavailable'">Connection unavailable</h1>
         <h1 v-else>Connecting to BoxTrack…</h1>
         <p v-if="message" class="alert" role="alert">{{ message }}</p>

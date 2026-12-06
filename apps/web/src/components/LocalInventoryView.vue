@@ -60,7 +60,7 @@ function physicalDescription(box: Container) {
   return [box.size, box.containerType, box.bodyColor, box.lidColor ? box.lidColor + ' lid' : null].filter(Boolean).join(' · ')
 }
 function contentsDescription(box: Container) {
-  return ({ unknown: 'Contents unknown', summary: 'Summary only', partial: 'Partially itemized', itemized: 'Itemized' } as const)[box.contentsStatus ?? 'unknown']
+  return box.contentsStatus === null ? 'Contents status not recorded' : ({ unknown: 'Contents unknown', summary: 'Summary only', partial: 'Partially itemized', itemized: 'Itemized' } as const)[box.contentsStatus]
 }
 function qrDescription(box: Container) {
   return box.qrStatus === 'labelled' ? 'Labelled' : box.qrStatus === 'unlabelled' ? 'Unlabelled' : 'Label status not recorded'
@@ -94,6 +94,16 @@ async function loadLookups() {
     if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
     else lookupError.value = 'Some location or item names could not be loaded. Refresh the page to retry.'
   }
+}
+
+function contentsPage(page: number) {
+  if (selected.value) void openBox(selected.value.id, page)
+}
+function itemResultsPage(page: number) {
+  if (described.value) void search(page, described.value.meta.page, submitted.value)
+}
+function boxResultsPage(page: number) {
+  if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
 function closeBox() {
@@ -228,7 +238,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
             <span class="quantity">× {{ placement.quantity }}</span>
           </li>
         </ul>
-        <LocalPageNav :meta="placements.meta" label="Contents" @page="openBox(selected.id, $event)" />
+        <LocalPageNav :meta="placements.meta" label="Contents" @page="contentsPage" />
       </section>
       <template v-else>
         <p v-if="loading" class="loading-card" role="status">Loading inventory…</p>
@@ -243,10 +253,10 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
                   <span>{{ match.container ? 'Box ' + match.container.number + ' · ' : '' }}{{ locationName(match.effectiveLocationId) }}</span>
                 </div>
                 <span class="quantity">× {{ match.placement.quantity }}</span>
-                <button v-if="match.container" type="button" class="small-action" @click="openBox(match.container.id)">Open box</button>
+                <button v-if="match.container" type="button" class="small-action" @click="match.container && openBox(match.container.id)">Open box</button>
               </li>
             </ul>
-            <LocalPageNav :meta="matches.meta" label="Item results" @page="search($event, described.meta.page, submitted)" />
+            <LocalPageNav :meta="matches.meta" label="Item results" @page="itemResultsPage" />
           </section>
           <section class="local-result-section" aria-label="Descriptive box results">
             <div class="section-heading"><h2>Matching boxes</h2><span class="subtle">{{ described.meta.totalCount }} matches</span></div>
@@ -260,7 +270,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
                 <span class="box-card-open">{{ qrDescription(box) }} · {{ contentsDescription(box) }}</span>
               </button>
             </div>
-            <LocalPageNav :meta="described.meta" label="Box results" @page="search(matches.meta.page, $event, submitted)" />
+            <LocalPageNav :meta="described.meta" label="Box results" @page="boxResultsPage" />
           </section>
         </template>
         <section v-else-if="boxes" aria-label="Inventory boxes">

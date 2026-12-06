@@ -5,8 +5,8 @@ instance before the full modern replacement is ready. Continue the
 current implementation order but target an opt-in preview, not a big-bang
 cutover or waiting for GroundCore/native apps/all modes.
 
-1. Typed local API and auth contract (current candidate).
-2. Modern Vue sign-in/session shell, existing find/list/detail screens
+1. Typed local API and auth contract (PR #54 merged, CI green).
+2. Modern Vue sign-in/session shell (current candidate), find/list/detail screens
    using authenticated API, pagination, and visible error/session states.
    Then create/edit/pack/transfer/relocate forms in reviewable increments.
 3. Isolated HA preview add-on (proposed separate slug/Ingress panel;
@@ -29,3 +29,8 @@ be read-only while mutations and migration are reviewed. Keep the
 legacy 3.6.9 add-on working; don't rely on the insecure disposable
 Mac stub for network-exposed preview. The exact packaging and ingress
 choice remain subject to review.
+
+The separate authenticated build now exists in the candidate PR. It is
+not an installable add-on: its API requires a dedicated HTTPS origin
+and the HA ingress path/provider has not yet been implemented. Keep the
+preview synthetic and opt-in; the next UI slice adds create/edit forms.
