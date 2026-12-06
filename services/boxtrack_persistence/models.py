@@ -44,6 +44,13 @@ class Container(HouseholdRecord, Base):
     description: Mapped[str | None] = mapped_column(Text)
     location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     move_status: Mapped[str | None] = mapped_column(Text)
+    container_type: Mapped[str | None] = mapped_column(String(200))
+    relative_size: Mapped[str | None] = mapped_column(String(32))
+    body_color: Mapped[str | None] = mapped_column(String(100))
+    lid_color: Mapped[str | None] = mapped_column(String(100))
+    stored_for: Mapped[str | None] = mapped_column(String(200))
+    qr_status: Mapped[str | None] = mapped_column(String(32))
+    contents_status: Mapped[str | None] = mapped_column(String(32))
     __table_args__ = (
         UniqueConstraint("group_id", "number", name="uq_container_group_number"),
         CheckConstraint("number > 0", name="ck_container_number"),

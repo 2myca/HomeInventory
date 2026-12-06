@@ -171,3 +171,12 @@ mounted; GroundCore #144 remains open.
 versioned container relocation with shared replay and effective search
 location. No placement rows rewritten, no HTTP writes enabled. See
 [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md). GroundCore #144 open.
+
+## Descriptive containers
+
+Draft.8 supports unlabelled, summary-only and unknown-content boxes with
+optional physical description, relative size, body/lid colours and custody
+note. Versioned metadata edits and container-level search do not require
+placements. Alembic 0007 nullable fields; no legacy facts inferred. See
+[DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md). Based on PR #41;
+merge #41 first. HTTP writes remain unmounted; GroundCore gate unchanged.

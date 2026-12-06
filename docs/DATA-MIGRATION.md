@@ -77,3 +77,8 @@ The target service should depend on a small identity/household context interface
 - Dual-write vs short maintenance window at final cutover.
 
 **Box numbering:** The full source snapshot also captures each table's `AUTO_INCREMENT` state. In particular, `box_number_seq` can have gaps after deletions; the future allocator must never reuse an existing or previously assigned printed box number. Stage/reconciliation records the next sequence value independently from the current `boxes` rows.
+
+Legacy box_type (inventory/quick) is a workflow classification, not
+physical type. Preserve it as source evidence; mapping to new descriptive
+metadata and cataloguing assessment needs explicit review. Do not assume
+QR presence, known contents or material. See DESCRIPTIVE-CONTAINERS.md.

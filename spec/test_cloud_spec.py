@@ -77,6 +77,8 @@ class CloudSpecContractTests(unittest.TestCase):
                     self.assertEqual(set(methods), {"post"} if path.endswith(("/transfer", "/relocate")) else {"patch"})
                     continue
                 allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items", "/containers", "/placements")) else {"get"}
+                if path.endswith("/containers/{containerId}"):
+                    allowed = {"get", "patch"}
                 self.assertEqual(set(methods), allowed)
                 operation = methods["get"]
                 responses = operation["responses"]
@@ -93,7 +95,7 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.7")
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.8")
         for path, methods in self.spec["paths"].items():
             self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
@@ -118,7 +120,8 @@ class CloudSpecContractTests(unittest.TestCase):
     def test_create_contract_is_closed_and_uses_shared_idempotency(self):
         expected = {
             "/groups/{groupId}/containers": ("CreateContainer", "ContainerEnvelope",
-                                             {"label", "description", "locationId"}),
+                                             {"label", "description", "locationId", "containerType", "size", "bodyColor",
+                                              "lidColor", "storedFor", "qrStatus", "contentsStatus"}),
             "/groups/{groupId}/locations": ("CreateLocation", "LocationEnvelope",
                                             {"name", "parentId"}),
             "/groups/{groupId}/catalogue-items": ("CreateCatalogueItem", "CatalogueItemEnvelope",
@@ -166,6 +169,9 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_versioned_updates_use_shared_preconditions_and_closed_bodies(self):
         expected = {
+            "/groups/{groupId}/containers/{containerId}": ("UpdateContainerDetails", "Container",
+                {"label", "description", "containerType", "size", "bodyColor", "lidColor",
+                 "storedFor", "qrStatus", "contentsStatus"}),
             "/groups/{groupId}/locations/{locationId}": ("UpdateLocation", "Location", {"name"}),
             "/groups/{groupId}/catalogue-items/{itemId}": ("UpdateCatalogueItem", "CatalogueItem",
                                                          {"name", "upc", "category"}),
@@ -229,6 +235,24 @@ class CloudSpecContractTests(unittest.TestCase):
                          "#/components/schemas/RelocateContainer")
         self.assertEqual(operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
                          "#/components/schemas/ContainerEnvelope")
+
+    def test_descriptive_containers_do_not_require_qr_or_placements(self):
+        components = self.spec["components"]
+        schemas = components["schemas"]
+        create = schemas["CreateContainer"]
+        self.assertEqual(create.get("required", []), [])
+        self.assertFalse(create["additionalProperties"])
+        for name in ("containerType", "size", "bodyColor", "lidColor", "storedFor",
+                     "qrStatus", "contentsStatus"):
+            self.assertIn(name, schemas["Container"]["required"])
+            self.assertIn(name, create["properties"])
+            self.assertIn(name, schemas["UpdateContainerDetails"]["properties"])
+        self.assertNotIn("number", schemas["UpdateContainerDetails"]["properties"])
+        self.assertNotIn("locationId", schemas["UpdateContainerDetails"]["properties"])
+        operation = self.spec["paths"]["/groups/{groupId}/containers"]["get"]
+        self.assertIn({"$ref": "#/components/parameters/ContainerQuery"}, operation["parameters"])
+        query = components["parameters"]["ContainerQuery"]
+        self.assertEqual((query["name"], query["in"], query["required"]), ("q", "query", False))
 
     def test_shared_retry_after_for_unavailable_and_rate_limit(self):
         responses = self.spec["components"]["responses"]

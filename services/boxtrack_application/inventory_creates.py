@@ -12,8 +12,8 @@ from services.boxtrack_persistence.models import CatalogueItem, Container, Locat
 from services.boxtrack_persistence.container_numbers import allocate_number, NumberSequenceUnavailable
 from .inventory_reads import InventoryAccessUnavailable
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
-from .records import catalogue_record, location_record, container_record
-from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden, normalize_idempotency_key
+from .records import catalogue_record, location_record, container_record, container_snapshot, CONTAINER_DETAIL_FIELDS
+from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden, normalize_idempotency_key, normalize_container_details
 
 ADD_PERMISSION = "boxtrack.inventory.add"
 
@@ -102,8 +102,9 @@ class InventoryCreateService:
     def create_container(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
                          idempotency_key: str | None = None) -> dict:
         self._authorize(account_id, group_id)
-        if not isinstance(payload, Mapping) or set(payload) - {"label", "description", "locationId"}:
+        if not isinstance(payload, Mapping) or set(payload) - ({"label", "description", "locationId"} | set(CONTAINER_DETAIL_FIELDS)):
             raise ValueError("Invalid container creation body")
+        details = normalize_container_details(payload)
         label = normalize_text(payload.get("label"), "label", 200, optional=True)
         description = normalize_text(payload.get("description"), "description", 2000, optional=True)
         location = payload.get("locationId")
@@ -118,6 +119,9 @@ class InventoryCreateService:
         key = normalize_idempotency_key(idempotency_key)
         normalized = {"label": label, "description": description,
                       "locationId": str(location) if location is not None else None}
+        # Preserve the original fingerprint when new details are absent/null.
+        normalized.update({wire: details[attr] for wire, attr in CONTAINER_DETAIL_FIELDS.items()
+                           if details.get(attr) is not None})
         try:
             with inventory_session(self._engine, authorized_group_id=group_id) as session:
                 def create():
@@ -129,13 +133,13 @@ class InventoryCreateService:
                             raise InventoryNotFound("Inventory not found")
                     number = allocate_number(session)
                     record = Container(group_id=group_id, id=uuid7(), number=number,
-                                       label=label, description=description, location_id=location)
+                                       label=label, description=description, location_id=location, **details)
                     session.add(record)
                     session.flush()
                     return container_record(record)
 
                 result = create_once(session, account_id=account_id, operation="createContainer",
                                      key=key, payload=normalized, create=create)
-                return _creation_version(result)
+                return container_snapshot(result)
         except NumberSequenceUnavailable:
             raise InventoryAccessUnavailable("Container numbering unavailable") from None

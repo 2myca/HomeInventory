@@ -41,3 +41,8 @@ Use local signed-in cache of authorized inventory and pending scan/move events; 
 The draft.7 relocation use case supports the server-side confirmed move
 for either scan order. Scanner/QR resolution, preview, confirmation and
 activity history are still pending. See [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md).
+
+QR labels are optional. Search or select descriptive boxes by summary,
+physical appearance, stored-for note or location; the same opaque box
+identity and relocation operation apply without a QR. See
+[DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md).

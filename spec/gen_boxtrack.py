@@ -17,7 +17,7 @@ from groundcore_spec import (
     register_shared_components, s, schema, uid, envelope, write_document,
 )
 
-SPEC_VERSION = "1.0.0-draft.7"
+SPEC_VERSION = "1.0.0-draft.8"
 OUTPUT = Path(__file__).with_name("boxtrack-cloud-openapi.yaml")
 PREFIX = "/api/boxtrack/v1"
 
@@ -46,16 +46,29 @@ schema("Location", obj({
     "parentId": nullable(uid()),
 }, ["id", "groupId", "name", "version"]))
 
+# Optional descriptive fields also work for boxes with no individual placements.
+CONTAINER_DETAILS = {
+    "containerType": nullable(s("Physical type, e.g. heavy-duty plastic tote", minLength=1, maxLength=200)),
+    "size": nullable(s("Relative size", enum=["extra-small", "small", "medium", "large", "extra-large"])),
+    "bodyColor": nullable(s("Body colour or colour combination", minLength=1, maxLength=100)),
+    "lidColor": nullable(s("Lid colour; null when absent or unknown", minLength=1, maxLength=100)),
+    "storedFor": nullable(s("Optional custody note, not an account or access grant", minLength=1, maxLength=200)),
+    "qrStatus": nullable(s("Physical label status; null means not yet recorded", enum=["unlabelled", "labelled"])),
+    "contentsStatus": nullable(s("User-reported cataloguing knowledge, not computed stock count",
+                                  enum=["unknown", "summary", "partial", "itemized"])),
+}
+
 schema("Container", obj({
     "id": uid(),
     "groupId": uid("GroundCore household/group that owns this container"),
     "version": i("Current revision for If-Match", minimum=1),
-    "number": i("Preserved legacy printed box number; not an access credential", minimum=1),
+    "number": i("Immutable internal reference number; printing a QR or number is optional", minimum=1),
     "label": nullable(s()),
     "description": nullable(s()),
     "locationId": nullable(uid()),
     "moveStatus": nullable(s()),
-}, ["id", "groupId", "number", "label", "locationId", "version"]))
+    **CONTAINER_DETAILS,
+}, ["id", "groupId", "number", "label", "locationId", "version", *CONTAINER_DETAILS]))
 
 schema("CatalogueItem", obj({
     "id": uid(),
@@ -94,7 +107,13 @@ schema("CreateContainer", obj({
     "label": nullable(s("Optional human-readable label", minLength=1, maxLength=200)),
     "description": nullable(s("Optional contents description", minLength=1, maxLength=2000)),
     "locationId": nullable(uid("Existing location in the selected household")),
+    **CONTAINER_DETAILS,
 }) | {"additionalProperties": False})
+schema("UpdateContainerDetails", obj({
+    "label": nullable(s("Optional human-readable title", minLength=1, maxLength=200)),
+    "description": nullable(s("General contents summary, not item records", minLength=1, maxLength=2000)),
+    **CONTAINER_DETAILS,
+}) | {"additionalProperties": False, "minProperties": 1})
 
 schema("CreatePackedPlacement", obj({
     "itemId": uid("Existing catalogue definition in the selected household"),
@@ -139,8 +158,13 @@ schema("SearchMatch", obj({
 ERRORS = STD + [NF, RL, SU]
 op("get", GROUP + "/locations", "Locations", "List authorized locations",
    "listLocations", params=GROUP_PARAM + PAGED, resp=ok(page("Location")), errors=ERRORS)
-op("get", GROUP + "/containers", "Containers", "List authorized household containers",
-   "listContainers", params=GROUP_PARAM + PAGED, resp=ok(page("Container")), errors=ERRORS)
+PARAMETERS["ContainerQuery"] = {
+    "name": "q", "in": "query", "required": False,
+    "schema": s(minLength=1, maxLength=200),
+    "description": "Literal case-insensitive search over container title, contents summary, physical details and custody note, including containers with no placements.",
+}
+op("get", GROUP + "/containers", "Containers", "List or find authorized household containers",
+   "listContainers", params=GROUP_PARAM + PAGED + [p("ContainerQuery")], resp=ok(page("Container")), errors=ERRORS)
 op("get", GROUP + "/containers/{containerId}", "Containers", "Get authorized container",
    "getContainer", params=GROUP_PARAM + [p("containerId")],
    resp=ok(envelope("Container")), errors=ERRORS)
@@ -198,7 +222,8 @@ op("post", GROUP + "/containers", "Containers", "Create an empty numbered contai
    resp=ok(envelope("Container"), "201", "Created"), errors=CREATE_ERRORS,
    desc=CREATE_RULES + " The server allocates an immutable printed number from the household's "
         "initialized sequence; never reuse a committed number. An empty object is valid. "
-        "No initial contents or move status. Optional strings must be non-blank after trimming. "
+        "No initial item placements or move status. QR printing is optional; zero placements does not prove a box is empty. "
+        "Optional descriptive fields may be supplied without item records. Optional strings must be non-blank after trimming. "
         "An uninitialized allocator returns 503; exhausted numbering returns 409.")
 
 UPDATE_RULES = (
@@ -241,6 +266,14 @@ op("post", GROUP + "/placements/{placementId}/transfer", "Containers",
         "normalized request including placementId and expected version replay the original 200 result "
         "after rechecking authorization; a changed request returns 409. An authorized replay precedes "
         "current-version checks.")
+
+op("patch", GROUP + "/containers/{containerId}", "Containers", "Update descriptive container details",
+   "updateContainerDetails", params=GROUP_PARAM + [p("containerId"), p("IfMatch")],
+   req=body(ref("UpdateContainerDetails")), resp=ok(envelope("Container")), errors=ERRORS + [PF],
+   desc=UPDATE_RULES + " Omitted fields stay unchanged; explicit null clears a field. "
+        "Contents status is a user assessment; it never fabricates or changes placements. "
+        "Stored-for notes do not alter household ownership or grant access. "
+        "No number, identity, location or move status change.")
 
 op("post", GROUP + "/containers/{containerId}/relocate", "Containers",
    "Relocate an entire container and its contents", "relocateContainer",

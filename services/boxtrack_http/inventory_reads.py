@@ -43,8 +43,8 @@ def _path_id(value: str, field: str) -> UUID:
     return parsed
 
 
-def _query(*, paging: bool, search: bool = False) -> tuple[PageRequest | None, str | None]:
-    allowed = ({"page", "pageSize"} if paging else set()) | ({"q"} if search else set())
+def _query(*, paging: bool, search: bool = False, optional_search: bool = False) -> tuple[PageRequest | None, str | None]:
+    allowed = ({"page", "pageSize"} if paging else set()) | ({"q"} if search or optional_search else set())
     # Reject ambiguity and undeclared parameters, particularly household overrides.
     # Do not reflect arbitrary client-provided keys in error responses.
     if set(request.args) - allowed:
@@ -66,8 +66,8 @@ def _query(*, paging: bool, search: bool = False) -> tuple[PageRequest | None, s
             raise _validation(detail.field, detail.message) from None
     else:
         page = None
-    query = request.args.get("q") if search else None
-    if search and (query is None or not query.strip() or len(query) > 200):
+    query = request.args.get("q") if search or optional_search else None
+    if (search and query is None) or (query is not None and (not query.strip() or len(query) > 200)):
         raise _validation("q", "Search query must contain 1 to 200 characters.")
     return page, query
 
@@ -167,7 +167,12 @@ def create_inventory_read_blueprint(
 
     @blueprint.get("/groups/<group_id>/containers", provide_automatic_options=False)
     def containers(group_id):
-        return list_response(service.containers(**list_args(group_id)))
+        identity = scope(group_id)
+        page, query = _query(paging=True, optional_search=True)
+        args = {**identity, "page": page.page, "page_size": page.page_size}
+        if query is not None:
+            args["query"] = query
+        return list_response(service.containers(**args))
 
     @blueprint.get("/groups/<group_id>/containers/<container_id>", provide_automatic_options=False)
     def container(group_id, container_id):

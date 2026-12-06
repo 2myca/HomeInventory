@@ -68,3 +68,10 @@ existing shared backend. Household and principal are trusted context, not
 body fields. Use GroundCore's standard idempotency and optimistic concurrency
 conventions; no deployment-specific write engines. See
 [INVENTORY-WRITES.md](INVENTORY-WRITES.md) for contract and test gates.
+
+## Quick descriptive containers
+
+A physical box may be unlabelled and have no itemized stock yet. Record
+summary, optional appearance and custody independently from placements.
+Search boxes directly and allow later itemization/label printing; no
+fictional inventory. See [DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md).

@@ -52,3 +52,27 @@ def parse_body_uuid(value, field):
     return result
 
 
+
+
+def normalize_container_details(payload):
+    """Validate only supplied fields; explicit null clears a description."""
+    from .records import CONTAINER_DETAIL_FIELDS
+
+    choices = {
+        "size": {"extra-small", "small", "medium", "large", "extra-large"},
+        "qrStatus": {"unlabelled", "labelled"},
+        "contentsStatus": {"unknown", "summary", "partial", "itemized"},
+    }
+    limits = {"containerType": 200, "bodyColor": 100, "lidColor": 100, "storedFor": 200}
+    result = {}
+    for field, attr in CONTAINER_DETAIL_FIELDS.items():
+        if field not in payload:
+            continue
+        value = payload[field]
+        if field in choices:
+            if value is not None and (not isinstance(value, str) or value not in choices[field]):
+                raise ValueError(f"Invalid {field}")
+        else:
+            value = normalize_text(value, field, limits[field], optional=True)
+        result[attr] = value
+    return result

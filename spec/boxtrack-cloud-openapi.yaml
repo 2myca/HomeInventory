@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.7
+  version: 1.0.0-draft.8
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
@@ -188,12 +188,13 @@ paths:
     get:
       tags:
       - Containers
-      summary: List authorized household containers
+      summary: List or find authorized household containers
       operationId: listContainers
       parameters:
       - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
+      - $ref: '#/components/parameters/ContainerQuery'
       responses:
         '200':
           description: OK
@@ -225,8 +226,9 @@ paths:
         the same account, household and operation return the original 201 result after rechecking authorization; a reused
         key with different input returns 409. Names must be non-blank after trimming. The server allocates an immutable printed
         number from the household's initialized sequence; never reuse a committed number. An empty object is valid. No initial
-        contents or move status. Optional strings must be non-blank after trimming. An uninitialized allocator returns 503;
-        exhausted numbering returns 409.
+        item placements or move status. QR printing is optional; zero placements does not prove a box is empty. Optional descriptive
+        fields may be supplied without item records. Optional strings must be non-blank after trimming. An uninitialized allocator
+        returns 503; exhausted numbering returns 409.
       parameters:
       - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/IdempotencyKey'
@@ -285,6 +287,51 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags:
+      - Containers
+      summary: Update descriptive container details
+      operationId: updateContainerDetails
+      description: Requires live inventory area access and boxtrack.inventory.update permission. Missing or inaccessible resource
+        returns 404; denied update permission returns 403. Supply the current quoted positive integer version in If-Match.
+        Missing If-Match returns 428, malformed returns 400, stale returns 412. Each accepted update advances version once,
+        even when values are unchanged. After a lost response, refresh the resource before retrying; stale writes never overwrite.
+        Ownership and identity cannot change. Names must be non-blank after trimming. Omitted fields stay unchanged; explicit
+        null clears a field. Contents status is a user assessment; it never fabricates or changes placements. Stored-for notes
+        do not alter household ownership or grant access. No number, identity, location or move status change.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/containerId'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateContainerDetails'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
   /groups/{groupId}/containers/{containerId}/placements:
     get:
       tags:
@@ -624,6 +671,16 @@ components:
         the app''s own origin. Every request carrying it must also send `X-CSRF: 1`. The gateway keeps the app''s tokens;
         the browser never sees them.'
   parameters:
+    ContainerQuery:
+      name: q
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      description: Literal case-insensitive search over container title, contents summary, physical details and custody note,
+        including containers with no placements.
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -842,7 +899,7 @@ components:
         number:
           type: integer
           minimum: 1
-          description: Preserved legacy printed box number; not an access credential
+          description: Immutable internal reference number; printing a QR or number is optional
         label:
           oneOf:
           - type: string
@@ -860,6 +917,63 @@ components:
           oneOf:
           - type: string
           - type: 'null'
+        containerType:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Physical type, e.g. heavy-duty plastic tote
+          - type: 'null'
+        size:
+          oneOf:
+          - type: string
+            enum:
+            - extra-small
+            - small
+            - medium
+            - large
+            - extra-large
+            description: Relative size
+          - type: 'null'
+        bodyColor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+            description: Body colour or colour combination
+          - type: 'null'
+        lidColor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+            description: Lid colour; null when absent or unknown
+          - type: 'null'
+        storedFor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Optional custody note, not an account or access grant
+          - type: 'null'
+        qrStatus:
+          oneOf:
+          - type: string
+            enum:
+            - unlabelled
+            - labelled
+            description: Physical label status; null means not yet recorded
+          - type: 'null'
+        contentsStatus:
+          oneOf:
+          - type: string
+            enum:
+            - unknown
+            - summary
+            - partial
+            - itemized
+            description: User-reported cataloguing knowledge, not computed stock count
+          - type: 'null'
       required:
       - id
       - groupId
@@ -867,6 +981,13 @@ components:
       - label
       - locationId
       - version
+      - containerType
+      - size
+      - bodyColor
+      - lidColor
+      - storedFor
+      - qrStatus
+      - contentsStatus
     ContainerEnvelope:
       type: object
       properties:
@@ -936,6 +1057,63 @@ components:
           - type: string
             format: uuid
             description: Existing location in the selected household
+          - type: 'null'
+        containerType:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Physical type, e.g. heavy-duty plastic tote
+          - type: 'null'
+        size:
+          oneOf:
+          - type: string
+            enum:
+            - extra-small
+            - small
+            - medium
+            - large
+            - extra-large
+            description: Relative size
+          - type: 'null'
+        bodyColor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+            description: Body colour or colour combination
+          - type: 'null'
+        lidColor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+            description: Lid colour; null when absent or unknown
+          - type: 'null'
+        storedFor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Optional custody note, not an account or access grant
+          - type: 'null'
+        qrStatus:
+          oneOf:
+          - type: string
+            enum:
+            - unlabelled
+            - labelled
+            description: Physical label status; null means not yet recorded
+          - type: 'null'
+        contentsStatus:
+          oneOf:
+          - type: string
+            enum:
+            - unknown
+            - summary
+            - partial
+            - itemized
+            description: User-reported cataloguing knowledge, not computed stock count
           - type: 'null'
       additionalProperties: false
     CreateLocation:
@@ -1317,6 +1495,82 @@ components:
             minLength: 1
             maxLength: 200
             description: Category label; null clears it
+          - type: 'null'
+      additionalProperties: false
+      minProperties: 1
+    UpdateContainerDetails:
+      type: object
+      properties:
+        label:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Optional human-readable title
+          - type: 'null'
+        description:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 2000
+            description: General contents summary, not item records
+          - type: 'null'
+        containerType:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Physical type, e.g. heavy-duty plastic tote
+          - type: 'null'
+        size:
+          oneOf:
+          - type: string
+            enum:
+            - extra-small
+            - small
+            - medium
+            - large
+            - extra-large
+            description: Relative size
+          - type: 'null'
+        bodyColor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+            description: Body colour or colour combination
+          - type: 'null'
+        lidColor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+            description: Lid colour; null when absent or unknown
+          - type: 'null'
+        storedFor:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Optional custody note, not an account or access grant
+          - type: 'null'
+        qrStatus:
+          oneOf:
+          - type: string
+            enum:
+            - unlabelled
+            - labelled
+            description: Physical label status; null means not yet recorded
+          - type: 'null'
+        contentsStatus:
+          oneOf:
+          - type: string
+            enum:
+            - unknown
+            - summary
+            - partial
+            - itemized
+            description: User-reported cataloguing knowledge, not computed stock count
           - type: 'null'
       additionalProperties: false
       minProperties: 1

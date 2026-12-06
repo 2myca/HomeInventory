@@ -17,10 +17,27 @@ def location_record(row: Location):
     return {**_identity(row), "version": row.version, "name": row.name, "parentId": _uuid(row.parent_id)}
 
 
+CONTAINER_DETAIL_FIELDS = {
+    "containerType": "container_type",
+    "size": "relative_size",
+    "bodyColor": "body_color",
+    "lidColor": "lid_color",
+    "storedFor": "stored_for",
+    "qrStatus": "qr_status",
+    "contentsStatus": "contents_status",
+}
+
+
+def container_snapshot(result: dict) -> dict:
+    """Adapt older receipts without consulting or changing current inventory."""
+    return {**dict.fromkeys(CONTAINER_DETAIL_FIELDS), "version": 1, **result}
+
+
 def container_record(row: Container):
     return {**_identity(row), "version": row.version, "number": row.number, "label": row.label,
             "description": row.description, "locationId": _uuid(row.location_id),
-            "moveStatus": row.move_status}
+            "moveStatus": row.move_status,
+            **{wire: getattr(row, attr) for wire, attr in CONTAINER_DETAIL_FIELDS.items()}}
 
 
 def catalogue_record(row: CatalogueItem):
