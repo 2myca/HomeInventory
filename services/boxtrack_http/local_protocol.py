@@ -8,7 +8,10 @@ from werkzeug.exceptions import HTTPException
 from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, InventoryNotFound
 from services.boxtrack_local_auth.sessions import InvalidSession
 from services.boxtrack_application.write_validation import InventoryWriteForbidden
-from services.boxtrack_application.inventory_updates import InventoryPreconditionRequired, InventoryVersionMismatch
+from services.boxtrack_application.inventory_updates import (
+    InventoryPreconditionRequired, InventoryVersionMismatch, ContainerRelocationConflict,
+)
+from services.boxtrack_application.stock_transfers import StockConflict
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from sqlalchemy.exc import DBAPIError, TimeoutError
@@ -99,6 +102,11 @@ class LocalReadProtocol:
         @blueprint.errorhandler(NumberSequenceExhausted)
         def conflict(_error):
             return problem(409, "CONFLICT", "Creation conflicts with current inventory state.")
+
+        @blueprint.errorhandler(StockConflict)
+        @blueprint.errorhandler(ContainerRelocationConflict)
+        def movement_conflict(_error):
+            return problem(409, "CONFLICT", "Movement conflicts with current inventory state.")
 
         @blueprint.errorhandler(InventoryNotFound)
         def not_found(_error):

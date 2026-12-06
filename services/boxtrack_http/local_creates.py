@@ -9,8 +9,10 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from services.boxtrack_application.inventory_creates import InventoryCreateService
 from services.boxtrack_application.inventory_updates import (
     InventoryUpdateService, InventoryPreconditionRequired, InventoryVersionMismatch, MAX_VERSION,
+    ContainerRelocationConflict,
 )
 from services.boxtrack_application.write_validation import normalize_idempotency_key
+from services.boxtrack_application.stock_transfers import StockTransferService, StockConflict
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from .local_protocol import LocalReadProtocol, LocalValidation
@@ -70,11 +72,14 @@ def _expected_version():
 
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
-                                 updates: InventoryUpdateService | None = None):
+                                 updates: InventoryUpdateService | None = None,
+                                 stock: StockTransferService | None = None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
         raise TypeError("Trusted update service required")
+    if stock is not None and not isinstance(stock, StockTransferService):
+        raise TypeError("Trusted stock service required")
     protocol = LocalReadProtocol()
     blueprint = Blueprint("boxtrack_local_creates", __name__, url_prefix=PREFIX)
 
@@ -104,7 +109,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def too_large(_error):
         return protocol.problem(413, "VALIDATION_FAILED", "Request body is too large.")
 
-    def create(group_id, operation):
+    def create(group_id, operation, *resource_ids):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         if request.args:
@@ -113,7 +118,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             raise LocalValidation("If-Match", "Not supported on creation.")
         payload, key = _body(), _key()
         try:
-            result = operation(payload, **scope, idempotency_key=key)
+            result = operation(*resource_ids, payload, **scope, idempotency_key=key)
         except (CreationConflict, NumberSequenceExhausted):
             raise
         except ValueError:
@@ -133,7 +138,42 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def container(group_id):
         return create(group_id, service.create_container)
 
+    def move(group_id, resource_id, field, operation):
+        scope = {"account_id": g.boxtrack_account_id,
+                 "group_id": _path_id(group_id, "groupId", protocol)}
+        resource_id = _path_id(resource_id, field, protocol)
+        if request.args:
+            raise LocalValidation("query", "Unsupported query parameter.")
+        version = _expected_version()
+        payload, key = _body(), _key()
+        try:
+            result = operation(resource_id, payload, **scope, expected_version=version,
+                               idempotency_key=key)
+        except (InventoryPreconditionRequired, InventoryVersionMismatch, CreationConflict,
+                StockConflict, ContainerRelocationConflict):
+            raise
+        except ValueError:
+            raise LocalValidation("body", "Invalid movement request.") from None
+        return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+    if stock is not None:
+        @blueprint.post("/groups/<group_id>/containers/<container_id>/placements",
+                        provide_automatic_options=False)
+        def packed_placement(group_id, container_id):
+            return create(group_id, stock.create_packed_placement,
+                          _path_id(container_id, "containerId", protocol))
+
+        @blueprint.post("/groups/<group_id>/placements/<placement_id>/transfer",
+                        provide_automatic_options=False)
+        def transfer_placement(group_id, placement_id):
+            return move(group_id, placement_id, "placementId", stock.transfer_placement)
+
     if updates is not None:
+        @blueprint.post("/groups/<group_id>/containers/<container_id>/relocate",
+                        provide_automatic_options=False)
+        def relocate_container(group_id, container_id):
+            return move(group_id, container_id, "containerId", updates.relocate_container)
+
         def update(group_id, resource_id, field, operation):
             scope = {"account_id": g.boxtrack_account_id,
                      "group_id": _path_id(group_id, "groupId", protocol)}
