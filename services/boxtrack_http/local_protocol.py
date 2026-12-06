@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, InventoryNotFound
 from services.boxtrack_local_auth.sessions import InvalidSession
 from services.boxtrack_application.write_validation import InventoryWriteForbidden
+from services.boxtrack_application.inventory_updates import InventoryPreconditionRequired, InventoryVersionMismatch
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from sqlalchemy.exc import DBAPIError, TimeoutError
@@ -78,6 +79,18 @@ class LocalReadProtocol:
         def unauthorized(_error):
             return problem(401, "UNAUTHORIZED", "Authentication required.")
 
+        @blueprint.errorhandler(InventoryPreconditionRequired)
+        def precondition(_error):
+            return problem(428, "PRECONDITION_REQUIRED", "A current resource version is required.")
+
+        @blueprint.errorhandler(InventoryVersionMismatch)
+        def stale(_error):
+            return problem(412, "VERSION_MISMATCH", "Inventory version changed. Refresh and reconcile.")
+
+        @blueprint.errorhandler(OverflowError)
+        def exhausted(_error):
+            return problem(409, "CONFLICT", "Inventory version range exhausted.")
+
         @blueprint.errorhandler(InventoryWriteForbidden)
         def forbidden(_error):
             return problem(403, "FORBIDDEN", "Access denied.")
@@ -101,6 +114,6 @@ class LocalReadProtocol:
         def unexpected(error):
             if isinstance(error, HTTPException):
                 return error
-            current_app.logger.error("Local inventory read failed; requestId=%s errorType=%s",
+            current_app.logger.error("Local inventory request failed; requestId=%s errorType=%s",
                                      g.boxtrack_request_id, type(error).__name__)
             return problem(500, "INTERNAL", "An internal error occurred.")

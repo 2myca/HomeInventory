@@ -88,3 +88,15 @@ optional ASCII no-comma Idempotency-Key (required for offline queued writes).
 Numbering must be initialized by trusted provisioning. Replay returns original
 201 snapshot; conflicts 409, denied permission 403, foreign/missing 404,
 unavailable 503. Existing write rules and no production deployment remain.
+
+## Local conditional metadata edits — 2026-12-06
+
+Local inventory draft.3 exposes PATCH locations/{locationId},
+catalogue-items/{itemId}, containers/{containerId}. Existing shared update
+service owns permission, version checks and transactional activity. Reuse
+the local mutation blueprint, JSON size/duplicate guards and exact HTTPS
+Origin/X-CSRF. Require a single strong quoted positive integer If-Match
+in 1..2147483647; missing 428, stale 412, malformed 400, exhausted version
+409. No Idempotency-Key on metadata PATCH, no query, no ownership or
+location/quantity change. Accepted no-op increments version; reconcile lost
+responses. Existing GET/POST contracts unchanged. Isolated app only.

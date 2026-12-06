@@ -76,12 +76,12 @@ def create_local_auth_app(engine, *, origin: str, environ=None):
         # establish the real external scheme/host before using this factory.
         if not request.is_secure or request.host_url.rstrip("/") != origin:
             return failure(403, "FORBIDDEN", "HTTPS origin required")
-        if request.method not in ("GET", "POST"):
+        if request.method not in ("GET", "POST", "PATCH"):
             return failure(405, "METHOD_NOT_ALLOWED", "Method not allowed")
         supplied_origin = request.headers.get("Origin")
         if supplied_origin is not None and supplied_origin != origin:
             return failure(403, "FORBIDDEN", "Origin not allowed")
-        if request.method == "POST":
+        if request.method in ("POST", "PATCH"):
             # Exact origin plus a non-simple header; no CORS/preflight grant.
             # Require even on login, preventing login CSRF.
             if supplied_origin != origin or request.headers.get("X-CSRF") != "1":
