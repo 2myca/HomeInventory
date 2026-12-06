@@ -1,10 +1,10 @@
 # BoxTrack — Status
 
-Updated 2026-12-05. **GroundCore 0.7.2 package / 0.7.0 spec checkpoint**, after Step 11 legacy printed-box resolution.
+Updated 2026-12-06. **HA-local delivery first; GroundCore 0.7.3 Python test pin / 0.7.0 spec toolkit.** PR #42 merged; shared inventory contract draft.8 and Alembic 0007 are in main.
 
-## GroundCore 0.7.0 integration
+## Current delivery priority and GroundCore integration
 
-GroundCore integration follows the tagged `packages-v0.7.2` APPS.md in order. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The current cloud/development API and handwritten draft API spec are **not yet** a production GroundCore implementation. The toolkit-generated app specification uses the agreed cloud household `groupId` and `/api/boxtrack/v1` namespace.
+Home Assistant with its own local sign-in is the first shipping target. Cloud service integration is deferred until needed, following the tagged `packages-v0.7.3` APPS.md. Toolkit tag `spec-v0.7.0` is pinned in `spec/requirements.txt`. The current cloud/development API and handwritten draft API spec are **not yet** a production GroundCore implementation. The toolkit-generated app specification uses the agreed cloud household `groupId` and `/api/boxtrack/v1` namespace.
 
 ## Home Assistant compatibility and authentication security
 
@@ -112,7 +112,7 @@ PR #32 merged. Claude Code answered GroundCore #142: groupId is a required
 path selector, not authorization; Python authentication and permissions are
 blocked on GroundCore #144. The new spec and gateway route use explicit
 household paths; no data endpoint is activated. See GROUNDCORE-INTEGRATION.md.
-Continue shared app-service work while waiting for the supported package.
+Continue shared application and HA-local work without waiting for hosted-only prerequisites.
 
 ## Shared HTTP contract adapter
 
@@ -120,7 +120,7 @@ PRs #33 and #34 merged with passing CI. The next slice composes an
 unmounted Flask blueprint for all six draft.2 reads, using the official
 GroundCore envelope/error utilities (0.7.2 test-only). Synthetic auth
 and contract tests do not claim real platform access. #144 remains open
-and 0.7.2 is still the latest released platform package. The deployed HA
+at that historical checkpoint. The 0.7.3 update below supersedes the old test pin. The deployed HA
 and cloud factories remain unchanged. See [INVENTORY-HTTP.md](INVENTORY-HTTP.md).
 
 ## First inventory write contract — draft.3
@@ -178,5 +178,38 @@ Draft.8 supports unlabelled, summary-only and unknown-content boxes with
 optional physical description, relative size, body/lid colours and custody
 note. Versioned metadata edits and container-level search do not require
 placements. Alembic 0007 nullable fields; no legacy facts inferred. See
-[DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md). Based on PR #41;
-merge #41 first. HTTP writes remain unmounted; GroundCore gate unchanged.
+[DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md). PR #42 is squash-merged, following merged PR #41. HTTP writes remain unmounted; GroundCore gate unchanged.
+
+## 2026-12-06 — GroundCore 0.7.3 and HA-first delivery schedule
+
+The owner confirmed the #142/#143/#144/#145/#146 handoff. The tagged
+Python 0.7.3 package fixes person tokens, ES256 and MFA enrolment; the
+platform area check denies an app that is off in the group. Isolated HTTP
+CI now pins packages-v0.7.3 / groundcore==0.7.3, with real ES256 test
+keys and official verification/enrolment helpers. The generated API stays
+draft.8, using unchanged spec-v0.7.0. No live Groups authorization is
+claimed; the deployed cloud factory remains health-only and unattached.
+
+**Next shipping path:** modern HA add-on with local sign-in, explicitly
+HA-only authentication/authorization adapters, shared MariaDB inventory
+services, responsive UI, migration rehearsal and verified rollback.
+Existing HA data remains authoritative. Local sign-in is not yet
+implemented by the new shared stack. Preserve the current legacy guard;
+no cloud/local fallback or GroundCore runtime dependency in HA-local
+composition.
+
+**Hosted integration later:** no monolithic 0.8.0. #144 parts 2, 3(b),
+3(c), 4, 5 and #146 are labelled boxtrack-service; request them on #142
+when close to deploying as a GroundCore service. #145 approved the
+existing group path convention; selector only, live checks, 404 denied,
+503 Groups unavailable, 403 denied write permission. Brian approves
+activation via future platform admin Apps screen (#146, separate repo)
+using the #141 staged form, actual HTTPS origin and back-end key pair,
+not a shared secret or manual createApp. Reviewed plumbing remains
+separate. New questions consolidated in one GroundCore issue; no
+GroundCore code changes by BoxTrack.
+
+See [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md) dated
+2026-12-06 for the authoritative scheduling decision. Activity history
+and remaining domain work can proceed in support of HA delivery; hosted
+platform work is not on the local release critical path.
