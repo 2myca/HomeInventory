@@ -1,11 +1,15 @@
-"""Authenticated local creation transport. No hosted or legacy registration."""
+"""Authenticated local mutation transport. No hosted or legacy registration."""
 import json
+import re
 from uuid import uuid4
 
 from flask import Blueprint, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from services.boxtrack_application.inventory_creates import InventoryCreateService
+from services.boxtrack_application.inventory_updates import (
+    InventoryUpdateService, InventoryPreconditionRequired, InventoryVersionMismatch, MAX_VERSION,
+)
 from services.boxtrack_application.write_validation import normalize_idempotency_key
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
@@ -52,9 +56,25 @@ def _key():
         raise LocalValidation("Idempotency-Key", "Invalid Idempotency-Key.") from None
 
 
-def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str):
+def _expected_version():
+    value = request.headers.get("If-Match")
+    if value is None:
+        raise InventoryPreconditionRequired("A current version is required")
+    # Exactly one strong canonical quoted version; reject weak tags and lists.
+    if not re.fullmatch(r'"[1-9][0-9]{0,9}"', value):
+        raise LocalValidation("If-Match", "Expected a quoted positive integer version.")
+    version = int(value[1:-1])
+    if version > MAX_VERSION:
+        raise LocalValidation("If-Match", "Version is out of range.")
+    return version
+
+
+def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
+                                 updates: InventoryUpdateService | None = None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
+    if updates is not None and not isinstance(updates, InventoryUpdateService):
+        raise TypeError("Trusted update service required")
     protocol = LocalReadProtocol()
     blueprint = Blueprint("boxtrack_local_creates", __name__, url_prefix=PREFIX)
 
@@ -112,5 +132,36 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     @blueprint.post("/groups/<group_id>/containers", provide_automatic_options=False)
     def container(group_id):
         return create(group_id, service.create_container)
+
+    if updates is not None:
+        def update(group_id, resource_id, field, operation):
+            scope = {"account_id": g.boxtrack_account_id,
+                     "group_id": _path_id(group_id, "groupId", protocol)}
+            resource_id = _path_id(resource_id, field, protocol)
+            if request.args:
+                raise LocalValidation("query", "Unsupported query parameter.")
+            if "Idempotency-Key" in request.headers:
+                raise LocalValidation("Idempotency-Key", "Not supported on metadata edits.")
+            version = _expected_version()
+            payload = _body()
+            try:
+                result = operation(resource_id, payload, **scope, expected_version=version)
+            except (InventoryPreconditionRequired, InventoryVersionMismatch):
+                raise
+            except ValueError:
+                raise LocalValidation("body", "Invalid metadata update.") from None
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+        @blueprint.patch("/groups/<group_id>/locations/<location_id>", provide_automatic_options=False)
+        def update_location(group_id, location_id):
+            return update(group_id, location_id, "locationId", updates.update_location)
+
+        @blueprint.patch("/groups/<group_id>/catalogue-items/<item_id>", provide_automatic_options=False)
+        def update_catalogue_item(group_id, item_id):
+            return update(group_id, item_id, "itemId", updates.update_catalogue_item)
+
+        @blueprint.patch("/groups/<group_id>/containers/<container_id>", provide_automatic_options=False)
+        def update_container(group_id, container_id):
+            return update(group_id, container_id, "containerId", updates.update_container_details)
 
     return blueprint
