@@ -73,3 +73,16 @@ platform focus rule, request remaining boxtrack-service work on #142
 only when close to hosted service deployment. Consolidate new platform
 questions in one issue; Claude Code implements GroundCore. See the dated
 section of GROUNDCORE-INTEGRATION.md for the approved sequence.
+
+
+## Cross-session continuation
+
+The stable new-chat prompt and reading order live in [RESUME.md](RESUME.md).
+Every development PR updates the single Current continuation checkpoint
+at the top of [STATUS.md](STATUS.md), with verified base, current candidate,
+actual/pending validation, exact next task, entry files/tests and unresolved
+gates. Preserve historical entries, but never treat stale entries or a chat
+summary as current state. New sessions verify main, open PRs and actual CI
+before editing. The owner merges; the next development PR records the
+verified merge without a separate housekeeping PR. Provide the reusable
+resume prompt whenever the owner requests a new session handoff.

@@ -1,6 +1,62 @@
 # BoxTrack — Status
 
-Updated 2026-12-06. **HA-local delivery first; GroundCore 0.7.3 Python test pin / 0.7.0 spec toolkit.** PR #42 merged; shared inventory contract draft.8 and Alembic 0007 are in main.
+Updated 2026-12-06. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
+
+## Current continuation checkpoint
+
+**Verified base:** PR #46 squash-merged to main at
+`8f61631773b16c0eeb54242afdbba09d9b47f073`. Both its
+[real MariaDB local identity CI](https://github.com/2myca/HomeInventory/actions/runs/47678394241)
+and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47678394255)
+passed. No other open PR at the time of that check. This documentation
+candidate is branch `development-session-handoff`; verify its merge and
+current GitHub state when resuming.
+
+**Current implementation:** shared ordinary inventory creation, updates,
+number allocation, descriptive unlabelled containers, transfers, relocation,
+activity and physical confirmation. Shared inventory Alembic 0008; staged
+cloud OpenAPI 1.0.0-draft.8, toolkit spec-v0.7.0, GroundCore packages-v0.7.3
+in isolated HTTP CI. HA-local identity and durable opaque sessions in
+separate `boxtrack_local_auth` schema, local Alembic 0002. Existing
+owner/session policy: one local owner, 24h sliding idle, 7d absolute, 20
+active sessions (initial proposed defaults); revoke one/all, disable/enable
+via explicit operator commands. No public login, browser cookies, local
+write API, modern HA runtime or live hosted inventory routes are enabled.
+
+**Next concrete slice:** secure local HTTP login transport in isolated
+test composition. Read [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md), especially
+Persistent sessions and Before activation, then
+`services/boxtrack_local_auth/{database,identity,sessions,provision,models}.py`,
+`tests/integration_local_identity.py`, `tests/test_local_identity.py`
+and `.github/workflows/local-identity.yml`. Review existing
+`services/boxtrack_http/` and [INVENTORY-HTTP.md](INVENTORY-HTTP.md) for
+the auth interface; the current HTTP adapter uses GroundCore helpers
+and cannot be an HA runtime dependency. Decide and document the local
+HTTP contract before exposing routes; do not alter the pinned hosted
+spec merely to add local login.
+
+Acceptance: throttling before expensive password verification (including
+concurrent attempts), secure cookie issuance and clearing, strict same-origin
+and CSRF enforcement for login/logout/mutations, session validation on each
+protected request, no token in response body/log/URL, fail-closed error and
+outage handling, explicit HA-only mode, isolated real MariaDB tests. Evaluate
+maintained libraries and HA ingress/TLS constraints rather than inventing
+a security framework. Split into smaller reviewable PRs if necessary.
+Password recovery, account administration, actual HA ingress and direct
+access tests, shared local API/modern Vue UI and migration/cutover follow.
+Do not deploy or claim release-ready authentication until these gates pass.
+
+**Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
+unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
+Preserve source archive/printed-number history, old QR labels and
+photos; verify backup/restore and importer before owner-approved cutover.
+GroundCore integration deferred as in the dated Dec 6 section of
+[GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md); no GroundCore
+code changes, no hosted activation, no guessed platform release dates.
+
+**Historical log below:** earlier sections preserve evidence and may contain
+superseded next steps, package versions or proposed behavior. The current
+checkpoint and live GitHub state take precedence.
 
 ## Current delivery priority and GroundCore integration
 
@@ -24,9 +80,9 @@ The decision object is a future authorization adapter boundary, **not itself Gro
 
 The verified offline full HA ZIP contains **2,765 preserved source records**, **26 rooms**, **17 boxes**, **2,567 catalogue items**, **47 placements**, **2 photos**, and private source structures. Only **46 unique catalogue items** have placements; the remainder must not be assumed lost. The original HA installation remains authoritative. PostgreSQL import and QR mapping remain isolated staging proofs, not active cloud data. No real ZIP was uploaded or production cutover approved.
 
-## Next steps and release gates
+## Earlier hosted next steps and release gates (deferred)
 
-Follow APPS.md order: generate the new BoxTrack API spec, then register the app and token-audience gateway route, provision isolated services, implement events and contract tests. Protect household and media reads; verify compatibility for old QR hostnames and independently restore backups; test rollback before any explicitly approved hosted cutover. **Do not promise a working GroundCore login until the authenticated gateway and protected domain API are available and independently verified.**
+For future hosted service deployment, follow APPS.md order: generate the new BoxTrack API spec, then register the app and token-audience gateway route, provision isolated services, implement events and contract tests. Protect household and media reads; verify compatibility for old QR hostnames and independently restore backups; test rollback before any explicitly approved hosted cutover. **Do not promise a working GroundCore login until the authenticated gateway and protected domain API are available and independently verified.**
 
 ## 2026-12-04 — GroundCore Step 2 (cloud API specification)
 

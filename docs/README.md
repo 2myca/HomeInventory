@@ -1,11 +1,12 @@
 # BoxTrack documentation
 
-BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repository. The application **continues to run as a Home Assistant app during the transition**. The target is a standalone web and native mobile app using GroundCore for identity, household, roles and sharing. The present Flask/MariaDB implementation is the migration source, not something to discard abruptly.
+BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repository. The application **continues to run as a Home Assistant app during the transition**. The first shipping target is the modern Home Assistant add-on with local sign-in; a standalone web/native app using GroundCore for identity, household, roles and sharing is a later milestone. The present Flask/MariaDB implementation is the migration source, not something to discard abruptly.
 
 ## Start here
 
 | File | Purpose |
 | --- | --- |
+| [RESUME.md](RESUME.md) | Stable new-chat prompt and verified continuation procedure |
 | [DESIGN.md](DESIGN.md) | Current architectural direction, data model and boundaries |
 | [DECISIONS.md](DECISIONS.md) | Decisions, rationale, and clearly marked proposals |
 | [STATUS.md](STATUS.md) | What exists, next work, risks, and verification |
@@ -36,4 +37,4 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 - Update DESIGN, DECISIONS, STATUS, and relevant specs/tests in the same PR as a behavioral change.
 - Keep readable code, test-first changes, migration safety, and regular working slices.
 - Don't put credentials, real household details, private gift information or test data from production into documentation.
-- See [GroundCore docs](https://github.com/Sna-ke/GroundCore/tree/main/docs) for cross-app identity/security conventions.
+- See [GroundCore docs](https://github.com/2myca/GroundCore/tree/main/docs) for cross-app identity/security conventions.

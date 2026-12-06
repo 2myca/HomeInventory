@@ -1,3 +1,10 @@
+## Continue development in a new ChatGPT session
+
+See [Resume BoxTrack development](docs/RESUME.md) for the reusable prompt,
+required reading order and live GitHub checks. The current checkpoint is in
+[docs/STATUS.md](docs/STATUS.md). The first shipping milestone is HA-local
+sign-in; the existing add-on remains authoritative until verified cutover.
+
 ## Export formats
 
 The existing Home Assistant **Export** button continues to produce legacy **JSON**. It is incomplete for migration, so do not upload it to the ZIP verifier. A new operator-controlled ZIP exporter, requested through the HA add-on configuration and restart, ships in the HA add-on; see [Complete HA migration export](docs/HA-COMPLETE-EXPORT.md). The new archive is not yet a public UI download because the legacy API does not enforce production household authentication.
