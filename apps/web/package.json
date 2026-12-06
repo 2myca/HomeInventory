@@ -4,11 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "api:generate": "openapi-typescript ../../spec/boxtrack-openapi.yaml -o src/generated/schema.d.ts",
+    "api:generate": "openapi-typescript ../../spec/boxtrack-openapi.yaml -o src/generated/schema.d.ts && npm run api:generate:local",
     "dev": "npm run api:generate && vite --host 127.0.0.1",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "build": "npm run api:generate && vue-tsc --noEmit && vite build"
+    "build": "npm run api:generate && vue-tsc --noEmit && vite build",
+    "api:generate:local": "openapi-typescript ../../spec/boxtrack-local-reads.openapi.json -o src/generated/local-inventory.d.ts && openapi-typescript ../../spec/boxtrack-local-auth.openapi.json -o src/generated/local-auth.d.ts"
   },
   "dependencies": {
     "openapi-fetch": "0.13.8",

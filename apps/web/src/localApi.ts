@@ -1,0 +1,143 @@
+/** Authenticated local API; keep the disposable preview api.ts separate.
+ * Types are generated from the two local OpenAPI contracts. Browser owns
+ * cookies and actual Origin. No bearer tokens, persistence or auto-retry.
+ */
+import createClient from 'openapi-fetch'
+import type { components as Auth, paths as AuthPaths } from './generated/local-auth'
+import type { components as Inventory, paths as InventoryPaths } from './generated/local-inventory'
+
+export type LocalSession = Auth['schemas']['Session']
+export type LocalProblem = Inventory['schemas']['Problem'] | Auth['schemas']['Error']
+export type LocalInventory = Inventory['schemas']
+
+export class LocalApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly problem: LocalProblem | undefined,
+    readonly retryAfter: string | null,
+  ) {
+    // Stable, non-sensitive message; do not display arbitrary server input.
+    super(status === 401 ? 'Sign in required.'
+      : status === 412 ? 'Inventory changed. Refresh and reconcile before saving.'
+      : status === 429 ? 'Too many sign-in attempts. Try again later.'
+      : status === 503 ? 'BoxTrack is temporarily unavailable.'
+      : status === 409 ? 'This request conflicts with current inventory or session state.'
+      : 'BoxTrack could not complete the request.')
+    this.name = 'LocalApiError'
+  }
+}
+
+function requireSuccess<T>(result: { data?: T; error?: LocalProblem; response: Response }): T {
+  if (!result.response.ok || result.data === undefined) {
+    throw new LocalApiError(result.response.status, result.error, result.response.headers.get('Retry-After'))
+  }
+  return result.data
+}
+
+function requireLogout(result: { error?: LocalProblem; response: Response }) {
+  if (result.response.status !== 204) {
+    throw new LocalApiError(result.response.status, result.error, result.response.headers.get('Retry-After'))
+  }
+}
+
+function versionHeader(version: number) {
+  if (!Number.isInteger(version) || version < 1 || version > 2147483647) {
+    throw new RangeError('A current positive resource version is required.')
+  }
+  return `"${version}"`
+}
+
+function actionKey(key: string) {
+  if (!key.trim() || !/^[\x20-\x2b\x2d-\x7e]{1,64}$/.test(key)) {
+    throw new RangeError('A stable action key is required.')
+  }
+  return key
+}
+
+/** Create once per logical action, retain with original payload/version for a retry.
+ * Do not generate a replacement key when the outcome is uncertain.
+ */
+export function newActionKey(): string {
+  return crypto.randomUUID()
+}
+
+export function createLocalApi(fetcher?: typeof fetch) {
+  const origin = window.location.origin
+  // No caller-supplied origin or cross-origin base. Dedicated HTTPS deployment
+  // only; HA ingress path-relative routing needs its own reviewed adapter.
+  const options = { credentials: 'same-origin' as const, redirect: 'error' as const,
+    cache: 'no-store' as const, ...(fetcher ? { fetch: fetcher } : {}) }
+  const auth = createClient<AuthPaths>({ ...options, baseUrl: origin + '/api/local-auth/v1' })
+  const inventory = createClient<InventoryPaths>({ ...options, baseUrl: origin + '/api/boxtrack/v1' })
+  // Origin is browser-controlled. Include the actual same-origin value for
+  // generated header typing; browser Fetch supplies its own Origin on writes.
+  const csrf = { Origin: origin, 'X-CSRF': '1' as const }
+  const createHeaders = (key: string) => ({ ...csrf, 'Idempotency-Key': actionKey(key) })
+  const editHeaders = (version: number) => ({ ...csrf, 'If-Match': versionHeader(version) })
+  const moveHeaders = (version: number, key: string) => ({ ...editHeaders(version), 'Idempotency-Key': actionKey(key) })
+
+  return {
+    async login(body: Auth['schemas']['Login']) {
+      return requireSuccess(await auth.POST('/login', { params: { header: csrf }, body }))
+    },
+    async session() {
+      return requireSuccess(await auth.GET('/session'))
+    },
+    async logout(all = false) {
+      const options = { params: { header: csrf }, body: {} }
+      requireLogout(all ? await auth.POST('/logout-all', options) : await auth.POST('/logout', options))
+    },
+    // Bind inventory calls to the authenticated session's group. The server
+    // rechecks membership; the group selector is never authorization itself.
+    forSession(session: LocalSession) {
+      const groupId = session.groupId
+      return {
+        async locations(query?: InventoryPaths['/groups/{groupId}/locations']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/locations', { params: { path: { groupId }, query } }))
+        },
+        async containers(query?: InventoryPaths['/groups/{groupId}/containers']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/containers', { params: { path: { groupId }, query } }))
+        },
+        async catalogue(query?: InventoryPaths['/groups/{groupId}/catalogue-items']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items', { params: { path: { groupId }, query } }))
+        },
+        async container(containerId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}', { params: { path: { groupId, containerId } } }))
+        },
+        async placements(containerId: string, query?: InventoryPaths['/groups/{groupId}/containers/{containerId}/placements']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/placements', { params: { path: { groupId, containerId }, query } }))
+        },
+        async search(query: InventoryPaths['/groups/{groupId}/search']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/search', { params: { path: { groupId }, query } }))
+        },
+        async createLocation(body: LocalInventory['CreateLocation'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/locations', { params: { path: { groupId }, header: createHeaders(key) }, body }))
+        },
+        async createCatalogueItem(body: LocalInventory['CreateCatalogueItem'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/catalogue-items', { params: { path: { groupId }, header: createHeaders(key) }, body }))
+        },
+        async createContainer(body: LocalInventory['CreateContainer'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/containers', { params: { path: { groupId }, header: createHeaders(key) }, body }))
+        },
+        async updateLocation(locationId: string, body: LocalInventory['UpdateLocation'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/locations/{locationId}', { params: { path: { groupId, locationId }, header: editHeaders(version) }, body }))
+        },
+        async updateCatalogueItem(itemId: string, body: LocalInventory['UpdateCatalogueItem'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/catalogue-items/{itemId}', { params: { path: { groupId, itemId }, header: editHeaders(version) }, body }))
+        },
+        async updateContainer(containerId: string, body: LocalInventory['UpdateContainerDetails'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/containers/{containerId}', { params: { path: { groupId, containerId }, header: editHeaders(version) }, body }))
+        },
+        async pack(containerId: string, body: LocalInventory['CreatePackedPlacement'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/containers/{containerId}/placements', { params: { path: { groupId, containerId }, header: createHeaders(key) }, body }))
+        },
+        async transfer(placementId: string, body: LocalInventory['TransferPlacement'], version: number, key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/placements/{placementId}/transfer', { params: { path: { groupId, placementId }, header: moveHeaders(version, key) }, body }))
+        },
+        async relocate(containerId: string, body: LocalInventory['RelocateContainer'], version: number, key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/containers/{containerId}/relocate', { params: { path: { groupId, containerId }, header: moveHeaders(version, key) }, body }))
+        },
+      }
+    },
+  }
+}

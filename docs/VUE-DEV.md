@@ -54,3 +54,15 @@ Generated API definitions live under `apps/web/src/generated/` and are ignored b
 - Add stable QR resolution and Niimbot label workflows.
 - Gradually host the new Vue interface from the Home Assistant app behind a preview route; do not switch the HA default page before parity and rollback tests.
 - Replace dev-only auth with production GroundCore integration when its contracts are ready.
+
+## Modern authenticated client checkpoint
+
+`npm run api:generate` now generates both existing preview types and
+local inventory draft.4/auth draft.1 types using the pinned existing tool.
+`src/localApi.ts` is a separate typed transport for modern local UI:
+same-origin browser cookies, explicit CSRF, one data/meta envelope,
+version and stable caller-owned replay keys. No automatic retry or
+session persistence. UI still uses the disposable preview adapter; the
+next slice connects modern sign-in and find/list/detail. See HA-PREVIEW.md
+for the proposed early HA feedback milestone. Existing preview remains
+loopback-only and must not be exposed on HA.

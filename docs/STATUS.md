@@ -4,40 +4,37 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #52 squash-merged to main at
-`d4db34bb9bb427bfcb532bd1444933ec25460222`. All six triggered workflows passed,
-including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47698580731)
-and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47698580740).
-No open PR at verification. Candidate branch `ha-local-stock-movement`
-adds local packing, transfer and relocation, local contract draft.4; CI pending.
+**Verified base:** PR #53 squash-merged to main at
+`c4002477da9370ad86e44138698237979cb0f486`. All five triggered workflows passed,
+including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47699656888)
+and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47699656908).
+No open PR at verification. Candidate branch `ha-local-typed-client`
+adds generated local inventory/auth types and typed frontend client; CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 Alembic 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged.
-Isolated dedicated HTTPS local app supports six reads, three creates,
-three metadata PATCH and three stock/container movement POST operations.
-Live permissions, explicit HTTPS Origin/X-CSRF and version guards.
-Acquisition, transfers and relocation use existing transactional replay
-receipts; metadata edits reconcile lost responses. No production mount.
-Physical confirmation/history remain internal pending API/privacy review.
-HA Ingress identity is proposed; explicit mapping and trust boundary
-still required. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+Isolated local HTTPS app has 15 inventory operations, four auth routes.
+Local inventory draft.4 and auth draft.1; typed local frontend transport
+uses pinned existing openapi-typescript/openapi-fetch, same-origin cookies,
+single data/meta envelope, explicit action keys and quoted versions.
+Legacy disposable Vue preview remains unchanged; no modern UI mount,
+HA deployment, real data migration or hosted activation.
+Owner wants early HA UI feedback; see [HA-PREVIEW.md](HA-PREVIEW.md).
 
-**Next concrete slice:** generate a typed frontend client from the local
-inventory contract and define a formal local auth contract, then integrate
-the responsive Vue app. Inspect existing frontend package, generators,
-mock API and tests before choosing a tool; read [VUE-DEV.md](VUE-DEV.md),
-[LOCAL-START.md](LOCAL-START.md), [INVENTORY-HTTP.md](INVENTORY-HTTP.md),
-`spec/boxtrack-local-reads.openapi.json`,
-`services/boxtrack_local_auth/http.py`, and `services/boxtrack_local_api/app.py`.
-Use a maintained OpenAPI generation tool, generated types only, no
-handwritten parallel inventory DTOs; preserve relative paths, cookie-only
-session transport, X-CSRF, typed problem responses, versions, per-action
-keys and uncertain-response reconciliation. Don't require GroundCore
-runtime for local frontend. Keep existing preview/legacy workflows intact;
-test actual single envelope and no duplicate retry. Review frontend
-scope and add auth/HA Ingress adapter, activity visibility and physical
-confirmation API as separate slices before release. Actual HA ingress,
-hardware, backup/restore and migration gates remain.
+**Next concrete slice:** modern Vue sign-in/session shell and read-only
+find/list/detail integration. Read `apps/web/src/{localApi,api}.ts`, `apps/web/src/localApi.test.ts`,
+`apps/web/src/App.vue`, `apps/web/src/components/BoxDetail.vue`,
+`apps/web/src/App.test.ts`, `apps/web/package.json`, `apps/web/vite.config.ts`,
+[HA-PREVIEW.md](HA-PREVIEW.md), [VUE-DEV.md](VUE-DEV.md),
+[HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md) and both local OpenAPI files.
+Separate explicit modern entry/mode from disposable preview; no fallback.
+On 401 clear sensitive view state, preserve logout failure, never store
+tokens/passwords, retain pagination, use effectiveLocationId and
+descriptive container fields. Test actual envelopes, stale requests,
+sign-in/logout/error/loading/empty and responsive layouts. Then forms,
+safe opt-in HA synthetic preview packaging/Ingress and real-device
+feedback; don't wait for GroundCore or all future inventory modes.
+No production migration/cutover; actual HA trust/backup/restore gates.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

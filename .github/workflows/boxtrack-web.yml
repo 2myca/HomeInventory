@@ -5,12 +5,16 @@ on:
     paths:
       - 'apps/web/**'
       - 'spec/boxtrack-openapi.yaml'
+      - 'spec/boxtrack-local-*.openapi.json'
+      - 'spec/boxtrack-cloud-openapi.yaml'
       - '.github/workflows/boxtrack-web.yml'
   push:
     branches: [main]
     paths:
       - 'apps/web/**'
       - 'spec/boxtrack-openapi.yaml'
+      - 'spec/boxtrack-local-*.openapi.json'
+      - 'spec/boxtrack-cloud-openapi.yaml'
       - '.github/workflows/boxtrack-web.yml'
 
 permissions:

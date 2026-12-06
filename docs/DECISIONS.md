@@ -144,3 +144,12 @@ Expose existing acquisition, transfer and relocation operations with
 local draft.4, shared schemas and existing permission/version/replay
 semantics. No stock merging or adjustment, scan-as-confirmation, new
 persistence or provider-specific domain logic. Next typed frontend client.
+
+## 2026-12-06 — Generated local frontend transport and early HA preview
+
+Reuse pinned openapi-typescript/openapi-fetch; generate local inventory
+and auth types separately from the disposable preview contract. No token
+storage, cross-origin base or implicit retry. Bind group selection to
+verified session and preserve pagination and original action keys/versions.
+Propose opt-in synthetic HA preview with isolated data and trusted Ingress
+before full cutover; see HA-PREVIEW.md. No deployment in this increment.
