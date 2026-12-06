@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Operator-only HA-local recovery (proposed for review)
+
+Explicit interactive password reset targets verified local account UUIDv7, preserves identity and enablement, replaces salted hash and revokes all sessions in one owner-locked transaction. No network reset, budget bypass, default account or email workflow. Status exposes only non-secret operator fields. Self-service password change and multi-account administration separate. See HA-LOCAL-AUTH.md.
+
 ## 2026-12-06 — Isolated HA-local HTTP auth (proposed for review)
 
 Reuse Flask/Werkzeug cookie/request helpers and durable local MariaDB fixed-window budget (5 attempts/60s before KDF, installation-wide, no untrusted IP buckets). Exact configured HTTPS origin and X-CSRF on all POST, host-only Secure/HttpOnly/Strict cookie, no CORS or forwarded-header trust. Dedicated-origin test composition only; shared HA ingress, edge/resource limits, recovery and actual deployment remain gates. See HA-LOCAL-AUTH.md.

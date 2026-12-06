@@ -8,6 +8,8 @@ on:
       - 'services/boxtrack_persistence/requirements.txt'
       - 'tests/integration_local_identity.py'
       - 'tests/test_local_identity.py'
+      - 'tests/test_local_recovery.py'
+      - 'tests/test_local_http_auth.py'
       - '.github/workflows/local-identity.yml'
   push:
     branches: [main]
@@ -17,6 +19,8 @@ on:
       - 'services/boxtrack_persistence/requirements.txt'
       - 'tests/integration_local_identity.py'
       - 'tests/test_local_identity.py'
+      - 'tests/test_local_recovery.py'
+      - 'tests/test_local_http_auth.py'
       - '.github/workflows/local-identity.yml'
   workflow_dispatch:
 

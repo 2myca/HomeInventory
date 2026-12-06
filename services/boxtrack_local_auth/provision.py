@@ -1,15 +1,17 @@
 """Explicit operator commands; no automatic migration or default password."""
 import argparse
-from getpass import getpass
+from getpass import GetPassWarning, getpass
 import os
 from pathlib import Path
 import sys
+import warnings
 from uuid import UUID
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import Engine
 
+from .administration import owner_status, reset_owner_password
 from .database import make_local_auth_engine, require_local_auth_engine
 from .identity import bootstrap_owner
 from .sessions import manage_owner_sessions
@@ -24,10 +26,26 @@ def upgrade_local_auth(engine: Engine, *, environ=None, revision: str = "head"):
         command.upgrade(config, revision)
 
 
+def _prompt_password():
+    if not sys.stdin.isatty():
+        raise RuntimeError("Interactive terminal required")
+    # getpass may otherwise fall back to echoing the secret.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", GetPassWarning)
+        password = getpass("New local password: ")
+        confirmation = getpass("Confirm local password: ")
+    if password != confirmation:
+        raise ValueError("Passwords do not match")
+    return password
+
+
 def main():
     parser = argparse.ArgumentParser(description="Explicit HA-local identity provisioning")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate")
+    sub.add_parser("owner-status")
+    reset = sub.add_parser("reset-password")
+    reset.add_argument("--account-id", required=True, type=UUID)
     sub.add_parser("revoke-sessions")
     sub.add_parser("disable-owner")
     sub.add_parser("enable-owner")
@@ -41,18 +59,21 @@ def main():
         if args.command == "migrate":
             upgrade_local_auth(engine)
             print("Local auth schema upgraded.")
+        elif args.command == "owner-status":
+            status = owner_status(engine)
+            principal = status.principal
+            print(f"Local owner: account={principal.account_id}, group={principal.group_id}, "
+                  f"username={principal.username}, enabled={status.enabled}")
+        elif args.command == "reset-password":
+            status = reset_owner_password(engine, account_id=args.account_id, password=_prompt_password())
+            print(f"Password reset; all local sessions revoked. Owner enabled={status.enabled}.")
         elif args.command in ("revoke-sessions", "disable-owner", "enable-owner"):
             enabled = {"revoke-sessions": None, "disable-owner": False, "enable-owner": True}[args.command]
             manage_owner_sessions(engine, enabled=enabled)
             print("Local sessions revoked.")
         else:
-            if not sys.stdin.isatty():
-                raise RuntimeError("Interactive terminal required")
-            password = getpass("New local password: ")
-            if password != getpass("Confirm local password: "):
-                raise ValueError("Passwords do not match")
             principal = bootstrap_owner(engine, group_id=args.group_id,
-                                        username=args.username, password=password)
+                                        username=args.username, password=_prompt_password())
             print(f"Local owner provisioned: account={principal.account_id}, group={principal.group_id}")
         return 0
     except Exception:

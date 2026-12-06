@@ -188,3 +188,43 @@ or an insecure-cookie fallback. Do not expose port 5000 or change the
 legacy app. Password recovery, local authenticated inventory transport,
 formal local API spec/client generation, actual ingress/TLS and
 hardware testing remain prerequisites. No deployment activation.
+
+## Operator-controlled account recovery — 2026-12-06
+
+No network password reset, email recovery, default credential or
+self-registration. The trusted local operator uses the already provisioned
+local credential database and explicit HA-only configuration. In the
+isolated modern runtime's operator terminal (not the legacy HA app):
+
+    python -m services.boxtrack_local_auth.provision owner-status
+    python -m services.boxtrack_local_auth.provision reset-password --account-id <verified-account-uuidv7>
+
+The status command prints only account ID, household ID, username and
+enabled state; no hashes, tokens or credential URL. Verify the expected
+account and database before reset. Password is prompted twice, never
+a command argument/environment value. Refuse noninteractive input and
+getpass echo fallback, including during bootstrap. On failure report a
+generic message without secrets. Keep DB credentials injected securely.
+
+The reset replaces the existing salted Werkzeug scrypt hash, increments
+the existing authentication epoch and deletes all local sessions in one
+transaction under the same owner lock as sign-in issuance. Account and
+household IDs, username, enablement and inventory records stay unchanged.
+Wrong account or missing owner fails; recovery never provisions a new
+owner. A disabled owner remains disabled; explicitly enable only if
+intended, using the existing enable-owner command. Existing revoke-sessions,
+disable-owner and enable-owner commands still work. Do not clear the
+persistent login budget as part of reset. A new browser login follows
+the normal throttle and password verification. Do not treat password
+recovery as a bypass for an unavailable or corrupt database; use the
+reviewed backup/restore path, and revoke restored sessions before serving.
+
+Real MariaDB tests cover stable identity, changed hash, old password
+rejection, new password sign-in, rollback after deletion/flush, stale
+verified-password issuance, prior token invalidation, disabled-owner
+preservation, no reset HTTP route and store outages. Unit tests cover
+explicit mode/UUID checks, interactive prompts and sanitized CLI output.
+No schema change; local revision remains 0003. No local operator command
+has been run against the real installation. Self-service change-password
+UI, additional users, delegated administration, actual HA ingress/TLS
+and hardware resource limits remain separately reviewed work.
