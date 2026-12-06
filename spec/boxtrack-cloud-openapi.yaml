@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.6
+  version: 1.0.0-draft.7
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
@@ -359,6 +359,57 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '409':
           $ref: '#/components/responses/Conflict'
+  /groups/{groupId}/containers/{containerId}/relocate:
+    post:
+      tags:
+      - Containers
+      summary: Relocate an entire container and its contents
+      operationId: relocateContainer
+      description: Requires live inventory area access and boxtrack.inventory.update permission. Supply the current quoted
+        positive integer version in If-Match; missing 428, malformed 400, stale 412. Missing or inaccessible container or
+        destination returns 404; denied update permission 403. Move to an existing same-household physical location. Same
+        destination returns 409. Only the container location and version change; number, identity, move status and placements
+        remain unchanged. Search effectiveLocationId follows the container even when a legacy placement has its own location.
+        Within 24 hours the same scoped Idempotency-Key and normalized request including containerId and expected version
+        replay the original 200 result after rechecking authorization, before current-version checks. Changed request with
+        the same key returns 409; offline-queued writes require a key. A same-location physical confirmation is a separate
+        future operation; no scan or activity event is implied.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/containerId'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RelocateContainer'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
   /groups/{groupId}/locations:
     get:
       tags:
@@ -784,6 +835,10 @@ components:
           type: string
           format: uuid
           description: GroundCore household/group that owns this container
+        version:
+          type: integer
+          minimum: 1
+          description: Current revision for If-Match
         number:
           type: integer
           minimum: 1
@@ -811,6 +866,7 @@ components:
       - number
       - label
       - locationId
+      - version
     ContainerEnvelope:
       type: object
       properties:
@@ -1167,6 +1223,16 @@ components:
       - code
       - errors
       - requestId
+    RelocateContainer:
+      type: object
+      properties:
+        locationId:
+          type: string
+          format: uuid
+          description: Existing authorized destination physical location
+      required:
+      - locationId
+      additionalProperties: false
     SearchMatch:
       type: object
       properties:
@@ -1178,9 +1244,16 @@ components:
           oneOf:
           - $ref: '#/components/schemas/Container'
           - type: 'null'
+        effectiveLocationId:
+          oneOf:
+          - type: string
+            format: uuid
+            description: Container location when boxed, otherwise placement location; null if unknown
+          - type: 'null'
       required:
       - item
       - placement
+      - effectiveLocationId
     SearchMatchPage:
       type: object
       properties:
