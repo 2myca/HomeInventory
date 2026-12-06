@@ -1,8 +1,8 @@
 # BoxTrack — Decisions
 
-## 2026-12-05 — First inventory write contract (proposed for review)
+## 2026-12-05 — First inventory write contract (approved in #36)
 
-Create locations and catalogue definitions before box allocation or stock movement. Server-owned UUIDv7 and household, closed input bodies, approved `boxtrack.inventory.add` checked live. Reuse toolkit Idempotency-Key (offline required, clients always send); scoped transactional 24-hour replay is proposed. No duplicate-name/UPC constraint. Conditional updates need versioned read results and a reviewed migration before adding If-Match operations. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md). No write activation.
+Create locations and catalogue definitions before box allocation or stock movement. Server-owned UUIDv7 and household, closed input bodies, approved `boxtrack.inventory.add` checked live. Reuse toolkit Idempotency-Key (offline required, clients always send); scoped transactional 24-hour replay is approved. No duplicate-name/UPC constraint. Conditional updates need versioned read results and a reviewed migration before adding If-Match operations. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md). No write activation.
 
 ## 2026-12-05 — Explicit cloud household selection
 

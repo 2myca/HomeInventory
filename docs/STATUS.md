@@ -131,3 +131,12 @@ using the toolkit Idempotency-Key and the approved add permission. Write
 implementation, versioned updates, replay storage and live authorization
 are outstanding. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md). No routes
 activated and no HA/database changes. GroundCore #144 remains the platform gate.
+
+## Transactional creation use cases
+
+#36 merged; draft.3 is the approved create contract. Shared creation
+service, UUIDv7 generation, Alembic receipt revision and concurrent
+replay/rollback tests are implemented on the next branch. No HTTP
+write mounting, production migrations, local policy or platform client.
+Receipt retention, lifecycle/outbox and supported GroundCore #144
+packages remain activation gates. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md).

@@ -1,7 +1,7 @@
 # Ordinary inventory writes — first contract checkpoint
 
-Status: proposed draft.3 contract for owner review, not an implemented or
-activated write API. Read routes and database models remain unchanged.
+Status: draft.3 approved and merged in #36. The internal shared creation
+service is implemented in this increment; no activated write API.
 No write routes are mounted; the existing cloud image is health-only.
 The shared read blueprint must continue to reject every POST/PATCH/DELETE.
 
@@ -51,8 +51,7 @@ cache, Redis-only lock, or separate transaction for the receipt. A lost
 response must be recoverable; rolled-back creates must leave no successful
 receipt. Concurrent identical requests must converge to one record; concurrent
 different payloads for one key must not both succeed. Plan retention/purge
-for replay receipts and personal data; avoid logging key/payload. This is
-a proposal, not an implemented storage mechanism.
+for replay receipts and personal data; avoid logging key/payload. The implementation is described below.
 
 ## Next slices
 
@@ -79,3 +78,35 @@ responses. The staged gateway is path-based; its six paths remain unchanged
 and are not an authorization or method gate. Existing HTTP tests still
 assert POST returns 405, and deployed cloud tests assert 404 for all
 inventory paths. No database or deployment changes in this slice.
+
+## Shared creation implementation
+
+Use the established uuid6 2025.0.1 package for UUIDv7 on Python 3.12
+(stdlib uuid7 requires Python 3.14). PyPI https://pypi.org/project/uuid6/2025.0.1/;
+MIT licence, no runtime dependencies. For retry storage, evaluated
+https://pypi.org/project/oncely/ (async PostgreSQL-only, not suitable for
+our sync dual-engine transactions). No suitable cross-engine library was
+identified in this targeted review; reuse SQLAlchemy native PostgreSQL
+ON CONFLICT and MariaDB ON DUPLICATE KEY UPDATE plus row locks, not a
+general idempotency framework.
+
+Alembic revision 0002 adds only creation_receipts. Scoped composite PK
+(group, account, operation, SHA-256 key digest), payload SHA-256, expiry
+epoch seconds and original JSON data (not the HTTP envelope). PostgreSQL
+forces RLS. Claim the row first and lock it, create and store the response
+in the same transaction. MariaDB no-op duplicate update takes an exclusive
+lock; PostgreSQL ON CONFLICT DO NOTHING followed by SELECT FOR UPDATE.
+No INSERT IGNORE, external cache, broad exception swallowing or
+transaction retries. The new row's response is null only inside the
+uncommitted transaction. Expired keys can be reused; the old inventory
+record is not deleted. Use DB/application clocks synchronized in production.
+A real retention job and lifecycle export/delete handling are release gates;
+expired receipts are not yet automatically purged. Until implemented,
+do not mount these writes. No actual user data or production migration.
+
+CI tests both engines with simultaneous identical and different payloads,
+scope isolation, permission revocation before replay, cross-group parent
+denial, normalization, barcode leading zeroes, rollback after record flush,
+and expiry. The read service and create service share the same field mappers.
+No local access fallback and no GroundCore implementation. No writes are
+published to the event bus; platform transactional outbox remains pending.

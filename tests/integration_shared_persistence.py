@@ -1,6 +1,9 @@
 """Same synthetic inventory contract on real MariaDB and PostgreSQL."""
 import os
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest.mock import patch
 import unittest
 from uuid import UUID
 
@@ -9,10 +12,12 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound
+from services.boxtrack_application.inventory_creates import InventoryCreateService, InventoryWriteForbidden
+from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.database import inventory_session, make_engine
 from services.boxtrack_persistence.inventory import InventoryReader, Page
 from services.boxtrack_persistence.migrate import upgrade
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement, CreationReceipt
 
 A = UUID("018f0000-0000-7000-8000-000000000001")
 B = UUID("018f0000-0000-7000-8000-000000000002")
@@ -192,6 +197,115 @@ class PersistenceTests(unittest.TestCase):
             service.locations(**scope)
         self.assertEqual(checks, [(account, A)] * 7 + [(account, B), (account, A)])
 
+    def test_creation_and_replay_scope(self):
+        group, other, account, other_account = (identifier(n) for n in (301, 302, 303, 304))
+        enabled = {group, other}
+        permitted = {account, other_account}
+        service = InventoryCreateService(
+            self.engine, check_access=lambda a, g: g in enabled,
+            check_permission=lambda a, g, p: a in permitted,
+        )
+        scope = {"account_id": account, "group_id": group}
+        first = service.create_location({"name": " Garage "}, **scope, idempotency_key="same")
+        self.assertEqual(first["name"], "Garage")
+        self.assertEqual(UUID(first["id"]).version, 7)
+        self.assertEqual(first["groupId"], str(group))
+        self.assertEqual(first, service.create_location(
+            {"name": "Garage", "parentId": None}, **scope, idempotency_key="same"))
+        with self.assertRaises(CreationConflict):
+            service.create_location({"name": "Other"}, **scope, idempotency_key="same")
+        child = service.create_location({"name": "Shelf", "parentId": first["id"]}, **scope)
+        self.assertEqual(child["parentId"], first["id"])
+        other_scope = {"account_id": account, "group_id": other}
+        with self.assertRaises(InventoryNotFound):
+            service.create_location({"name": "Child", "parentId": first["id"]},
+                                    **other_scope, idempotency_key="failed-parent")
+        # Failed request must not reserve key; different input may now succeed.
+        service.create_location({"name": "Root"}, **other_scope, idempotency_key="failed-parent")
+        item = service.create_catalogue_item({"name": " Cable ", "upc": "00123"},
+                                             **scope, idempotency_key="same")
+        self.assertEqual(item["upc"], "00123")
+        self.assertEqual(item, service.create_catalogue_item(
+            {"name": "Cable", "upc": "00123", "category": None}, **scope, idempotency_key="same"))
+        self.assertNotEqual(item["id"], service.create_catalogue_item(
+            {"name": "Cable", "upc": "00123"}, account_id=other_account,
+            group_id=group, idempotency_key="same")["id"])
+        self.assertNotEqual(item["id"], service.create_catalogue_item(
+            {"name": "Cable", "upc": "00123"}, **other_scope, idempotency_key="same")["id"])
+        permitted.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            service.create_catalogue_item({"name": "Cable", "upc": "00123"},
+                                          **scope, idempotency_key="same")
+        permitted.add(account)
+        enabled.clear()
+        with self.assertRaises(InventoryNotFound):
+            service.create_catalogue_item({"name": "Cable", "upc": "00123"},
+                                          **scope, idempotency_key="same")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            reader = InventoryReader(session)
+            self.assertEqual(reader.catalogue_items().total_count, 2)
+            self.assertEqual(reader.locations().total_count, 2)
+            self.assertEqual(reader.search("Cable").total_count, 0)
+            receipts = session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group)).all()
+            self.assertEqual(len(receipts), 3)
+            self.assertTrue(all(receipt.response is not None for receipt in receipts))
+        if self.postgres:
+            with self.engine.connect() as conn:
+                self.assertEqual(conn.execute(select(func.count()).select_from(CreationReceipt)).scalar_one(), 0)
+
+    def test_concurrent_creates_and_conflicting_payloads(self):
+        group, account = identifier(310), identifier(311)
+        service = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda *_: True)
+        scope = {"account_id": account, "group_id": group}
+
+        def run_pair(names, key):
+            barrier = Barrier(2, timeout=10)
+            def run(name):
+                barrier.wait()
+                try:
+                    return service.create_catalogue_item({"name": name}, **scope, idempotency_key=key)
+                except CreationConflict:
+                    return "conflict"
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                return list(executor.map(run, names))
+
+        identical = run_pair(["Same", "Same"], "identical")
+        self.assertEqual(identical[0], identical[1])
+        self.assertIsInstance(identical[0], dict)
+        conflict = run_pair(["First", "Second"], "different")
+        self.assertEqual(conflict.count("conflict"), 1)
+        self.assertEqual(sum(isinstance(result, dict) for result in conflict), 1)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(InventoryReader(session).catalogue_items().total_count, 2)
+            self.assertEqual(len(session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group)).all()), 2)
+
+    def test_creation_expiry_and_rollback(self):
+        group, account = identifier(320), identifier(321)
+        service = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda *_: True)
+        scope = {"account_id": account, "group_id": group}
+        with patch("services.boxtrack_application.inventory_creates.catalogue_record",
+                   side_effect=RuntimeError("failure after record flush")):
+            with self.assertRaises(RuntimeError):
+                service.create_catalogue_item({"name": "Rollback"}, **scope, idempotency_key="rollback")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(InventoryReader(session).catalogue_items().total_count, 0)
+            self.assertEqual(session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group)).all(), [])
+        with patch("services.boxtrack_persistence.creation_receipts.time.time", return_value=100000):
+            first = service.create_catalogue_item({"name": "Recovered"}, **scope, idempotency_key="rollback")
+        with patch("services.boxtrack_persistence.creation_receipts.time.time", return_value=186399):
+            self.assertEqual(first, service.create_catalogue_item(
+                {"name": "Recovered"}, **scope, idempotency_key="rollback"))
+        with patch("services.boxtrack_persistence.creation_receipts.time.time", return_value=186400):
+            second = service.create_catalogue_item({"name": "New"}, **scope, idempotency_key="rollback")
+        self.assertNotEqual(first["id"], second["id"])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(InventoryReader(session).catalogue_items().total_count, 2)
+
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:
             reader = InventoryReader(session)
@@ -275,7 +389,7 @@ class PersistenceTests(unittest.TestCase):
             self.skipTest("MariaDB does not implement PostgreSQL RLS")
         with self.engine.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).one(), (False, False))
-            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 4)
+            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 5)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))
