@@ -101,15 +101,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -337,3 +337,111 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 Placement.group_id == GROUP, Placement.id == PLACEMENT)), 2)
         manage_owner_sessions(self.auth, enabled=False, environ=MODE)
         edit(box, {"label": "Revoked"}, 401, version='"3"')
+
+
+    def test_stock_movement_and_replay(self):
+        # Separate records from the existing metadata fixture.
+        first, second, box, other_box, item, foreign_room = (identifier(n) for n in range(100, 106))
+        with inventory_session(self.inventory, authorized_group_id=OTHER) as session:
+            session.add(Location(group_id=OTHER, id=foreign_room, name="Foreign secret"))
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([Location(group_id=GROUP, id=first, name="Packing shelf"),
+                             Location(group_id=GROUP, id=second, name="Storage shelf"),
+                             CatalogueItem(group_id=GROUP, id=item, name="Movement fixture")])
+            session.flush()
+            session.add_all([Container(group_id=GROUP, id=box, number=100, location_id=first),
+                             Container(group_id=GROUP, id=other_box, number=101, location_id=first)])
+            before = session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP))
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        packed_path = f"/containers/{box}/placements"
+        packed_template = "/containers/{containerId}/placements"
+        move_path = f"/containers/{box}/relocate"
+        move_template = "/containers/{containerId}/relocate"
+        transfer_template = "/placements/{placementId}/transfer"
+
+        def post(path, template, payload, status=200, *, version=None, key=None, headers=HEADERS, media=None):
+            headers = dict(headers)
+            if version is not None:
+                headers["If-Match"] = version
+            if key is not None:
+                headers["Idempotency-Key"] = key
+            response = browser.post(BASE + path, base_url=ORIGIN, headers=headers, json=payload)
+            return self.validate(response, template, status, media, method="post")
+
+        stock = {"itemId": str(item), "quantity": 5, "notes": "Fixture notes"}
+        post(packed_path, packed_template, stock, 401, key="pack")
+        with patch("services.boxtrack_local_auth.throttle.time", return_value=3_000_000_000):
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        post(packed_path, packed_template, stock, 403, headers={"Origin": ORIGIN}, media="application/json")
+        post(packed_path, packed_template, stock, 400, version='"1"')
+        for qty in (0, -1, True, 1.5):
+            post(packed_path, packed_template, {**stock, "quantity": qty}, 400)
+        packed = post(packed_path, packed_template, stock, 201, key="pack")["data"]
+        self.assertEqual((packed["quantity"], packed["version"], packed["containerId"]), (5, 1, str(box)))
+        self.assertEqual(post(packed_path, packed_template, stock, 201, key="pack")["data"], packed)
+        post(packed_path, packed_template, {**stock, "quantity": 6}, 409, key="pack")
+        source = f"/placements/{packed['id']}/transfer"
+        unpack = {"quantity": 2, "locationId": str(second)}
+        post(source, transfer_template, unpack, 428)
+        post(source, transfer_template, unpack, 400, version="1")
+        post(source, transfer_template, {**unpack, "containerId": str(other_box)}, 400, version='"1"')
+        post(source, transfer_template, {"quantity": 6, "locationId": str(second)}, 409, version='"1"')
+        post(source, transfer_template, {"quantity": 1, "containerId": str(box)}, 409, version='"1"')
+        post(source, transfer_template, {"quantity": 1, "locationId": str(foreign_room)}, 404, version='"1"')
+
+        split = post(source, transfer_template, unpack, version='"1"', key="unpack")["data"]
+        self.assertEqual((split["remaining"]["id"], split["remaining"]["quantity"],
+                          split["remaining"]["version"]), (packed["id"], 3, 2))
+        loose = split["destination"]
+        self.assertNotEqual(loose["id"], packed["id"])
+        self.assertEqual((loose["quantity"], loose["version"], loose["containerId"], loose["locationId"]),
+                         (2, 1, None, str(second)))
+        self.assertEqual(loose["notes"], stock["notes"])
+        self.assertEqual(post(source, transfer_template, unpack, version='"1"', key="unpack")["data"], split)
+        post(source, transfer_template, unpack, 412, version='"1"')
+        post(source, transfer_template, {**unpack, "quantity": 1}, 409, version='"1"', key="unpack")
+
+        destination = {"quantity": 2, "containerId": str(other_box)}
+        loose_path = f"/placements/{loose['id']}/transfer"
+        with patch("services.boxtrack_application.stock_transfers.append_activity",
+                   side_effect=RuntimeError("private rollback")):
+            post(loose_path, transfer_template, destination, 500, version='"1"', key="repack")
+        repacked = post(loose_path, transfer_template, destination, version='"1"', key="repack")["data"]
+        self.assertIsNone(repacked["remaining"])
+        self.assertEqual((repacked["destination"]["id"], repacked["destination"]["quantity"],
+                          repacked["destination"]["version"], repacked["destination"]["locationId"]),
+                         (loose["id"], 2, 2, None))
+        self.assertEqual(post(loose_path, transfer_template, destination, version='"1"', key="repack")["data"], repacked)
+
+        post(move_path, move_template, {"locationId": str(first)}, 409, version='"1"')
+        post(move_path, move_template, {"locationId": str(foreign_room)}, 404, version='"1"')
+        moved = post(move_path, move_template, {"locationId": str(second)}, version='"1"', key="relocate")["data"]
+        self.assertEqual((moved["number"], moved["version"], moved["locationId"]), (100, 2, str(second)))
+        self.assertEqual(post(move_path, move_template, {"locationId": str(second)},
+                              version='"1"', key="relocate")["data"], moved)
+        post(move_path, move_template, {"locationId": str(first)}, 412, version='"1"')
+        contents = self.validate(browser.get(BASE + packed_path, base_url=ORIGIN), packed_template)["data"]
+        self.assertEqual(contents, [split["remaining"]])
+        matches = self.validate(browser.get(BASE + "/search?q=Movement%20fixture", base_url=ORIGIN),
+                                "/search")["data"]
+        self.assertEqual(sum(match["placement"]["quantity"] for match in matches), 5)
+        self.assertEqual({match["container"]["id"]: match["effectiveLocationId"] for match in matches},
+                         {str(box): str(second), str(other_box): str(first)})
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP)), before + 4)
+            self.assertEqual(session.scalar(select(func.sum(Placement.quantity)).where(
+                Placement.group_id == GROUP, Placement.item_id == item)), 5)
+        with patch("services.boxtrack_local_auth.identity.LocalIdentityStore.check_permission", return_value=False):
+            denied_app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ=MODE)
+            denied = denied_app.test_client()
+            denied.set_cookie(COOKIE, browser.get_cookie(COOKIE, domain="boxtrack.example.test").value,
+                              domain="boxtrack.example.test")
+            self.validate(denied.post(BASE + move_path, base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": '"1"', "Idempotency-Key": "relocate"},
+                json={"locationId": str(second)}), move_template, 403, method="post")
+        manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+        post(source, transfer_template, unpack, 401, version='"1"', key="unpack")

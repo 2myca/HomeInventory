@@ -2,6 +2,7 @@
 from services.boxtrack_application.inventory_reads import InventoryReadService
 from services.boxtrack_application.inventory_creates import InventoryCreateService
 from services.boxtrack_application.inventory_updates import InventoryUpdateService
+from services.boxtrack_application.stock_transfers import StockTransferService
 from services.boxtrack_http.local_creates import create_local_creation_routes
 from services.boxtrack_http.local_protocol import LocalReadProtocol
 from services.boxtrack_http.read_routes import create_read_routes
@@ -31,6 +32,8 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
                                      check_permission=identity.check_permission)
     updates = InventoryUpdateService(inventory_engine, check_access=identity.check_access,
                                      check_permission=identity.check_permission)
+    stock = StockTransferService(inventory_engine, check_access=identity.check_access,
+                                 check_permission=identity.check_permission)
     app.register_blueprint(create_local_creation_routes(creates, authenticate=authenticate,
-                                                       origin=origin, updates=updates))
+                                                       origin=origin, updates=updates, stock=stock))
     return app

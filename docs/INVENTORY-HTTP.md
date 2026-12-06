@@ -100,3 +100,15 @@ in 1..2147483647; missing 428, stale 412, malformed 400, exhausted version
 409. No Idempotency-Key on metadata PATCH, no query, no ownership or
 location/quantity change. Accepted no-op increments version; reconcile lost
 responses. Existing GET/POST contracts unchanged. Isolated app only.
+
+## Local stock movement transport — 2026-12-06
+
+Local draft.4 adds POST containers/{containerId}/placements (201 new
+counted stock), placements/{placementId}/transfer and containers/{containerId}/relocate
+(200). Existing local mutation guards and domain services; no new schema.
+Acquisition requires add permission and no If-Match; the other operations
+require update permission and quoted version. All accept optional online
+Idempotency-Key (required offline); authorized retries return the original
+snapshot within 24h. Movement state/quantity conflict 409, stale 412,
+missing version 428, inaccessible 404. No implicit stock merging, disposal,
+physical confirmation or scan-triggered mutation. Isolated composition only.

@@ -4,36 +4,40 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #51 squash-merged to main at
-`5e096265ed19ae93c91ae3c4748b20246fd40b5d`. All five triggered workflows passed,
-including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47693639265)
-and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47693639277).
-No open PR at verification. Candidate branch `ha-local-inventory-edits`
-adds conditional metadata PATCH and local contract draft.3; CI pending.
+**Verified base:** PR #52 squash-merged to main at
+`d4db34bb9bb427bfcb532bd1444933ec25460222`. All six triggered workflows passed,
+including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47698580731)
+and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47698580740).
+No open PR at verification. Candidate branch `ha-local-stock-movement`
+adds local packing, transfer and relocation, local contract draft.4; CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 Alembic 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged.
-Isolated dedicated HTTPS local app supports six reads, three creates
-and versioned metadata edits for locations, catalogue items and containers.
-Explicit HTTPS Origin/X-CSRF for writes; live permissions; no lost updates.
-Creates replay, metadata PATCH requires reconciliation after lost response.
-No production mount. HA Ingress sign-in remains proposed; stable explicit
-identity mapping and protected listener are required before deployment.
-See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+Isolated dedicated HTTPS local app supports six reads, three creates,
+three metadata PATCH and three stock/container movement POST operations.
+Live permissions, explicit HTTPS Origin/X-CSRF and version guards.
+Acquisition, transfers and relocation use existing transactional replay
+receipts; metadata edits reconcile lost responses. No production mount.
+Physical confirmation/history remain internal pending API/privacy review.
+HA Ingress identity is proposed; explicit mapping and trust boundary
+still required. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
 
-**Next concrete slice:** authenticated local packing, stock transfer and
-container relocation routes. Read `services/boxtrack_http/{local_creates,local_protocol,read_routes}.py`,
-`services/boxtrack_application/{stock_transfers,inventory_updates}.py`,
-`services/boxtrack_local_api/app.py`, `spec/boxtrack-local-reads.openapi.json`,
-[PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md)
-and `tests/integration_local_inventory_http.py`. Extend the local contract
-with existing shared request schemas; reuse mutation guards, expected
-version and idempotency validation. Test conservation, destination scope,
-stale writes, original replay snapshots, conflict and rollback in real
-MariaDB. Do not add activity actor visibility or physical confirmation API
-without review. Then generated client and Vue integration, HA Ingress
-provider choice and actual security/release testing. No cloud/legacy
-deployment or production migration.
+**Next concrete slice:** generate a typed frontend client from the local
+inventory contract and define a formal local auth contract, then integrate
+the responsive Vue app. Inspect existing frontend package, generators,
+mock API and tests before choosing a tool; read [VUE-DEV.md](VUE-DEV.md),
+[LOCAL-START.md](LOCAL-START.md), [INVENTORY-HTTP.md](INVENTORY-HTTP.md),
+`spec/boxtrack-local-reads.openapi.json`,
+`services/boxtrack_local_auth/http.py`, and `services/boxtrack_local_api/app.py`.
+Use a maintained OpenAPI generation tool, generated types only, no
+handwritten parallel inventory DTOs; preserve relative paths, cookie-only
+session transport, X-CSRF, typed problem responses, versions, per-action
+keys and uncertain-response reconciliation. Don't require GroundCore
+runtime for local frontend. Keep existing preview/legacy workflows intact;
+test actual single envelope and no duplicate retry. Review frontend
+scope and add auth/HA Ingress adapter, activity visibility and physical
+confirmation API as separate slices before release. Actual HA ingress,
+hardware, backup/restore and migration gates remain.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
