@@ -101,11 +101,20 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id)>",
-                         lambda m: {"group_id": "{groupId}", "container_id": "{containerId}"}[m[1]],
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id)>",
+                         lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
+                                    "location_id": "{locationId}", "item_id": "{itemId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id)>",
+                           lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
+                                      "location_id": "{locationId}", "item_id": "{itemId}"}[m[1]],
+                           rule.rule.removeprefix(PREFIX)), method.lower())
+                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
+                   for method in rule.methods if method != "HEAD"}
+        self.assertEqual(methods, {(path, method) for path, operations in self.spec["paths"].items()
+                                  for method in operations})
         with patch("services.boxtrack_application.inventory_reads.inventory_session") as transaction:
             self.validate(get("/locations?page=bad", headers={"X-Account-Id": str(self.owner.account_id),
                           "Authorization": "Bearer fake"}), "/locations", 401)
@@ -247,3 +256,84 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(self.validate(result, "/containers")["data"], [box])
         manage_owner_sessions(self.auth, enabled=False, environ=MODE)
         check("/containers", box_payload, 401, box_key)
+
+
+    def test_versioned_metadata_edits(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        location = f"/locations/{ROOM}"
+        item = f"/catalogue-items/{ITEM}"
+        box = f"/containers/{BOX}"
+        templates = {location: "/locations/{locationId}", item: "/catalogue-items/{itemId}",
+                     box: "/containers/{containerId}"}
+
+        def edit(path, payload, status=200, version='"1"', headers=HEADERS, media=None):
+            supplied = dict(headers)
+            if version is not None:
+                supplied["If-Match"] = version
+            response = browser.patch(BASE + path, base_url=ORIGIN, headers=supplied, json=payload)
+            return self.validate(response, templates[path], status, media, method="patch")
+
+        edit(box, {"label": "Renamed"}, 401)
+        with patch("services.boxtrack_local_auth.throttle.time", return_value=4_000_000_000):
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        edit(box, {"label": "Renamed"}, 403, headers={"Origin": ORIGIN}, media="application/json")
+        edit(box, {"label": "Renamed"}, 403, headers={**HEADERS, "Origin": "https://evil.example.test"},
+             media="application/json")
+        edit(box, {"label": "Renamed"}, 428, version=None)
+        for value in ("1", 'W/"1"', '*', '"1","2"', '"0"', '"01"', '"2147483648"', '""'):
+            edit(box, {"label": "Renamed"}, 400, version=value)
+        for payload in ({}, {"number": 99}, {"locationId": str(ROOM)}, {"label": ""}, {"groupId": str(OTHER)}):
+            edit(box, payload, 400)
+        edit(location, {"name": "New", "parentId": None}, 400)
+        edit(item, {"name": None}, 400)
+        edit(box, {"label": "Renamed"}, 400, headers={**HEADERS, "Idempotency-Key": "not-supported"})
+        with patch("services.boxtrack_local_auth.identity.LocalIdentityStore.check_permission", return_value=False):
+            denied_app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ=MODE)
+            denied = denied_app.test_client()
+            denied.set_cookie(COOKIE, browser.get_cookie(COOKIE, domain="boxtrack.example.test").value,
+                              domain="boxtrack.example.test")
+            self.validate(denied.patch(BASE + box, base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": '"1"'}, json={"label": "Forbidden"}),
+                templates[box], 403, method="patch")
+        foreign = browser.patch(f"{PREFIX}/groups/{OTHER}/containers/{BOX}", base_url=ORIGIN,
+                                headers={**HEADERS, "If-Match": '"1"'}, json={"label": "Forbidden"})
+        self.validate(foreign, templates[box], 404, method="patch")
+        absent = browser.patch(BASE + f"/containers/{identifier(999)}", base_url=ORIGIN,
+                               headers={**HEADERS, "If-Match": '"1"'}, json={"label": "Missing"})
+        self.validate(absent, templates[box], 404, method="patch")
+
+        renamed = edit(location, {"name": "Garage renamed"})["data"]
+        self.assertEqual((renamed["version"], renamed["name"]), (2, "Garage renamed"))
+        updated = edit(item, {"upc": "000123", "category": "Tools"})["data"]
+        self.assertEqual((updated["version"], updated["name"], updated["upc"]), (2, "Cable", "000123"))
+        cleared = edit(item, {"upc": None}, version='"2"')["data"]
+        self.assertIsNone(cleared["upc"])
+        self.assertEqual(cleared["category"], "Tools")
+        self.assertEqual(cleared["version"], 3)
+
+        first = edit(box, {"label": "Renamed", "bodyColor": "blue", "lidColor": "red"})["data"]
+        self.assertEqual((first["number"], first["version"], first["locationId"]), (1, 2, str(ROOM)))
+        edit(box, {"label": "Stale change"}, 412)
+        with patch("services.boxtrack_application.inventory_updates.append_activity",
+                   side_effect=RuntimeError("private failure")):
+            edit(box, {"label": "Rolled back"}, 500, version='"2"')
+        self.assertEqual(self.validate(browser.get(BASE + box, base_url=ORIGIN),
+                                       templates[box])["data"], first)
+        noop = edit(box, {"label": "Renamed"}, version='"2"')["data"]
+        self.assertEqual(noop["version"], 3)
+        self.assertEqual(noop["description"], "Camping supplies")
+        self.assertEqual(noop["lidColor"], "red")
+        self.assertEqual(self.validate(browser.get(BASE + box, base_url=ORIGIN),
+                                       templates[box])["data"], noop)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            history = session.scalars(select(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP, InventoryActivity.kind == "metadata_changed")).all()
+            self.assertEqual(len(history), 5)
+            self.assertTrue(all(event.actor_id == self.owner.account_id for event in history))
+            self.assertNotIn("Rolled back", str([event.details for event in history]))
+            self.assertEqual(session.scalar(select(Placement.quantity).where(
+                Placement.group_id == GROUP, Placement.id == PLACEMENT)), 2)
+        manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+        edit(box, {"label": "Revoked"}, 401, version='"3"')

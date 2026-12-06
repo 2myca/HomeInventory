@@ -129,3 +129,11 @@ and existing transactional receipt logic. Local draft.2; hosted unchanged.
 Owner proposed seamless HA authentication with optional extra BoxTrack
 login. Record explicit provider choice and trusted ingress mapping for
 review; no automatic owner mapping or fallback. See HA-LOCAL-AUTH.md.
+
+## 2026-12-06 — Local conditional metadata editing
+
+Expose only existing versioned metadata updates; reuse local mutation
+request guards and shared application service. Single quoted If-Match,
+428 missing, 412 stale; no replay key on PATCH. Keep location moves,
+stock transfers and physical confirmation separate. No changes to
+HA Ingress proposal, hosted spec or deployed runtime.

@@ -4,36 +4,36 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #50 squash-merged to main at
-`07ec1f6c1b3662542a194989c72f9dd71bfd0d23`. All six workflows passed,
-including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47690303961)
-and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47690303711).
-No open PR at verification. Candidate branch `ha-local-inventory-creates`
-adds local creation routes and contract draft.2; CI pending.
+**Verified base:** PR #51 squash-merged to main at
+`5e096265ed19ae93c91ae3c4748b20246fd40b5d`. All five triggered workflows passed,
+including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47693639265)
+and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47693639277).
+No open PR at verification. Candidate branch `ha-local-inventory-edits`
+adds conditional metadata PATCH and local contract draft.3; CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 Alembic 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged.
-Isolated dedicated HTTPS local app supports six reads plus authenticated
-POST locations, catalogue-items and containers; live add permission,
-strict JSON, CSRF, and transactional replay. No production mount.
-User proposed optional HA Ingress sign-in instead of extra login;
-see [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md). Do not trust arbitrary headers
-or automatically grant owner access. Existing local-cookie adapter stays
-unchanged; explicit Ingress adapter and identity mapping require review.
+Isolated dedicated HTTPS local app supports six reads, three creates
+and versioned metadata edits for locations, catalogue items and containers.
+Explicit HTTPS Origin/X-CSRF for writes; live permissions; no lost updates.
+Creates replay, metadata PATCH requires reconciliation after lost response.
+No production mount. HA Ingress sign-in remains proposed; stable explicit
+identity mapping and protected listener are required before deployment.
+See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
 
-**Next concrete slice:** versioned PATCH location, catalogue and container
-metadata, then packing/transfer/relocation POST. Read
-`services/boxtrack_http/{local_creates,local_protocol,read_routes}.py`,
-`services/boxtrack_local_api/app.py`, `services/boxtrack_local_auth/http.py`,
-`services/boxtrack_application/{inventory_updates,stock_transfers}.py`,
-`spec/boxtrack-local-reads.openapi.json`, [INVENTORY-WRITES.md](INVENTORY-WRITES.md),
-and `tests/integration_local_inventory_http.py`. Update local contract;
-permit PATCH only with the existing mutation CSRF/origin guard, enforce
-quoted If-Match, live permission, stale/missing version errors and replay
-where applicable. Keep hosted routes unchanged and verify CI. No
-activity/actor exposure until policy review. Generate frontend client
-after contract work; prioritize HA ingress security and explicit provider
-selection before real HA release. No production migration or deployment.
+**Next concrete slice:** authenticated local packing, stock transfer and
+container relocation routes. Read `services/boxtrack_http/{local_creates,local_protocol,read_routes}.py`,
+`services/boxtrack_application/{stock_transfers,inventory_updates}.py`,
+`services/boxtrack_local_api/app.py`, `spec/boxtrack-local-reads.openapi.json`,
+[PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md)
+and `tests/integration_local_inventory_http.py`. Extend the local contract
+with existing shared request schemas; reuse mutation guards, expected
+version and idempotency validation. Test conservation, destination scope,
+stale writes, original replay snapshots, conflict and rollback in real
+MariaDB. Do not add activity actor visibility or physical confirmation API
+without review. Then generated client and Vue integration, HA Ingress
+provider choice and actual security/release testing. No cloud/legacy
+deployment or production migration.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

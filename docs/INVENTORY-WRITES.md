@@ -147,3 +147,11 @@ The sequence is explicitly initialized by trusted provisioning/import;
 no HTTP write adapter is enabled.
 
 Draft.6 adds counted-stock packing and versioned transfers. See [PACKING.md](PACKING.md).
+
+## Local metadata HTTP checkpoint
+
+The isolated local application now mounts the three versioned metadata
+PATCH operations under the approved household paths. Hosted activation
+remains deferred. Refer to local draft.3 and INVENTORY-HTTP.md for the
+transport contract; no schema changes. Real MariaDB HTTP tests exercise
+current/stale/missing versions, closed bodies, permissions and rollback.
