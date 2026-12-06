@@ -112,3 +112,31 @@ denial, normalization, barcode leading zeroes, rollback after record flush,
 and expiry. The read service and create service share the same field mappers.
 No local access fallback and no GroundCore implementation. No writes are
 published to the event bus; platform transactional outbox remains pending.
+
+## Versioned metadata updates — draft.4
+
+The next slice adds required version fields to locations and catalogue
+definitions, initially 1 for existing and new rows. Alembic 0003 adds a
+non-null positive integer with a constant default on both engines.
+SQLAlchemy's built-in version_id_col guards ORM updates at flush; no
+bulk updates may bypass it. See https://docs.sqlalchemy.org/en/20/orm/versioning.html.
+An accepted PATCH advances the version once even if values were unchanged.
+A stale request fails rather than overwrites. A lost update response requires
+refresh/reconciliation rather than automatic retry with a new version.
+A historical draft.3 creation receipt has version 1 in its original
+snapshot, not the current row's version; no cross-household receipt rewrite.
+The migration is tested with data from both previous revisions.
+
+Draft.4 proposes PATCH locations/{locationId} (rename only) and
+catalogue-items/{itemId} (metadata only). Omitted catalogue fields are
+unchanged, null clears UPC/category, empty bodies are rejected. No moves,
+reparenting, quantity changes, deletes or ownership changes. The service
+requires live area access and explicit update permission; missing version
+raises a precondition error, mismatch raises a version conflict. The future
+HTTP adapter maps these to toolkit 428/412 and parses quoted If-Match;
+it is not mounted here. The staged gateway declares the two future paths
+but no deployed routing changes occur. Existing GET responses include
+entity version in list/search results. Container and placement versions
+await their own update contracts. Tests cover old receipts, stale ORM rows,
+competing updates, permission revocation and precondition/body validation.
+No production DB migration or GroundCore implementation.

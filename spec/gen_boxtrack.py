@@ -12,12 +12,12 @@ Install from spec/requirements.txt (spec-v0.7.0); never edit generated YAML.
 from pathlib import Path
 
 from groundcore_spec import (
-    CF, NF, PAGED, RL, STD, SU, PARAMETERS, body, build_document, i,
+    CF, NF, PAGED, PF, RL, STD, SU, PARAMETERS, body, build_document, i,
     nullable, obj, ok, op, p, page, path_id, ref,
     register_shared_components, s, schema, uid, envelope, write_document,
 )
 
-SPEC_VERSION = "1.0.0-draft.3"
+SPEC_VERSION = "1.0.0-draft.4"
 OUTPUT = Path(__file__).with_name("boxtrack-cloud-openapi.yaml")
 PREFIX = "/api/boxtrack/v1"
 
@@ -31,6 +31,8 @@ TAGS = {
 register_shared_components()
 GROUP = "/groups/{groupId}"
 GROUP_PARAM = [path_id("groupId", "Platform-issued household selection; not proof of authorization.")]
+path_id("locationId", "Opaque location identity.")
+path_id("itemId", "Opaque catalogue identity.")
 path_id("containerId", "Opaque BoxTrack container identity; not a printed QR number.")
 
 # All cloud ownership is the platform-issued UUIDv7 groupId. Never accept a
@@ -38,9 +40,10 @@ path_id("containerId", "Opaque BoxTrack container identity; not a printed QR num
 schema("Location", obj({
     "id": uid(),
     "groupId": uid("GroundCore household/group that owns this location"),
+    "version": i("Current revision for If-Match", minimum=1),
     "name": s(),
     "parentId": nullable(uid()),
-}, ["id", "groupId", "name"]))
+}, ["id", "groupId", "name", "version"]))
 
 schema("Container", obj({
     "id": uid(),
@@ -55,10 +58,11 @@ schema("Container", obj({
 schema("CatalogueItem", obj({
     "id": uid(),
     "groupId": uid("GroundCore household/group that owns this catalogue entry"),
+    "version": i("Current revision for If-Match", minimum=1),
     "name": s(),
     "upc": nullable(s()),
     "category": nullable(s()),
-}, ["id", "groupId", "name"]))
+}, ["id", "groupId", "name", "version"]))
 
 schema("Placement", obj({
     "id": uid(),
@@ -82,6 +86,15 @@ schema("CreateCatalogueItem", obj({
     "upc": nullable(s("Barcode text; preserve leading zeroes", minLength=1, maxLength=64)),
     "category": nullable(s("Optional category label", minLength=1, maxLength=200)),
 }, ["name"]) | {"additionalProperties": False})
+
+schema("UpdateLocation", obj({
+    "name": s("Non-blank physical location name", minLength=1, maxLength=200),
+}, ["name"]) | {"additionalProperties": False})
+schema("UpdateCatalogueItem", obj({
+    "name": s("Non-blank item name", minLength=1, maxLength=200),
+    "upc": nullable(s("Barcode text; null clears it", minLength=1, maxLength=64)),
+    "category": nullable(s("Category label; null clears it", minLength=1, maxLength=200)),
+}) | {"additionalProperties": False, "minProperties": 1})
 
 schema("SearchMatch", obj({
     "item": ref("CatalogueItem"),
@@ -147,6 +160,25 @@ op("post", GROUP + "/catalogue-items", "Catalogue", "Create a catalogue definiti
    desc=CREATE_RULES + " Optional UPC/category may be omitted or null; non-null "
         "values must be non-blank after trimming. UPC is text, not a unique key. "
         "This does not create stock or a placement.")
+
+UPDATE_RULES = (
+    "Requires live inventory area access and boxtrack.inventory.update permission. "
+    "Missing or inaccessible resource returns 404; denied update permission returns 403. "
+    "Supply the current quoted positive integer version in If-Match. "
+    "Missing If-Match returns 428, malformed returns 400, stale returns 412. "
+    "Each accepted update advances version once, even when values are unchanged. "
+    "After a lost response, refresh the resource before retrying; stale writes never overwrite. "
+    "Ownership and identity cannot change. Names must be non-blank after trimming."
+)
+op("patch", GROUP + "/locations/{locationId}", "Locations", "Rename a location",
+   "updateLocation", params=GROUP_PARAM + [p("locationId"), p("IfMatch")],
+   req=body(ref("UpdateLocation")), resp=ok(envelope("Location")), errors=ERRORS + [PF],
+   desc=UPDATE_RULES + " Reparenting is not supported.")
+op("patch", GROUP + "/catalogue-items/{itemId}", "Catalogue", "Update catalogue metadata",
+   "updateCatalogueItem", params=GROUP_PARAM + [p("itemId"), p("IfMatch")],
+   req=body(ref("UpdateCatalogueItem")), resp=ok(envelope("CatalogueItem")), errors=ERRORS + [PF],
+   desc=UPDATE_RULES + " Omitted fields remain unchanged; null clears UPC or category. "
+        "No stock, placement or quantity changes.")
 
 doc = build_document(
     title="BoxTrack Cloud Inventory API",

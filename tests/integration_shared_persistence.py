@@ -10,9 +10,12 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound
 from services.boxtrack_application.inventory_creates import InventoryCreateService, InventoryWriteForbidden
+from services.boxtrack_application.inventory_updates import (InventoryUpdateService, InventoryVersionMismatch,
+                                                               InventoryPreconditionRequired)
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.database import inventory_session, make_engine
 from services.boxtrack_persistence.inventory import InventoryReader, Page
@@ -51,18 +54,36 @@ class PersistenceTests(unittest.TestCase):
         cls.engine = make_engine(url)
         cls.postgres = dialect == "postgresql"
         upgrade(cls.engine, revision="0001_inventory")
-        # Seed data at the previous revision, then exercise a real upgrade.
+        # Seed pre-version rows using Core inserts without ORM version tracking.
 
         for group, offset in ((A, 10), (B, 20)):
             with inventory_session(cls.engine, authorized_group_id=group) as session:
-                session.add(Location(group_id=group, id=identifier(offset), name="Room"))
+                session.execute(Location.__table__.insert().inline().values(
+                    group_id=group, id=identifier(offset), name="Room"))
                 session.flush()
                 session.add(Container(group_id=group, id=identifier(offset+1), number=1, location_id=identifier(offset)))
-                session.add(CatalogueItem(group_id=group, id=identifier(offset+2), name="Item"))
+                session.execute(CatalogueItem.__table__.insert().inline().values(
+                    group_id=group, id=identifier(offset+2), name="Item"))
                 session.flush()
                 session.add(Placement(group_id=group, id=identifier(offset+3), item_id=identifier(offset+2),
                                       container_id=identifier(offset+1), quantity=1))
 
+        upgrade(cls.engine, revision="0002_creation_receipts")
+        # A real pre-version receipt and row; replay must retain the creation
+        # snapshot even after subsequent edits advance the current version.
+        import hashlib
+        legacy_group, legacy_account = identifier(700), identifier(701)
+        original = {"id": str(identifier(702)), "groupId": str(legacy_group),
+                    "name": "Original", "upc": None, "category": None}
+        payload = {"name": "Original", "upc": None, "category": None}
+        digest = lambda value: hashlib.sha256(value.encode()).hexdigest()
+        with inventory_session(cls.engine, authorized_group_id=legacy_group) as session:
+            session.execute(CatalogueItem.__table__.insert().inline().values(
+                group_id=legacy_group, id=identifier(702), name="Original"))
+            session.add(CreationReceipt(group_id=legacy_group, account_id=legacy_account,
+                operation="createCatalogueItem", key_digest=digest("legacy"),
+                payload_digest=digest(json.dumps(payload, sort_keys=True, separators=(",", ":"))),
+                expires_at=9999999999, response=original))
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
@@ -172,7 +193,7 @@ class PersistenceTests(unittest.TestCase):
         scope = {"account_id": account, "group_id": A}
         locations = service.locations(**scope)
         self.assertEqual(locations.items, ({
-            "id": str(identifier(10)), "groupId": str(A), "name": "Room", "parentId": None,
+            "id": str(identifier(10)), "groupId": str(A), "name": "Room", "parentId": None, "version": 1,
         },))
         self.assertEqual((locations.total_count, locations.page, locations.page_size), (1, 1, 50))
         box = service.container(identifier(11), **scope)
@@ -182,7 +203,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(service.containers(**scope).items, (box,))
         item = service.catalogue_items(**scope).items[0]
         self.assertEqual(item, {"id": str(identifier(12)), "groupId": str(A), "name": "Item",
-                                "upc": None, "category": None})
+                                "upc": None, "category": None, "version": 1})
         placement = service.container_placements(identifier(11), **scope).items[0]
         self.assertEqual(placement, {"id": str(identifier(13)), "groupId": str(A),
                                      "itemId": str(identifier(12)), "containerId": str(identifier(11)),
@@ -309,6 +330,81 @@ class PersistenceTests(unittest.TestCase):
         self.assertNotEqual(first["id"], second["id"])
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(InventoryReader(session).catalogue_items().total_count, 2)
+
+    def test_versioned_updates_and_historical_replay(self):
+        group, account, item_id = identifier(700), identifier(701), identifier(702)
+        scope = {"account_id": account, "group_id": group}
+        allowed = {group}
+        permitted = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: g in allowed
+        permission = lambda a, g, p: p in permitted
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=permission)
+        updates = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        reads = InventoryReadService(self.engine, check_access=access)
+        self.assertEqual(reads.catalogue_items(**scope).items[0]["version"], 1)
+        with self.assertRaises(InventoryPreconditionRequired):
+            updates.update_catalogue_item(item_id, {"name": "New"}, **scope)
+        changed = updates.update_catalogue_item(item_id, {"name": " New ", "upc": "001"},
+                                                **scope, expected_version=1)
+        self.assertEqual((changed["name"], changed["version"], changed["upc"]), ("New", 2, "001"))
+        with self.assertRaises(InventoryVersionMismatch):
+            updates.update_catalogue_item(item_id, {"name": "Stale"}, **scope, expected_version=1)
+        self.assertEqual(reads.catalogue_items(**scope).items[0], changed)
+        original = creates.create_catalogue_item({"name": "Original"}, **scope, idempotency_key="legacy")
+        self.assertEqual((original["name"], original["version"]), ("Original", 1))
+        cleared = updates.update_catalogue_item(item_id, {"upc": None}, **scope, expected_version=2)
+        self.assertEqual((cleared["name"], cleared["version"], cleared["upc"]), ("New", 3, None))
+        unchanged = updates.update_catalogue_item(item_id, {"upc": None}, **scope, expected_version=3)
+        self.assertEqual(unchanged["version"], 4)
+        with self.assertRaises(InventoryNotFound):
+            updates.update_catalogue_item(identifier(22), {"name": "Foreign"}, **scope, expected_version=1)
+        room = creates.create_location({"name": "Room"}, **scope)
+        renamed = updates.update_location(UUID(room["id"]), {"name": "Garage"}, **scope, expected_version=1)
+        self.assertEqual((renamed["name"], renamed["version"], renamed["parentId"]), ("Garage", 2, None))
+        permitted.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            updates.update_location(UUID(room["id"]), {"name": "Denied"}, **scope, expected_version=2)
+        allowed.clear()
+        with self.assertRaises(InventoryNotFound):
+            updates.update_catalogue_item(item_id, {"name": "Denied"}, **scope, expected_version=4)
+
+    def test_competing_updates_one_wins_and_orm_detects_stale_row(self):
+        group, account = identifier(710), identifier(711)
+        scope = {"account_id": account, "group_id": group}
+        creates = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda *_: True)
+        item = creates.create_catalogue_item({"name": "Original"}, **scope)
+        item_id = UUID(item["id"])
+        barrier = Barrier(2, timeout=10)
+        def permission(*_):
+            barrier.wait()
+            return True
+        updates = InventoryUpdateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=permission)
+        def run(name):
+            try:
+                return updates.update_catalogue_item(item_id, {"name": name}, **scope, expected_version=1)
+            except InventoryVersionMismatch:
+                return "stale"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(run, ("One", "Two")))
+        self.assertEqual(results.count("stale"), 1)
+        winner = next(result for result in results if isinstance(result, dict))
+        self.assertEqual(winner["version"], 2)
+        # Guarantee a second stale ORM instance regardless of request scheduling.
+        with self.assertRaises(StaleDataError):
+            with inventory_session(self.engine, authorized_group_id=group) as stale_session:
+                stale = stale_session.get(CatalogueItem, (group, item_id))
+                self.assertEqual(stale.version, 2)
+                with inventory_session(self.engine, authorized_group_id=group) as fresh:
+                    current = fresh.get(CatalogueItem, (group, item_id))
+                    current.name = "Fresh"
+                    fresh.flush()
+                stale.name = "Must not win"
+                stale_session.flush()
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            record = session.get(CatalogueItem, (group, item_id))
+            self.assertEqual((record.name, record.version), ("Fresh", 3))
 
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:

@@ -1,5 +1,5 @@
 """Ordinary inventory creation use cases; never mounted as HTTP routes yet."""
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from uuid import UUID
 
 from sqlalchemy import select
@@ -11,21 +11,15 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.models import CatalogueItem, Location
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import catalogue_record, location_record
+from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden
 
 ADD_PERMISSION = "boxtrack.inventory.add"
-PermissionCheck = Callable[[UUID, UUID, str], bool]
 
 
-class InventoryWriteForbidden(PermissionError):
-    """The authenticated caller lacks the required live permission."""
-
-
-def _text(value, field: str, limit: int, *, optional: bool = False):
-    if value is None and optional:
-        return None
-    if not isinstance(value, str) or not value.strip() or len(value) > limit or "\x00" in value:
-        raise ValueError(f"{field} must be non-blank text of at most {limit} characters")
-    return value.strip()
+def _creation_version(result):
+    # Receipts written by draft.3 predate versioned writes. Their original
+    # creation snapshot represents version 1, never the current row version.
+    return {"version": 1, **result}
 
 
 def _body(payload, fields):
@@ -55,18 +49,14 @@ class InventoryCreateService:
         self._check_permission = check_permission
 
     def _authorize(self, account_id, group_id):
-        _require_uuidv7(account_id, "authenticated account ID")
-        _require_uuidv7(group_id, "household ID")
-        if self._check_access(account_id, group_id) is not True:
-            raise InventoryNotFound("Inventory not found")
-        if self._check_permission(account_id, group_id, ADD_PERMISSION) is not True:
-            raise InventoryWriteForbidden("Inventory add permission required")
+        authorize_write(self._check_access, self._check_permission, account_id, group_id,
+                        ADD_PERMISSION)
 
     def create_location(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
                         idempotency_key: str | None = None) -> dict:
         self._authorize(account_id, group_id)
         payload = _body(payload, {"name", "parentId"})
-        name = _text(payload["name"], "name", 200)
+        name = normalize_text(payload["name"], "name", 200)
         parent = payload.get("parentId")
         if parent is not None:
             if not isinstance(parent, str):
@@ -91,16 +81,17 @@ class InventoryCreateService:
                 session.flush()
                 return location_record(record)
 
-            return create_once(session, account_id=account_id, operation="createLocation",
-                               key=key, payload=normalized, create=create)
+            result = create_once(session, account_id=account_id, operation="createLocation",
+                                 key=key, payload=normalized, create=create)
+            return _creation_version(result)
 
     def create_catalogue_item(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
                               idempotency_key: str | None = None) -> dict:
         self._authorize(account_id, group_id)
         payload = _body(payload, {"name", "upc", "category"})
-        name = _text(payload["name"], "name", 200)
-        upc = _text(payload.get("upc"), "upc", 64, optional=True)
-        category = _text(payload.get("category"), "category", 200, optional=True)
+        name = normalize_text(payload["name"], "name", 200)
+        upc = normalize_text(payload.get("upc"), "upc", 64, optional=True)
+        category = normalize_text(payload.get("category"), "category", 200, optional=True)
         key = _key(idempotency_key)
         normalized = {"name": name, "upc": upc, "category": category}
         with inventory_session(self._engine, authorized_group_id=group_id) as session:
@@ -111,5 +102,6 @@ class InventoryCreateService:
                 session.flush()
                 return catalogue_record(record)
 
-            return create_once(session, account_id=account_id, operation="createCatalogueItem",
-                               key=key, payload=normalized, create=create)
+            result = create_once(session, account_id=account_id, operation="createCatalogueItem",
+                                 key=key, payload=normalized, create=create)
+            return _creation_version(result)

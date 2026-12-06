@@ -14,7 +14,7 @@ def _identity(record):
 
 
 def location_record(row: Location):
-    return {**_identity(row), "name": row.name, "parentId": _uuid(row.parent_id)}
+    return {**_identity(row), "version": row.version, "name": row.name, "parentId": _uuid(row.parent_id)}
 
 
 def container_record(row: Container):
@@ -24,7 +24,7 @@ def container_record(row: Container):
 
 
 def catalogue_record(row: CatalogueItem):
-    return {**_identity(row), "name": row.name, "upc": row.upc,
+    return {**_identity(row), "version": row.version, "name": row.name, "upc": row.upc,
             "category": row.category}
 
 

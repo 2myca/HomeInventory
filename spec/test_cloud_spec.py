@@ -28,7 +28,9 @@ class CloudSpecContractTests(unittest.TestCase):
             {"/groups/{groupId}/locations", "/groups/{groupId}/containers",
              "/groups/{groupId}/containers/{containerId}",
              "/groups/{groupId}/containers/{containerId}/placements",
-             "/groups/{groupId}/catalogue-items", "/groups/{groupId}/search"},
+             "/groups/{groupId}/catalogue-items", "/groups/{groupId}/search",
+             "/groups/{groupId}/locations/{locationId}",
+             "/groups/{groupId}/catalogue-items/{itemId}"},
         )
         self.assertTrue(LEGACY.is_file())
         self.assertIn("/api/v1/locations", LEGACY.read_text())
@@ -69,7 +71,9 @@ class CloudSpecContractTests(unittest.TestCase):
     def test_all_six_reads_have_groundcore_envelopes_and_errors(self):
         for path, methods in self.spec["paths"].items():
             with self.subTest(path=path):
-                self.assertIn("get", methods)
+                if "get" not in methods:
+                    self.assertEqual(set(methods), {"patch"})
+                    continue
                 allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items")) else {"get"}
                 self.assertEqual(set(methods), allowed)
                 operation = methods["get"]
@@ -87,7 +91,7 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.3")
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.4")
         for path, methods in self.spec["paths"].items():
             self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
@@ -149,6 +153,33 @@ class CloudSpecContractTests(unittest.TestCase):
                                  f"#/components/schemas/{response_name}")
         upc = self.spec["components"]["schemas"]["CreateCatalogueItem"]["properties"]["upc"]
         self.assertEqual(upc["oneOf"][0]["type"], "string")
+
+    def test_versioned_updates_use_shared_preconditions_and_closed_bodies(self):
+        expected = {
+            "/groups/{groupId}/locations/{locationId}": ("UpdateLocation", "Location", {"name"}),
+            "/groups/{groupId}/catalogue-items/{itemId}": ("UpdateCatalogueItem", "CatalogueItem",
+                                                         {"name", "upc", "category"}),
+        }
+        self.assertEqual({path for path, methods in self.spec["paths"].items() if "patch" in methods},
+                         set(expected))
+        components = self.spec["components"]
+        header = components["parameters"]["IfMatch"]
+        self.assertEqual((header["name"], header["in"], header["required"]), ("If-Match", "header", True))
+        for path, (request_name, resource, fields) in expected.items():
+            operation = self.spec["paths"][path]["patch"]
+            self.assertIn({"$ref": "#/components/parameters/IfMatch"}, operation["parameters"])
+            self.assertIn("boxtrack.inventory.update", operation["description"])
+            self.assertTrue({"200", "400", "401", "403", "404", "412", "428", "429", "503"}
+                            <= set(operation["responses"]))
+            self.assertEqual(operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                             f"#/components/schemas/{request_name}")
+            schema = components["schemas"][request_name]
+            self.assertFalse(schema["additionalProperties"])
+            self.assertEqual(set(schema["properties"]), fields)
+            entity = components["schemas"][resource]
+            self.assertIn("version", entity["required"])
+            self.assertEqual(entity["properties"]["version"]["minimum"], 1)
+        self.assertEqual(components["schemas"]["UpdateCatalogueItem"]["minProperties"], 1)
 
     def test_shared_retry_after_for_unavailable_and_rate_limit(self):
         responses = self.spec["components"]["responses"]

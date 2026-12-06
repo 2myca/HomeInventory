@@ -29,10 +29,10 @@ BOX = UUID("018f0000-0000-7000-8000-000000000004")
 ITEM = UUID("018f0000-0000-7000-8000-000000000005")
 PLACE = UUID("018f0000-0000-7000-8000-000000000006")
 BASE = f"{PREFIX}/groups/{GROUP}"
-LOCATION = {"id": str(PLACE), "groupId": str(GROUP), "name": "Garage", "parentId": None}
+LOCATION = {"id": str(PLACE), "groupId": str(GROUP), "name": "Garage", "parentId": None, "version": 1}
 CONTAINER = {"id": str(BOX), "groupId": str(GROUP), "number": 1, "label": None,
              "locationId": str(PLACE), "description": None, "moveStatus": None}
-CATALOGUE = {"id": str(ITEM), "groupId": str(GROUP), "name": "Cable", "upc": None, "category": None}
+CATALOGUE = {"id": str(ITEM), "groupId": str(GROUP), "name": "Cable", "upc": None, "category": None, "version": 1}
 PLACEMENT = {"id": str(PLACE), "groupId": str(GROUP), "itemId": str(ITEM), "quantity": 2,
              "containerId": str(BOX), "locationId": None, "locationNote": None, "notes": None}
 MATCH = {"item": CATALOGUE, "placement": PLACEMENT, "container": CONTAINER}
@@ -77,8 +77,10 @@ class HttpContractTests(unittest.TestCase):
                          lambda match: {"group_id": "{groupId}", "container_id": "{containerId}"}[match[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules()}
-        self.assertEqual(actual, set(self.spec["paths"]))
-        self.assertEqual(actual, {entry["path"] for entry in self.route["routes"]})
+        self.assertEqual(actual, {path for path, methods in self.spec["paths"].items() if "get" in methods})
+        self.assertEqual(set(self.spec["paths"]), {entry["path"] for entry in self.route["routes"]})
+        for suffix in (f"/locations/{PLACE}", f"/catalogue-items/{ITEM}"):
+            self.assertEqual(self.client.patch(BASE + suffix).status_code, 404)
         self.assertEqual(self.client.get(PREFIX + "/locations").status_code, 404)
 
     def test_all_six_operations_match_schema_and_forward_selected_scope(self):

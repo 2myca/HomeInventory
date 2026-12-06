@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-05 — Versioned metadata updates (proposed for review)
+
+Locations and catalogue definitions start at version 1; every accepted PATCH advances it, including no-op updates. Use SQLAlchemy ORM version tracking and toolkit If-Match (428/412), not bulk SQL updates. Rename only for locations; partial catalogue metadata with nullable clears. Old create receipts preserve their original version-1 snapshot. No public writes or deployment changes.
+
 ## 2026-12-05 — First inventory write contract (approved in #36)
 
 Create locations and catalogue definitions before box allocation or stock movement. Server-owned UUIDv7 and household, closed input bodies, approved `boxtrack.inventory.add` checked live. Reuse toolkit Idempotency-Key (offline required, clients always send); scoped transactional 24-hour replay is approved. No duplicate-name/UPC constraint. Conditional updates need versioned read results and a reviewed migration before adding If-Match operations. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md). No write activation.
