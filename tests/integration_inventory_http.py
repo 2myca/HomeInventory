@@ -1,8 +1,10 @@
 """Isolated HTTP contract tests; never import a production authenticator.
 
-The official GroundCore 0.7.2 envelope helpers are installed by the dedicated
-workflow. Auth and access decisions are test doubles, not platform tests.
+The official GroundCore 0.7.3 package is installed by the dedicated workflow.
+HTTP token-boundary tests use real, ephemeral ES256 keys. Other contract tests
+use synthetic access decisions; no live GroundCore authorization is claimed.
 """
+import datetime as dt
 import json
 import re
 import unittest
@@ -10,8 +12,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import UUID
 
+import jwt
 import yaml
+from cryptography.hazmat.primitives.asymmetric import ec
 from flask import Flask
+from groundcore.auth import TokenOptions, require_enrolled, verify_access_token
 from groundcore.errors import ApiError, ErrorCode
 from jsonschema import Draft202012Validator, FormatChecker
 
@@ -137,16 +142,9 @@ class HttpContractTests(unittest.TestCase):
         self.service.locations.assert_called_once_with(**self.scope, page=1, page_size=50)
 
     def test_authentication_precedes_validation_and_data_access(self):
-        path = "/groups/{groupId}/locations"
-        for code, status in ((ErrorCode.UNAUTHORIZED, 401), (ErrorCode.TOKEN_EXPIRED, 401),
-                             (ErrorCode.MFA_REQUIRED, 403)):
-            self.authenticate.side_effect = ApiError(code, "private upstream details")
-            response = self.client.get(BASE + "/locations?page=bad")
-            self.assertEqual(self.validate(response, path, status)["code"], code.value)
-            self.assertNotIn("private upstream details", response.get_data(as_text=True))
-        self.authenticate.side_effect = None
+        # Invalid return from the injected authenticator still fails closed.
         self.authenticate.return_value = None
-        self.validate(self.client.get(BASE + "/locations"), path, 401)
+        self.validate(self.client.get(BASE + "/locations"), "/groups/{groupId}/locations", 401)
         self.service.locations.assert_not_called()
 
     def test_validation_never_calls_service(self):
@@ -201,6 +199,103 @@ class HttpContractTests(unittest.TestCase):
     def test_factory_has_no_default_authentication(self):
         with self.assertRaises(TypeError):
             create_inventory_read_blueprint(self.service, authenticate=None)
+
+
+class ES256HttpBoundaryTests(unittest.TestCase):
+    """Exercise the package, not a local token implementation or deployed adapter."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = yaml.safe_load((ROOT / "spec/boxtrack-cloud-openapi.yaml").read_text())
+        cls.key = ec.generate_private_key(ec.SECP256R1())
+        cls.wrong_key = ec.generate_private_key(ec.SECP256R1())
+        cls.issuer = "https://signin.example.test/"
+        cls.session_id = UUID("018f0000-0000-7000-8000-000000000007")
+        cls.options = TokenOptions(
+            keys=[cls.key.public_key()], algorithms=["ES256"],
+            issuer=cls.issuer, audience="homeInventory",
+        )
+
+    validate = HttpContractTests.validate
+
+    def token(self, *, key=None, service=False, lifetime=dt.timedelta(minutes=15), **overrides):
+        now = dt.datetime.now(dt.timezone.utc)
+        claims = {"sub": str(ACCOUNT), "iss": self.issuer, "aud": "homeInventory",
+                  "iat": now, "exp": now + lifetime,
+                  "client_id": "homeInventory", "sid": str(self.session_id)}
+        if service:
+            claims.pop("sid")
+            claims["client_id"] = "homeInventory.service"
+            claims["sub"] = "homeInventory.service"
+        claims.update(overrides)
+        return jwt.encode(claims, key or self.key, algorithm="ES256")
+
+    def signed_client(self, service):
+        # This is test-only composition. Authentication is injected through
+        # the same callable interface as a future HA-local authenticator.
+        def authenticate(request):
+            auth = request.authorization
+            if auth is None or auth.type != "bearer" or not auth.token:
+                raise ApiError(ErrorCode.UNAUTHORIZED, "Sign in to continue.")
+            claims = verify_access_token(auth.token, self.options)
+            require_enrolled(claims)
+            return claims.account_id
+        app = Flask("es256-boundary", static_folder=None)
+        app.register_blueprint(create_inventory_read_blueprint(service, authenticate=authenticate))
+        return app.test_client()
+
+    def test_real_person_token_and_principal(self):
+        service = Mock(spec=InventoryReadService)
+        service.locations.return_value = Page((), 0, 1, 50)
+        token = self.token()
+        claims = verify_access_token(token, self.options)
+        self.assertEqual((claims.account_id, claims.session_id), (ACCOUNT, self.session_id))
+        self.assertFalse(claims.mfa_enrolment_pending)
+        response = self.signed_client(service).get(BASE + "/locations", headers={
+            "Authorization": "Bearer " + token, "X-Account-Id": str(OTHER),
+            "X-Group-Id": str(OTHER),
+        })
+        self.validate(response, "/groups/{groupId}/locations")
+        service.locations.assert_called_once_with(account_id=ACCOUNT, group_id=GROUP,
+                                                  page=1, page_size=50)
+
+    def test_real_tokens_denied_before_validation_or_inventory(self):
+        service = Mock(spec=InventoryReadService)
+        client = self.signed_client(service)
+        cases = (
+            (None, 401, "UNAUTHORIZED"),
+            ("not-a-token", 401, "UNAUTHORIZED"),
+            (self.token(service=True), 401, "UNAUTHORIZED"),
+            (self.token(key=self.wrong_key), 401, "UNAUTHORIZED"),
+            (self.token(aud="mealPlan"), 401, "UNAUTHORIZED"),
+            (self.token(iss=self.issuer.rstrip("/")), 401, "UNAUTHORIZED"),
+            (self.token(lifetime=dt.timedelta(minutes=-5)), 401, "TOKEN_EXPIRED"),
+            (self.token(mfaEnrolmentPending="true"), 403, "MFA_REQUIRED"),
+        )
+        for token, status, code in cases:
+            headers = {} if token is None else {"Authorization": "Bearer " + token}
+            with self.subTest(code=code, status=status):
+                response = client.get(BASE + "/locations?page=bad", headers=headers)
+                body = self.validate(response, "/groups/{groupId}/locations", status)
+                self.assertEqual(body["code"], code)
+                if token:
+                    self.assertNotIn(token, response.get_data(as_text=True))
+        service.locations.assert_not_called()
+
+    def test_real_token_does_not_bypass_live_access_interface(self):
+        check = Mock(return_value=False)
+        service = InventoryReadService(Mock(), check_access=check)
+        client = self.signed_client(service)
+        headers = {"Authorization": "Bearer " + self.token()}
+        with patch("services.boxtrack_application.inventory_reads.inventory_session") as session:
+            self.validate(client.get(BASE + "/locations", headers=headers),
+                          "/groups/{groupId}/locations", 404)
+            check.assert_called_once_with(ACCOUNT, GROUP)
+            check.side_effect = InventoryAccessUnavailable("synthetic Groups outage")
+            self.validate(client.get(BASE + "/locations", headers=headers),
+                          "/groups/{groupId}/locations", 503)
+            self.assertEqual(check.call_count, 2)
+            session.assert_not_called()
 
 
 if __name__ == "__main__":

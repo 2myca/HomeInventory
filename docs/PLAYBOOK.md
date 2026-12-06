@@ -60,3 +60,16 @@ Ready for review (not draft), even if CI is queued or running. Report CI
 status separately; the owner reviews and squash-merges after checks pass.
 Use drafts only for genuinely incomplete work, including when generated
 artifacts are still missing. Never mark unverified checks as passed.
+
+## Delivery sequencing — 2026-12-06
+
+Ship the Home Assistant add-on with local sign-in first. Keep identity,
+area access and write permission checks behind explicit deployment
+interfaces; share inventory code, not credential stores or trust between
+deployments. No GroundCore runtime dependency for HA-local mode. The
+cloud factory remains health-only and unattached until the supported
+platform prerequisites and activation review pass. Under GroundCore's
+platform focus rule, request remaining boxtrack-service work on #142
+only when close to hosted service deployment. Consolidate new platform
+questions in one issue; Claude Code implements GroundCore. See the dated
+section of GROUNDCORE-INTEGRATION.md for the approved sequence.
