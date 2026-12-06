@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Transactional ordinary activity and location confirmation (review)
+
+Append minimal explicit activity in the mutation transaction; do not copy free text or invent import/replay history. A physical confirmation checks current location and version, advances version and records a server-timestamped sighting; relocation invalidates earlier sightings. Metadata and contents edits do not. No scan/view telemetry or public history until actor visibility and retention reviewed. See INVENTORY-ACTIVITY.md. No GroundCore outbox dependency for HA-local history.
+
 ## 2026-12-06 — Descriptive boxes and optional QR labels
 
 User requested quick-packed, passed-on and stored-for containers with unknown or summarized contents, physical type, relative size, body/lid colours. Preserve internal number/UUID regardless of label printing. Add nullable descriptive metadata, user-reported QR/cataloguing status and independent container search. Custody note is not ownership/authorization. See DESCRIPTIVE-CONTAINERS.md. Photos/presets and actual UI pending.

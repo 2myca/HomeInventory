@@ -213,3 +213,13 @@ See [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md) dated
 2026-12-06 for the authoritative scheduling decision. Activity history
 and remaining domain work can proceed in support of HA delivery; hosted
 platform work is not on the local release critical path.
+
+## Transactional activity and physical confirmation
+
+#43 merged with both CI workflows passing; HA-local shipping remains the
+priority. Alembic 0008 adds internal ordinary activity history and explicit
+version-checked container location confirmation. Mutation/receipt/activity
+are atomic. No invented history on import or replay; reads are not physical
+sightings. Internal history only pending visibility/retention and HTTP
+contract review. See [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md).
+Next: local sign-in and trusted HA-only composition, then API/UI slices.

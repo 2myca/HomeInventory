@@ -15,6 +15,8 @@ from .records import (catalogue_record, location_record, container_record, conta
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid, normalize_container_details)
 
+from .activity import append_activity, activity_record, optional_id
+
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
 
@@ -61,7 +63,7 @@ class InventoryUpdateService:
         if not isinstance(payload, Mapping) or set(payload) != {"name"}:
             raise ValueError("Location update requires only name")
         fields = {"name": normalize_text(payload["name"], "name", 200)}
-        return self._update(Location, location_id, group_id, expected_version, fields, location_record)
+        return self._update(Location, location_id, group_id, expected_version, fields, location_record, account_id, "location")
 
     def update_catalogue_item(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
                               group_id: UUID, expected_version: int | None = None) -> dict:
@@ -72,7 +74,7 @@ class InventoryUpdateService:
         for name, limit in (("name", 200), ("upc", 64), ("category", 200)):
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
-        return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record)
+        return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record, account_id, "catalogueItem")
 
     def update_container_details(self, container_id: UUID, payload: Mapping, *, account_id: UUID,
                                  group_id: UUID, expected_version: int | None = None) -> dict:
@@ -84,7 +86,7 @@ class InventoryUpdateService:
         for name, limit in (("label", 200), ("description", 2000)):
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=True)
-        return self._update(Container, container_id, group_id, expected_version, fields, container_record)
+        return self._update(Container, container_id, group_id, expected_version, fields, container_record, account_id, "container")
 
     def relocate_container(self, container_id: UUID, payload: Mapping, *, account_id: UUID,
                            group_id: UUID, expected_version: int | None = None,
@@ -114,9 +116,14 @@ class InventoryUpdateService:
                         raise ContainerRelocationConflict("Container is already at the destination")
                     if box.version == MAX_VERSION:
                         raise OverflowError("Inventory version exhausted")
+                    previous_location = box.location_id
                     box.location_id = location_id
                     box.version += 1
                     session.flush()
+                    append_activity(session, account_id=account_id, kind="move",
+                                    subject_type="container", subject_id=box.id,
+                                    details={"fromLocationId": optional_id(previous_location),
+                                             "toLocationId": str(location_id), "version": box.version})
                     return container_record(box)
                 result = create_once(session, account_id=account_id, operation="relocateContainer",
                                      key=key, payload=normalized, create=relocate)
@@ -124,7 +131,54 @@ class InventoryUpdateService:
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
-    def _update(self, model, record_id, group_id, expected_version, fields, mapper):
+    def confirm_container_location(self, container_id: UUID, payload: Mapping, *,
+                                   account_id: UUID, group_id: UUID,
+                                   expected_version: int | None = None,
+                                   idempotency_key: str | None = None) -> dict:
+        """Explicit physical sighting; neither move nor contents verification."""
+        self._authorize(account_id, group_id, container_id, expected_version)
+        if not isinstance(payload, Mapping) or set(payload) != {"locationId"}:
+            raise ValueError("Physical confirmation requires only locationId")
+        location_id = parse_body_uuid(payload["locationId"], "locationId")
+        key = normalize_idempotency_key(idempotency_key)
+        normalized = {"containerId": str(container_id), "locationId": str(location_id),
+                      "expectedVersion": expected_version}
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                def confirm():
+                    box = session.scalar(select(Container).where(
+                        Container.group_id == group_id, Container.id == container_id,
+                    ))
+                    if box is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if box.version != expected_version:
+                        raise InventoryVersionMismatch("Inventory version changed")
+                    if session.scalar(select(Location.id).where(
+                        Location.group_id == group_id, Location.id == location_id,
+                    )) is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if box.location_id != location_id:
+                        raise ContainerRelocationConflict("Container is not at the selected location")
+                    if box.version == MAX_VERSION:
+                        raise OverflowError("Inventory version exhausted")
+                    # Participate in the same optimistic concurrency boundary
+                    # as moves. A concurrent move cannot confirm a stale location.
+                    box.version += 1
+                    session.flush()
+                    event = append_activity(
+                        session, account_id=account_id, kind="physical_confirm",
+                        subject_type="container", subject_id=box.id,
+                        details={"locationId": str(location_id), "version": box.version},
+                    )
+                    return {"container": container_record(box), "activity": activity_record(event)}
+                result = create_once(session, account_id=account_id, operation="confirmContainerLocation",
+                                     key=key, payload=normalized, create=confirm)
+                return {**result, "container": container_snapshot(result["container"])}
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
+
+    def _update(self, model, record_id, group_id, expected_version, fields, mapper,
+                account_id, subject_type):
         try:
             with inventory_session(self._engine, authorized_group_id=group_id) as session:
                 record = session.scalar(select(model).where(
@@ -143,6 +197,9 @@ class InventoryUpdateService:
                 # predicate and raises StaleDataError if a competing edit won.
                 record.version += 1
                 session.flush()
+                append_activity(session, account_id=account_id, kind="metadata_changed",
+                                subject_type=subject_type, subject_id=record.id,
+                                details={"version": record.version, "fields": sorted(fields)})
                 return mapper(record)
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None

@@ -114,3 +114,19 @@ class ContainerNumberSequence(Base):
         CheckConstraint("next_number >= 1 AND next_number <= 2147483648",
                         name="ck_container_number_sequence_range"),
     )
+
+
+class InventoryActivity(HouseholdRecord, Base):
+    """Ordinary inventory history, not a platform event or security access log."""
+    __tablename__ = "inventory_activity"
+    actor_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    kind: Mapped[str] = mapped_column(String(32))
+    subject_type: Mapped[str] = mapped_column(String(32))
+    subject_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
+    details: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        Index("activity_group_time_idx", "group_id", "occurred_at_ms", "id"),
+        Index("activity_subject_time_idx", "group_id", "subject_type", "subject_id",
+              "occurred_at_ms", "id"),
+    )

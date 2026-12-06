@@ -13,6 +13,7 @@ from sqlalchemy.engine import Engine
 from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.inventory import InventoryReader, Page
 from .records import location_record, container_record, catalogue_record, placement_record, search_record
+from .activity import activity_record
 
 
 class InventoryNotFound(LookupError):
@@ -96,3 +97,21 @@ class InventoryReadService:
                page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.search(query, page=page, page_size=page_size), search_record)
+
+
+    def activity(self, *, account_id: UUID, group_id: UUID,
+                 page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            return _mapped_page(reader.activity(page=page, page_size=page_size), activity_record)
+
+    def container_confirmation(self, container_id: UUID, *, account_id: UUID,
+                               group_id: UUID) -> dict | None:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(container_id, "container ID")
+            box = reader.container(container_id)
+            if box is None:
+                raise InventoryNotFound("Inventory not found")
+            event = reader.container_confirmation(container_id)
+            if event is None or event.details["locationId"] != str(box.location_id):
+                return None
+            return activity_record(event)
