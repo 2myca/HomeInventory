@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Counted-stock transfers (proposed for review)
+
+Distinguish newly recorded stock (add) from transfer of existing quantity (update). Full transfer keeps placement ID, partial splits into distinct placement; no implicit merge/delete, total preserved. Require placement version and shared idempotency. Destination is one box or loose physical location. See PACKING.md for scope and deferred workflows.
+
 ## 2026-12-05 — Printed container number allocation (proposed for review)
 
 One monotonic per-household sequence, explicit trusted initialization from verified historical next number (legacy box_number_seq AUTO_INCREMENT) or 1 only for a verified new household. Never infer historical floor from remaining boxes; use existing max only as an additional lower bound. Number and receipt commit together. No user-chosen number or renumbering. See CONTAINER-NUMBERS.md.

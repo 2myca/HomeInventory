@@ -1,7 +1,8 @@
 """Small domain-specific replay store using SQLAlchemy's native upsert APIs.
 
-The caller owns the transaction. A receipt is claimed before creating a
-record, and the response and domain change commit together. No external
+The caller owns the transaction. A receipt is claimed before a mutation,
+and the response and domain change commit together. Transfer uses the
+same mechanism with an operation-specific fingerprint. No external
 lock, cache, commit or retry loop lives here.
 """
 import hashlib
@@ -30,7 +31,7 @@ def _digest(value: str) -> str:
 
 def create_once(session: Session, *, account_id: UUID, operation: str,
                 key: str | None, payload: dict, create: Callable[[], dict]) -> dict:
-    """Return the original creation result on an authorized retry."""
+    """Return the original mutation result on an authorized retry."""
     group_id = session.info.get("boxtrack_group_id")
     if group_id is None or not session.in_transaction():
         raise RuntimeError("Creation requires a scoped transaction")

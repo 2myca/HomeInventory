@@ -62,6 +62,8 @@ class CatalogueItem(HouseholdRecord, Base):
 
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     container_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
@@ -73,6 +75,7 @@ class Placement(HouseholdRecord, Base):
         ForeignKeyConstraint(["group_id", "container_id"], [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"]),
         ForeignKeyConstraint(["group_id", "location_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),
         CheckConstraint("quantity >= 0", name="ck_placement_quantity"),
+        CheckConstraint("version > 0", name="ck_placements_version"),
         Index("placements_container_idx", "group_id", "container_id"),
         Index("placements_item_idx", "group_id", "item_id"),
         Index("placements_location_idx", "group_id", "location_id"),

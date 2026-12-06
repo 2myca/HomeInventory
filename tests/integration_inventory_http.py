@@ -34,7 +34,7 @@ CONTAINER = {"id": str(BOX), "groupId": str(GROUP), "number": 1, "label": None,
              "locationId": str(PLACE), "description": None, "moveStatus": None}
 CATALOGUE = {"id": str(ITEM), "groupId": str(GROUP), "name": "Cable", "upc": None, "category": None, "version": 1}
 PLACEMENT = {"id": str(PLACE), "groupId": str(GROUP), "itemId": str(ITEM), "quantity": 2,
-             "containerId": str(BOX), "locationId": None, "locationNote": None, "notes": None}
+             "containerId": str(BOX), "locationId": None, "locationNote": None, "notes": None, "version": 1}
 MATCH = {"item": CATALOGUE, "placement": PLACEMENT, "container": CONTAINER}
 
 
@@ -81,6 +81,8 @@ class HttpContractTests(unittest.TestCase):
         self.assertEqual(set(self.spec["paths"]), {entry["path"] for entry in self.route["routes"]})
         for suffix in (f"/locations/{PLACE}", f"/catalogue-items/{ITEM}"):
             self.assertEqual(self.client.patch(BASE + suffix).status_code, 404)
+        self.assertEqual(self.client.post(BASE + f"/placements/{PLACE}/transfer").status_code, 404)
+        self.assertEqual(self.client.post(BASE + f"/containers/{BOX}/placements").status_code, 405)
         self.assertEqual(self.client.get(PREFIX + "/locations").status_code, 404)
 
     def test_all_six_operations_match_schema_and_forward_selected_scope(self):

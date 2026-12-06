@@ -37,6 +37,10 @@
     {
       "path": "/groups/{groupId}/catalogue-items/{itemId}",
       "service": "inventory"
+    },
+    {
+      "path": "/groups/{groupId}/placements/{placementId}/transfer",
+      "service": "inventory"
     }
   ]
 }

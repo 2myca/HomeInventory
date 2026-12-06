@@ -26,3 +26,14 @@ def authorize_write(check_access, check_permission, account_id, group_id, permis
         raise InventoryNotFound("Inventory not found")
     if check_permission(account_id, group_id, permission) is not True:
         raise InventoryWriteForbidden("Inventory write permission required")
+
+
+def normalize_idempotency_key(key):
+    if key is None:
+        return None
+    if (not isinstance(key, str) or not key.strip() or len(key) > 64
+            or any(ord(char) < 32 or ord(char) == 127 for char in key)):
+        raise ValueError("Invalid Idempotency-Key")
+    return key
+
+

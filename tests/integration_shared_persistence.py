@@ -14,6 +14,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound, InventoryAccessUnavailable
 from services.boxtrack_application.inventory_creates import InventoryCreateService, InventoryWriteForbidden
+from services.boxtrack_application.stock_transfers import StockTransferService, StockConflict
 from services.boxtrack_application.inventory_updates import (InventoryUpdateService, InventoryVersionMismatch,
                                                                InventoryPreconditionRequired)
 from services.boxtrack_persistence.creation_receipts import CreationConflict
@@ -68,8 +69,9 @@ class PersistenceTests(unittest.TestCase):
                 session.execute(CatalogueItem.__table__.insert().inline().values(
                     group_id=group, id=identifier(offset+2), name="Item"))
                 session.flush()
-                session.add(Placement(group_id=group, id=identifier(offset+3), item_id=identifier(offset+2),
-                                      container_id=identifier(offset+1), quantity=1))
+                session.execute(Placement.__table__.insert().inline().values(
+                    group_id=group, id=identifier(offset+3), item_id=identifier(offset+2),
+                    container_id=identifier(offset+1), quantity=1))
 
         upgrade(cls.engine, revision="0002_creation_receipts")
         # A real pre-version receipt and row; replay must retain the creation
@@ -211,7 +213,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(placement, {"id": str(identifier(13)), "groupId": str(A),
                                      "itemId": str(identifier(12)), "containerId": str(identifier(11)),
                                      "locationId": None, "locationNote": None, "quantity": 1,
-                                     "notes": None})
+                                     "notes": None, "version": 1})
         result = service.search("item", **scope)
         self.assertEqual(result.items, ({"item": item, "placement": placement, "container": box},))
         # JSON serializable after the ORM transaction has been closed.
@@ -484,6 +486,112 @@ class PersistenceTests(unittest.TestCase):
             service.create_container({}, **scope)
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(InventoryReader(session).containers().total_count, 5)
+
+    def test_packing_and_unpacking_conserve_stock_and_replay(self):
+        group, account = identifier(830), identifier(831)
+        item, box, other_box, room = (identifier(n) for n in (832, 833, 834, 835))
+        scope = {"account_id": account, "group_id": group}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        service = StockTransferService(self.engine, check_access=lambda *_: True,
+                                       check_permission=lambda a, g, p: p in permissions)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Cables"),
+                             Container(group_id=group, id=box, number=1),
+                             Container(group_id=group, id=other_box, number=2),
+                             Location(group_id=group, id=room, name="Shelf")])
+        packed = service.create_packed_placement(box, {"itemId": str(item), "quantity": 5,
+                                                       "notes": " Keep "},
+                                                  **scope, idempotency_key="pack")
+        self.assertEqual((packed["quantity"], packed["version"], packed["notes"]), (5, 1, "Keep"))
+        self.assertEqual(packed, service.create_packed_placement(
+            box, {"itemId": str(item), "quantity": 5, "notes": "Keep"}, **scope, idempotency_key="pack"))
+        with self.assertRaises(CreationConflict):
+            service.create_packed_placement(other_box, {"itemId": str(item), "quantity": 5,
+                                                        "notes": "Keep"}, **scope, idempotency_key="pack")
+        with self.assertRaises(InventoryNotFound):
+            service.create_packed_placement(box, {"itemId": str(identifier(22)), "quantity": 1}, **scope)
+        source_id = UUID(packed["id"])
+        unpack = {"quantity": 2, "locationId": str(room)}
+        with self.assertRaises(InventoryNotFound):
+            service.transfer_placement(source_id, {"quantity": 2, "locationId": str(identifier(20))},
+                                       **scope, expected_version=1)
+        with self.assertRaises(StockConflict):
+            service.transfer_placement(source_id, {"quantity": 6, "locationId": str(room)},
+                                       **scope, expected_version=1)
+        with self.assertRaises(StockConflict):
+            service.transfer_placement(source_id, {"quantity": 1, "containerId": str(box)},
+                                       **scope, expected_version=1)
+        split = service.transfer_placement(source_id, unpack, **scope, expected_version=1,
+                                           idempotency_key="unpack")
+        self.assertEqual((split["remaining"]["quantity"], split["remaining"]["version"]), (3, 2))
+        loose = split["destination"]
+        self.assertEqual((loose["quantity"], loose["version"], loose["locationId"],
+                          loose["containerId"], loose["notes"]), (2, 1, str(room), None, "Keep"))
+        self.assertNotEqual(loose["id"], packed["id"])
+        self.assertEqual(split, service.transfer_placement(source_id, unpack, **scope,
+                                                           expected_version=1, idempotency_key="unpack"))
+        with self.assertRaises(InventoryVersionMismatch):
+            service.transfer_placement(source_id, unpack, **scope, expected_version=1)
+        with self.assertRaises(CreationConflict):
+            service.transfer_placement(source_id, {"quantity": 1, "locationId": str(room)},
+                                       **scope, expected_version=1, idempotency_key="unpack")
+        repacked = service.transfer_placement(UUID(loose["id"]),
+            {"quantity": 2, "containerId": str(other_box)}, **scope, expected_version=1)
+        self.assertIsNone(repacked["remaining"])
+        self.assertEqual((repacked["destination"]["id"], repacked["destination"]["version"],
+                          repacked["destination"]["locationId"]), (loose["id"], 2, None))
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            service.transfer_placement(source_id, unpack, **scope,
+                                       expected_version=1, idempotency_key="unpack")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            rows = InventoryReader(session).search("Cables").items
+            self.assertEqual(sum(row.placement.quantity for row in rows), 5)
+            self.assertEqual(len(rows), 2)
+
+    def test_competing_transfers_and_atomic_rollback(self):
+        group, account = identifier(840), identifier(841)
+        item, box, room = identifier(842), identifier(843), identifier(844)
+        scope = {"account_id": account, "group_id": group}
+        service = StockTransferService(self.engine, check_access=lambda *_: True,
+                                       check_permission=lambda *_: True)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Tools"),
+                             Container(group_id=group, id=box, number=1),
+                             Location(group_id=group, id=room, name="Shelf")])
+        packed = service.create_packed_placement(box, {"itemId": str(item), "quantity": 5}, **scope)
+        source = UUID(packed["id"])
+        request = {"quantity": 3, "locationId": str(room)}
+        with patch("services.boxtrack_application.stock_transfers.placement_record",
+                   side_effect=RuntimeError("failure after flush")):
+            with self.assertRaises(RuntimeError):
+                service.transfer_placement(source, request, **scope, expected_version=1,
+                                           idempotency_key="rollback")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.get(Placement, (group, source)).quantity, 5)
+            self.assertEqual(session.get(Placement, (group, source)).version, 1)
+            self.assertEqual(session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group)).all(), [])
+        barrier = Barrier(2, timeout=10)
+        def permission(*_):
+            barrier.wait()
+            return True
+        concurrent = StockTransferService(self.engine, check_access=lambda *_: True,
+                                          check_permission=permission)
+        def run(key):
+            try:
+                return concurrent.transfer_placement(source, request, **scope, expected_version=1,
+                                                     idempotency_key=key)
+            except InventoryVersionMismatch:
+                return "stale"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(run, ("rollback", "second")))
+        self.assertEqual(results.count("stale"), 1)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            rows = InventoryReader(session).search("Tools").items
+            self.assertEqual(sorted(row.placement.quantity for row in rows), [2, 3])
+            self.assertEqual(len(session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group)).all()), 1)
 
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:

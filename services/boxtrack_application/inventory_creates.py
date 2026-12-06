@@ -13,7 +13,7 @@ from services.boxtrack_persistence.container_numbers import allocate_number, Num
 from .inventory_reads import InventoryAccessUnavailable
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import catalogue_record, location_record, container_record
-from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden
+from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden, normalize_idempotency_key
 
 ADD_PERMISSION = "boxtrack.inventory.add"
 
@@ -28,15 +28,6 @@ def _body(payload, fields):
     if not isinstance(payload, Mapping) or set(payload) - fields or "name" not in payload:
         raise ValueError("Invalid creation body")
     return dict(payload)
-
-
-def _key(key):
-    if key is None:
-        return None
-    if (not isinstance(key, str) or not key.strip() or len(key) > 64
-            or any(ord(char) < 32 or ord(char) == 127 for char in key)):
-        raise ValueError("Invalid Idempotency-Key")
-    return key
 
 
 class InventoryCreateService:
@@ -68,7 +59,7 @@ class InventoryCreateService:
             except ValueError:
                 raise ValueError("parentId must be a UUIDv7 string") from None
             _require_uuidv7(parent, "parentId")
-        key = _key(idempotency_key)
+        key = normalize_idempotency_key(idempotency_key)
         normalized = {"name": name, "parentId": str(parent) if parent is not None else None}
         with inventory_session(self._engine, authorized_group_id=group_id) as session:
             def create():
@@ -94,7 +85,7 @@ class InventoryCreateService:
         name = normalize_text(payload["name"], "name", 200)
         upc = normalize_text(payload.get("upc"), "upc", 64, optional=True)
         category = normalize_text(payload.get("category"), "category", 200, optional=True)
-        key = _key(idempotency_key)
+        key = normalize_idempotency_key(idempotency_key)
         normalized = {"name": name, "upc": upc, "category": category}
         with inventory_session(self._engine, authorized_group_id=group_id) as session:
             def create():
@@ -124,7 +115,7 @@ class InventoryCreateService:
             except ValueError:
                 raise ValueError("locationId must be a UUIDv7 string") from None
             _require_uuidv7(location, "locationId")
-        key = _key(idempotency_key)
+        key = normalize_idempotency_key(idempotency_key)
         normalized = {"label": label, "description": description,
                       "locationId": str(location) if location is not None else None}
         try:

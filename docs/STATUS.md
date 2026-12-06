@@ -157,3 +157,10 @@ transactional row locking and existing replay receipts; preserve legacy
 AUTO_INCREMENT and never lower the initialized floor. No default on missing
 sequence. See CONTAINER-NUMBERS.md for import/provisioning gates. HTTP
 writes remain disabled; GroundCore #144 outstanding.
+
+## Counted-stock packing and unpacking
+
+#39 merged with passing CI. Draft.6 adds new packed stock and atomic
+versioned transfers (including partial unpacking and repacking). Alembic
+0005 adds placement versions. See [PACKING.md](PACKING.md). No HTTP writes
+mounted; GroundCore #144 remains open.

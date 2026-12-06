@@ -30,7 +30,8 @@ class CloudSpecContractTests(unittest.TestCase):
              "/groups/{groupId}/containers/{containerId}/placements",
              "/groups/{groupId}/catalogue-items", "/groups/{groupId}/search",
              "/groups/{groupId}/locations/{locationId}",
-             "/groups/{groupId}/catalogue-items/{itemId}"},
+             "/groups/{groupId}/catalogue-items/{itemId}",
+             "/groups/{groupId}/placements/{placementId}/transfer"},
         )
         self.assertTrue(LEGACY.is_file())
         self.assertIn("/api/v1/locations", LEGACY.read_text())
@@ -72,9 +73,9 @@ class CloudSpecContractTests(unittest.TestCase):
         for path, methods in self.spec["paths"].items():
             with self.subTest(path=path):
                 if "get" not in methods:
-                    self.assertEqual(set(methods), {"patch"})
+                    self.assertEqual(set(methods), {"post"} if path.endswith("/transfer") else {"patch"})
                     continue
-                allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items", "/containers")) else {"get"}
+                allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items", "/containers", "/placements")) else {"get"}
                 self.assertEqual(set(methods), allowed)
                 operation = methods["get"]
                 responses = operation["responses"]
@@ -91,7 +92,7 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.5")
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.6")
         for path, methods in self.spec["paths"].items():
             self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
@@ -122,7 +123,8 @@ class CloudSpecContractTests(unittest.TestCase):
             "/groups/{groupId}/catalogue-items": ("CreateCatalogueItem", "CatalogueItemEnvelope",
                                                   {"name", "upc", "category"}),
         }
-        actual = {path for path, methods in self.spec["paths"].items() if "post" in methods}
+        actual = {path for path, methods in self.spec["paths"].items()
+                  if "post" in methods and not path.endswith(("/placements", "/transfer"))}
         self.assertEqual(actual, set(expected))
         parameters = self.spec["components"]["parameters"]
         header = parameters["IdempotencyKey"]
@@ -187,6 +189,27 @@ class CloudSpecContractTests(unittest.TestCase):
             self.assertIn("version", entity["required"])
             self.assertEqual(entity["properties"]["version"]["minimum"], 1)
         self.assertEqual(components["schemas"]["UpdateCatalogueItem"]["minProperties"], 1)
+
+    def test_stock_operations_are_distinct_and_versioned(self):
+        paths = self.spec["paths"]
+        components = self.spec["components"]["schemas"]
+        packed = paths["/groups/{groupId}/containers/{containerId}/placements"]["post"]
+        transfer = paths["/groups/{groupId}/placements/{placementId}/transfer"]["post"]
+        self.assertIn("boxtrack.inventory.add", packed["description"])
+        self.assertIn("boxtrack.inventory.update", transfer["description"])
+        self.assertIn({"$ref": "#/components/parameters/IfMatch"}, transfer["parameters"])
+        for operation in (packed, transfer):
+            self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, operation["parameters"])
+        self.assertTrue({"200", "400", "401", "403", "404", "409", "412", "428", "429", "503"}
+                        <= set(transfer["responses"]))
+        self.assertIn("201", packed["responses"])
+        self.assertFalse(components["CreatePackedPlacement"]["additionalProperties"])
+        self.assertFalse(components["TransferPlacement"]["additionalProperties"])
+        self.assertEqual(components["CreatePackedPlacement"]["required"], ["itemId", "quantity"])
+        self.assertEqual(components["TransferPlacement"]["properties"]["quantity"]["minimum"], 1)
+        self.assertEqual(len(components["TransferPlacement"]["oneOf"]), 2)
+        self.assertIn("version", components["Placement"]["required"])
+        self.assertEqual(components["PlacementTransferResult"]["required"], ["remaining", "destination"])
 
     def test_shared_retry_after_for_unavailable_and_rate_limit(self):
         responses = self.spec["components"]["responses"]

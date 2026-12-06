@@ -29,7 +29,7 @@ def catalogue_record(row: CatalogueItem):
 
 
 def placement_record(row: Placement):
-    return {**_identity(row), "itemId": str(row.item_id),
+    return {**_identity(row), "version": row.version, "itemId": str(row.item_id),
             "containerId": _uuid(row.container_id), "locationId": _uuid(row.location_id),
             "locationNote": row.location_note, "quantity": row.quantity, "notes": row.notes}
 
