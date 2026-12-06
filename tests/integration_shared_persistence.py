@@ -25,7 +25,7 @@ from services.boxtrack_persistence.container_numbers import (
 from services.boxtrack_persistence.database import inventory_session, make_engine
 from services.boxtrack_persistence.inventory import InventoryReader, Page
 from services.boxtrack_persistence.migrate import upgrade
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement, CreationReceipt, ContainerNumberSequence
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement, CreationReceipt, ContainerNumberSequence, InventoryActivity
 
 A = UUID("018f0000-0000-7000-8000-000000000001")
 B = UUID("018f0000-0000-7000-8000-000000000002")
@@ -105,6 +105,7 @@ class PersistenceTests(unittest.TestCase):
                 payload_digest=digest(json.dumps(box_payload, sort_keys=True, separators=(",", ":"))),
                 expires_at=9999999999, response=box_response))
         upgrade(cls.engine, revision="0006_container_versions")
+        upgrade(cls.engine, revision="0007_container_details")
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
@@ -763,6 +764,138 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryNotFound):
             reads.containers(**scope, query="Sue")
 
+    def test_activity_and_explicit_container_confirmation(self):
+        group, other, account = (identifier(n) for n in range(900, 903))
+        scope = {"account_id": account, "group_id": group}
+        allowed = {group, other}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: g in allowed
+        permission = lambda a, g, p: p in permissions
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=permission)
+        updates = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=permission)
+        reads = InventoryReadService(self.engine, check_access=access)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            initialize_number_sequence(session, historical_next_number=1)
+        room = creates.create_location({"name": "Shelf"}, **scope)
+        other_room = creates.create_location({"name": "Other shelf"}, **scope)
+        item = creates.create_catalogue_item({"name": "Cable"}, **scope)
+        box = creates.create_container({"description": "Private text not in activity", "qrStatus": "unlabelled",
+                                         "contentsStatus": "unknown", "locationId": room["id"]},
+                                        **scope, idempotency_key="box")
+        box_id = UUID(box["id"])
+        self.assertEqual(box, creates.create_container({"description": "Private text not in activity",
+            "qrStatus": "unlabelled", "contentsStatus": "unknown", "locationId": room["id"]},
+            **scope, idempotency_key="box"))
+        self.assertEqual(reads.activity(**scope).total_count, 4)
+        self.assertIsNone(reads.container_confirmation(box_id, **scope))
+        self.assertEqual(reads.container_placements(box_id, **scope).total_count, 0)
+        self.assertEqual(reads.activity(**scope).total_count, 4)  # reads are not sightings
+        with self.assertRaises(ContainerRelocationConflict):
+            updates.confirm_container_location(box_id, {"locationId": other_room["id"]},
+                                               **scope, expected_version=1, idempotency_key="confirm")
+        confirmed = updates.confirm_container_location(box_id, {"locationId": room["id"]},
+                                                       **scope, expected_version=1, idempotency_key="confirm")
+        self.assertEqual(confirmed["container"]["version"], 2)
+        self.assertEqual(confirmed["activity"]["kind"], "physical_confirm")
+        self.assertEqual(confirmed["activity"]["actorId"], str(account))
+        self.assertEqual(confirmed["activity"]["subjectId"], box["id"])
+        self.assertTrue(confirmed["activity"]["occurredAt"].endswith("Z"))
+        self.assertEqual(reads.container_confirmation(box_id, **scope), confirmed["activity"])
+        self.assertEqual(confirmed, updates.confirm_container_location(box_id, {"locationId": room["id"]},
+                                                       **scope, expected_version=1, idempotency_key="confirm"))
+        self.assertEqual(reads.activity(**scope).total_count, 5)
+        edited = updates.update_container_details(box_id, {"label": "Updated private title"}, **scope,
+                                                 expected_version=2)
+        self.assertEqual(edited["version"], 3)
+        self.assertEqual(reads.container_confirmation(box_id, **scope), confirmed["activity"])
+        packed = stock.create_packed_placement(box_id, {"itemId": item["id"], "quantity": 3,
+                                                       "notes": "Private stock notes"}, **scope)
+        stock.transfer_placement(UUID(packed["id"]), {"quantity": 1, "locationId": room["id"]},
+                                 **scope, expected_version=1)
+        self.assertEqual(reads.container_confirmation(box_id, **scope), confirmed["activity"])
+        moved = updates.relocate_container(box_id, {"locationId": other_room["id"]}, **scope,
+                                           expected_version=3, idempotency_key="move")
+        self.assertIsNone(reads.container_confirmation(box_id, **scope))
+        returned = updates.relocate_container(box_id, {"locationId": room["id"]}, **scope,
+                                              expected_version=moved["version"])
+        self.assertIsNone(reads.container_confirmation(box_id, **scope))  # away and back
+        self.assertEqual(confirmed, updates.confirm_container_location(box_id, {"locationId": room["id"]},
+                                                       **scope, expected_version=1, idempotency_key="confirm"))
+        self.assertIsNone(reads.container_confirmation(box_id, **scope))  # replay not new sighting
+        history = reads.activity(**scope)
+        self.assertEqual(history.total_count, 10)
+        kinds = [event["kind"] for event in history.items]
+        self.assertEqual(kinds.count("physical_confirm"), 1)
+        self.assertEqual(kinds.count("move"), 3)
+        self.assertEqual(kinds.count("contents_changed"), 1)
+        self.assertEqual(kinds.count("metadata_changed"), 1)
+        self.assertNotIn("Private", json.dumps(history.items))
+        self.assertNotIn("private title", json.dumps(history.items))
+        self.assertEqual(reads.activity(**scope, page_size=2).items, history.items[:2])
+        self.assertEqual(reads.activity(account_id=account, group_id=other).total_count, 0)
+        with self.assertRaises(InventoryNotFound):
+            reads.container_confirmation(box_id, account_id=account, group_id=other)
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            updates.confirm_container_location(box_id, {"locationId": room["id"]}, **scope,
+                                               expected_version=returned["version"])
+        allowed.clear()
+        with self.assertRaises(InventoryNotFound):
+            reads.activity(**scope)
+        if self.postgres:
+            with self.engine.connect() as connection:
+                self.assertEqual(connection.execute(select(func.count()).select_from(InventoryActivity)).scalar_one(), 0)
+
+    def test_confirmation_and_move_compete_and_activity_rolls_back(self):
+        group, account, box, first, second = (identifier(n) for n in range(910, 915))
+        scope = {"account_id": account, "group_id": group}
+        writes = InventoryUpdateService(self.engine, check_access=lambda *_: True,
+                                       check_permission=lambda *_: True)
+        reads = InventoryReadService(self.engine, check_access=lambda *_: True)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([Location(group_id=group, id=first, name="First"),
+                             Location(group_id=group, id=second, name="Second")])
+            session.flush()
+            session.add(Container(group_id=group, id=box, number=1, location_id=first))
+        self.assertEqual(reads.activity(**scope).total_count, 0)  # no invented imported history
+        with patch("services.boxtrack_application.inventory_updates.activity_record",
+                   side_effect=RuntimeError("after activity flush")):
+            with self.assertRaises(RuntimeError):
+                writes.confirm_container_location(box, {"locationId": str(first)}, **scope,
+                                                  expected_version=1, idempotency_key="rollback")
+        self.assertEqual(reads.container(box, **scope)["version"], 1)
+        self.assertEqual(reads.activity(**scope).total_count, 0)
+        self.assertIsNone(reads.container_confirmation(box, **scope))
+        barrier = Barrier(2, timeout=10)
+        def permission(*_):
+            barrier.wait()
+            return True
+        concurrent = InventoryUpdateService(self.engine, check_access=lambda *_: True,
+                                           check_permission=permission)
+        def run(kind):
+            try:
+                if kind == "confirm":
+                    return concurrent.confirm_container_location(box, {"locationId": str(first)}, **scope,
+                        expected_version=1, idempotency_key="rollback")
+                return concurrent.relocate_container(box, {"locationId": str(second)}, **scope,
+                        expected_version=1, idempotency_key="move")
+            except InventoryVersionMismatch:
+                return "stale"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(run, ("confirm", "move")))
+        self.assertEqual(results.count("stale"), 1)
+        history = reads.activity(**scope)
+        self.assertEqual(history.total_count, 1)
+        self.assertEqual(reads.container(box, **scope)["version"], 2)
+        if history.items[0]["kind"] == "move":
+            self.assertIsNone(reads.container_confirmation(box, **scope))
+        else:
+            self.assertEqual(reads.container_confirmation(box, **scope), history.items[0])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(len(session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group)).all()), 1)
+
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:
             reader = InventoryReader(session)
@@ -846,7 +979,7 @@ class PersistenceTests(unittest.TestCase):
             self.skipTest("MariaDB does not implement PostgreSQL RLS")
         with self.engine.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).one(), (False, False))
-            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 6)
+            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 7)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))

@@ -1,0 +1,72 @@
+# Ordinary inventory activity and physical confirmation
+
+## Internal domain checkpoint — 2026-12-06
+
+HA-local delivery first. Alembic 0008 creates inventory_activity in the
+shared datastore with a compound household/id key, actor account ID,
+subject type/id, event type, server-recorded UTC milliseconds and small
+operation-specific JSON details. PostgreSQL forced RLS and explicit
+household predicates on both engines. No synthetic historical events
+for existing/imported records. History begins at this implementation;
+direct SQL/import is not a user action. The history is append-only by
+application convention, not a tamper-proof audit log. Future retention,
+export/deletion and DB runtime grants must be reviewed before release.
+
+Current mutations append one event inside their own transaction:
+- created: location, catalogue definition or container;
+- metadata_changed: accepted metadata edits (including no-ops), field names
+  and version only, not text or previous values;
+- contents_changed: new counted-stock acquisition, item/container IDs,
+  quantity and placement version;
+- move: container relocation (from/to location IDs and version) or stock
+  transfer (source/destination references, item ID and count).
+- physical_confirm: explicit sighting of a box at its expected location.
+
+Never copy free-text descriptions, notes, custody, credentials, request
+bodies or replay keys into history. No private Presents events here.
+The history table stores references, not snapshots of names; references
+can outlive later record deletion. No cross-app data or platform event
+publication. Local activity is not the GroundCore transactional outbox.
+No row created when a mutation fails, and a replay returns the original
+result without appending a second event. No historic backfill on replay.
+
+## Confirmation semantics
+
+An authorized user with update permission explicitly confirms a particular
+container at its existing non-null location. Current version and matching
+location are required; missing/foreign records 404, mismatch of location
+conflict, stale version rejected. The box version advances once so a
+competing relocation cannot validate a stale sighting. The event and
+receipt commit with the version update. Return the updated container and
+activity record. Same-key authorized replay is the same observation, not
+a new one. The timestamp is server recording time, not device capture
+time or proof of physical presence. Offline observation-time semantics
+require separate review; do not claim a delayed submission was seen now.
+
+Internal reader returns the latest physical confirmation only when
+there has been no subsequent relocation (including away and back), by
+ordering the move/confirm events by container version. Metadata edits
+and stock changes do not invalidate a location sighting. Confirmation
+does not prove contents, even if catalogued; unlabelled/unknown boxes
+can be selected manually. Scanning a shelf, viewing an item or opening
+a QR link is never implicit confirmation. Scan/digital_open telemetry,
+missing/not-yet-checked audit sessions and contents verification remain
+separate future operations.
+
+## Access and next steps
+
+The internal history and current-location confirmation queries use the
+existing trusted live read-access interface, bounded paging for history,
+and household-scoped transactions. Do not expose history/actor IDs to
+shared-area viewers until actor visibility, filtering and retention have
+been reviewed; no public activity/confirmation routes or generated
+contract changes in this slice. Actor names are not looked up by this
+service. This is ordinary inventory only. Future HA-local composition
+must authenticate a local account with stable UUIDv7 and enforce its
+local access policy; hosted uses GroundCore. Do not invent a second
+identity model in inventory code. See GROUNDCORE-INTEGRATION.md.
+
+Both database CI jobs exercise history ordering/paging, scope isolation,
+no fake legacy events, no events for reads, receipt replay, rollback,
+stock/metadata changes, physical confirmation and competing moves.
+No deployed routes, production data changes or GroundCore changes.

@@ -46,3 +46,8 @@ QR labels are optional. Search or select descriptive boxes by summary,
 physical appearance, stored-for note or location; the same opaque box
 identity and relocation operation apply without a QR. See
 [DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md).
+
+Internal physical confirmation and activity are now implemented; see
+[INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md). A confirmation is a distinct
+versioned sighting, not a contents audit. Scans, digital opens, QR resolution,
+public confirmation endpoints and offline observation time remain future work.

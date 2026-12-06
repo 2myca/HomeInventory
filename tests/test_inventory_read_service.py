@@ -27,6 +27,8 @@ class InventoryReadBoundaryTests(unittest.TestCase):
             lambda: self.service.container(BOX, **self.scope),
             lambda: self.service.container_placements(BOX, **self.scope),
             lambda: self.service.search("item", **self.scope),
+            lambda: self.service.activity(**self.scope),
+            lambda: self.service.container_confirmation(BOX, **self.scope),
         )
 
     def test_every_operation_checks_access_before_database(self):

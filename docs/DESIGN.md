@@ -75,3 +75,10 @@ A physical box may be unlabelled and have no itemized stock yet. Record
 summary, optional appearance and custody independently from placements.
 Search boxes directly and allow later itemization/label printing; no
 fictional inventory. See [DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md).
+
+## Ordinary activity implementation checkpoint
+
+Transactional minimal ordinary history and explicit versioned physical
+location confirmation are internal domain operations. See
+[INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md); API visibility, retention,
+scan/digital-open events and offline observation semantics are separate.
