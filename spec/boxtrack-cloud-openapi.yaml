@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
@@ -139,6 +139,51 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '409':
           $ref: '#/components/responses/Conflict'
+  /groups/{groupId}/catalogue-items/{itemId}:
+    patch:
+      tags:
+      - Catalogue
+      summary: Update catalogue metadata
+      operationId: updateCatalogueItem
+      description: Requires live inventory area access and boxtrack.inventory.update permission. Missing or inaccessible resource
+        returns 404; denied update permission returns 403. Supply the current quoted positive integer version in If-Match.
+        Missing If-Match returns 428, malformed returns 400, stale returns 412. Each accepted update advances version once,
+        even when values are unchanged. After a lost response, refresh the resource before retrying; stale writes never overwrite.
+        Ownership and identity cannot change. Names must be non-blank after trimming. Omitted fields remain unchanged; null
+        clears UPC or category. No stock, placement or quantity changes.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/itemId'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCatalogueItem'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueItemEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
   /groups/{groupId}/containers:
     get:
       tags:
@@ -297,6 +342,50 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '409':
           $ref: '#/components/responses/Conflict'
+  /groups/{groupId}/locations/{locationId}:
+    patch:
+      tags:
+      - Locations
+      summary: Rename a location
+      operationId: updateLocation
+      description: Requires live inventory area access and boxtrack.inventory.update permission. Missing or inaccessible resource
+        returns 404; denied update permission returns 403. Supply the current quoted positive integer version in If-Match.
+        Missing If-Match returns 428, malformed returns 400, stale returns 412. Each accepted update advances version once,
+        even when values are unchanged. After a lost response, refresh the resource before retrying; stale writes never overwrite.
+        Ownership and identity cannot change. Names must be non-blank after trimming. Reparenting is not supported.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/locationId'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLocation'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
   /groups/{groupId}/search:
     get:
       tags:
@@ -351,6 +440,13 @@ components:
         type: string
         maxLength: 64
       description: Client-generated key; repeats within 24 h return the original result. Required for offline-queued writes.
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Current resource version, e.g. "7". Missing returns 428 PRECONDITION_REQUIRED.
     Page:
       name: page
       in: query
@@ -391,6 +487,22 @@ components:
         type: string
         format: uuid
       description: Platform-issued household selection; not proof of authorization.
+    itemId:
+      name: itemId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Opaque catalogue identity.
+    locationId:
+      name: locationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Opaque location identity.
   responses:
     Conflict:
       description: State conflict, e.g. duplicate or invalid transition (CONFLICT), or sharing for this profile or recipient
@@ -408,6 +520,18 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     NotFound:
       description: Resource does not exist or is not visible to the caller
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    PreconditionFailed:
+      description: If-Match version does not match (VERSION_MISMATCH)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    PreconditionRequired:
+      description: If-Match header missing (PRECONDITION_REQUIRED)
       content:
         application/problem+json:
           schema:
@@ -460,6 +584,10 @@ components:
           type: string
           format: uuid
           description: GroundCore household/group that owns this catalogue entry
+        version:
+          type: integer
+          minimum: 1
+          description: Current revision for If-Match
         name:
           type: string
         upc:
@@ -474,6 +602,7 @@ components:
       - id
       - groupId
       - name
+      - version
     CatalogueItemEnvelope:
       type: object
       properties:
@@ -647,6 +776,10 @@ components:
           type: string
           format: uuid
           description: GroundCore household/group that owns this location
+        version:
+          type: integer
+          minimum: 1
+          description: Current revision for If-Match
         name:
           type: string
         parentId:
@@ -658,6 +791,7 @@ components:
       - id
       - groupId
       - name
+      - version
     LocationEnvelope:
       type: object
       properties:
@@ -826,3 +960,38 @@ components:
       required:
       - data
       - meta
+    UpdateCatalogueItem:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Non-blank item name
+        upc:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 64
+            description: Barcode text; null clears it
+          - type: 'null'
+        category:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Category label; null clears it
+          - type: 'null'
+      additionalProperties: false
+      minProperties: 1
+    UpdateLocation:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Non-blank physical location name
+      required:
+      - name
+      additionalProperties: false
