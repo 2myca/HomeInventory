@@ -1,0 +1,57 @@
+name: BoxTrack isolated inventory HTTP contract
+
+on:
+  pull_request:
+    paths:
+      - 'services/boxtrack_http/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/**'
+      - 'services/boxtrack_cloud_api/**'
+      - 'spec/**'
+      - 'deploy/gateway/routes/**'
+      - 'tests/integration_inventory_http.py'
+      - '.github/workflows/inventory-http-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/boxtrack_http/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/**'
+      - 'services/boxtrack_cloud_api/**'
+      - 'spec/**'
+      - 'deploy/gateway/routes/**'
+      - 'tests/integration_inventory_http.py'
+      - '.github/workflows/inventory-http-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the exact tagged GroundCore response utilities
+        uses: actions/checkout@v4
+        with:
+          repository: 2myca/GroundCore
+          ref: packages-v0.7.2
+          path: .groundcore-package
+          token: ${{ secrets.GROUNDCORE_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned dependencies and official package (test only)
+        run: |
+          python -m pip install Flask==3.0.3 -r services/boxtrack_persistence/requirements.txt
+          python -m pip install ./.groundcore-package/packages/python/groundcore 'PyYAML==6.0.3' 'jsonschema==4.26.0'
+          python -c "from importlib.metadata import version; assert version('groundcore') == '0.7.2'"
+      - name: Verify HTTP contract with synthetic authentication
+        run: python -m unittest discover -s tests -p integration_inventory_http.py -v
+      - name: Verify deployed cloud factory still exposes only liveness
+        run: python -m unittest discover -s services/boxtrack_cloud_api -p test_app.py -v

@@ -113,3 +113,12 @@ path selector, not authorization; Python authentication and permissions are
 blocked on GroundCore #144. The new spec and gateway route use explicit
 household paths; no data endpoint is activated. See GROUNDCORE-INTEGRATION.md.
 Continue shared app-service work while waiting for the supported package.
+
+## Shared HTTP contract adapter
+
+PRs #33 and #34 merged with passing CI. The next slice composes an
+unmounted Flask blueprint for all six draft.2 reads, using the official
+GroundCore envelope/error utilities (0.7.2 test-only). Synthetic auth
+and contract tests do not claim real platform access. #144 remains open
+and 0.7.2 is still the latest released platform package. The deployed HA
+and cloud factories remain unchanged. See [INVENTORY-HTTP.md](INVENTORY-HTTP.md).

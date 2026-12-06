@@ -154,3 +154,8 @@ Keep the health-only service, writes disabled, no lifecycle publishing or
 contributor registration. Export destination (#130) remains pending.
 No GroundCore code changes are made by BoxTrack. Platform activation #143
 remains separate. The existing HA and development APIs are unchanged.
+
+The isolated HTTP contract tests now use GroundCore 0.7.2 response helpers
+without using its broken token verifier. No inventory blueprint is mounted
+in cloud or HA. See [INVENTORY-HTTP.md](INVENTORY-HTTP.md). Do not deploy this
+adapter before the #144 releases and real-stack authorization verification.
