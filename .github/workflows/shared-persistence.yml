@@ -4,12 +4,16 @@ on:
   pull_request:
     paths:
       - 'services/boxtrack_persistence/**'
+      - 'services/boxtrack_application/**'
+      - 'tests/test_inventory_read_service.py'
       - 'tests/integration_shared_persistence.py'
       - '.github/workflows/shared-persistence.yml'
   push:
     branches: [main]
     paths:
       - 'services/boxtrack_persistence/**'
+      - 'services/boxtrack_application/**'
+      - 'tests/test_inventory_read_service.py'
       - 'tests/integration_shared_persistence.py'
       - '.github/workflows/shared-persistence.yml'
   workflow_dispatch:
