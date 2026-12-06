@@ -131,3 +131,60 @@ Existing live inventory checks still apply after session authentication.
 Revocation stops subsequent requests, not inventory operations already
 authorized and in flight. No cloud/session trust or GroundCore code
 changes.
+
+## Isolated HTTP authentication — 2026-12-06
+
+The local-only test factory in services/boxtrack_local_auth/http.py uses
+Flask/Werkzeug's existing request, JSON and cookie helpers. It is not
+mounted in either deployed application. The current hosted OpenAPI
+and generator pins are unchanged. The provisional separate local
+contract is:
+
+| Method | Path (under /api/local-auth/v1) | Result |
+| --- | --- | --- |
+| POST | /login | JSON username/password; 200 public session fields plus secure cookie |
+| GET | /session | 200 current session principal and expiry, or 401 |
+| POST | /logout | Empty JSON object; 204, revoke current cookie |
+| POST | /logout-all | Empty JSON object; 204, revoke all; requires live session |
+
+Response session fields are accountId, groupId, username, idleExpiresAt
+and absoluteExpiresAt (UTC epoch seconds). Errors use code/message,
+400 malformed, 401 invalid credentials/session, 403 origin/CSRF,
+409 active cookie or session capacity, 429 with Retry-After, 503
+local store failure. No token or credential in JSON, URL or errors.
+All responses no-store; no CORS grant; automatic OPTIONS and HEAD
+access are denied. Request size capped at 4096 bytes. Only the exact
+configured HTTPS scheme/host/port is accepted from the trusted WSGI
+environment; no forwarded-header trust. Every POST requires exact
+Origin and X-CSRF: 1 (custom header + same-origin, including login).
+Strict SameSite, HttpOnly, Secure, host-only __Host-boxtrack-local
+cookie at /, with absolute max-age; server expiry remains authoritative.
+Reject multiple same-name cookies as authentication credentials.
+A live existing cookie must sign out before a new sign-in; fresh
+tokens prevent session fixation. Current logout is idempotent, all
+logout requires a live token. Failed logout on store outage returns
+503 without clearing a credential that may remain valid.
+
+Local Alembic 0003 seeds one durable installation-wide login budget.
+Reserve under SELECT FOR UPDATE and commit before invoking the KDF.
+Initial proposed limit five syntactically valid attempts per 60-second
+fixed window, regardless of username or outcome. No reset on success,
+no IP/forwarded-header trust or unbounded attacker-selected keys.
+Missing row, database outage or backwards clock fails closed. This
+bounds attempts across workers and restarts, not a perfect sliding
+window or a memory/concurrency semaphore. An attacker with network
+access can exhaust the shared budget; protect the eventual ingress
+and benchmark scrypt on HA hardware (including burst load). Consider
+a reviewed edge limiter and concurrent-KDF cap before deployment.
+No custom crypto or new dependencies.
+
+Real MariaDB tests exercise concurrent budget reservations, restart
+persistence, deadline, rejection before KDF, cookie issuance and
+revocation, Origin/CSRF, outage and no token disclosure. This is
+dedicated HTTPS-origin test composition only: HA ingress shares an
+origin and uses a path prefix; root __Host cookies and ingress routing
+require explicit security review, not automatic trust of proxy headers
+or an insecure-cookie fallback. Do not expose port 5000 or change the
+legacy app. Password recovery, local authenticated inventory transport,
+formal local API spec/client generation, actual ingress/TLS and
+hardware testing remain prerequisites. No deployment activation.

@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Isolated HA-local HTTP auth (proposed for review)
+
+Reuse Flask/Werkzeug cookie/request helpers and durable local MariaDB fixed-window budget (5 attempts/60s before KDF, installation-wide, no untrusted IP buckets). Exact configured HTTPS origin and X-CSRF on all POST, host-only Secure/HttpOnly/Strict cookie, no CORS or forwarded-header trust. Dedicated-origin test composition only; shared HA ingress, edge/resource limits, recovery and actual deployment remain gates. See HA-LOCAL-AUTH.md.
+
 ## 2026-12-06 — Persistent HA-local sessions (proposed for review)
 
 Use standard-library opaque random credentials stored only as SHA-256 digests, owner epoch and SQLAlchemy transactions in local-only MariaDB. Proposed 24h idle, 7d absolute, 20 active sessions. Revoke one/all; disable/enable invalidates all. No browser login until cookie, CSRF, throttling, recovery and ingress gates pass. See HA-LOCAL-AUTH.md.
