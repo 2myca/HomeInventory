@@ -90,3 +90,14 @@ class CreationReceipt(Base):
     expires_at: Mapped[int] = mapped_column(BigInteger)
     response: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     __table_args__ = (Index("creation_receipts_expiry_idx", "group_id", "expires_at"),)
+
+
+class ContainerNumberSequence(Base):
+    """Household-scoped high-water mark; initialized only by trusted provisioning."""
+    __tablename__ = "container_number_sequences"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    next_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    __table_args__ = (
+        CheckConstraint("next_number >= 1 AND next_number <= 2147483648",
+                        name="ck_container_number_sequence_range"),
+    )

@@ -76,3 +76,12 @@ These tests use synthetic data and do not require HA or MariaDB. A separate inte
 5. At final cutover, require a new target read-back, box-number/QR compatibility checks and an independently restorable production SQL backup.
 
 **Known limitation:** the present migration ZIP is a validated *logical staging archive*, not a full MariaDB physical/SQL restore mechanism. A production restore drill requires a separate SQL backup and disposable MariaDB instance. Also, the capture tool's writes-paused flag only records the operator's assertion; it cannot itself stop other writers.
+
+## Number allocator cutover gate
+
+Before enabling new container creation, preserve the final snapshot's
+box_number_seq AUTO_INCREMENT plus historical issued-label evidence. Run
+the explicit scoped initializer described in [CONTAINER-NUMBERS.md](CONTAINER-NUMBERS.md)
+after the target importer finishes and before allowing writers. A restored
+older target backup likewise needs reconciliation of subsequent issued
+numbers. No automatic HA migration or activation is introduced.

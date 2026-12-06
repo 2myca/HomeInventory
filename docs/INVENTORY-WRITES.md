@@ -140,3 +140,8 @@ entity version in list/search results. Container and placement versions
 await their own update contracts. Tests cover old receipts, stale ORM rows,
 competing updates, permission revocation and precondition/body validation.
 No production DB migration or GroundCore implementation.
+
+Draft.5 adds shared empty-container creation and transactional printed
+number allocation (see [CONTAINER-NUMBERS.md](CONTAINER-NUMBERS.md)).
+The sequence is explicitly initialized by trusted provisioning/import;
+no HTTP write adapter is enabled.

@@ -12,15 +12,18 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound
+from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound, InventoryAccessUnavailable
 from services.boxtrack_application.inventory_creates import InventoryCreateService, InventoryWriteForbidden
 from services.boxtrack_application.inventory_updates import (InventoryUpdateService, InventoryVersionMismatch,
                                                                InventoryPreconditionRequired)
 from services.boxtrack_persistence.creation_receipts import CreationConflict
+from services.boxtrack_persistence.container_numbers import (
+    initialize_number_sequence, MAX_BOX_NUMBER, NumberSequenceExhausted,
+)
 from services.boxtrack_persistence.database import inventory_session, make_engine
 from services.boxtrack_persistence.inventory import InventoryReader, Page
 from services.boxtrack_persistence.migrate import upgrade
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement, CreationReceipt
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement, CreationReceipt, ContainerNumberSequence
 
 A = UUID("018f0000-0000-7000-8000-000000000001")
 B = UUID("018f0000-0000-7000-8000-000000000002")
@@ -406,6 +409,82 @@ class PersistenceTests(unittest.TestCase):
             record = session.get(CatalogueItem, (group, item_id))
             self.assertEqual((record.name, record.version), ("Fresh", 3))
 
+    def test_container_number_history_replay_and_household_scope(self):
+        group, other, account = identifier(810), identifier(811), identifier(812)
+        scope = {"account_id": account, "group_id": group}
+        other_scope = {"account_id": account, "group_id": other}
+        permitted = {account}
+        service = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda a, g, p: a in permitted)
+        with self.assertRaises(InventoryAccessUnavailable):
+            service.create_container({}, **scope, idempotency_key="uninitialized")
+        # Existing imported box 7, historical sequence 42 (deleted labels).
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(Container(group_id=group, id=identifier(813), number=7))
+            session.flush()
+            self.assertEqual(initialize_number_sequence(session, historical_next_number=42), 42)
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            self.assertEqual(initialize_number_sequence(session, historical_next_number=1), 1)
+        first = service.create_container({"label": " Tools "}, **scope, idempotency_key="uninitialized")
+        self.assertEqual((first["number"], first["label"]), (42, "Tools"))
+        self.assertEqual(first, service.create_container(
+            {"label": "Tools", "locationId": None}, **scope, idempotency_key="uninitialized"))
+        with self.assertRaises(CreationConflict):
+            service.create_container({"label": "Other"}, **scope, idempotency_key="uninitialized")
+        self.assertEqual(service.create_container({}, **other_scope)["number"], 1)
+        # A committed number remains reserved even when its row is removed.
+        # Deletion is a direct synthetic fixture, not a public delete API.
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.delete(session.get(Container, (group, UUID(first["id"]))))
+            session.flush()
+            self.assertEqual(initialize_number_sequence(session, historical_next_number=1), 43)
+            self.assertEqual(session.get(Container, (group, identifier(813))).number, 7)
+        with self.assertRaises(InventoryNotFound):
+            service.create_container({"locationId": str(identifier(20))}, **scope,
+                                     idempotency_key="bad-location")
+        second = service.create_container({}, **scope, idempotency_key="bad-location")
+        self.assertEqual(second["number"], 43)
+        permitted.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            service.create_container({}, **scope, idempotency_key="bad-location")
+        if self.postgres:
+            with self.engine.connect() as connection:
+                self.assertEqual(connection.execute(
+                    select(func.count()).select_from(ContainerNumberSequence)).scalar_one(), 0)
+
+    def test_container_number_concurrent_creation_and_rollback(self):
+        group, account = identifier(820), identifier(821)
+        scope = {"account_id": account, "group_id": group}
+        service = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda *_: True)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            initialize_number_sequence(session, historical_next_number=100)
+        barrier = Barrier(2, timeout=10)
+        def create(key):
+            barrier.wait()
+            return service.create_container({}, **scope, idempotency_key=key)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(create, ("a", "b")))
+        self.assertEqual(sorted(row["number"] for row in results), [100, 101])
+        barrier = Barrier(2, timeout=10)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(create, ("same", "same")))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0]["number"], 102)
+        with patch("services.boxtrack_application.inventory_creates.container_record",
+                   side_effect=RuntimeError("failed after flush")):
+            with self.assertRaises(RuntimeError):
+                service.create_container({}, **scope, idempotency_key="rollback")
+        self.assertEqual(service.create_container({}, **scope, idempotency_key="rollback")["number"], 103)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(InventoryReader(session).containers().total_count, 4)
+            initialize_number_sequence(session, historical_next_number=MAX_BOX_NUMBER)
+        self.assertEqual(service.create_container({}, **scope)["number"], MAX_BOX_NUMBER)
+        with self.assertRaises(NumberSequenceExhausted):
+            service.create_container({}, **scope)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(InventoryReader(session).containers().total_count, 5)
+
     def test_invalid_paging_and_search_parameters(self):
         with inventory_session(self.engine, authorized_group_id=A) as session:
             reader = InventoryReader(session)
@@ -489,7 +568,7 @@ class PersistenceTests(unittest.TestCase):
             self.skipTest("MariaDB does not implement PostgreSQL RLS")
         with self.engine.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).one(), (False, False))
-            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 5)
+            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 6)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))

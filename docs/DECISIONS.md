@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-05 — Printed container number allocation (proposed for review)
+
+One monotonic per-household sequence, explicit trusted initialization from verified historical next number (legacy box_number_seq AUTO_INCREMENT) or 1 only for a verified new household. Never infer historical floor from remaining boxes; use existing max only as an additional lower bound. Number and receipt commit together. No user-chosen number or renumbering. See CONTAINER-NUMBERS.md.
+
 ## 2026-12-05 — Versioned metadata updates (proposed for review)
 
 Locations and catalogue definitions start at version 1; every accepted PATCH advances it, including no-op updates. Use SQLAlchemy ORM version tracking and toolkit If-Match (428/412), not bulk SQL updates. Rename only for locations; partial catalogue metadata with nullable clears. Old create receipts preserve their original version-1 snapshot. No public writes or deployment changes.
