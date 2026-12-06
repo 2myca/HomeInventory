@@ -1,0 +1,157 @@
+"""Counted-stock acquisition and transfers, independent of HTTP and deployment."""
+from collections.abc import Mapping
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm.exc import StaleDataError
+from uuid6 import uuid7
+
+from services.boxtrack_persistence.creation_receipts import create_once
+from services.boxtrack_persistence.database import inventory_session
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
+from .inventory_creates import ADD_PERMISSION
+from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
+from .inventory_updates import (UPDATE_PERMISSION, MAX_VERSION, InventoryVersionMismatch,
+                                require_expected_version)
+from .records import placement_record
+from .write_validation import (PermissionCheck, authorize_write, normalize_text,
+                               normalize_idempotency_key)
+
+MAX_QUANTITY = 2_147_483_647
+
+
+class StockConflict(ValueError):
+    """The requested stock transition cannot be applied."""
+
+
+def _quantity(value):
+    if type(value) is not int or not 1 <= value <= MAX_QUANTITY:
+        raise ValueError("quantity must be a positive whole number")
+    return value
+
+
+def _body_uuid(value, field):
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a UUIDv7 string")
+    try:
+        result = UUID(value)
+    except ValueError:
+        raise ValueError(f"{field} must be a UUIDv7 string") from None
+    _require_uuidv7(result, field)
+    if str(result) != value.lower():
+        raise ValueError(f"{field} must be a UUIDv7 string")
+    return result
+
+
+def _require_record(session, model, group, record_id):
+    # Foreign keys also enforce this relationship; explicit scope avoids
+    # exposing whether an ID exists in another household.
+    if session.scalar(select(model.id).where(
+        model.group_id == group, model.id == record_id
+    )) is None:
+        raise InventoryNotFound("Inventory not found")
+
+
+class StockTransferService:
+    """Record new counted stock or move existing stock without duplicating it."""
+
+    def __init__(self, engine: Engine, *, check_access: ReadAccessCheck,
+                 check_permission: PermissionCheck):
+        if not callable(check_access) or not callable(check_permission):
+            raise TypeError("Trusted inventory access and permission checks are required")
+        self._engine = engine
+        self._check_access = check_access
+        self._check_permission = check_permission
+
+    def create_packed_placement(self, container_id: UUID, payload: Mapping, *,
+                                account_id: UUID, group_id: UUID,
+                                idempotency_key: str | None = None) -> dict:
+        authorize_write(self._check_access, self._check_permission, account_id, group_id,
+                        ADD_PERMISSION)
+        _require_uuidv7(container_id, "container ID")
+        if (not isinstance(payload, Mapping)
+                or set(payload) - {"itemId", "quantity", "notes"}
+                or not {"itemId", "quantity"} <= set(payload)):
+            raise ValueError("Invalid packed-stock body")
+        item_id = _body_uuid(payload["itemId"], "itemId")
+        quantity = _quantity(payload["quantity"])
+        notes = normalize_text(payload.get("notes"), "notes", 2000, optional=True)
+        key = normalize_idempotency_key(idempotency_key)
+        normalized = {"containerId": str(container_id), "itemId": str(item_id),
+                      "quantity": quantity, "notes": notes}
+        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            def create():
+                _require_record(session, Container, group_id, container_id)
+                _require_record(session, CatalogueItem, group_id, item_id)
+                placement = Placement(group_id=group_id, id=uuid7(), item_id=item_id,
+                                      container_id=container_id, quantity=quantity, notes=notes)
+                session.add(placement)
+                session.flush()
+                return placement_record(placement)
+            return create_once(session, account_id=account_id, operation="createPackedPlacement",
+                               key=key, payload=normalized, create=create)
+
+    def transfer_placement(self, placement_id: UUID, payload: Mapping, *,
+                           account_id: UUID, group_id: UUID, expected_version: int | None = None,
+                           idempotency_key: str | None = None) -> dict:
+        authorize_write(self._check_access, self._check_permission, account_id, group_id,
+                        UPDATE_PERMISSION)
+        _require_uuidv7(placement_id, "placement ID")
+        require_expected_version(expected_version)
+        if not isinstance(payload, Mapping) or set(payload) not in (
+            {"quantity", "containerId"}, {"quantity", "locationId"}
+        ):
+            raise ValueError("Specify quantity and exactly one destination")
+        quantity = _quantity(payload["quantity"])
+        container = _body_uuid(payload["containerId"], "containerId") if "containerId" in payload else None
+        location = _body_uuid(payload["locationId"], "locationId") if "locationId" in payload else None
+        key = normalize_idempotency_key(idempotency_key)
+        normalized = {"placementId": str(placement_id), "expectedVersion": expected_version,
+                      "quantity": quantity, "containerId": str(container) if container else None,
+                      "locationId": str(location) if location else None}
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                def transfer():
+                    source = session.scalar(select(Placement).where(
+                        Placement.group_id == group_id, Placement.id == placement_id,
+                    ))
+                    if source is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if source.version != expected_version:
+                        raise InventoryVersionMismatch("Inventory version changed")
+                    if source.version == MAX_VERSION:
+                        raise OverflowError("Inventory version exhausted")
+                    # A box overrides a legacy redundant location reference.
+                    if ((container is not None and source.container_id == container)
+                            or (location is not None and source.container_id is None
+                                and source.location_id == location)):
+                        raise StockConflict("Stock is already at the destination")
+                    if quantity > source.quantity:
+                        raise StockConflict("Insufficient source stock")
+                    if container is not None:
+                        _require_record(session, Container, group_id, container)
+                    else:
+                        _require_record(session, Location, group_id, location)
+                    source.version += 1
+                    if quantity == source.quantity:
+                        source.container_id = container
+                        source.location_id = location
+                        source.location_note = None
+                        session.flush()
+                        return {"remaining": None, "destination": placement_record(source)}
+                    # Update source with its version predicate before inserting
+                    # the split row. A stale update rolls back the receipt too.
+                    source.quantity -= quantity
+                    session.flush()
+                    destination = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
+                                            container_id=container, location_id=location,
+                                            quantity=quantity, notes=source.notes)
+                    session.add(destination)
+                    session.flush()
+                    return {"remaining": placement_record(source),
+                            "destination": placement_record(destination)}
+                return create_once(session, account_id=account_id, operation="transferPlacement",
+                                   key=key, payload=normalized, create=transfer)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None

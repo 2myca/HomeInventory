@@ -145,3 +145,5 @@ Draft.5 adds shared empty-container creation and transactional printed
 number allocation (see [CONTAINER-NUMBERS.md](CONTAINER-NUMBERS.md)).
 The sequence is explicitly initialized by trusted provisioning/import;
 no HTTP write adapter is enabled.
+
+Draft.6 adds counted-stock packing and versioned transfers. See [PACKING.md](PACKING.md).

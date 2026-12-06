@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
@@ -315,6 +315,50 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+      - Containers
+      summary: Record newly counted stock in a container
+      operationId: createPackedPlacement
+      description: Requires live inventory area access and boxtrack.inventory.add permission. An inaccessible household or
+        parent is indistinguishable from a missing one (404); denied add permission returns 403 and dependency outage returns
+        503. The server derives ownership from the authorized path and assigns a UUIDv7 ID. An Idempotency-Key is required
+        for offline-queued writes and recommended for every create. Within 24 hours, the same key and normalized input for
+        the same account, household and operation return the original 201 result after rechecking authorization; a reused
+        key with different input returns 409. Names must be non-blank after trimming. Requires existing same-household catalogue
+        and container. Creates a distinct placement; does not combine stock or move an existing placement. Version starts
+        at 1; container determines physical location.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/containerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePackedPlacement'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacementEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /groups/{groupId}/locations:
     get:
       tags:
@@ -428,6 +472,59 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '412':
           $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /groups/{groupId}/placements/{placementId}/transfer:
+    post:
+      tags:
+      - Containers
+      summary: Transfer existing counted stock
+      operationId: transferPlacement
+      description: Requires live inventory area access and boxtrack.inventory.update permission. Missing or inaccessible resource
+        returns 404; denied update permission returns 403. Supply the current quoted positive integer version in If-Match.
+        Missing If-Match returns 428, malformed returns 400, stale returns 412. Each accepted update advances version once,
+        even when values are unchanged. After a lost response, refresh the resource before retrying; stale writes never overwrite.
+        Ownership and identity cannot change. Names must be non-blank after trimming. Exactly one destination (containerId
+        or locationId) is required. The quantity must not exceed source stock; same destination or insufficient stock returns
+        409. Full transfer retains placement identity, partial transfer creates a new placement with version 1 and reduces
+        the source. Total counted stock is conserved; no automatic merging. Notes are preserved; destination locationNote
+        is cleared. Use Idempotency-Key for offline-queued writes. Within 24 hours the same scoped key and normalized request
+        including placementId and expected version replay the original 200 result after rechecking authorization; a changed
+        request returns 409. An authorized replay precedes current-version checks.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/placementId'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferPlacement'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacementTransferResultEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
   /groups/{groupId}/search:
@@ -547,6 +644,14 @@ components:
         type: string
         format: uuid
       description: Opaque location identity.
+    placementId:
+      name: placementId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Opaque stock placement identity.
   responses:
     Conflict:
       description: State conflict, e.g. duplicate or invalid transition (CONFLICT), or sharing for this profile or recipient
@@ -794,6 +899,29 @@ components:
       required:
       - name
       additionalProperties: false
+    CreatePackedPlacement:
+      type: object
+      properties:
+        itemId:
+          type: string
+          format: uuid
+          description: Existing catalogue definition in the selected household
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Newly recorded counted stock, not a transfer
+        notes:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 2000
+            description: Optional stock notes
+          - type: 'null'
+      required:
+      - itemId
+      - quantity
+      additionalProperties: false
     Error:
       type: object
       properties:
@@ -924,6 +1052,10 @@ components:
           type: string
           format: uuid
           description: GroundCore household/group that owns this placement
+        version:
+          type: integer
+          minimum: 1
+          description: Current revision for If-Match
         itemId:
           type: string
           format: uuid
@@ -953,6 +1085,17 @@ components:
       - groupId
       - itemId
       - quantity
+      - version
+    PlacementEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/Placement'
+        meta:
+          $ref: '#/components/schemas/Meta'
+      required:
+      - data
+      - meta
     PlacementPage:
       type: object
       properties:
@@ -962,6 +1105,28 @@ components:
             $ref: '#/components/schemas/Placement'
         meta:
           $ref: '#/components/schemas/PageMeta'
+      required:
+      - data
+      - meta
+    PlacementTransferResult:
+      type: object
+      properties:
+        remaining:
+          oneOf:
+          - $ref: '#/components/schemas/Placement'
+          - type: 'null'
+        destination:
+          $ref: '#/components/schemas/Placement'
+      required:
+      - remaining
+      - destination
+    PlacementTransferResultEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/PlacementTransferResult'
+        meta:
+          $ref: '#/components/schemas/Meta'
       required:
       - data
       - meta
@@ -1028,6 +1193,36 @@ components:
       required:
       - data
       - meta
+    TransferPlacement:
+      type: object
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Positive number of units to move
+        containerId:
+          type: string
+          format: uuid
+          description: Destination container
+        locationId:
+          type: string
+          format: uuid
+          description: Destination loose-stock location
+      required:
+      - quantity
+      additionalProperties: false
+      oneOf:
+      - required:
+        - containerId
+        not:
+          required:
+          - locationId
+      - required:
+        - locationId
+        not:
+          required:
+          - containerId
     UpdateCatalogueItem:
       type: object
       properties:

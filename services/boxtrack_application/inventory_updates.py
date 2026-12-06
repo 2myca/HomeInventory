@@ -24,6 +24,13 @@ class InventoryVersionMismatch(ValueError):
     """The resource changed since the caller read it."""
 
 
+def require_expected_version(expected_version):
+    if expected_version is None:
+        raise InventoryPreconditionRequired("A current version is required")
+    if type(expected_version) is not int or not 1 <= expected_version <= MAX_VERSION:
+        raise ValueError("Version must be a positive integer")
+
+
 class InventoryUpdateService:
     """Shared update use cases with mandatory live access and permission checks."""
 
@@ -39,10 +46,7 @@ class InventoryUpdateService:
         authorize_write(self._check_access, self._check_permission, account_id, group_id,
                         UPDATE_PERMISSION)
         _require_uuidv7(record_id, "resource ID")
-        if expected_version is None:
-            raise InventoryPreconditionRequired("A current version is required")
-        if type(expected_version) is not int or not 1 <= expected_version <= MAX_VERSION:
-            raise ValueError("Version must be a positive integer")
+        require_expected_version(expected_version)
 
     def update_location(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
                         group_id: UUID, expected_version: int | None = None) -> dict:

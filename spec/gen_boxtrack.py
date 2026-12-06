@@ -17,7 +17,7 @@ from groundcore_spec import (
     register_shared_components, s, schema, uid, envelope, write_document,
 )
 
-SPEC_VERSION = "1.0.0-draft.5"
+SPEC_VERSION = "1.0.0-draft.6"
 OUTPUT = Path(__file__).with_name("boxtrack-cloud-openapi.yaml")
 PREFIX = "/api/boxtrack/v1"
 
@@ -33,6 +33,7 @@ GROUP = "/groups/{groupId}"
 GROUP_PARAM = [path_id("groupId", "Platform-issued household selection; not proof of authorization.")]
 path_id("locationId", "Opaque location identity.")
 path_id("itemId", "Opaque catalogue identity.")
+path_id("placementId", "Opaque stock placement identity.")
 path_id("containerId", "Opaque BoxTrack container identity; not a printed QR number.")
 
 # All cloud ownership is the platform-issued UUIDv7 groupId. Never accept a
@@ -67,13 +68,14 @@ schema("CatalogueItem", obj({
 schema("Placement", obj({
     "id": uid(),
     "groupId": uid("GroundCore household/group that owns this placement"),
+    "version": i("Current revision for If-Match", minimum=1),
     "itemId": uid(),
     "containerId": nullable(uid()),
     "locationId": nullable(uid()),
     "locationNote": nullable(s()),
     "quantity": i(minimum=0),
     "notes": nullable(s()),
-}, ["id", "groupId", "itemId", "quantity"]))
+}, ["id", "groupId", "itemId", "quantity", "version"]))
 
 # Closed, operation-specific write bodies. IDs and household ownership are
 # server-controlled; a new catalogue definition does not create a placement.
@@ -92,6 +94,24 @@ schema("CreateContainer", obj({
     "description": nullable(s("Optional contents description", minLength=1, maxLength=2000)),
     "locationId": nullable(uid("Existing location in the selected household")),
 }) | {"additionalProperties": False})
+
+schema("CreatePackedPlacement", obj({
+    "itemId": uid("Existing catalogue definition in the selected household"),
+    "quantity": i("Newly recorded counted stock, not a transfer", minimum=1, maximum=2147483647),
+    "notes": nullable(s("Optional stock notes", minLength=1, maxLength=2000)),
+}, ["itemId", "quantity"]) | {"additionalProperties": False})
+schema("TransferPlacement", obj({
+    "quantity": i("Positive number of units to move", minimum=1, maximum=2147483647),
+    "containerId": uid("Destination container"),
+    "locationId": uid("Destination loose-stock location"),
+}, ["quantity"]) | {"additionalProperties": False, "oneOf": [
+    {"required": ["containerId"], "not": {"required": ["locationId"]}},
+    {"required": ["locationId"], "not": {"required": ["containerId"]}},
+]})
+schema("PlacementTransferResult", obj({
+    "remaining": nullable(ref("Placement")),
+    "destination": ref("Placement"),
+}, ["remaining", "destination"]))
 
 schema("UpdateLocation", obj({
     "name": s("Non-blank physical location name", minLength=1, maxLength=200),
@@ -193,6 +213,28 @@ op("patch", GROUP + "/catalogue-items/{itemId}", "Catalogue", "Update catalogue 
    req=body(ref("UpdateCatalogueItem")), resp=ok(envelope("CatalogueItem")), errors=ERRORS + [PF],
    desc=UPDATE_RULES + " Omitted fields remain unchanged; null clears UPC or category. "
         "No stock, placement or quantity changes.")
+
+op("post", GROUP + "/containers/{containerId}/placements", "Containers",
+   "Record newly counted stock in a container", "createPackedPlacement",
+   params=CREATE_PARAMS + [p("containerId")], req=body(ref("CreatePackedPlacement")),
+   resp=ok(envelope("Placement"), "201", "Created"), errors=CREATE_ERRORS,
+   desc=CREATE_RULES + " Requires existing same-household catalogue and container. "
+        "Creates a distinct placement; does not combine stock or move an existing placement. "
+        "Version starts at 1; container determines physical location.")
+op("post", GROUP + "/placements/{placementId}/transfer", "Containers",
+   "Transfer existing counted stock", "transferPlacement",
+   params=GROUP_PARAM + [p("placementId"), p("IfMatch"), p("IdempotencyKey")],
+   req=body(ref("TransferPlacement")), resp=ok(envelope("PlacementTransferResult")),
+   errors=ERRORS + [PF, CF],
+   desc=UPDATE_RULES + " Exactly one destination (containerId or locationId) is required. "
+        "The quantity must not exceed source stock; same destination or insufficient stock returns 409. "
+        "Full transfer retains placement identity, partial transfer creates a new placement "
+        "with version 1 and reduces the source. Total counted stock is conserved; no automatic merging. "
+        "Notes are preserved; destination locationNote is cleared. "
+        "Use Idempotency-Key for offline-queued writes. Within 24 hours the same scoped key and "
+        "normalized request including placementId and expected version replay the original 200 result "
+        "after rechecking authorization; a changed request returns 409. An authorized replay precedes "
+        "current-version checks.")
 
 doc = build_document(
     title="BoxTrack Cloud Inventory API",
