@@ -28,9 +28,9 @@ CI runs Flask boundary tests, resolves the Compose configuration, builds
 and starts the container, checks the runtime isolation and liveness, and
 probes unavailable data paths. This is not a live-stack permission test.
 
-## Next: platform provisioning and authorization
+## Deferred: platform provisioning and authorization
 
-Follow GroundCore [APPS.md at packages-v0.7.2](https://github.com/2myca/GroundCore/blob/packages-v0.7.2/docs/APPS.md).
+Follow GroundCore [APPS.md at packages-v0.7.3](https://github.com/2myca/GroundCore/blob/packages-v0.7.3/docs/APPS.md).
 The platform half belongs in a separate reviewed GroundCore PR.
 Owner approved PostgreSQL role/schema `boxtrack_inventory`, Redis user
 `boxtrack_inventory`, and contributor `boxtrackInventory`, with five
@@ -50,4 +50,9 @@ and integration tests may the service be connected to the staged gateway.
 
 The draft.2 cloud contract uses `/groups/{groupId}/...` on every staged
 read route per the GroundCore #142 response. No route is served yet;
-Python token/access client fixes are pending GroundCore #144.
+0.7.3 fixes person-token verification and the app-off area check. Other
+#144 capabilities and #146 are scheduled when an app needs them, not as
+a single 0.8.0 release. HA-local sign-in is the first shipping target.
+Signal on #142 when BoxTrack is close to hosted service deployment. Do
+not mount the route or register a contributor before the required checks.
+See [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md).
