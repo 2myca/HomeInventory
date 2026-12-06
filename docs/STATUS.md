@@ -140,3 +140,11 @@ replay/rollback tests are implemented on the next branch. No HTTP
 write mounting, production migrations, local policy or platform client.
 Receipt retention, lifecycle/outbox and supported GroundCore #144
 packages remain activation gates. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md).
+
+## Versioned inventory updates
+
+PR #37 merged with green dual-engine CI. Draft.4 and the next shared
+service add metadata-only location/catalogue updates, revision 0003,
+optimistic version counters and competing-edit tests. The shared HTTP
+read adapter stays read-only; write routes are not mounted. GroundCore
+#144 remains outstanding. See INVENTORY-WRITES.md.

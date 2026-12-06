@@ -29,6 +29,14 @@
     {
       "path": "/groups/{groupId}/search",
       "service": "inventory"
+    },
+    {
+      "path": "/groups/{groupId}/locations/{locationId}",
+      "service": "inventory"
+    },
+    {
+      "path": "/groups/{groupId}/catalogue-items/{itemId}",
+      "service": "inventory"
     }
   ]
 }

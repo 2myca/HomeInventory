@@ -3,7 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     BigInteger, CheckConstraint, ForeignKeyConstraint, Index, Integer, JSON, MetaData, String, Text,
-    UniqueConstraint, Uuid,
+    UniqueConstraint, Uuid, text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -23,10 +23,13 @@ class HouseholdRecord:
 
 class Location(HouseholdRecord, Base):
     __tablename__ = "locations"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(Text)
     parent_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     __table_args__ = (
         ForeignKeyConstraint(["group_id", "parent_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),
+        CheckConstraint("version > 0", name="ck_locations_version"),
         CheckConstraint("id <> parent_id", name="ck_location_not_self"),
         Index("locations_parent_idx", "group_id", "parent_id"),
     )
@@ -49,9 +52,12 @@ class Container(HouseholdRecord, Base):
 
 class CatalogueItem(HouseholdRecord, Base):
     __tablename__ = "catalogue_items"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(Text)
     upc: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (CheckConstraint("version > 0", name="ck_catalogue_items_version"),)
 
 
 class Placement(HouseholdRecord, Base):
