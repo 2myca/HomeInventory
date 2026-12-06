@@ -7,7 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, InventoryNotFound
 from services.boxtrack_local_auth.sessions import InvalidSession
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, TimeoutError
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,8 @@ class LocalReadProtocol:
             return problem(404, "NOT_FOUND", "Inventory not found.")
 
         @blueprint.errorhandler(InventoryAccessUnavailable)
-        @blueprint.errorhandler(OperationalError)
+        @blueprint.errorhandler(DBAPIError)
+        @blueprint.errorhandler(TimeoutError)
         def unavailable(_error):
             return problem(503, "SERVICE_UNAVAILABLE", "Inventory access is temporarily unavailable.")
 

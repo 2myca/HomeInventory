@@ -4,49 +4,42 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #48 squash-merged to main at
-`744be8db91c896ed502c1008b33b0300dc6784a1`; [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47680303134)
-and [real MariaDB local identity CI](https://github.com/2myca/HomeInventory/actions/runs/47680303158)
-both passed. No open PR at verification. Candidate branch
-`ha-local-owner-recovery` adds operator-only owner status and password
-reset with atomic session invalidation. Candidate CI pending; verify
-live GitHub state on resume.
+**Verified base:** PR #49 squash-merged to main at
+`08dfcf827e08a28913b0dff9f77bc516a3b11efc`; [MariaDB local identity CI](https://github.com/2myca/HomeInventory/actions/runs/47682982857)
+and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47682982875)
+passed. No open PR at verification. Candidate branch
+`ha-local-inventory-reads` adds isolated authenticated local read
+composition and shared transport refactor. Candidate CI pending;
+verify live GitHub state on resume.
 
-**Current implementation:** shared ordinary inventory through Alembic 0008,
-staged cloud OpenAPI 1.0.0-draft.8 (spec-v0.7.0), isolated GroundCore 0.7.3
-HTTP CI. Local auth separate MariaDB, Alembic 0003 unchanged: owner,
-opaque sessions, durable pre-KDF throttle, isolated dedicated HTTPS
-login/session/logout with X-CSRF and secure cookie. Proposed 5 attempts/60s,
-24h idle/7d absolute/20 sessions. Operator recovery preserves account/group
-IDs and enabled state; changes hash and revokes sessions atomically.
-No local HTTP reset endpoint, self-service password change or additional
-users. No modern HA runtime or live cloud inventory/write routes mounted.
-See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+**Current implementation:** shared ordinary inventory Alembic 0008,
+local auth Alembic 0003 (unchanged), staged hosted OpenAPI draft.8,
+spec-v0.7.0 and isolated GroundCore 0.7.3 HTTP CI unchanged. Local owner,
+sessions, durable pre-KDF budget, HTTPS cookie auth and operator
+recovery. Six authenticated inventory reads reuse neutral routes and
+domain logic, with local response protocol and separate read OpenAPI
+draft.1. Dedicated-origin isolated app only; no GroundCore runtime
+package, write routes, deployed HA or cloud inventory activation.
+See [INVENTORY-HTTP.md](INVENTORY-HTTP.md) and [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
 
-**Next concrete slice:** shared authenticated local inventory HTTP
-transport, independent of GroundCore runtime dependencies. Begin
-with the existing six read operations plus container query. Read
-[INVENTORY-HTTP.md](INVENTORY-HTTP.md),
-[HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
-`services/boxtrack_http/inventory_reads.py`,
-`services/boxtrack_local_auth/{http,identity,sessions,administration}.py`,
-`services/boxtrack_application/inventory_reads.py`,
-`spec/gen_boxtrack.py`, `spec/boxtrack-cloud-openapi.yaml`,
-`tests/integration_inventory_http.py`, `tests/integration_local_identity.py`
-and relevant workflows. Review pinned official helpers and separate
-protocol from deployment-specific authentication; avoid duplicating
-domain logic or importing GroundCore in HA. Establish explicit local
-contract and validation before generating client types. Keep hosted
-spec pin unchanged; no cloud mount. Compose only in isolated HA-local
-test application. Acceptance: authenticated cookie per request,
-live owner/group policy, foreign/missing household 404, auth/expiry/
-revocation 401, store outage 503, no client-supplied principal, exact
-HTTPS origin, no anonymous reads, no inventory write activation,
-real MariaDB integration and existing cloud contract regression.
-Then write transport, modern Vue UI and deployment rehearsal. Review
-actual HA ingress/path and proxy trust, TLS, concurrent KDF protection,
-account administration, privacy/retention and migration/cutover before
-release. No production deployment.
+**Next concrete slice:** authenticated local HTTP writes for ordinary
+inventory. Read `services/boxtrack_http/{read_routes,local_protocol,inventory_reads}.py`,
+`services/boxtrack_local_api/app.py`, `services/boxtrack_local_auth/http.py`,
+`services/boxtrack_application/{inventory_creates,inventory_updates,stock_transfers}.py`,
+[INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md),
+[CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md), the local
+`spec/boxtrack-local-reads.openapi.json`, hosted generated draft.8 and
+`tests/integration_local_inventory_http.py`. Define local write
+contract before implementing; split into reviewable increments.
+Acceptance: live cookie auth, exact HTTPS origin and CSRF on every
+mutation, explicit local permission, strict request schema, If-Match
+and idempotency semantics, correct sanitized errors, no foreign-group
+write, no duplicate/partial write on failure, real MariaDB verification
+and hosted regressions. Do not enable writes in cloud or legacy HA.
+Activity/actor visibility and physical confirmation API need separate
+review. Generate client types from approved local contracts and move
+towards Vue integration. HA ingress/TLS, hardware resource bounds,
+backup/restore, migration and actual deployment remain release gates.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
@@ -314,3 +307,10 @@ commands use the existing local credential database and authentication
 epoch; preserve owner/household IDs and enabled state. No schema/API
 change; real MariaDB and boundary tests added. See HA-LOCAL-AUTH.md.
 Next: authenticated local inventory read transport.
+
+## Authenticated HA-local inventory reads
+
+#49 merged with both workflows green. Neutral read route factory and local
+protocol compose the existing login with the six real inventory reads.
+Separate local read OpenAPI, two-database CI without GroundCore runtime.
+No write routes or deployed runtime changes. See INVENTORY-HTTP.md.

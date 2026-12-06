@@ -82,7 +82,8 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
     @blueprint.after_request
     def prevent_caching(response):
         response.headers["Cache-Control"] = "no-store"
-        response.headers["X-Request-Id"] = g.boxtrack_request_id
+        if hasattr(g, "boxtrack_request_id"):
+            response.headers["X-Request-Id"] = g.boxtrack_request_id
         return response
 
     protocol.install_errors(blueprint)

@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Shared read routes with local protocol adapter (review)
+
+Reuse the six existing inventory routes and service; explicitly inject protocol and authentication. Hosted adapter retains official GroundCore helpers, HA-local uses separate cookie contract with shared domain schema references and no platform runtime package. Live owner/group policy every request. Isolated dual-MariaDB composition only; writes, HA ingress and UI remain separate. See INVENTORY-HTTP.md.
+
 ## 2026-12-06 — Operator-only HA-local recovery (proposed for review)
 
 Explicit interactive password reset targets verified local account UUIDv7, preserves identity and enablement, replaces salted hash and revokes all sessions in one owner-locked transaction. No network reset, budget bypass, default account or email workflow. Status exposes only non-secret operator fields. Self-service password change and multi-account administration separate. See HA-LOCAL-AUTH.md.

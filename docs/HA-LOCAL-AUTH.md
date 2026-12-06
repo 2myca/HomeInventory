@@ -228,3 +228,13 @@ No schema change; local revision remains 0003. No local operator command
 has been run against the real installation. Self-service change-password
 UI, additional users, delegated administration, actual HA ingress/TLS
 and hardware resource limits remain separately reviewed work.
+
+
+## Authenticated local inventory reads
+
+The isolated modern local composition now mounts the six shared read
+routes behind the existing local session cookie and live owner/group
+policy; see [INVENTORY-HTTP.md](INVENTORY-HTTP.md). The legacy runtime
+and hosted factory remain unchanged. No new schema or package pin.
+The dedicated-origin HTTPS test boundary is not yet an HA ingress
+configuration; no network exposure or production cutover is approved.
