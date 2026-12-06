@@ -18,6 +18,8 @@ from .records import placement_record
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid)
 
+from .activity import append_activity, optional_id
+
 MAX_QUANTITY = 2_147_483_647
 
 
@@ -75,6 +77,11 @@ class StockTransferService:
                                       container_id=container_id, quantity=quantity, notes=notes)
                 session.add(placement)
                 session.flush()
+                append_activity(session, account_id=account_id, kind="contents_changed",
+                                subject_type="placement", subject_id=placement.id,
+                                details={"operation": "acquire", "itemId": str(item_id),
+                                         "containerId": str(container_id), "quantity": quantity,
+                                         "version": placement.version})
                 return placement_record(placement)
             return create_once(session, account_id=account_id, operation="createPackedPlacement",
                                key=key, payload=normalized, create=create)
@@ -120,12 +127,21 @@ class StockTransferService:
                         _require_record(session, Container, group_id, container)
                     else:
                         _require_record(session, Location, group_id, location)
+                    origin = {"containerId": optional_id(source.container_id),
+                              "locationId": optional_id(source.location_id) if source.container_id is None else None}
+                    target = {"containerId": optional_id(container), "locationId": optional_id(location)}
                     source.version += 1
                     if quantity == source.quantity:
                         source.container_id = container
                         source.location_id = location
                         source.location_note = None
                         session.flush()
+                        append_activity(session, account_id=account_id, kind="move",
+                                        subject_type="placement", subject_id=source.id,
+                                        details={"itemId": str(source.item_id), "quantity": quantity,
+                                                 "from": origin, "to": target,
+                                                 "destinationPlacementId": str(source.id),
+                                                 "version": source.version})
                         return {"remaining": None, "destination": placement_record(source)}
                     # Update source with its version predicate before inserting
                     # the split row. A stale update rolls back the receipt too.
@@ -136,6 +152,12 @@ class StockTransferService:
                                             quantity=quantity, notes=source.notes)
                     session.add(destination)
                     session.flush()
+                    append_activity(session, account_id=account_id, kind="move",
+                                    subject_type="placement", subject_id=source.id,
+                                    details={"itemId": str(source.item_id), "quantity": quantity,
+                                             "from": origin, "to": target,
+                                             "destinationPlacementId": str(destination.id),
+                                             "version": source.version})
                     return {"remaining": placement_record(source),
                             "destination": placement_record(destination)}
                 return create_once(session, account_id=account_id, operation="transferPlacement",

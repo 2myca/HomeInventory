@@ -15,6 +15,8 @@ from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import catalogue_record, location_record, container_record, container_snapshot, CONTAINER_DETAIL_FIELDS
 from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden, normalize_idempotency_key, normalize_container_details
 
+from .activity import append_activity, optional_id
+
 ADD_PERMISSION = "boxtrack.inventory.add"
 
 
@@ -72,6 +74,9 @@ class InventoryCreateService:
                 record = Location(group_id=group_id, id=uuid7(), name=name, parent_id=parent)
                 session.add(record)
                 session.flush()
+                append_activity(session, account_id=account_id, kind="created",
+                                subject_type="location", subject_id=record.id,
+                                details={"version": record.version, "parentId": optional_id(parent)})
                 return location_record(record)
 
             result = create_once(session, account_id=account_id, operation="createLocation",
@@ -93,6 +98,9 @@ class InventoryCreateService:
                                        upc=upc, category=category)
                 session.add(record)
                 session.flush()
+                append_activity(session, account_id=account_id, kind="created",
+                                subject_type="catalogueItem", subject_id=record.id,
+                                details={"version": record.version})
                 return catalogue_record(record)
 
             result = create_once(session, account_id=account_id, operation="createCatalogueItem",
@@ -136,6 +144,9 @@ class InventoryCreateService:
                                        label=label, description=description, location_id=location, **details)
                     session.add(record)
                     session.flush()
+                    append_activity(session, account_id=account_id, kind="created",
+                                    subject_type="container", subject_id=record.id,
+                                    details={"version": record.version, "locationId": optional_id(location)})
                     return container_record(record)
 
                 result = create_once(session, account_id=account_id, operation="createContainer",

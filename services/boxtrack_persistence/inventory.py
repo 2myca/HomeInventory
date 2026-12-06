@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import CatalogueItem, Container, Location, Placement
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity
 
 T = TypeVar("T")
 
@@ -114,6 +114,35 @@ class InventoryReader:
             .order_by(Placement.id)
         )
         return self._page(statement, page, page_size, search=True)
+
+    def activity(self, *, page: int = 1, page_size: int = 50) -> Page[InventoryActivity]:
+        """Ordinary group history, newest server-recorded timestamp first."""
+        self._check_scope()
+        statement = select(InventoryActivity).where(
+            InventoryActivity.group_id == self._group,
+        ).order_by(InventoryActivity.occurred_at_ms.desc(), InventoryActivity.id.desc())
+        return self._page(statement, page, page_size)
+
+    def container_confirmation(self, container_id: UUID) -> InventoryActivity | None:
+        """Latest explicit sighting, only if no later location transition occurred.
+
+        A move away and back invalidates the previous sighting. Metadata edits
+        and stock changes do not invalidate location confirmation.
+        """
+        self._check_scope()
+        # Use the per-container version embedded in controlled event details
+        # rather than timestamp ordering for same-millisecond/concurrent events.
+        # SQLAlchemy JSON integer extraction works on both supported engines.
+        version = InventoryActivity.details["version"].as_integer()
+        latest = self._session.scalar(select(InventoryActivity).where(
+            InventoryActivity.group_id == self._group,
+            InventoryActivity.subject_type == "container",
+            InventoryActivity.subject_id == container_id,
+            InventoryActivity.kind.in_(("move", "physical_confirm")),
+        ).order_by(version.desc()).limit(1))
+        if latest is not None and latest.kind == "physical_confirm":
+            return latest
+        return None
 
     def _check_scope(self):
         if (not self._session.in_transaction()
