@@ -64,3 +64,7 @@ both group and ID even on PostgreSQL; tests repeat identical entity IDs
 across two households and verify counts, nullable containers, escaped
 wildcards, stable pages and no leaked cross-household results on both
 real engines.
+
+The HA-local credential database is separate from shared inventory and
+has its own local-only Alembic lineage. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+No local identity tables enter the hosted inventory schema.

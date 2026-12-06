@@ -240,3 +240,10 @@ Schema/role, Redis, internal networks, routes and contributor registration
 remain separately reviewed GroundCore plumbing. Activation follows #146
 and verified platform auth, permissions, lifecycle, event delivery and
 real-stack isolation tests. No hosted cutover is approved.
+
+## HA-local identity checkpoint
+
+The separate local identity adapter is implemented for explicit HA-only
+composition; see [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md). It reuses the
+inventory access/permission interfaces, not GroundCore token or role
+logic. Browser session and actual deployment wiring remain pending.

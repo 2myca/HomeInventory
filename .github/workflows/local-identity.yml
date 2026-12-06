@@ -1,0 +1,53 @@
+name: BoxTrack HA-local identity (MariaDB)
+
+on:
+  pull_request:
+    paths:
+      - 'services/boxtrack_local_auth/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/requirements.txt'
+      - 'tests/integration_local_identity.py'
+      - 'tests/test_local_identity.py'
+      - '.github/workflows/local-identity.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/boxtrack_local_auth/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/requirements.txt'
+      - 'tests/integration_local_identity.py'
+      - 'tests/test_local_identity.py'
+      - '.github/workflows/local-identity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root-only
+          MARIADB_DATABASE: boxtrack_local_auth
+          MARIADB_USER: boxtrack_local
+          MARIADB_PASSWORD: ci-auth-only
+        ports:
+          - 127.0.0.1:55435:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=3s --health-retries=30
+    env:
+      BOXTRACK_LOCAL_AUTH_CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing backend dependencies
+        run: python -m pip install Flask==3.0.3 -r services/boxtrack_persistence/requirements.txt
+      - name: Verify HA-only local identity against real MariaDB
+        run: python -m unittest discover -s tests -p integration_local_identity.py -v
