@@ -96,6 +96,11 @@ class LocalIdentityStore:
         self._dummy_hash = generate_password_hash(token_urlsafe(32), method=PASSWORD_METHOD)
 
     def verify_credentials(self, username: str, password: str) -> LocalPrincipal:
+        principal, _ = self._verify_snapshot(username, password)
+        return principal
+
+    def _verify_snapshot(self, username: str, password: str) -> tuple[LocalPrincipal, int]:
+        """Return the verified identity and credential epoch for safe session issuance."""
         try:
             username = normalize_username(username)
             password = validate_password(password)
@@ -111,7 +116,7 @@ class LocalIdentityStore:
                     raise InvalidCredentials("Invalid username or password")
                 _require_uuidv7(owner.account_id, "local account ID")
                 _require_uuidv7(owner.group_id, "local household ID")
-                return LocalPrincipal(owner.account_id, owner.group_id, owner.username)
+                return LocalPrincipal(owner.account_id, owner.group_id, owner.username), owner.auth_epoch
         except SQLAlchemyError:
             raise InventoryAccessUnavailable("Local identity store unavailable") from None
 

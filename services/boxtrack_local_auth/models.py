@@ -1,7 +1,8 @@
 """First local owner; no GroundCore identities or credentials in this schema."""
 from uuid import UUID
 
-from sqlalchemy import Boolean, CheckConstraint, Integer, MetaData, String, Text, Uuid
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, ForeignKey, Index,
+                        Integer, MetaData, String, Text, Uuid, text)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .database import SCHEMA
@@ -19,4 +20,26 @@ class LocalOwner(LocalBase):
     username: Mapped[str] = mapped_column(String(64))
     password_hash: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean)
-    __table_args__ = (CheckConstraint("singleton = 1", name="ck_local_owner_singleton"),)
+    auth_epoch: Mapped[int] = mapped_column(BigInteger, server_default=text("1"), nullable=False)
+    __table_args__ = (CheckConstraint("singleton = 1", name="ck_local_owner_singleton"),
+                      CheckConstraint("auth_epoch > 0", name="ck_local_owner_auth_epoch"))
+
+
+class LocalSession(LocalBase):
+    """Opaque credential hash, never the browser's raw token."""
+    __tablename__ = "local_sessions"
+    id: Mapped[UUID] = mapped_column(Uuid(native_uuid=False), primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=False),
+        ForeignKey(f"{SCHEMA}.local_owner.account_id", ondelete="CASCADE"))
+    token_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    auth_epoch: Mapped[int] = mapped_column(BigInteger)
+    issued_at: Mapped[int] = mapped_column(BigInteger)
+    last_seen_at: Mapped[int] = mapped_column(BigInteger)
+    idle_expires_at: Mapped[int] = mapped_column(BigInteger)
+    absolute_expires_at: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        CheckConstraint("auth_epoch > 0", name="ck_local_session_auth_epoch"),
+        CheckConstraint("issued_at <= last_seen_at AND last_seen_at < idle_expires_at "
+                        "AND idle_expires_at <= absolute_expires_at", name="ck_local_session_times"),
+        Index("local_sessions_owner_idx", "account_id"),
+    )

@@ -82,3 +82,52 @@ Real MariaDB CI validates explicit migration, no default owner,
 one-time bootstrap, hash storage, persistent identity, invalid/disabled
 credentials, wrong household/account, limited permissions and outage.
 Shared domain CI remains separate; no cloud or GroundCore changes.
+
+## Persistent sessions — 2026-12-06
+
+Local Alembic 0002 adds an owner authentication epoch and server-side
+session table. Existing owners retain their IDs and password hashes.
+Use Python's standard secrets.token_urlsafe(32) (256 random bits) and
+SHA-256 for opaque bearer-token digests, SQLAlchemy transactions and
+the existing identity verifier. No new dependency, JWT or home-grown
+cryptographic primitive. A generic cookie/session extension alone
+would not provide the owner-epoch/revocation and bounded idle/absolute
+semantics required here; browser integration remains a separate slice.
+
+Proposed initial policy: 24-hour idle timeout (slide on successful
+authentication), seven-day absolute maximum, at most 20 live sessions
+per owner. No automatic eviction of a valid session. New sign-in creates
+a fresh token; store only its digest, stable session UUID, owner ID,
+epoch and UTC epoch-second timestamps. Never log a token or put it in a
+URL. Token is excluded from IssuedSession repr, but the transport must
+still keep it secret and never serialize the object indiscriminately.
+Every authentication checks current owner enablement, epoch, expiry
+and the opaque token. A backwards clock fails closed for a session
+whose last use is in the future. NTP/clock stability is a deployment
+requirement. Idle expiry cannot exceed absolute expiry.
+
+Sign-out deletes the current session (idempotent). Sign-out-all
+requires a live session and invalidates the owner epoch plus all
+sessions. Operator commands revoke-sessions, disable-owner and
+enable-owner also invalidate all sessions, so re-enabling never
+resurrects a previous token. They require the existing explicit HA
+mode and local credential database, and are never HTTP endpoints.
+Always acquire the owner lock before session writes. Verify password
+outside the lock and recheck verified epoch under lock before issuance,
+so a racing disable/revoke cannot issue a stale session. Future
+password reset/change must use that same lock and invalidate the epoch
+atomically; direct SQL credential/enablement edits are unsupported.
+Expired/invalid rows are purged on successful new sign-in, while
+revoked rows are deleted immediately. Operator revoke-sessions clears
+them all; a future retention job can handle expired rows when no one
+signs in. Backup restoration must revoke all sessions before serving
+requests, as a stale backup may resurrect revoked credentials.
+
+No HTTP routes, cookie handling, browser storage or login throttling
+are enabled in this increment. Cookie flags, same-origin/CSRF policy,
+HA ingress/TLS, logout failure handling, login throttling before KDF
+and account recovery are required before exposing network login.
+Existing live inventory checks still apply after session authentication.
+Revocation stops subsequent requests, not inventory operations already
+authorized and in flight. No cloud/session trust or GroundCore code
+changes.

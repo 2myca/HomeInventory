@@ -1,18 +1,25 @@
 """Disposable real MariaDB tests for local-only identity. Never target HA data."""
 import os
+from hashlib import sha256
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import unittest
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from uuid6 import uuid7
+from werkzeug.security import generate_password_hash
 
 from services.boxtrack_application.inventory_creates import InventoryCreateService
 from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound, InventoryAccessUnavailable
 from services.boxtrack_local_auth.database import make_local_auth_engine
 from services.boxtrack_local_auth.identity import AlreadyProvisioned, InvalidCredentials, LocalIdentityStore, bootstrap_owner
-from services.boxtrack_local_auth.models import LocalOwner
+from services.boxtrack_local_auth.models import LocalOwner, LocalSession
+from services.boxtrack_local_auth.sessions import (LocalSessionStore, InvalidSession, SessionLimitReached,
+    manage_owner_sessions, IDLE_SECONDS, ABSOLUTE_SECONDS, MAX_ACTIVE_SESSIONS)
 from services.boxtrack_local_auth.provision import upgrade_local_auth
 
 MODE = {"BOXTRACK_DEPLOYMENT": "home-assistant",
@@ -29,8 +36,19 @@ class LocalIdentityIntegrationTests(unittest.TestCase):
         url = "mariadb+pymysql://boxtrack_local:ci-auth-only@127.0.0.1:55435/boxtrack_local_auth?charset=utf8mb4"
         engine = make_local_auth_engine(url, environ=MODE)
         self.addCleanup(engine.dispose)
+        upgrade_local_auth(engine, environ=MODE, revision="0001_local_owner")
+        # A populated pre-session schema upgrades without rotating identity.
+        legacy_account = uuid7()
+        with engine.begin() as conn:
+            conn.execute(LocalOwner.__table__.insert().inline().values(
+                singleton=1, account_id=legacy_account, group_id=GROUP, username="legacy",
+                password_hash=generate_password_hash(PASSWORD), enabled=True))
         upgrade_local_auth(engine, environ=MODE)
         upgrade_local_auth(engine, environ=MODE)
+        with Session(engine) as session, session.begin():
+            legacy = session.get(LocalOwner, 1)
+            self.assertEqual((legacy.account_id, legacy.auth_epoch), (legacy_account, 1))
+            session.delete(legacy)  # disposable fixture only; test no default owner below
         store = LocalIdentityStore(engine, environ=MODE)
         with self.assertRaises(InvalidCredentials):
             store.verify_credentials("owner", PASSWORD)
@@ -62,8 +80,8 @@ class LocalIdentityIntegrationTests(unittest.TestCase):
             with self.assertRaises(InventoryNotFound):
                 read.locations(account_id=owner.account_id, group_id=OTHER)
             transaction.assert_not_called()
-        with Session(engine) as session, session.begin():
-            session.get(LocalOwner, 1).enabled = False
+        self.exercise_sessions(engine, owner)
+        manage_owner_sessions(engine, enabled=False, environ=MODE)
         with self.assertRaises(InvalidCredentials):
             store.verify_credentials("owner", PASSWORD)
         with patch("services.boxtrack_application.inventory_creates.inventory_session") as transaction:
@@ -76,3 +94,113 @@ class LocalIdentityIntegrationTests(unittest.TestCase):
                 store.check_access(owner.account_id, GROUP)
             with self.assertRaises(InventoryAccessUnavailable):
                 store.verify_credentials("owner", PASSWORD)
+
+
+    def exercise_sessions(self, engine, owner):
+        store = LocalSessionStore(engine, environ=MODE)
+        clock = "services.boxtrack_local_auth.sessions.time"
+        with patch(clock, return_value=100000):
+            first = store.sign_in("owner", PASSWORD)
+            second = store.sign_in("owner", PASSWORD)
+            self.assertNotEqual(first.token, second.token)
+            self.assertNotIn(first.token, repr(first))
+            self.assertEqual(len(first.token), 43)
+            self.assertEqual(first.session.principal, owner)
+            self.assertEqual(first.session.idle_expires_at, 100000 + IDLE_SECONDS)
+            self.assertEqual(first.session.absolute_expires_at, 100000 + ABSOLUTE_SECONDS)
+            with Session(engine) as session:
+                stored = session.get(LocalSession, first.session.session_id)
+                self.assertEqual(stored.token_digest, sha256(first.token.encode("ascii")).hexdigest())
+                self.assertNotEqual(stored.token_digest, first.token)
+            rebuilt = LocalSessionStore(engine, environ=MODE)
+            self.assertEqual(rebuilt.authenticate(first.token), first.session)
+            self.assertEqual(rebuilt.authenticate(second.token), second.session)
+            with self.assertRaises(InvalidSession):
+                rebuilt.authenticate("a" * 43)
+        with patch(clock, return_value=100000 + IDLE_SECONDS - 1):
+            touched = store.authenticate(first.token)
+            self.assertEqual(touched.idle_expires_at, 100000 + 2 * IDLE_SECONDS - 1)
+        with patch(clock, return_value=100000 + IDLE_SECONDS):
+            with self.assertRaises(InvalidSession):
+                store.authenticate(second.token)
+        # Sliding idle expiration cannot exceed the absolute deadline.
+        for day in range(2, 8):
+            with patch(clock, return_value=100000 + day * (IDLE_SECONDS - 2)):
+                touched = store.authenticate(first.token)
+        self.assertEqual(touched.idle_expires_at, 100000 + ABSOLUTE_SECONDS)
+        with patch(clock, return_value=100000 + ABSOLUTE_SECONDS):
+            with self.assertRaises(InvalidSession):
+                store.authenticate(first.token)
+            active = store.sign_in("owner", PASSWORD)
+            other = store.sign_in("owner", PASSWORD)
+            with Session(engine) as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(LocalSession)), 2)
+            store.sign_out(active.token)
+            store.sign_out(active.token)
+            store.sign_out("invalid")
+            with self.assertRaises(InvalidSession):
+                store.authenticate(active.token)
+            self.assertEqual(store.authenticate(other.token).principal, owner)
+            with self.assertRaises(InvalidSession):
+                store.sign_out_all(active.token)
+            self.assertEqual(store.authenticate(other.token).principal, owner)
+            third = store.sign_in("owner", PASSWORD)
+            store.sign_out_all(other.token)
+            for token in (other.token, third.token):
+                with self.assertRaises(InvalidSession):
+                    store.authenticate(token)
+            new = store.sign_in("owner", PASSWORD)
+            manage_owner_sessions(engine, enabled=False, environ=MODE)
+            with self.assertRaises(InvalidSession):
+                store.authenticate(new.token)
+            with self.assertRaises(InvalidCredentials):
+                store.sign_in("owner", PASSWORD)
+            manage_owner_sessions(engine, enabled=True, environ=MODE)
+            with self.assertRaises(InvalidSession):
+                store.authenticate(new.token)
+            new = store.sign_in("owner", PASSWORD)
+            self.assertEqual(new.session.principal, owner)
+            # Simulate a verified credential snapshot losing a revocation race.
+            original_snapshot = store._identity._verify_snapshot
+            def race(*args):
+                result = original_snapshot(*args)
+                manage_owner_sessions(engine, environ=MODE)
+                return result
+            with patch.object(store._identity, "_verify_snapshot", side_effect=race):
+                with self.assertRaises(InvalidCredentials):
+                    store.sign_in("owner", PASSWORD)
+            with self.assertRaises(InvalidSession):
+                store.authenticate(new.token)
+            # A real pair of concurrent session issuances at the last slot.
+            # Seed bounded sessions without repeatedly running expensive KDFs.
+            with Session(engine) as session, session.begin():
+                epoch = session.get(LocalOwner, 1).auth_epoch
+                now = 100000 + ABSOLUTE_SECONDS
+                for i in range(MAX_ACTIVE_SESSIONS - 1):
+                    session.add(LocalSession(id=uuid7(), account_id=owner.account_id,
+                        token_digest=sha256(f"fixture-{i}".encode()).hexdigest(), auth_epoch=epoch,
+                        issued_at=now, last_seen_at=now, idle_expires_at=now + IDLE_SECONDS,
+                        absolute_expires_at=now + ABSOLUTE_SECONDS))
+            barrier = Barrier(2, timeout=15)
+            def sign_in(_):
+                barrier.wait()
+                try:
+                    return store.sign_in("owner", PASSWORD)
+                except SessionLimitReached:
+                    return "limit"
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(sign_in, range(2)))
+            self.assertEqual(results.count("limit"), 1)
+            winner = next(result for result in results if result != "limit")
+            self.assertEqual(store.authenticate(winner.token).principal, owner)
+            with Session(engine) as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(LocalSession)),
+                                 MAX_ACTIVE_SESSIONS)
+            with patch("services.boxtrack_local_auth.sessions.Session",
+                       side_effect=OperationalError("SELECT", {}, Exception("fixture failure"))):
+                with self.assertRaises(InventoryAccessUnavailable):
+                    store.authenticate(winner.token)
+                with self.assertRaises(InventoryAccessUnavailable):
+                    store.sign_out(winner.token)
+            manage_owner_sessions(engine, environ=MODE)
+            self.assertEqual(store.sign_in("owner", PASSWORD).session.principal, owner)
