@@ -1,0 +1,133 @@
+"""Local credential verification and live inventory policy, with no HTTP routes."""
+from dataclasses import dataclass
+import re
+from secrets import token_urlsafe
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+from uuid6 import uuid7
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, _require_uuidv7
+from .database import require_local_auth_engine
+from .models import LocalOwner
+
+# Werkzeug implements the KDF; benchmark on actual HA hardware before activation.
+PASSWORD_METHOD = "scrypt:32768:8:3"
+OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update"})
+_USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}", re.ASCII)
+
+
+class InvalidCredentials(ValueError):
+    """A deliberately uniform sign-in failure."""
+
+
+class AlreadyProvisioned(RuntimeError):
+    """Bootstrap cannot replace an existing local owner."""
+
+
+@dataclass(frozen=True)
+class LocalPrincipal:
+    account_id: UUID
+    group_id: UUID
+    username: str
+
+
+def normalize_username(value):
+    if not isinstance(value, str) or not value.isascii() or len(value) > 64:
+        raise ValueError("Invalid username")
+    value = value.strip().lower()
+    if not _USERNAME.fullmatch(value):
+        raise ValueError("Invalid username")
+    return value
+
+
+def validate_password(value):
+    # No composition rules, truncation, case-folding, or whitespace trimming.
+    if not isinstance(value, str) or not 15 <= len(value) <= 128 or "\x00" in value:
+        raise ValueError("Password must contain 15 to 128 characters")
+    try:
+        value.encode("utf-8")
+    except UnicodeError:
+        raise ValueError("Invalid password characters") from None
+    return value
+
+
+def bootstrap_owner(engine: Engine, *, group_id: UUID, username: str, password: str,
+                    environ=None) -> LocalPrincipal:
+    """Operator-only initialization, not self-registration or account recovery."""
+    require_local_auth_engine(engine, environ=environ)
+    _require_uuidv7(group_id, "verified local household ID")
+    username = normalize_username(username)
+    password_hash = generate_password_hash(validate_password(password), method=PASSWORD_METHOD)
+    account_id = uuid7()
+    try:
+        with Session(engine) as session, session.begin():
+            if session.get(LocalOwner, 1) is not None:
+                raise AlreadyProvisioned("Local owner already exists")
+            session.add(LocalOwner(singleton=1, account_id=account_id, group_id=group_id,
+                                   username=username, password_hash=password_hash, enabled=True))
+            session.flush()
+    except IntegrityError as error:
+        # A competing operator bootstrap can win the singleton PK race.
+        if getattr(error.orig, "args", (None,))[0] == 1062:
+            raise AlreadyProvisioned("Local owner already exists") from None
+        raise InventoryAccessUnavailable("Local identity store unavailable") from None
+    except SQLAlchemyError:
+        raise InventoryAccessUnavailable("Local identity store unavailable") from None
+    return LocalPrincipal(account_id, group_id, username)
+
+
+class LocalIdentityStore:
+    """Trusted HA-only adapter. The caller must authenticate before inventory calls.
+
+    Password verification is not a session manager. Never expose it directly
+    to unthrottled public requests; the future HTTP composition owns sessions,
+    rate limits, CSRF, and transport security.
+    """
+
+    def __init__(self, engine: Engine, *, environ=None):
+        require_local_auth_engine(engine, environ=environ)
+        self._engine = engine
+        # Perform a real KDF even when the account is absent or disabled.
+        self._dummy_hash = generate_password_hash(token_urlsafe(32), method=PASSWORD_METHOD)
+
+    def verify_credentials(self, username: str, password: str) -> LocalPrincipal:
+        try:
+            username = normalize_username(username)
+            password = validate_password(password)
+        except ValueError:
+            raise InvalidCredentials("Invalid username or password") from None
+        try:
+            with Session(self._engine) as session:
+                owner = session.get(LocalOwner, 1)
+                eligible = owner is not None and owner.enabled and owner.username == username
+                password_hash = owner.password_hash if eligible else self._dummy_hash
+                matched = check_password_hash(password_hash, password)
+                if not eligible or not matched:
+                    raise InvalidCredentials("Invalid username or password")
+                _require_uuidv7(owner.account_id, "local account ID")
+                _require_uuidv7(owner.group_id, "local household ID")
+                return LocalPrincipal(owner.account_id, owner.group_id, owner.username)
+        except SQLAlchemyError:
+            raise InventoryAccessUnavailable("Local identity store unavailable") from None
+
+    def check_access(self, account_id: UUID, group_id: UUID) -> bool:
+        """Live local owner membership; no role translation from GroundCore."""
+        _require_uuidv7(account_id, "authenticated local account ID")
+        _require_uuidv7(group_id, "selected local household ID")
+        try:
+            with Session(self._engine) as session:
+                return session.scalar(select(LocalOwner.singleton).where(
+                    LocalOwner.singleton == 1, LocalOwner.enabled.is_(True),
+                    LocalOwner.account_id == account_id, LocalOwner.group_id == group_id,
+                )) is not None
+        except SQLAlchemyError:
+            raise InventoryAccessUnavailable("Local identity store unavailable") from None
+
+    def check_permission(self, account_id: UUID, group_id: UUID, permission: str) -> bool:
+        # No default grants for future capabilities or private inventory.
+        return permission in OWNER_PERMISSIONS and self.check_access(account_id, group_id)

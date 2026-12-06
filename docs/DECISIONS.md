@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — First HA-local identity checkpoint (proposed for review)
+
+Separate HA-only MariaDB credential database and independent Alembic lineage. Explicit one-time operator bootstrap of local owner and verified household ID; no default account, self-registration or GroundCore dependency. Reuse Werkzeug scrypt helpers and existing live policy interfaces. No network login until session, throttling, CSRF, recovery and ingress tests pass. See HA-LOCAL-AUTH.md.
+
 ## 2026-12-06 — Transactional ordinary activity and location confirmation (review)
 
 Append minimal explicit activity in the mutation transaction; do not copy free text or invent import/replay history. A physical confirmation checks current location and version, advances version and records a server-timestamped sighting; relocation invalidates earlier sightings. Metadata and contents edits do not. No scan/view telemetry or public history until actor visibility and retention reviewed. See INVENTORY-ACTIVITY.md. No GroundCore outbox dependency for HA-local history.

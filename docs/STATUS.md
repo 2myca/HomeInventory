@@ -223,3 +223,11 @@ are atomic. No invented history on import or replay; reads are not physical
 sightings. Internal history only pending visibility/retention and HTTP
 contract review. See [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md).
 Next: local sign-in and trusted HA-only composition, then API/UI slices.
+
+## HA-local identity foundation
+
+#44 merged with green CI. Separate HA-only MariaDB credential store,
+operator-provisioned single owner, Werkzeug password verification and
+live access/permission adapters are the first local sign-in checkpoint.
+See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md). No enabled login, sessions or
+legacy runtime changes. Next: session/CSRF/throttling and local API composition.
