@@ -92,3 +92,9 @@ The GroundCore **application packages** have moved to
 must continue to use its pinned `spec/requirements.txt` and
 the exact `spec-v0.7.0` checkout until a new spec toolkit is
 explicitly tagged.
+
+
+For cloud contract updates, the explicit `spec-generation/**` branch pattern
+uses the existing pinned toolkit workflow to generate and commit YAML on
+push. The PR gate independently regenerates and verifies no diff. Do not
+hand-edit generated YAML or push generated files directly to main.

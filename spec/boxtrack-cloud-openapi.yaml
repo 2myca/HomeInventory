@@ -1,13 +1,14 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
-  description: 'GroundCore-hosted BoxTrack reads. The platform authenticates callers and supplies household membership/permissions;
-    only data belonging to an authorized platform groupId may be returned. No legacy HA authentication, guessed household
-    IDs or access by QR possession. This generated specification is not a deployed/authorized API.
+  description: 'GroundCore-hosted BoxTrack reads. The platform authenticates callers and supplies household membership/permissions.
+    Every path selects a platform-issued groupId; the service must verify live area access and app enabled state before returning
+    data. No legacy HA authentication, guessed household IDs or access by QR possession. This generated specification is not
+    a deployed/authorized API.
 
 
     ## Conventions (shared by every platform app)
@@ -66,13 +67,14 @@ tags:
 - name: Search
   description: Search inventory within the authorized GroundCore household.
 paths:
-  /catalogue-items:
+  /groups/{groupId}/catalogue-items:
     get:
       tags:
       - Catalogue
       summary: List authorized household catalogue entries
       operationId: listCatalogueItems
       parameters:
+      - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
       responses:
@@ -94,13 +96,14 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /containers:
+  /groups/{groupId}/containers:
     get:
       tags:
       - Containers
       summary: List authorized household containers
       operationId: listContainers
       parameters:
+      - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
       responses:
@@ -122,13 +125,14 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /containers/{containerId}:
+  /groups/{groupId}/containers/{containerId}:
     get:
       tags:
       - Containers
       summary: Get authorized container
       operationId: getContainer
       parameters:
+      - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/containerId'
       responses:
         '200':
@@ -149,13 +153,14 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /containers/{containerId}/placements:
+  /groups/{groupId}/containers/{containerId}/placements:
     get:
       tags:
       - Containers
       summary: List authorized container contents
       operationId: listContainerPlacements
       parameters:
+      - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/containerId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
@@ -178,13 +183,14 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /locations:
+  /groups/{groupId}/locations:
     get:
       tags:
       - Locations
       summary: List authorized locations
       operationId: listLocations
       parameters:
+      - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
       responses:
@@ -206,13 +212,14 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /search:
+  /groups/{groupId}/search:
     get:
       tags:
       - Search
       summary: Find authorized inventory placements
       operationId: searchInventory
       parameters:
+      - $ref: '#/components/parameters/groupId'
       - $ref: '#/components/parameters/SearchQuery'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
@@ -283,6 +290,14 @@ components:
         type: string
         format: uuid
       description: Opaque BoxTrack container identity; not a printed QR number.
+    groupId:
+      name: groupId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Platform-issued household selection; not proof of authorization.
   responses:
     Forbidden:
       description: Authenticated but not allowed (FORBIDDEN, VISIBILITY_DENIED, MODULE_DISABLED, MFA_REQUIRED, DOB_LOCKED,

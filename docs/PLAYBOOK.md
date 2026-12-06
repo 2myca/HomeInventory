@@ -52,3 +52,11 @@ or proposals there, never modify its code/branches/PRs. Each commit needs a
 meaningful subject and body describing changes, rationale, scope and actual
 validation (or pending checks); PR descriptions must include implementation,
 security/compatibility impact and merge prerequisites, not attribution alone.
+
+## Review handoff
+
+When a slice is implemented and ready for owner review, open its PR as
+Ready for review (not draft), even if CI is queued or running. Report CI
+status separately; the owner reviews and squash-merges after checks pass.
+Use drafts only for genuinely incomplete work, including when generated
+artifacts are still missing. Never mark unverified checks as passed.

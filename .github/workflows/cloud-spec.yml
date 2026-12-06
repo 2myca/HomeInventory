@@ -2,7 +2,7 @@ name: BoxTrack GroundCore 0.7.0 cloud spec
 
 on:
   push:
-    branches: [step-2-groundcore-070-cloud-spec]
+    branches: [step-2-groundcore-070-cloud-spec, 'spec-generation/**']
     paths:
       - 'spec/**'
       - '.github/workflows/cloud-spec.yml'
@@ -53,13 +53,13 @@ jobs:
         run: |
           python spec/gen_boxtrack.py --check
           python -m unittest discover -s spec -p test_cloud_spec.py -v
-      - name: Commit generated YAML only on the integration branch
-        if: github.event_name == 'push' && github.ref_name == 'step-2-groundcore-070-cloud-spec'
+      - name: Commit generated YAML only on explicit spec-generation branches
+        if: github.event_name == 'push' && (github.ref_name == 'step-2-groundcore-070-cloud-spec' || startsWith(github.ref_name, 'spec-generation/'))
         run: |
           git add -- spec/boxtrack-cloud-openapi.yaml
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'spec: generate cloud OpenAPI from GroundCore 0.7.0 toolkit'
-            git push origin HEAD:step-2-groundcore-070-cloud-spec
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
       - name: Ensure PR generated YAML is unchanged
         if: github.event_name == 'pull_request'
