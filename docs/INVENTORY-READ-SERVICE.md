@@ -29,3 +29,7 @@ and rechecking after revocation. No test claims live platform authentication.
 GroundCore #142/#144 block real cloud access until supported packages are
 released and verified. No HA-local policy or HTTP adapter is shipped here;
 no database migration or production data accessed.
+
+The shared HTTP adapter is described in [INVENTORY-HTTP.md](INVENTORY-HTTP.md).
+It is intentionally not mounted until the approved deployment composition
+and supported platform authorization clients exist.
