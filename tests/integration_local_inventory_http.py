@@ -1,0 +1,173 @@
+"""Actual local HTTP composition, two disposable MariaDB services, no GroundCore."""
+import json
+import os
+from pathlib import Path
+import re
+import unittest
+from unittest.mock import patch
+from uuid import UUID
+
+import yaml
+from jsonschema import Draft202012Validator, FormatChecker
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
+from sqlalchemy.exc import OperationalError
+
+from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable
+from services.boxtrack_http.read_routes import PREFIX
+from services.boxtrack_local_api.app import create_local_inventory_app
+from services.boxtrack_local_auth.database import make_local_auth_engine
+from services.boxtrack_local_auth.http import COOKIE, PREFIX as AUTH
+from services.boxtrack_local_auth.identity import bootstrap_owner
+from services.boxtrack_local_auth.provision import upgrade_local_auth
+from services.boxtrack_local_auth.sessions import ABSOLUTE_SECONDS, manage_owner_sessions
+from services.boxtrack_persistence.database import inventory_session, make_engine
+from services.boxtrack_persistence.migrate import upgrade
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
+
+ROOT = Path(__file__).resolve().parents[1]
+MODE = {"BOXTRACK_DEPLOYMENT": "home-assistant",
+        "BOXTRACK_GROUNDCORE_AUTHENTICATION_DISABLED": "true",
+        "BOXTRACK_LOCAL_AUTH_ENABLED": "true"}
+ORIGIN = "https://boxtrack.example.test"
+HEADERS = {"Origin": ORIGIN, "X-CSRF": "1"}
+PASSWORD = "Fixture only inventory password"
+
+
+def identifier(number):
+    return UUID(f"018f0000-0000-7000-8000-{number:012d}")
+
+
+GROUP, OTHER, ROOM, BOX, ITEM, PLACEMENT = (identifier(n) for n in range(1, 7))
+BASE = f"{PREFIX}/groups/{GROUP}"
+
+
+@unittest.skipUnless(os.getenv("BOXTRACK_LOCAL_HTTP_CI") == "1", "disposable CI only")
+class LocalInventoryHttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.auth = make_local_auth_engine(
+            "mariadb+pymysql://boxtrack_local:ci-auth-only@127.0.0.1:55435/boxtrack_local_auth",
+            environ=MODE)
+        cls.inventory = make_engine(
+            "mariadb+pymysql://boxtrack_inventory:ci-inventory-only@127.0.0.1:55434/boxtrack_inventory")
+        cls.addClassCleanup(cls.auth.dispose)
+        cls.addClassCleanup(cls.inventory.dispose)
+        upgrade_local_auth(cls.auth, environ=MODE)
+        upgrade(cls.inventory)
+        cls.owner = bootstrap_owner(cls.auth, group_id=GROUP, username="owner",
+                                    password=PASSWORD, environ=MODE)
+        for group, title in ((GROUP, "Garage"), (OTHER, "Foreign secret")):
+            with inventory_session(cls.inventory, authorized_group_id=group) as session:
+                session.add(Location(group_id=group, id=ROOM, name=title))
+                session.flush()
+                session.add(Container(group_id=group, id=BOX, number=1, location_id=ROOM,
+                                      label=title, description="Camping supplies",
+                                      qr_status="unlabelled", contents_status="partial"))
+                session.add(CatalogueItem(group_id=group, id=ITEM, name="Cable"))
+                session.flush()
+                session.add(Placement(group_id=group, id=PLACEMENT, item_id=ITEM,
+                                      container_id=BOX, quantity=2))
+        cls.app = create_local_inventory_app(cls.auth, cls.inventory, origin=ORIGIN, environ=MODE)
+        local_path = ROOT / "spec/boxtrack-local-reads.openapi.json"
+        cloud_path = ROOT / "spec/boxtrack-cloud-openapi.yaml"
+        cls.spec = json.loads(local_path.read_text())
+        cls.registry = Registry().with_resources([
+            (local_path.as_uri(), Resource.from_contents(cls.spec, default_specification=DRAFT202012)),
+            (cloud_path.as_uri(), Resource.from_contents(yaml.safe_load(cloud_path.read_text()),
+                                                        default_specification=DRAFT202012)),
+        ])
+        cls.spec_uri = local_path.as_uri()
+
+    def validate(self, response, path, status=200, media=None):
+        self.assertEqual(response.status_code, status, response.get_data(as_text=True))
+        media = media or ("application/json" if status == 200 else "application/problem+json")
+        self.assertEqual(response.mimetype, media)
+        contract = self.spec["paths"]["/groups/{groupId}" + path]["get"]["responses"][str(status)]
+        schema = contract["content"][media]["schema"]["$ref"]
+        Draft202012Validator({"$ref": self.spec_uri + schema}, registry=self.registry,
+                             format_checker=FormatChecker()).validate(response.json)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        if media == "application/problem+json" or status == 200:
+            request_id = response.json["meta"]["requestId"] if status == 200 else response.json["requestId"]
+            self.assertEqual(response.headers["X-Request-Id"], request_id)
+        self.assertNotIn("Foreign secret", response.get_data(as_text=True))
+        return response.json
+
+    def test_authenticated_reads_and_security_boundary(self):
+        browser = self.app.test_client()
+        get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
+        # Exact route parity; auth endpoints are separately documented.
+        actual = {re.sub(r"<(group_id|container_id)>",
+                         lambda m: {"group_id": "{groupId}", "container_id": "{containerId}"}[m[1]],
+                         rule.rule.removeprefix(PREFIX))
+                  for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
+        self.assertEqual(actual, set(self.spec["paths"]))
+        with patch("services.boxtrack_application.inventory_reads.inventory_session") as transaction:
+            self.validate(get("/locations?page=bad", headers={"X-Account-Id": str(self.owner.account_id),
+                          "Authorization": "Bearer fake"}), "/locations", 401)
+            transaction.assert_not_called()
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                         json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        credential = browser.get_cookie(COOKIE, domain="boxtrack.example.test").value
+        cases = (("/locations", "/locations", "name", "Garage"),
+                 ("/containers?q=camping", "/containers", "label", "Garage"),
+                 ("/catalogue-items", "/catalogue-items", "name", "Cable"),
+                 (f"/containers/{BOX}/placements", "/containers/{containerId}/placements", "quantity", 2))
+        for suffix, path, field, expected in cases:
+            payload = self.validate(get(suffix, headers={"X-Group-Id": str(OTHER),
+                                                          "X-Account-Id": str(OTHER)}), path)
+            self.assertEqual(payload["data"][0][field], expected)
+            self.assertEqual(payload["meta"]["totalCount"], 1)
+            self.assertNotIn(credential, json.dumps(payload))
+        detail = self.validate(get(f"/containers/{BOX}"), "/containers/{containerId}")
+        self.assertEqual(detail["data"]["qrStatus"], "unlabelled")
+        search = self.validate(get("/search?q=cable"), "/search")
+        self.assertEqual(search["data"][0]["effectiveLocationId"], str(ROOM))
+        for query in ("?page=0", "?pageSize=201", "?page=1&page=2", "?groupId=spoof", "?page=%C2%B2"):
+            self.validate(get("/locations" + query), "/locations", 400)
+        self.validate(get("/containers?q="), "/containers", 400)
+        self.validate(get("/search"), "/search", 400)
+        missing = self.validate(get(f"/containers/{identifier(900)}"), "/containers/{containerId}", 404)
+        with patch("services.boxtrack_application.inventory_reads.inventory_session") as transaction:
+            denied = self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/containers/{BOX}", base_url=ORIGIN),
+                                   "/containers/{containerId}", 404)
+            transaction.assert_not_called()
+        self.assertEqual({k: v for k, v in missing.items() if k != "requestId"},
+                         {k: v for k, v in denied.items() if k != "requestId"})
+        self.validate(get("/locations", headers={"Origin": "https://other.example.test"}),
+                      "/locations", 403, "application/json")
+        self.assertEqual(browser.get(BASE + "/locations", base_url=ORIGIN.replace("https:", "http:"),
+                         headers={"X-Forwarded-Proto": "https"}).status_code, 403)
+        for method in ("HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"):
+            with patch("services.boxtrack_application.inventory_reads.inventory_session") as transaction:
+                self.assertEqual(browser.open(BASE + "/locations", method=method, base_url=ORIGIN,
+                                              headers=HEADERS).status_code, 405)
+                transaction.assert_not_called()
+        with patch("services.boxtrack_local_auth.sessions.Session",
+                   side_effect=OperationalError("SELECT", {}, Exception("private outage"))):
+            self.validate(get("/locations"), "/locations", 503)
+        with patch("services.boxtrack_local_auth.identity.Session",
+                   side_effect=OperationalError("SELECT", {}, Exception("private outage"))):
+            self.validate(get("/locations"), "/locations", 503)
+        with patch("services.boxtrack_application.inventory_reads.inventory_session",
+                   side_effect=OperationalError("SELECT", {}, Exception("private outage"))):
+            self.validate(get("/locations"), "/locations", 503)
+        # Expiry and revocation are checked even with an existing browser cookie.
+        with patch("services.boxtrack_local_auth.sessions.time", return_value=0):
+            self.validate(get("/locations"), "/locations", 401)
+        self.assertEqual(browser.post(AUTH + "/logout", base_url=ORIGIN, headers=HEADERS,
+                                      json={}).status_code, 204)
+        browser.set_cookie(COOKIE, credential, domain="boxtrack.example.test")
+        self.validate(get("/locations"), "/locations", 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                                      json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        # Disabling the account invalidates sessions rather than exposing another group.
+        manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+        self.validate(get("/locations"), "/locations", 401)
+
+    def test_wrong_mode_or_inventory_database_refused(self):
+        with self.assertRaises(RuntimeError):
+            create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})
+        with self.assertRaises(ValueError):
+            create_local_inventory_app(self.auth, self.auth, origin=ORIGIN, environ=MODE)

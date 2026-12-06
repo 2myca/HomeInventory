@@ -1,0 +1,138 @@
+"""Deployment-neutral inventory routes; response protocol is explicit."""
+from collections.abc import Callable
+from uuid import RFC_4122, UUID, uuid4
+
+from flask import Blueprint, Request, g, jsonify, request
+from werkzeug.exceptions import MethodNotAllowed
+
+from services.boxtrack_application.inventory_reads import (
+    InventoryReadService,
+)
+
+PREFIX = "/api/boxtrack/v1"
+Authenticate = Callable[[Request], UUID]
+
+
+def _is_uuidv7(value) -> bool:
+    return isinstance(value, UUID) and value.version == 7 and value.variant == RFC_4122
+
+
+def _path_id(value: str, field: str, protocol) -> UUID:
+    try:
+        parsed = UUID(value)
+    except (ValueError, AttributeError):
+        raise protocol.validation(field, f"{field} must be a UUIDv7.") from None
+    if not _is_uuidv7(parsed) or str(parsed) != value.lower():
+        raise protocol.validation(field, f"{field} must be a UUIDv7.")
+    return parsed
+
+
+def _query(protocol, *, paging: bool, search: bool = False, optional_search: bool = False):
+    allowed = ({"page", "pageSize"} if paging else set()) | ({"q"} if search or optional_search else set())
+    # Reject ambiguity and undeclared parameters, particularly household overrides.
+    # Do not reflect arbitrary client-provided keys in error responses.
+    if set(request.args) - allowed:
+        raise protocol.validation("query", "Unsupported query parameter.")
+    for key in allowed:
+        if len(request.args.getlist(key)) > 1:
+            raise protocol.validation(key, "Query parameter must occur only once.")
+    if paging:
+        # Guard the package parser against empty and non-ASCII digit input.
+        for key in ("page", "pageSize"):
+            value = request.args.get(key)
+            if value is not None and (not value or not value.isascii() or not value.isdecimal()
+                                      or len(value) > 100):
+                raise protocol.validation(key, "Expected a positive whole number.")
+        page = protocol.parse_page(request.args)
+    else:
+        page = None
+    query = request.args.get("q") if search or optional_search else None
+    if (search and query is None) or (query is not None and (not query.strip() or len(query) > 200)):
+        raise protocol.validation("q", "Search query must contain 1 to 200 characters.")
+    return page, query
+
+
+def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
+                       protocol) -> Blueprint:
+    """Construct the shared read transport with an explicitly supplied auth boundary.
+
+    authenticate must verify the request and return an authenticated account
+    UUIDv7 or raise the deployment protocol's authentication error. The service independently checks live
+    household access. Neither a route ID nor a header is a principal.
+    """
+    if not callable(authenticate):
+        raise TypeError("A trusted authenticator is required")
+    if not isinstance(service, InventoryReadService):
+        raise TypeError("An inventory read service is required")
+
+    blueprint = Blueprint("boxtrack_inventory_reads", __name__, url_prefix=PREFIX)
+
+    @blueprint.before_request
+    def establish_request():
+        # A generated local correlation ID; gateway propagation is an explicit
+        # future deployment concern, never trust a client-supplied ID here.
+        g.boxtrack_request_id = str(uuid4())
+        if request.method != "GET":
+            raise MethodNotAllowed(valid_methods=["GET"])
+        principal = authenticate(request)
+        if not _is_uuidv7(principal):
+            raise protocol.unauthorized()
+        g.boxtrack_account_id = principal
+
+    @blueprint.after_request
+    def prevent_caching(response):
+        response.headers["Cache-Control"] = "no-store"
+        if hasattr(g, "boxtrack_request_id"):
+            response.headers["X-Request-Id"] = g.boxtrack_request_id
+        return response
+
+    protocol.install_errors(blueprint)
+
+    def scope(group_id):
+        return {"account_id": g.boxtrack_account_id, "group_id": _path_id(group_id, "groupId", protocol)}
+
+    def list_response(result):
+        return jsonify(protocol.page_body(result, g.boxtrack_request_id))
+
+    def list_args(group_id):
+        identity = scope(group_id)
+        page, _ = _query(protocol, paging=True)
+        return {**identity, "page": page.page, "page_size": page.page_size}
+
+    @blueprint.get("/groups/<group_id>/locations", provide_automatic_options=False)
+    def locations(group_id):
+        return list_response(service.locations(**list_args(group_id)))
+
+    @blueprint.get("/groups/<group_id>/containers", provide_automatic_options=False)
+    def containers(group_id):
+        identity = scope(group_id)
+        page, query = _query(protocol, paging=True, optional_search=True)
+        args = {**identity, "page": page.page, "page_size": page.page_size}
+        if query is not None:
+            args["query"] = query
+        return list_response(service.containers(**args))
+
+    @blueprint.get("/groups/<group_id>/containers/<container_id>", provide_automatic_options=False)
+    def container(group_id, container_id):
+        identity = scope(group_id)
+        _query(protocol, paging=False)
+        record = service.container(_path_id(container_id, "containerId", protocol), **identity)
+        return jsonify(protocol.detail_body(record, g.boxtrack_request_id))
+
+    @blueprint.get("/groups/<group_id>/containers/<container_id>/placements",
+                   provide_automatic_options=False)
+    def container_placements(group_id, container_id):
+        return list_response(service.container_placements(
+            _path_id(container_id, "containerId", protocol), **list_args(group_id)))
+
+    @blueprint.get("/groups/<group_id>/catalogue-items", provide_automatic_options=False)
+    def catalogue_items(group_id):
+        return list_response(service.catalogue_items(**list_args(group_id)))
+
+    @blueprint.get("/groups/<group_id>/search", provide_automatic_options=False)
+    def search(group_id):
+        identity = scope(group_id)
+        page, query = _query(protocol, paging=True, search=True)
+        return list_response(service.search(query, **identity, page=page.page, page_size=page.page_size))
+
+    return blueprint

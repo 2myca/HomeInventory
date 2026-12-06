@@ -41,3 +41,36 @@ Draft.3 documents two proposed POST operations on existing collection paths.
 This read-only blueprint continues to reject POST; a separate reviewed
 write implementation and platform permission gate are required. See
 [INVENTORY-WRITES.md](INVENTORY-WRITES.md).
+
+
+## HA-local authenticated read composition — 2026-12-06
+
+The six routes now live in services/boxtrack_http/read_routes.py with
+an explicit response protocol adapter. The hosted wrapper still uses
+the official GroundCore package and unchanged generated cloud contract.
+The local adapter uses the same routes and domain records without
+importing GroundCore. Its separate contract is
+spec/boxtrack-local-reads.openapi.json (draft.1); references to the
+existing generated cloud file are limited to common domain record
+schemas, not its security schemes, endpoints or errors. No generated
+client or change to the hosted generator/pin in this slice.
+
+services/boxtrack_local_api/app.py explicitly composes the existing
+local HTTPS test app with LocalSessionStore and LocalIdentityStore,
+plus a distinct MariaDB inventory engine. Authentication uses only the
+unique host session cookie. Every request verifies the session and
+the shared service independently rechecks current owner/group access.
+Foreign/missing resources return the same 404, absent/invalid/revoked
+sessions 401, operational store failures 503. The local read protocol
+returns data/meta and RFC 9457-shaped errors with local request IDs;
+origin/method errors at the existing application boundary retain its
+local auth error shape. No CORS, forwarded-header trust, anonymous reads,
+write routes, activity/actor exposure, startup migration, runtime mount
+or deployed server. Actual HA ingress is a separate release gate.
+
+Dedicated CI installs no GroundCore package and uses separate disposable
+MariaDB auth/inventory databases. It exercises real password sign-in,
+cookies, all six reads, query validation, contract schemas, forged
+headers, group isolation, origin rejection, expiry/revocation/disablement
+and store outages. Existing hosted HTTP/ES256 CI must also pass; no
+live hosted integration claim.

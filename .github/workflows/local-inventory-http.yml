@@ -1,0 +1,73 @@
+name: BoxTrack HA-local inventory HTTP (MariaDB)
+
+on:
+  pull_request:
+    paths:
+      - 'services/boxtrack_local_api/**'
+      - 'services/boxtrack_local_auth/**'
+      - 'services/boxtrack_http/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/**'
+      - 'spec/boxtrack-local-reads.openapi.json'
+      - 'spec/boxtrack-cloud-openapi.yaml'
+      - 'tests/integration_local_inventory_http.py'
+      - '.github/workflows/local-inventory-http.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/boxtrack_local_api/**'
+      - 'services/boxtrack_local_auth/**'
+      - 'services/boxtrack_http/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/**'
+      - 'spec/boxtrack-local-reads.openapi.json'
+      - 'spec/boxtrack-cloud-openapi.yaml'
+      - 'tests/integration_local_inventory_http.py'
+      - '.github/workflows/local-inventory-http.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-inventory-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      auth-db:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root-only
+          MARIADB_DATABASE: boxtrack_local_auth
+          MARIADB_USER: boxtrack_local
+          MARIADB_PASSWORD: ci-auth-only
+        ports:
+          - 127.0.0.1:55435:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=3s --health-retries=30
+      inventory-db:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root-only
+          MARIADB_DATABASE: boxtrack_inventory
+          MARIADB_USER: boxtrack_inventory
+          MARIADB_PASSWORD: ci-inventory-only
+        ports:
+          - 127.0.0.1:55434:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-timeout=3s --health-retries=30
+    env:
+      BOXTRACK_LOCAL_HTTP_CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing backend and contract-test dependencies only
+        run: python -m pip install Flask==3.0.3 -r services/boxtrack_persistence/requirements.txt PyYAML==6.0.3 jsonschema==4.26.0
+      - name: Verify no GroundCore package or runtime dependency
+        run: python -c "import importlib.util; assert importlib.util.find_spec('groundcore') is None; import services.boxtrack_local_api.app"
+      - name: Verify authenticated inventory against two disposable databases
+        run: python -m unittest discover -s tests -p integration_local_inventory_http.py -v
