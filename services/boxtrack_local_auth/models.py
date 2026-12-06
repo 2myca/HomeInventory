@@ -43,3 +43,13 @@ class LocalSession(LocalBase):
                         "AND idle_expires_at <= absolute_expires_at", name="ck_local_session_times"),
         Index("local_sessions_owner_idx", "account_id"),
     )
+
+
+class LoginBudget(LocalBase):
+    """Single installation-wide pre-KDF budget, independent of owner existence."""
+    __tablename__ = "login_budget"
+    singleton: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    window_started_at: Mapped[int] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("singleton = 1", name="ck_login_budget_singleton"),
+                      CheckConstraint("attempts >= 0", name="ck_login_budget_attempts"))

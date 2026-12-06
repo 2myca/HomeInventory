@@ -17,7 +17,9 @@ from services.boxtrack_application.inventory_creates import InventoryCreateServi
 from services.boxtrack_application.inventory_reads import InventoryReadService, InventoryNotFound, InventoryAccessUnavailable
 from services.boxtrack_local_auth.database import make_local_auth_engine
 from services.boxtrack_local_auth.identity import AlreadyProvisioned, InvalidCredentials, LocalIdentityStore, bootstrap_owner
-from services.boxtrack_local_auth.models import LocalOwner, LocalSession
+from services.boxtrack_local_auth.models import LocalOwner, LocalSession, LoginBudget
+from services.boxtrack_local_auth.throttle import LoginThrottle, LoginRateLimited, MAX_ATTEMPTS, WINDOW_SECONDS
+from services.boxtrack_local_auth.http import create_local_auth_app, COOKIE, PREFIX
 from services.boxtrack_local_auth.sessions import (LocalSessionStore, InvalidSession, SessionLimitReached,
     manage_owner_sessions, IDLE_SECONDS, ABSOLUTE_SECONDS, MAX_ACTIVE_SESSIONS)
 from services.boxtrack_local_auth.provision import upgrade_local_auth
@@ -81,6 +83,7 @@ class LocalIdentityIntegrationTests(unittest.TestCase):
                 read.locations(account_id=owner.account_id, group_id=OTHER)
             transaction.assert_not_called()
         self.exercise_sessions(engine, owner)
+        self.exercise_http(engine, owner)
         manage_owner_sessions(engine, enabled=False, environ=MODE)
         with self.assertRaises(InvalidCredentials):
             store.verify_credentials("owner", PASSWORD)
@@ -204,3 +207,107 @@ class LocalIdentityIntegrationTests(unittest.TestCase):
                     store.sign_out(winner.token)
             manage_owner_sessions(engine, environ=MODE)
             self.assertEqual(store.sign_in("owner", PASSWORD).session.principal, owner)
+
+
+    def exercise_http(self, engine, owner):
+        origin = "https://boxtrack.example.test"
+        clock = "services.boxtrack_local_auth.throttle.time"
+        throttle = LoginThrottle(engine, environ=MODE)
+        # Exercise shared limit across independently constructed adapters.
+        with patch(clock, return_value=2000000):
+            barrier = Barrier(MAX_ATTEMPTS + 2, timeout=15)
+            def reserve(_):
+                barrier.wait()
+                try:
+                    LoginThrottle(engine, environ=MODE).reserve()
+                    return "allowed"
+                except LoginRateLimited as error:
+                    self.assertEqual(error.retry_after, WINDOW_SECONDS)
+                    return "limited"
+            with ThreadPoolExecutor(max_workers=MAX_ATTEMPTS + 2) as pool:
+                outcomes = list(pool.map(reserve, range(MAX_ATTEMPTS + 2)))
+            self.assertEqual(outcomes.count("allowed"), MAX_ATTEMPTS)
+            self.assertEqual(outcomes.count("limited"), 2)
+            with self.assertRaises(LoginRateLimited):
+                throttle.reserve()
+        with patch(clock, return_value=2000000 + WINDOW_SECONDS - 1):
+            with self.assertRaises(LoginRateLimited) as limited:
+                throttle.reserve()
+            self.assertEqual(limited.exception.retry_after, 1)
+        with patch(clock, return_value=1999999):
+            with self.assertRaises(InventoryAccessUnavailable):
+                throttle.reserve()
+
+        app = create_local_auth_app(engine, origin=origin, environ=MODE)
+        client = app.test_client()
+        headers = {"Origin": origin, "X-CSRF": "1"}
+        credentials = {"username": "owner", "password": PASSWORD}
+        login = PREFIX + "/login"
+        status = PREFIX + "/session"
+        def post(path, body, request_headers=headers, browser=client, base=origin):
+            return browser.post(path, json=body, headers=request_headers, base_url=base)
+
+        with patch(clock, return_value=2000000 + WINDOW_SECONDS):
+            # These never reach the expensive password verifier.
+            with patch("services.boxtrack_local_auth.sessions.LocalSessionStore.sign_in") as kdf:
+                for bad in ({}, {"Origin": origin}, {"X-CSRF": "1"},
+                            {"Origin": "https://evil.example.test", "X-CSRF": "1"},
+                            {"Origin": "null", "X-CSRF": "1"}):
+                    self.assertEqual(post(login, credentials, bad).status_code, 403)
+                self.assertEqual(post(login, credentials, base="http://boxtrack.example.test").status_code, 403)
+                self.assertEqual(post(login, credentials, base="https://evil.example.test").status_code, 403)
+                self.assertEqual(post(login, credentials, {**headers, "Origin": origin},
+                                      base="http://boxtrack.example.test").status_code, 403)
+                self.assertEqual(post(login, {**credentials, "accountId": str(OTHER)}).status_code, 400)
+                self.assertEqual(client.options(login, base_url=origin).status_code, 405)
+                self.assertEqual(client.head(status, base_url=origin).status_code, 405)
+                self.assertEqual(post(login, {"username": "x" * 5000, "password": PASSWORD}).status_code, 413)
+                kdf.assert_not_called()
+            self.assertEqual(client.get(status, base_url=origin).status_code, 401)
+            failed = post(login, {"username": "nobody", "password": PASSWORD})
+            self.assertEqual(failed.status_code, 401)
+            self.assertNotIn(PASSWORD, failed.get_data(as_text=True))
+            response = post(login, credentials)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json["accountId"], str(owner.account_id))
+            self.assertEqual(response.json["groupId"], str(GROUP))
+            cookie = response.headers["Set-Cookie"]
+            for flag in ("Secure", "HttpOnly", "SameSite=Strict", "Path=/"):
+                self.assertIn(flag, cookie)
+            self.assertNotIn("Domain=", cookie)
+            value = client.get_cookie(COOKIE, domain="boxtrack.example.test").value
+            self.assertNotIn(value, response.get_data(as_text=True))
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+            self.assertEqual(client.get(status, base_url=origin).status_code, 200)
+            self.assertEqual(client.get(status, base_url=origin,
+                headers={"Origin": "https://evil.example.test"}).status_code, 403)
+            self.assertEqual(post(login, credentials).status_code, 409)
+            other = app.test_client()
+            self.assertEqual(post(login, credentials, browser=other).status_code, 200)
+            self.assertEqual(post(login, credentials, browser=app.test_client()).status_code, 200)
+            with patch("services.boxtrack_local_auth.sessions.LocalSessionStore.sign_in") as kdf:
+                limited = post(login, credentials, browser=app.test_client())
+                self.assertEqual(limited.status_code, 429)
+                self.assertEqual(limited.headers["Retry-After"], str(WINDOW_SECONDS))
+                kdf.assert_not_called()
+            self.assertEqual(post(PREFIX + "/logout", {}, {}).status_code, 403)
+            with patch("services.boxtrack_local_auth.sessions.LocalSessionStore.sign_out",
+                       side_effect=InventoryAccessUnavailable("sensitive fixture")):
+                failed = post(PREFIX + "/logout", {})
+                self.assertEqual(failed.status_code, 503)
+                self.assertNotIn("Set-Cookie", failed.headers)
+                self.assertNotIn("sensitive fixture", failed.get_data(as_text=True))
+            self.assertEqual(post(PREFIX + "/logout", {}).status_code, 204)
+            self.assertEqual(client.get(status, base_url=origin).status_code, 401)
+            self.assertEqual(other.get(status, base_url=origin).status_code, 200)
+            replay = app.test_client()
+            replay.set_cookie(COOKIE, value, domain="boxtrack.example.test")
+            self.assertEqual(replay.get(status, base_url=origin).status_code, 401)
+            self.assertEqual(post(PREFIX + "/logout-all", {}, browser=other).status_code, 204)
+            self.assertEqual(other.get(status, base_url=origin).status_code, 401)
+        with patch("services.boxtrack_local_auth.throttle.Session",
+                   side_effect=OperationalError("SELECT", {}, Exception("fixture failure"))):
+            with patch("services.boxtrack_local_auth.sessions.LocalSessionStore.sign_in") as kdf:
+                self.assertEqual(post(login, credentials).status_code, 503)
+                kdf.assert_not_called()

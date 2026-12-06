@@ -4,47 +4,39 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #46 squash-merged to main at
-`8f61631773b16c0eeb54242afdbba09d9b47f073`. Both its
-[real MariaDB local identity CI](https://github.com/2myca/HomeInventory/actions/runs/47678394241)
-and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47678394255)
-passed. No other open PR at the time of that check. This documentation
-candidate is branch `development-session-handoff`; verify its merge and
-current GitHub state when resuming.
+**Verified base:** PR #47 squash-merged to main at
+`5a48ac6064785e7de54c13c1328c24dbe3afe8a6`; documentation-only, no CI
+triggered. PR #46 real MariaDB and Python CI passed. No other open PR
+at the time of verification. Candidate branch `ha-local-http-auth`
+implements isolated local HTTP login/session/logout and durable pre-KDF
+throttling; full candidate CI pending. Verify current GitHub state on resume.
 
-**Current implementation:** shared ordinary inventory creation, updates,
-number allocation, descriptive unlabelled containers, transfers, relocation,
-activity and physical confirmation. Shared inventory Alembic 0008; staged
-cloud OpenAPI 1.0.0-draft.8, toolkit spec-v0.7.0, GroundCore packages-v0.7.3
-in isolated HTTP CI. HA-local identity and durable opaque sessions in
-separate `boxtrack_local_auth` schema, local Alembic 0002. Existing
-owner/session policy: one local owner, 24h sliding idle, 7d absolute, 20
-active sessions (initial proposed defaults); revoke one/all, disable/enable
-via explicit operator commands. No public login, browser cookies, local
-write API, modern HA runtime or live hosted inventory routes are enabled.
+**Current implementation:** ordinary inventory and activity through shared
+Alembic 0008, cloud OpenAPI 1.0.0-draft.8 (spec-v0.7.0), isolated GroundCore
+Python 0.7.3 CI. Local owner and opaque sessions in separate MariaDB,
+local Alembic 0003 adds persistent login budget. Isolated Flask factory
+uses exact HTTPS origin, X-CSRF, Secure/HttpOnly/Strict host cookie and
+server-side verification/revocation. Proposed 5 attempts/60s global
+fixed-window budget, 24h idle/7d absolute/20 sessions. No network login
+mounted in legacy HA or cloud, no modern runtime or public inventory
+write routes. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md) for limitations.
 
-**Next concrete slice:** secure local HTTP login transport in isolated
-test composition. Read [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md), especially
-Persistent sessions and Before activation, then
-`services/boxtrack_local_auth/{database,identity,sessions,provision,models}.py`,
-`tests/integration_local_identity.py`, `tests/test_local_identity.py`
-and `.github/workflows/local-identity.yml`. Review existing
-`services/boxtrack_http/` and [INVENTORY-HTTP.md](INVENTORY-HTTP.md) for
-the auth interface; the current HTTP adapter uses GroundCore helpers
-and cannot be an HA runtime dependency. Decide and document the local
-HTTP contract before exposing routes; do not alter the pinned hosted
-spec merely to add local login.
-
-Acceptance: throttling before expensive password verification (including
-concurrent attempts), secure cookie issuance and clearing, strict same-origin
-and CSRF enforcement for login/logout/mutations, session validation on each
-protected request, no token in response body/log/URL, fail-closed error and
-outage handling, explicit HA-only mode, isolated real MariaDB tests. Evaluate
-maintained libraries and HA ingress/TLS constraints rather than inventing
-a security framework. Split into smaller reviewable PRs if necessary.
-Password recovery, account administration, actual HA ingress and direct
-access tests, shared local API/modern Vue UI and migration/cutover follow.
-Do not deploy or claim release-ready authentication until these gates pass.
+**Next concrete slice:** operator password recovery/change and account
+administration with epoch invalidation, then shared authenticated local
+inventory HTTP transport independent of GroundCore. Read
+`services/boxtrack_local_auth/{identity,sessions,provision,http,throttle,models}.py`,
+`tests/integration_local_identity.py`, `tests/test_local_http_auth.py`,
+`.github/workflows/local-identity.yml`, [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
+[INVENTORY-HTTP.md](INVENTORY-HTTP.md) and `services/boxtrack_http/`.
+Recovery must be explicit operator-only with no default account or
+plaintext password logging; preserve account/group IDs, atomically
+change salted hash, invalidate all sessions and reject racing old
+password issuance. Verify real MariaDB tests and no cloud fallback.
+Review dedicated HTTPS vs HA ingress cookie path/trust boundary,
+formal local API contract, CSRF on inventory writes, edge throttling
+and concurrent KDF resource bounds on actual HA hardware before
+activation. No deployment until migration, rollback, compatibility
+and real-stack security tests pass.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
@@ -297,3 +289,10 @@ revocation/disable/enable commands. Real MariaDB tests cover persistence,
 expiry, race and revocation. No public login or deployment wiring.
 Next: secure HTTP session cookie/CSRF, throttling and recovery before
 local API composition. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+
+## Isolated HA-local HTTP auth
+
+#47 merged, documentation-only. Local auth 0003 durable pre-KDF budget,
+HTTPS-only test app with same-origin/CSRF, secure cookies, session and
+logout endpoints. No runtime wiring. See HA-LOCAL-AUTH.md. Next recovery
+and authenticated local API; ingress and release gates remain.
