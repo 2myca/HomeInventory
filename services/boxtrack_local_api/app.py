@@ -1,0 +1,27 @@
+"""Compose authenticated inventory reads without importing GroundCore."""
+from services.boxtrack_application.inventory_reads import InventoryReadService
+from services.boxtrack_http.local_protocol import LocalReadProtocol
+from services.boxtrack_http.read_routes import create_read_routes
+from services.boxtrack_local_auth.database import require_local_auth_engine
+from services.boxtrack_local_auth.http import create_local_auth_app, read_session_cookie
+from services.boxtrack_local_auth.identity import LocalIdentityStore
+from services.boxtrack_local_auth.sessions import LocalSessionStore
+
+
+def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, environ=None):
+    """Explicit isolated test composition; no startup migration or server entry point."""
+    require_local_auth_engine(auth_engine, environ=environ)
+    if (inventory_engine.url.drivername != "mariadb+pymysql"
+            or inventory_engine.url.database != "boxtrack_inventory"):
+        raise ValueError("Local inventory requires separate MariaDB inventory database")
+    app = create_local_auth_app(auth_engine, origin=origin, environ=environ)
+    identity = LocalIdentityStore(auth_engine, environ=environ)
+    sessions = LocalSessionStore(auth_engine, environ=environ)
+    service = InventoryReadService(inventory_engine, check_access=identity.check_access)
+
+    def authenticate(request):
+        return sessions.authenticate(read_session_cookie(request)).principal.account_id
+
+    app.register_blueprint(create_read_routes(
+        service, authenticate=authenticate, protocol=LocalReadProtocol()))
+    return app

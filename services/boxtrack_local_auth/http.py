@@ -32,6 +32,12 @@ def _require_origin(origin):
         raise ValueError("Canonical HTTPS origin required")
 
 
+def read_session_cookie(request):
+    """Only one host session cookie is a credential; no header or query fallback."""
+    values = request.cookies.getlist(COOKIE)
+    return values[0] if len(values) == 1 else None
+
+
 def create_local_auth_app(engine, *, origin: str, environ=None):
     """Test-only composition with no inventory routes or GroundCore imports."""
     require_local_auth_engine(engine, environ=environ)
@@ -50,8 +56,7 @@ def create_local_auth_app(engine, *, origin: str, environ=None):
 
     def token():
         # Never accept session tokens from query, JSON or Authorization.
-        values = request.cookies.getlist(COOKIE)
-        return values[0] if len(values) == 1 else None
+        return read_session_cookie(request)
 
     def body():
         if request.mimetype != "application/json":
