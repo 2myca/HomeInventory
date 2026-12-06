@@ -41,3 +41,7 @@ This runs **offline, network-disabled Docker containers**, validates the archive
 **Export acquisition:** The existing HA UI button still exports JSON (not a complete backup). A new [operator-only complete ZIP exporter](HA-COMPLETE-EXPORT.md) is included in the Home Assistant add-on and is requested by enabling `migration_export_on_start` (disabled by default) in the add-on configuration and restarting it during a maintenance window. Export occurs before the web service and HA area synchronization start, with no container-shell access or legacy HTTP endpoint. We cannot claim a live migration works until the ZIP has been created from your installation and passed the offline acceptance check.
 
 Once the archive passes, importing it into a **hosted version** is the same mapping process, but must use a secure authenticated administration channel, explicit destination household, idempotent import, complete media transfer and independent target read-back. That hosted importer is **not implemented** and must be finished and tested before deployment. The new v1 read-only API is *not* an import API.
+
+For the proposed early opt-in HA synthetic preview and feedback sequence,
+see [HA-PREVIEW.md](HA-PREVIEW.md). The current Mac preview is not that
+secure deployed application and must not be network-exposed.
