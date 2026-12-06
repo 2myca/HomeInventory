@@ -148,3 +148,12 @@ service add metadata-only location/catalogue updates, revision 0003,
 optimistic version counters and competing-edit tests. The shared HTTP
 read adapter stays read-only; write routes are not mounted. GroundCore
 #144 remains outstanding. See INVENTORY-WRITES.md.
+
+## Container creation and printed number allocation
+
+#38 merged with all CI passing. Draft.5 adds empty container creation and
+Alembic 0004 adds explicit household sequence state. Allocation uses
+transactional row locking and existing replay receipts; preserve legacy
+AUTO_INCREMENT and never lower the initialized floor. No default on missing
+sequence. See CONTAINER-NUMBERS.md for import/provisioning gates. HTTP
+writes remain disabled; GroundCore #144 outstanding.

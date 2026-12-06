@@ -20,7 +20,7 @@ class CreationBoundaryTests(unittest.TestCase):
         self.scope = {"account_id": ACCOUNT, "group_id": GROUP}
 
     def test_denial_and_outage_do_not_open_database(self):
-        for method in (self.service.create_location, self.service.create_catalogue_item):
+        for method in (self.service.create_location, self.service.create_catalogue_item, self.service.create_container):
             with patch(SESSION) as session:
                 self.access.return_value = False
                 self.permission.reset_mock()
@@ -41,6 +41,9 @@ class CreationBoundaryTests(unittest.TestCase):
 
     def test_closed_bodies_and_invalid_fields(self):
         for method, payloads in (
+            (self.service.create_container, ({"number": 1}, {"id": str(GROUP)}, {"groupId": str(GROUP)},
+                                             {"moveStatus": "packed"}, {"label": " "},
+                                             {"description": "x" * 2001}, {"locationId": 3})),
             (self.service.create_location, ({}, {"name": " "}, {"name": "x", "parentId": 3},
                                            {"name": "x", "parentId": str(UUID(int=0))},
                                            {"name": "x", "groupId": str(GROUP)})),

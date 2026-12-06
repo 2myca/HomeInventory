@@ -74,7 +74,7 @@ class CloudSpecContractTests(unittest.TestCase):
                 if "get" not in methods:
                     self.assertEqual(set(methods), {"patch"})
                     continue
-                allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items")) else {"get"}
+                allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items", "/containers")) else {"get"}
                 self.assertEqual(set(methods), allowed)
                 operation = methods["get"]
                 responses = operation["responses"]
@@ -91,7 +91,7 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.4")
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.5")
         for path, methods in self.spec["paths"].items():
             self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
@@ -115,6 +115,8 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_create_contract_is_closed_and_uses_shared_idempotency(self):
         expected = {
+            "/groups/{groupId}/containers": ("CreateContainer", "ContainerEnvelope",
+                                             {"label", "description", "locationId"}),
             "/groups/{groupId}/locations": ("CreateLocation", "LocationEnvelope",
                                             {"name", "parentId"}),
             "/groups/{groupId}/catalogue-items": ("CreateCatalogueItem", "CatalogueItemEnvelope",
@@ -143,9 +145,14 @@ class CloudSpecContractTests(unittest.TestCase):
                 schema = self.spec["components"]["schemas"][request_name]
                 self.assertIs(schema["additionalProperties"], False)
                 self.assertEqual(set(schema["properties"]), fields)
-                self.assertEqual(schema["required"], ["name"])
-                self.assertEqual(schema["properties"]["name"]["minLength"], 1)
-                self.assertEqual(schema["properties"]["name"]["maxLength"], 200)
+                if request_name == "CreateContainer":
+                    self.assertEqual(schema.get("required", []), [])
+                    self.assertIn("never reuse", operation["description"])
+                    self.assertNotIn("number", schema["properties"])
+                else:
+                    self.assertEqual(schema["required"], ["name"])
+                    self.assertEqual(schema["properties"]["name"]["minLength"], 1)
+                    self.assertEqual(schema["properties"]["name"]["maxLength"], 200)
                 responses = operation["responses"]
                 self.assertTrue({"201", "400", "401", "403", "404", "409", "429", "503"}
                                 <= set(responses))

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
@@ -213,6 +213,50 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+      - Containers
+      summary: Create an empty numbered container
+      operationId: createContainer
+      description: Requires live inventory area access and boxtrack.inventory.add permission. An inaccessible household or
+        parent is indistinguishable from a missing one (404); denied add permission returns 403 and dependency outage returns
+        503. The server derives ownership from the authorized path and assigns a UUIDv7 ID. An Idempotency-Key is required
+        for offline-queued writes and recommended for every create. Within 24 hours, the same key and normalized input for
+        the same account, household and operation return the original 201 result after rechecking authorization; a reused
+        key with different input returns 409. Names must be non-blank after trimming. The server allocates an immutable printed
+        number from the household's initialized sequence; never reuse a committed number. An empty object is valid. No initial
+        contents or move status. Optional strings must be non-blank after trimming. An uninitialized allocator returns 503;
+        exhausted numbering returns 409.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateContainer'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /groups/{groupId}/containers/{containerId}:
     get:
       tags:
@@ -708,6 +752,30 @@ components:
           - type: 'null'
       required:
       - name
+      additionalProperties: false
+    CreateContainer:
+      type: object
+      properties:
+        label:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Optional human-readable label
+          - type: 'null'
+        description:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 2000
+            description: Optional contents description
+          - type: 'null'
+        locationId:
+          oneOf:
+          - type: string
+            format: uuid
+            description: Existing location in the selected household
+          - type: 'null'
       additionalProperties: false
     CreateLocation:
       type: object

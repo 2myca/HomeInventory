@@ -17,7 +17,7 @@ from groundcore_spec import (
     register_shared_components, s, schema, uid, envelope, write_document,
 )
 
-SPEC_VERSION = "1.0.0-draft.4"
+SPEC_VERSION = "1.0.0-draft.5"
 OUTPUT = Path(__file__).with_name("boxtrack-cloud-openapi.yaml")
 PREFIX = "/api/boxtrack/v1"
 
@@ -86,6 +86,12 @@ schema("CreateCatalogueItem", obj({
     "upc": nullable(s("Barcode text; preserve leading zeroes", minLength=1, maxLength=64)),
     "category": nullable(s("Optional category label", minLength=1, maxLength=200)),
 }, ["name"]) | {"additionalProperties": False})
+
+schema("CreateContainer", obj({
+    "label": nullable(s("Optional human-readable label", minLength=1, maxLength=200)),
+    "description": nullable(s("Optional contents description", minLength=1, maxLength=2000)),
+    "locationId": nullable(uid("Existing location in the selected household")),
+}) | {"additionalProperties": False})
 
 schema("UpdateLocation", obj({
     "name": s("Non-blank physical location name", minLength=1, maxLength=200),
@@ -160,6 +166,14 @@ op("post", GROUP + "/catalogue-items", "Catalogue", "Create a catalogue definiti
    desc=CREATE_RULES + " Optional UPC/category may be omitted or null; non-null "
         "values must be non-blank after trimming. UPC is text, not a unique key. "
         "This does not create stock or a placement.")
+
+op("post", GROUP + "/containers", "Containers", "Create an empty numbered container",
+   "createContainer", params=CREATE_PARAMS, req=body(ref("CreateContainer")),
+   resp=ok(envelope("Container"), "201", "Created"), errors=CREATE_ERRORS,
+   desc=CREATE_RULES + " The server allocates an immutable printed number from the household's "
+        "initialized sequence; never reuse a committed number. An empty object is valid. "
+        "No initial contents or move status. Optional strings must be non-blank after trimming. "
+        "An uninitialized allocator returns 503; exhausted numbering returns 409.")
 
 UPDATE_RULES = (
     "Requires live inventory area access and boxtrack.inventory.update permission. "
