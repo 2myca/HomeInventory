@@ -186,8 +186,8 @@ class LocalSessionStore:
 def manage_owner_sessions(engine: Engine, *, enabled: bool | None = None, environ=None) -> None:
     """Operator-only revoke-all or enable/disable; always invalidate sessions.
 
-    Future password reset/change must take the same lock and increment the
-    epoch in its transaction. Direct SQL edits are not a supported workflow.
+    Operator password reset uses the same lock and increments the epoch
+    in its transaction. Direct SQL edits are not a supported workflow.
     """
     require_local_auth_engine(engine, environ=environ)
     if enabled is not None and type(enabled) is not bool:
