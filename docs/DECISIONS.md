@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-05 — First inventory write contract (proposed for review)
+
+Create locations and catalogue definitions before box allocation or stock movement. Server-owned UUIDv7 and household, closed input bodies, approved `boxtrack.inventory.add` checked live. Reuse toolkit Idempotency-Key (offline required, clients always send); scoped transactional 24-hour replay is proposed. No duplicate-name/UPC constraint. Conditional updates need versioned read results and a reviewed migration before adding If-Match operations. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md). No write activation.
+
 ## 2026-12-05 — Explicit cloud household selection
 
 GroundCore #142 reviewed contract: use required groupId path selection on all six cloud reads; no header or implicit group. Live area access plus enabled app required; 404 for denied area, 503 if Groups is unavailable. Do not ship Python auth on 0.7.2; wait for #144 fixes and released packages. No live activation. This supersedes the earlier unscoped paths. Owner requests PRs opened ready for review even while CI runs.

@@ -69,7 +69,9 @@ class CloudSpecContractTests(unittest.TestCase):
     def test_all_six_reads_have_groundcore_envelopes_and_errors(self):
         for path, methods in self.spec["paths"].items():
             with self.subTest(path=path):
-                self.assertEqual(list(methods), ["get"])
+                self.assertIn("get", methods)
+                allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items")) else {"get"}
+                self.assertEqual(set(methods), allowed)
                 operation = methods["get"]
                 responses = operation["responses"]
                 self.assertEqual(set(("200", "400", "401", "403", "404",
@@ -85,7 +87,7 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.2")
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.3")
         for path, methods in self.spec["paths"].items():
             self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
@@ -106,6 +108,47 @@ class CloudSpecContractTests(unittest.TestCase):
                 self.assertEqual(selector["in"], "path")
                 self.assertIs(selector["required"], True)
                 self.assertEqual(selector["schema"]["format"], "uuid")
+
+    def test_create_contract_is_closed_and_uses_shared_idempotency(self):
+        expected = {
+            "/groups/{groupId}/locations": ("CreateLocation", "LocationEnvelope",
+                                            {"name", "parentId"}),
+            "/groups/{groupId}/catalogue-items": ("CreateCatalogueItem", "CatalogueItemEnvelope",
+                                                  {"name", "upc", "category"}),
+        }
+        actual = {path for path, methods in self.spec["paths"].items() if "post" in methods}
+        self.assertEqual(actual, set(expected))
+        parameters = self.spec["components"]["parameters"]
+        header = parameters["IdempotencyKey"]
+        self.assertEqual(header["in"], "header")
+        self.assertEqual(header["name"], "Idempotency-Key")
+        self.assertEqual(header["schema"]["maxLength"], 64)
+        self.assertFalse(header["required"])  # mandatory for offline queue per toolkit
+        for path, (request_name, response_name, fields) in expected.items():
+            with self.subTest(path=path):
+                operation = self.spec["paths"][path]["post"]
+                self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"},
+                              operation["parameters"])
+                self.assertIn("boxtrack.inventory.add", operation["description"])
+                self.assertIn("24 hours", operation["description"])
+                self.assertIn("rechecking authorization", operation["description"])
+                request = operation["requestBody"]
+                self.assertTrue(request["required"])
+                self.assertEqual(request["content"]["application/json"]["schema"]["$ref"],
+                                 f"#/components/schemas/{request_name}")
+                schema = self.spec["components"]["schemas"][request_name]
+                self.assertIs(schema["additionalProperties"], False)
+                self.assertEqual(set(schema["properties"]), fields)
+                self.assertEqual(schema["required"], ["name"])
+                self.assertEqual(schema["properties"]["name"]["minLength"], 1)
+                self.assertEqual(schema["properties"]["name"]["maxLength"], 200)
+                responses = operation["responses"]
+                self.assertTrue({"201", "400", "401", "403", "404", "409", "429", "503"}
+                                <= set(responses))
+                self.assertEqual(responses["201"]["content"]["application/json"]["schema"]["$ref"],
+                                 f"#/components/schemas/{response_name}")
+        upc = self.spec["components"]["schemas"]["CreateCatalogueItem"]["properties"]["upc"]
+        self.assertEqual(upc["oneOf"][0]["type"], "string")
 
     def test_shared_retry_after_for_unavailable_and_rate_limit(self):
         responses = self.spec["components"]["responses"]

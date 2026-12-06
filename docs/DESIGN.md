@@ -60,3 +60,11 @@ but cloud always requires GroundCore. PostgreSQL RLS supplements explicit
 household predicates; MariaDB does not have equivalent RLS. No parallel
 domain implementations or automatic legacy database upgrades. See
 [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md).
+
+## Ordinary inventory writes
+
+The proposed first slice creates locations and catalogue definitions via the
+existing shared backend. Household and principal are trusted context, not
+body fields. Use GroundCore's standard idempotency and optimistic concurrency
+conventions; no deployment-specific write engines. See
+[INVENTORY-WRITES.md](INVENTORY-WRITES.md) for contract and test gates.

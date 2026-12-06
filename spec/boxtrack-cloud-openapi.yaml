@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: BoxTrack Cloud Inventory API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   license:
     name: Private; all rights reserved
     identifier: LicenseRef-Private
-  description: 'GroundCore-hosted BoxTrack reads. The platform authenticates callers and supplies household membership/permissions.
+  description: 'GroundCore-hosted BoxTrack inventory. The platform authenticates callers and supplies household membership/permissions.
     Every path selects a platform-issued groupId; the service must verify live area access and app enabled state before returning
-    data. No legacy HA authentication, guessed household IDs or access by QR possession. This generated specification is not
-    a deployed/authorized API.
+    data or writing, plus explicit permission checks for writes. No legacy HA authentication, guessed household IDs or access
+    by QR possession. This generated specification is not a deployed/authorized API.
 
 
     ## Conventions (shared by every platform app)
@@ -96,6 +96,49 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+      - Catalogue
+      summary: Create a catalogue definition
+      operationId: createCatalogueItem
+      description: Requires live inventory area access and boxtrack.inventory.add permission. An inaccessible household or
+        parent is indistinguishable from a missing one (404); denied add permission returns 403 and dependency outage returns
+        503. The server derives ownership from the authorized path and assigns a UUIDv7 ID. An Idempotency-Key is required
+        for offline-queued writes and recommended for every create. Within 24 hours, the same key and normalized input for
+        the same account, household and operation return the original 201 result after rechecking authorization; a reused
+        key with different input returns 409. Names must be non-blank after trimming. Optional UPC/category may be omitted
+        or null; non-null values must be non-blank after trimming. UPC is text, not a unique key. This does not create stock
+        or a placement.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCatalogueItem'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueItemEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /groups/{groupId}/containers:
     get:
       tags:
@@ -212,6 +255,48 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+      - Locations
+      summary: Create a physical location
+      operationId: createLocation
+      description: Requires live inventory area access and boxtrack.inventory.add permission. An inaccessible household or
+        parent is indistinguishable from a missing one (404); denied add permission returns 403 and dependency outage returns
+        503. The server derives ownership from the authorized path and assigns a UUIDv7 ID. An Idempotency-Key is required
+        for offline-queued writes and recommended for every create. Within 24 hours, the same key and normalized input for
+        the same account, household and operation return the original 201 result after rechecking authorization; a reused
+        key with different input returns 409. Names must be non-blank after trimming. Omitted or null parentId creates a root
+        location; otherwise the parent must already exist in the selected household. No reparenting.
+      parameters:
+      - $ref: '#/components/parameters/groupId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLocation'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationEnvelope'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /groups/{groupId}/search:
     get:
       tags:
@@ -258,6 +343,14 @@ components:
         the app''s own origin. Every request carrying it must also send `X-CSRF: 1`. The gateway keeps the app''s tokens;
         the browser never sees them.'
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      description: Client-generated key; repeats within 24 h return the original result. Required for offline-queued writes.
     Page:
       name: page
       in: query
@@ -299,6 +392,13 @@ components:
         format: uuid
       description: Platform-issued household selection; not proof of authorization.
   responses:
+    Conflict:
+      description: State conflict, e.g. duplicate or invalid transition (CONFLICT), or sharing for this profile or recipient
+        is paused (SHARING_PAUSED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
     Forbidden:
       description: Authenticated but not allowed (FORBIDDEN, VISIBILITY_DENIED, MODULE_DISABLED, MFA_REQUIRED, DOB_LOCKED,
         CONSENT_REQUIRED, APP_NOT_LINKED, PASSWORD_CHANGE_REQUIRED, STEP_UP_REQUIRED)
@@ -374,6 +474,16 @@ components:
       - id
       - groupId
       - name
+    CatalogueItemEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/CatalogueItem'
+        meta:
+          $ref: '#/components/schemas/Meta'
+      required:
+      - data
+      - meta
     CatalogueItemPage:
       type: object
       properties:
@@ -445,6 +555,48 @@ components:
       required:
       - data
       - meta
+    CreateCatalogueItem:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Non-blank item name
+        upc:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 64
+            description: Barcode text; preserve leading zeroes
+          - type: 'null'
+        category:
+          oneOf:
+          - type: string
+            minLength: 1
+            maxLength: 200
+            description: Optional category label
+          - type: 'null'
+      required:
+      - name
+      additionalProperties: false
+    CreateLocation:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Non-blank physical location name
+        parentId:
+          oneOf:
+          - type: string
+            format: uuid
+            description: Existing parent within the selected household; null or omitted for root
+          - type: 'null'
+      required:
+      - name
+      additionalProperties: false
     Error:
       type: object
       properties:
@@ -506,6 +658,16 @@ components:
       - id
       - groupId
       - name
+    LocationEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/Location'
+        meta:
+          $ref: '#/components/schemas/Meta'
+      required:
+      - data
+      - meta
     LocationPage:
       type: object
       properties:

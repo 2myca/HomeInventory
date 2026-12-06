@@ -122,3 +122,12 @@ GroundCore envelope/error utilities (0.7.2 test-only). Synthetic auth
 and contract tests do not claim real platform access. #144 remains open
 and 0.7.2 is still the latest released platform package. The deployed HA
 and cloud factories remain unchanged. See [INVENTORY-HTTP.md](INVENTORY-HTTP.md).
+
+## First inventory write contract — draft.3
+
+PR #35 merged; the shared read HTTP adapter remains unmounted. Draft.3 adds
+proposed POST contracts for physical locations and catalogue definitions,
+using the toolkit Idempotency-Key and the approved add permission. Write
+implementation, versioned updates, replay storage and live authorization
+are outstanding. See [INVENTORY-WRITES.md](INVENTORY-WRITES.md). No routes
+activated and no HA/database changes. GroundCore #144 remains the platform gate.
