@@ -32,3 +32,8 @@ IDs/queries, error sanitization, and verifies the production cloud factory
 still exposes liveness only. These are synthetic HTTP contract tests,
 not live GroundCore integration; real-engine application tests are in
 the existing shared persistence matrix. No data migration is performed.
+
+Draft.3 documents two proposed POST operations on existing collection paths.
+This read-only blueprint continues to reject POST; a separate reviewed
+write implementation and platform permission gate are required. See
+[INVENTORY-WRITES.md](INVENTORY-WRITES.md).
