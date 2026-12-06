@@ -19,7 +19,7 @@ ADD_PERMISSION = "boxtrack.inventory.add"
 
 
 def _creation_version(result):
-    # Receipts written by draft.3 predate versioned writes. Their original
+    # Older creation receipts predate versioned writes. Their original
     # creation snapshot represents version 1, never the current row version.
     return {"version": 1, **result}
 
@@ -134,7 +134,8 @@ class InventoryCreateService:
                     session.flush()
                     return container_record(record)
 
-                return create_once(session, account_id=account_id, operation="createContainer",
-                                   key=key, payload=normalized, create=create)
+                result = create_once(session, account_id=account_id, operation="createContainer",
+                                     key=key, payload=normalized, create=create)
+                return _creation_version(result)
         except NumberSequenceUnavailable:
             raise InventoryAccessUnavailable("Container numbering unavailable") from None

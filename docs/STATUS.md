@@ -164,3 +164,10 @@ writes remain disabled; GroundCore #144 outstanding.
 versioned transfers (including partial unpacking and repacking). Alembic
 0005 adds placement versions. See [PACKING.md](PACKING.md). No HTTP writes
 mounted; GroundCore #144 remains open.
+
+## Whole-container relocation
+
+#40 merged with all six checks passing. Draft.7 and Alembic 0006 add
+versioned container relocation with shared replay and effective search
+location. No placement rows rewritten, no HTTP writes enabled. See
+[CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md). GroundCore #144 open.

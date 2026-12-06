@@ -31,7 +31,8 @@ class CloudSpecContractTests(unittest.TestCase):
              "/groups/{groupId}/catalogue-items", "/groups/{groupId}/search",
              "/groups/{groupId}/locations/{locationId}",
              "/groups/{groupId}/catalogue-items/{itemId}",
-             "/groups/{groupId}/placements/{placementId}/transfer"},
+             "/groups/{groupId}/placements/{placementId}/transfer",
+             "/groups/{groupId}/containers/{containerId}/relocate"},
         )
         self.assertTrue(LEGACY.is_file())
         self.assertIn("/api/v1/locations", LEGACY.read_text())
@@ -73,7 +74,7 @@ class CloudSpecContractTests(unittest.TestCase):
         for path, methods in self.spec["paths"].items():
             with self.subTest(path=path):
                 if "get" not in methods:
-                    self.assertEqual(set(methods), {"post"} if path.endswith("/transfer") else {"patch"})
+                    self.assertEqual(set(methods), {"post"} if path.endswith(("/transfer", "/relocate")) else {"patch"})
                     continue
                 allowed = {"get", "post"} if path.endswith(("/locations", "/catalogue-items", "/containers", "/placements")) else {"get"}
                 self.assertEqual(set(methods), allowed)
@@ -92,7 +93,7 @@ class CloudSpecContractTests(unittest.TestCase):
 
     def test_group_selection_is_required_in_path_only_and_never_public(self):
         self.assertEqual(self.spec["security"], [{"bearerAuth": []}])
-        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.6")
+        self.assertEqual(self.spec["info"]["version"], "1.0.0-draft.7")
         for path, methods in self.spec["paths"].items():
             self.assertTrue(path.startswith("/groups/{groupId}/"))
             for operation in methods.values():
@@ -124,7 +125,7 @@ class CloudSpecContractTests(unittest.TestCase):
                                                   {"name", "upc", "category"}),
         }
         actual = {path for path, methods in self.spec["paths"].items()
-                  if "post" in methods and not path.endswith(("/placements", "/transfer"))}
+                  if "post" in methods and not path.endswith(("/placements", "/transfer", "/relocate"))}
         self.assertEqual(actual, set(expected))
         parameters = self.spec["components"]["parameters"]
         header = parameters["IdempotencyKey"]
@@ -210,6 +211,24 @@ class CloudSpecContractTests(unittest.TestCase):
         self.assertEqual(len(components["TransferPlacement"]["oneOf"]), 2)
         self.assertIn("version", components["Placement"]["required"])
         self.assertEqual(components["PlacementTransferResult"]["required"], ["remaining", "destination"])
+
+    def test_relocation_uses_version_and_retry_contract(self):
+        operation = self.spec["paths"]["/groups/{groupId}/containers/{containerId}/relocate"]["post"]
+        for name in ("IfMatch", "IdempotencyKey", "containerId"):
+            self.assertIn({"$ref": f"#/components/parameters/{name}"}, operation["parameters"])
+        self.assertIn("boxtrack.inventory.update", operation["description"])
+        self.assertTrue({"200", "400", "401", "403", "404", "409", "412", "428", "429", "503"}
+                        <= set(operation["responses"]))
+        schemas = self.spec["components"]["schemas"]
+        self.assertIn("version", schemas["Container"]["required"])
+        self.assertIn("effectiveLocationId", schemas["SearchMatch"]["required"])
+        self.assertEqual(schemas["RelocateContainer"]["required"], ["locationId"])
+        self.assertEqual(set(schemas["RelocateContainer"]["properties"]), {"locationId"})
+        self.assertFalse(schemas["RelocateContainer"]["additionalProperties"])
+        self.assertEqual(operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/RelocateContainer")
+        self.assertEqual(operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/ContainerEnvelope")
 
     def test_shared_retry_after_for_unavailable_and_rate_limit(self):
         responses = self.spec["components"]["responses"]

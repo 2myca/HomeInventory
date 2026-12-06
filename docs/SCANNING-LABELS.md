@@ -37,3 +37,7 @@ Decouple SVG/PDF label rendering from output: browser/system print first, B1 ada
 ## Offline
 
 Use local signed-in cache of authorized inventory and pending scan/move events; mark "pending sync" distinctly from server-confirmed changes. Idempotency keys and per-record versions prevent duplicate moves; conflict if two devices place the same box differently while disconnected. See [OFFLINE.md](OFFLINE.md).
+
+The draft.7 relocation use case supports the server-side confirmed move
+for either scan order. Scanner/QR resolution, preview, confirmation and
+activity history are still pending. See [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md).

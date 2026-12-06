@@ -7,10 +7,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Location
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location
+from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
-from .records import catalogue_record, location_record
-from .write_validation import PermissionCheck, authorize_write, normalize_text
+from .records import catalogue_record, location_record, container_record
+from .write_validation import (PermissionCheck, authorize_write, normalize_text,
+                               normalize_idempotency_key, parse_body_uuid)
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -22,6 +24,10 @@ class InventoryPreconditionRequired(ValueError):
 
 class InventoryVersionMismatch(ValueError):
     """The resource changed since the caller read it."""
+
+
+class ContainerRelocationConflict(ValueError):
+    """A container is already at the requested physical location."""
 
 
 def require_expected_version(expected_version):
@@ -66,6 +72,43 @@ class InventoryUpdateService:
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
         return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record)
+
+    def relocate_container(self, container_id: UUID, payload: Mapping, *, account_id: UUID,
+                           group_id: UUID, expected_version: int | None = None,
+                           idempotency_key: str | None = None) -> dict:
+        self._authorize(account_id, group_id, container_id, expected_version)
+        if not isinstance(payload, Mapping) or set(payload) != {"locationId"}:
+            raise ValueError("Container relocation requires only locationId")
+        location_id = parse_body_uuid(payload["locationId"], "locationId")
+        key = normalize_idempotency_key(idempotency_key)
+        normalized = {"containerId": str(container_id), "locationId": str(location_id),
+                      "expectedVersion": expected_version}
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                def relocate():
+                    box = session.scalar(select(Container).where(
+                        Container.group_id == group_id, Container.id == container_id,
+                    ))
+                    if box is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if box.version != expected_version:
+                        raise InventoryVersionMismatch("Inventory version changed")
+                    if session.scalar(select(Location.id).where(
+                        Location.group_id == group_id, Location.id == location_id,
+                    )) is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if box.location_id == location_id:
+                        raise ContainerRelocationConflict("Container is already at the destination")
+                    if box.version == MAX_VERSION:
+                        raise OverflowError("Inventory version exhausted")
+                    box.location_id = location_id
+                    box.version += 1
+                    session.flush()
+                    return container_record(box)
+                return create_once(session, account_id=account_id, operation="relocateContainer",
+                                   key=key, payload=normalized, create=relocate)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
 
     def _update(self, model, record_id, group_id, expected_version, fields, mapper):
         try:

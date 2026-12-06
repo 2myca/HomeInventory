@@ -37,6 +37,8 @@ class Location(HouseholdRecord, Base):
 
 class Container(HouseholdRecord, Base):
     __tablename__ = "containers"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
     number: Mapped[int] = mapped_column(Integer)
     label: Mapped[str | None] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
@@ -45,6 +47,7 @@ class Container(HouseholdRecord, Base):
     __table_args__ = (
         UniqueConstraint("group_id", "number", name="uq_container_group_number"),
         CheckConstraint("number > 0", name="ck_container_number"),
+        CheckConstraint("version > 0", name="ck_containers_version"),
         ForeignKeyConstraint(["group_id", "location_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),
         Index("containers_location_idx", "group_id", "location_id"),
     )

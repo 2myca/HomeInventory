@@ -18,7 +18,7 @@ def location_record(row: Location):
 
 
 def container_record(row: Container):
-    return {**_identity(row), "number": row.number, "label": row.label,
+    return {**_identity(row), "version": row.version, "number": row.number, "label": row.label,
             "description": row.description, "locationId": _uuid(row.location_id),
             "moveStatus": row.move_status}
 
@@ -35,7 +35,10 @@ def placement_record(row: Placement):
 
 
 def search_record(row: SearchMatch):
+    effective_location = (row.container.location_id if row.container is not None
+                          else row.placement.location_id)
     return {"item": catalogue_record(row.item), "placement": placement_record(row.placement),
-            "container": container_record(row.container) if row.container is not None else None}
+            "container": container_record(row.container) if row.container is not None else None,
+            "effectiveLocationId": _uuid(effective_location)}
 
 
