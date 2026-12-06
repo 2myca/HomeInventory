@@ -2,7 +2,7 @@
 from uuid import UUID
 
 from sqlalchemy import (
-    CheckConstraint, ForeignKeyConstraint, Index, Integer, MetaData, Text,
+    BigInteger, CheckConstraint, ForeignKeyConstraint, Index, Integer, JSON, MetaData, String, Text,
     UniqueConstraint, Uuid,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -71,3 +71,16 @@ class Placement(HouseholdRecord, Base):
         Index("placements_item_idx", "group_id", "item_id"),
         Index("placements_location_idx", "group_id", "location_id"),
     )
+
+
+class CreationReceipt(Base):
+    """Transactional replay of a successful ordinary inventory creation."""
+    __tablename__ = "creation_receipts"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    operation: Mapped[str] = mapped_column(String(32), primary_key=True)
+    key_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    payload_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[int] = mapped_column(BigInteger)
+    response: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    __table_args__ = (Index("creation_receipts_expiry_idx", "group_id", "expires_at"),)

@@ -1,0 +1,41 @@
+"""Explicit wire-field mapping shared by inventory read and create use cases."""
+from uuid import UUID
+
+from services.boxtrack_persistence.inventory import SearchMatch
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
+
+
+def _uuid(value: UUID | None) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _identity(record):
+    return {"id": str(record.id), "groupId": str(record.group_id)}
+
+
+def location_record(row: Location):
+    return {**_identity(row), "name": row.name, "parentId": _uuid(row.parent_id)}
+
+
+def container_record(row: Container):
+    return {**_identity(row), "number": row.number, "label": row.label,
+            "description": row.description, "locationId": _uuid(row.location_id),
+            "moveStatus": row.move_status}
+
+
+def catalogue_record(row: CatalogueItem):
+    return {**_identity(row), "name": row.name, "upc": row.upc,
+            "category": row.category}
+
+
+def placement_record(row: Placement):
+    return {**_identity(row), "itemId": str(row.item_id),
+            "containerId": _uuid(row.container_id), "locationId": _uuid(row.location_id),
+            "locationNote": row.location_note, "quantity": row.quantity, "notes": row.notes}
+
+
+def search_record(row: SearchMatch):
+    return {"item": catalogue_record(row.item), "placement": placement_record(row.placement),
+            "container": container_record(row.container) if row.container is not None else None}
+
+
