@@ -23,6 +23,9 @@ from services.boxtrack_local_auth.provision import upgrade_local_auth
 from services.boxtrack_local_auth.sessions import ABSOLUTE_SECONDS, manage_owner_sessions
 from services.boxtrack_persistence.database import inventory_session, make_engine
 from services.boxtrack_persistence.migrate import upgrade
+from services.boxtrack_persistence.container_numbers import initialize_number_sequence
+from services.boxtrack_persistence.models import InventoryActivity
+from sqlalchemy import select, func
 from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,17 +82,17 @@ class LocalInventoryHttpTests(unittest.TestCase):
         ])
         cls.spec_uri = local_path.as_uri()
 
-    def validate(self, response, path, status=200, media=None):
+    def validate(self, response, path, status=200, media=None, method='get'):
         self.assertEqual(response.status_code, status, response.get_data(as_text=True))
-        media = media or ("application/json" if status == 200 else "application/problem+json")
+        media = media or ("application/json" if status in (200, 201) else "application/problem+json")
         self.assertEqual(response.mimetype, media)
-        contract = self.spec["paths"]["/groups/{groupId}" + path]["get"]["responses"][str(status)]
+        contract = self.spec["paths"]["/groups/{groupId}" + path][method]["responses"][str(status)]
         schema = contract["content"][media]["schema"]["$ref"]
         Draft202012Validator({"$ref": self.spec_uri + schema}, registry=self.registry,
                              format_checker=FormatChecker()).validate(response.json)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
-        if media == "application/problem+json" or status == 200:
-            request_id = response.json["meta"]["requestId"] if status == 200 else response.json["requestId"]
+        if media == "application/problem+json" or status in (200, 201):
+            request_id = response.json["meta"]["requestId"] if status in (200, 201) else response.json["requestId"]
             self.assertEqual(response.headers["X-Request-Id"], request_id)
         self.assertNotIn("Foreign secret", response.get_data(as_text=True))
         return response.json
@@ -139,7 +142,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                       "/locations", 403, "application/json")
         self.assertEqual(browser.get(BASE + "/locations", base_url=ORIGIN.replace("https:", "http:"),
                          headers={"X-Forwarded-Proto": "https"}).status_code, 403)
-        for method in ("HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"):
+        for method in ("HEAD", "OPTIONS", "PUT", "PATCH", "DELETE"):
             with patch("services.boxtrack_application.inventory_reads.inventory_session") as transaction:
                 self.assertEqual(browser.open(BASE + "/locations", method=method, base_url=ORIGIN,
                                               headers=HEADERS).status_code, 405)
@@ -171,3 +174,76 @@ class LocalInventoryHttpTests(unittest.TestCase):
             create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})
         with self.assertRaises(ValueError):
             create_local_inventory_app(self.auth, self.auth, origin=ORIGIN, environ=MODE)
+
+
+    def test_creation_with_live_permissions_and_atomic_replay(self):
+        # The preceding read test disables the owner intentionally. Restore
+        # only the disposable fixture; no production account is affected.
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        post = lambda path, payload, headers=HEADERS: browser.post(
+            BASE + path, base_url=ORIGIN, headers=headers, json=payload)
+        def check(path, payload, status=201, headers=HEADERS, media=None):
+            return self.validate(post(path, payload, headers), path, status, media, method="post")
+        check("/locations", {"name": "Garage annex"}, 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                         json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        check("/locations", {"name": "Garage annex"}, 403, {"Origin": ORIGIN}, "application/json")
+        check("/locations", {"name": "Garage annex"}, 403,
+              {**HEADERS, "Origin": "https://evil.example.test"}, "application/json")
+        check("/locations", {"name": "Garage annex", "groupId": str(OTHER)}, 400)
+        check("/locations", {"name": ""}, 400)
+        check("/locations", {"name": "Annex"}, 400, {**HEADERS, "Idempotency-Key": "a,b"})
+        check("/locations", {"name": "Annex"}, 400, {**HEADERS, "If-Match": '"1"'})
+        for raw in ('{"name":"one","name":"two"}', '{"name":NaN}', '[]', '{'):
+            response = browser.post(BASE + "/locations", base_url=ORIGIN,
+                                    headers=HEADERS, data=raw, content_type="application/json")
+            self.validate(response, "/locations", 400, method="post")
+        oversized = browser.post(BASE + "/locations", base_url=ORIGIN, headers=HEADERS,
+                                 data='{"name":"' + "x" * 5000 + '"}', content_type="application/json")
+        self.validate(oversized, "/locations", 413, method="post")
+        with patch("services.boxtrack_local_auth.identity.LocalIdentityStore.check_permission", return_value=False):
+            # The service captured a bound method at construction; recreate
+            # composition while the permission adapter is patched.
+            denied_app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ=MODE)
+            denied = denied_app.test_client()
+            denied.set_cookie(COOKIE, browser.get_cookie(COOKIE, domain="boxtrack.example.test").value,
+                              domain="boxtrack.example.test")
+            self.validate(denied.post(BASE + "/locations", base_url=ORIGIN, headers=HEADERS,
+                                      json={"name": "Forbidden"}), "/locations", 403, method="post")
+        foreign = browser.post(f"{PREFIX}/groups/{OTHER}/locations", base_url=ORIGIN,
+                               headers=HEADERS, json={"name": "Forbidden"})
+        self.validate(foreign, "/locations", 404, method="post")
+        check("/containers", {}, 503)  # numbering is not inferred on demand
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            initialize_number_sequence(session, historical_next_number=10)
+        key = {**HEADERS, "Idempotency-Key": "create-annex"}
+        room = check("/locations", {"name": "Garage annex"}, headers=key)["data"]
+        replay = check("/locations", {"name": " Garage annex "}, headers=key)["data"]
+        self.assertEqual(room, replay)
+        check("/locations", {"name": "Different"}, 409, key)
+        item = check("/catalogue-items", {"name": "Adapter", "upc": "001234"})["data"]
+        self.assertEqual(item["upc"], "001234")
+        box_payload = {"description": "Sue belongings", "storedFor": "Sue",
+                       "qrStatus": "unlabelled", "contentsStatus": "unknown",
+                       "locationId": room["id"], "bodyColor": "black", "lidColor": "yellow"}
+        box_key = {**HEADERS, "Idempotency-Key": "create-box"}
+        box = check("/containers", box_payload, headers=box_key)["data"]
+        self.assertEqual(box["number"], 10)
+        self.assertEqual(check("/containers", box_payload, headers=box_key)["data"], box)
+        check("/containers", {**box_payload, "lidColor": "red"}, 409, box_key)
+        check("/containers", {"locationId": str(identifier(999))}, 404)
+        with patch("services.boxtrack_application.inventory_creates.append_activity",
+                   side_effect=RuntimeError("private failure")):
+            check("/containers", {}, 500, {**HEADERS, "Idempotency-Key": "retry-box"})
+        second = check("/containers", {}, headers={**HEADERS, "Idempotency-Key": "retry-box"})["data"]
+        self.assertEqual(second["number"], 11)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP)), 4)
+            self.assertEqual(session.scalar(select(func.count()).select_from(Container).where(
+                Container.group_id == GROUP)), 3)
+        result = browser.get(BASE + "/containers?q=Sue", base_url=ORIGIN)
+        self.assertEqual(self.validate(result, "/containers")["data"], [box])
+        manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+        check("/containers", box_payload, 401, box_key)

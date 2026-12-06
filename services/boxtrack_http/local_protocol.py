@@ -7,6 +7,9 @@ from werkzeug.exceptions import HTTPException
 
 from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, InventoryNotFound
 from services.boxtrack_local_auth.sessions import InvalidSession
+from services.boxtrack_application.write_validation import InventoryWriteForbidden
+from services.boxtrack_persistence.creation_receipts import CreationConflict
+from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from sqlalchemy.exc import DBAPIError, TimeoutError
 
 
@@ -51,19 +54,21 @@ class LocalReadProtocol:
         }}
 
     @staticmethod
-    def install_errors(blueprint):
-        def problem(status, code, message, field=None):
-            error = {"code": code, "message": message}
-            if field is not None:
-                error["field"] = field
-            response = jsonify({"type": "about:blank", "title": HTTPStatus(status).phrase,
-                                "status": status, "detail": message, "code": code,
-                                "errors": [error], "requestId": g.boxtrack_request_id})
-            response.status_code = status
-            response.content_type = "application/problem+json"
-            if status == 503:
-                response.headers["Retry-After"] = "5"
-            return response
+    def problem(status, code, message, field=None):
+        error = {"code": code, "message": message}
+        if field is not None:
+            error["field"] = field
+        response = jsonify({"type": "about:blank", "title": HTTPStatus(status).phrase,
+                            "status": status, "detail": message, "code": code,
+                            "errors": [error], "requestId": g.boxtrack_request_id})
+        response.status_code = status
+        response.content_type = "application/problem+json"
+        if status == 503:
+            response.headers["Retry-After"] = "5"
+        return response
+
+    def install_errors(self, blueprint):
+        problem = self.problem
 
         @blueprint.errorhandler(LocalValidation)
         def validation(error):
@@ -72,6 +77,15 @@ class LocalReadProtocol:
         @blueprint.errorhandler(InvalidSession)
         def unauthorized(_error):
             return problem(401, "UNAUTHORIZED", "Authentication required.")
+
+        @blueprint.errorhandler(InventoryWriteForbidden)
+        def forbidden(_error):
+            return problem(403, "FORBIDDEN", "Access denied.")
+
+        @blueprint.errorhandler(CreationConflict)
+        @blueprint.errorhandler(NumberSequenceExhausted)
+        def conflict(_error):
+            return problem(409, "CONFLICT", "Creation conflicts with current inventory state.")
 
         @blueprint.errorhandler(InventoryNotFound)
         def not_found(_error):

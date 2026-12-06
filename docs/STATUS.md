@@ -4,42 +4,36 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #49 squash-merged to main at
-`08dfcf827e08a28913b0dff9f77bc516a3b11efc`; [MariaDB local identity CI](https://github.com/2myca/HomeInventory/actions/runs/47682982857)
-and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47682982875)
-passed. No open PR at verification. Candidate branch
-`ha-local-inventory-reads` adds isolated authenticated local read
-composition and shared transport refactor. Candidate CI pending;
-verify live GitHub state on resume.
+**Verified base:** PR #50 squash-merged to main at
+`07ec1f6c1b3662542a194989c72f9dd71bfd0d23`. All six workflows passed,
+including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47690303961)
+and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47690303711).
+No open PR at verification. Candidate branch `ha-local-inventory-creates`
+adds local creation routes and contract draft.2; CI pending.
 
-**Current implementation:** shared ordinary inventory Alembic 0008,
-local auth Alembic 0003 (unchanged), staged hosted OpenAPI draft.8,
-spec-v0.7.0 and isolated GroundCore 0.7.3 HTTP CI unchanged. Local owner,
-sessions, durable pre-KDF budget, HTTPS cookie auth and operator
-recovery. Six authenticated inventory reads reuse neutral routes and
-domain logic, with local response protocol and separate read OpenAPI
-draft.1. Dedicated-origin isolated app only; no GroundCore runtime
-package, write routes, deployed HA or cloud inventory activation.
-See [INVENTORY-HTTP.md](INVENTORY-HTTP.md) and [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+**Current implementation:** shared inventory Alembic 0008, local auth
+Alembic 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged.
+Isolated dedicated HTTPS local app supports six reads plus authenticated
+POST locations, catalogue-items and containers; live add permission,
+strict JSON, CSRF, and transactional replay. No production mount.
+User proposed optional HA Ingress sign-in instead of extra login;
+see [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md). Do not trust arbitrary headers
+or automatically grant owner access. Existing local-cookie adapter stays
+unchanged; explicit Ingress adapter and identity mapping require review.
 
-**Next concrete slice:** authenticated local HTTP writes for ordinary
-inventory. Read `services/boxtrack_http/{read_routes,local_protocol,inventory_reads}.py`,
+**Next concrete slice:** versioned PATCH location, catalogue and container
+metadata, then packing/transfer/relocation POST. Read
+`services/boxtrack_http/{local_creates,local_protocol,read_routes}.py`,
 `services/boxtrack_local_api/app.py`, `services/boxtrack_local_auth/http.py`,
-`services/boxtrack_application/{inventory_creates,inventory_updates,stock_transfers}.py`,
-[INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md),
-[CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md), the local
-`spec/boxtrack-local-reads.openapi.json`, hosted generated draft.8 and
-`tests/integration_local_inventory_http.py`. Define local write
-contract before implementing; split into reviewable increments.
-Acceptance: live cookie auth, exact HTTPS origin and CSRF on every
-mutation, explicit local permission, strict request schema, If-Match
-and idempotency semantics, correct sanitized errors, no foreign-group
-write, no duplicate/partial write on failure, real MariaDB verification
-and hosted regressions. Do not enable writes in cloud or legacy HA.
-Activity/actor visibility and physical confirmation API need separate
-review. Generate client types from approved local contracts and move
-towards Vue integration. HA ingress/TLS, hardware resource bounds,
-backup/restore, migration and actual deployment remain release gates.
+`services/boxtrack_application/{inventory_updates,stock_transfers}.py`,
+`spec/boxtrack-local-reads.openapi.json`, [INVENTORY-WRITES.md](INVENTORY-WRITES.md),
+and `tests/integration_local_inventory_http.py`. Update local contract;
+permit PATCH only with the existing mutation CSRF/origin guard, enforce
+quoted If-Match, live permission, stale/missing version errors and replay
+where applicable. Keep hosted routes unchanged and verify CI. No
+activity/actor exposure until policy review. Generate frontend client
+after contract work; prioritize HA ingress security and explicit provider
+selection before real HA release. No production migration or deployment.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

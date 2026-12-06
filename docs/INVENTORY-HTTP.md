@@ -74,3 +74,17 @@ cookies, all six reads, query validation, contract schemas, forged
 headers, group isolation, origin rejection, expiry/revocation/disablement
 and store outages. Existing hosted HTTP/ES256 CI must also pass; no
 live hosted integration claim.
+
+## Local creation transport — 2026-12-06
+
+The isolated HA-local app now registers POST locations, catalogue-items and
+containers, using the existing creation service and its live add permission,
+numbering, atomic activity and replay receipts. Local inventory contract
+`spec/boxtrack-local-reads.openapi.json` advances to draft.2 (filename retained
+for stable links); shared domain schemas reference hosted draft.8 unchanged.
+Exact HTTPS origin and X-CSRF on every write. JSON object only, duplicate
+members/nonfinite numbers rejected, 4096-byte limit, no query or If-Match,
+optional ASCII no-comma Idempotency-Key (required for offline queued writes).
+Numbering must be initialized by trusted provisioning. Replay returns original
+201 snapshot; conflicts 409, denied permission 403, foreign/missing 404,
+unavailable 503. Existing write rules and no production deployment remain.

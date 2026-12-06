@@ -238,3 +238,23 @@ policy; see [INVENTORY-HTTP.md](INVENTORY-HTTP.md). The legacy runtime
 and hosted factory remain unchanged. No new schema or package pin.
 The dedicated-origin HTTPS test boundary is not yet an HA ingress
 configuration; no network exposure or production cutover is approved.
+
+## Proposed HA Ingress identity option — 2026-12-06
+
+Owner suggested using existing HA sign-in and optionally requiring more
+BoxTrack authentication. HA officially authenticates Ingress sessions and
+Supervisor can supply X-Remote-User-Id, Name and Display-Name. See
+https://developers.home-assistant.io/docs/apps/presentation/#ingress and
+https://contributors.home-assistant.io/apps/guides/ingress/. Treat identity
+headers as trusted only on a dedicated ingress listener restricted to the
+actual Supervisor peer (documented 172.30.32.2), never a published direct
+port, arbitrary forwarded IP or mere LAN access. Missing user identity
+fails closed. Verify installed Supervisor behavior, proxy stripping and
+peer isolation with real HA before use. Map stable HA user IDs to explicit
+local account UUIDv7 and permissions; never infer membership/owner from
+names or HA authentication alone. Proposed modes: HA Ingress identity,
+independent local BoxTrack sign-in, future GroundCore; optional additional
+BoxTrack authentication in Ingress requires reviewed identity binding and
+shared-origin/path CSRF/cookie design. No implicit provider fallback or
+anonymous mode. Keep existing dedicated HTTPS cookie flow and shared domain
+services; no Ingress implementation or config change in this slice.
