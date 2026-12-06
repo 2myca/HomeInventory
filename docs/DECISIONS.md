@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Persistent HA-local sessions (proposed for review)
+
+Use standard-library opaque random credentials stored only as SHA-256 digests, owner epoch and SQLAlchemy transactions in local-only MariaDB. Proposed 24h idle, 7d absolute, 20 active sessions. Revoke one/all; disable/enable invalidates all. No browser login until cookie, CSRF, throttling, recovery and ingress gates pass. See HA-LOCAL-AUTH.md.
+
 ## 2026-12-06 — First HA-local identity checkpoint (proposed for review)
 
 Separate HA-only MariaDB credential database and independent Alembic lineage. Explicit one-time operator bootstrap of local owner and verified household ID; no default account, self-registration or GroundCore dependency. Reuse Werkzeug scrypt helpers and existing live policy interfaces. No network login until session, throttling, CSRF, recovery and ingress tests pass. See HA-LOCAL-AUTH.md.

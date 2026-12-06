@@ -231,3 +231,13 @@ operator-provisioned single owner, Werkzeug password verification and
 live access/permission adapters are the first local sign-in checkpoint.
 See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md). No enabled login, sessions or
 legacy runtime changes. Next: session/CSRF/throttling and local API composition.
+
+## HA-local persistent sessions
+
+#45 merged with both CI workflows passing. Local auth Alembic 0002 adds
+opaque revocable sessions and owner credential epoch, with proposed 24h
+idle/7d absolute expiry, bounded active sessions and explicit operator
+revocation/disable/enable commands. Real MariaDB tests cover persistence,
+expiry, race and revocation. No public login or deployment wiring.
+Next: secure HTTP session cookie/CSRF, throttling and recovery before
+local API composition. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
