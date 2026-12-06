@@ -16,7 +16,7 @@ from .inventory_updates import (UPDATE_PERMISSION, MAX_VERSION, InventoryVersion
                                 require_expected_version)
 from .records import placement_record
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
-                               normalize_idempotency_key)
+                               normalize_idempotency_key, parse_body_uuid)
 
 MAX_QUANTITY = 2_147_483_647
 
@@ -29,19 +29,6 @@ def _quantity(value):
     if type(value) is not int or not 1 <= value <= MAX_QUANTITY:
         raise ValueError("quantity must be a positive whole number")
     return value
-
-
-def _body_uuid(value, field):
-    if not isinstance(value, str):
-        raise ValueError(f"{field} must be a UUIDv7 string")
-    try:
-        result = UUID(value)
-    except ValueError:
-        raise ValueError(f"{field} must be a UUIDv7 string") from None
-    _require_uuidv7(result, field)
-    if str(result) != value.lower():
-        raise ValueError(f"{field} must be a UUIDv7 string")
-    return result
 
 
 def _require_record(session, model, group, record_id):
@@ -74,7 +61,7 @@ class StockTransferService:
                 or set(payload) - {"itemId", "quantity", "notes"}
                 or not {"itemId", "quantity"} <= set(payload)):
             raise ValueError("Invalid packed-stock body")
-        item_id = _body_uuid(payload["itemId"], "itemId")
+        item_id = parse_body_uuid(payload["itemId"], "itemId")
         quantity = _quantity(payload["quantity"])
         notes = normalize_text(payload.get("notes"), "notes", 2000, optional=True)
         key = normalize_idempotency_key(idempotency_key)
@@ -104,8 +91,8 @@ class StockTransferService:
         ):
             raise ValueError("Specify quantity and exactly one destination")
         quantity = _quantity(payload["quantity"])
-        container = _body_uuid(payload["containerId"], "containerId") if "containerId" in payload else None
-        location = _body_uuid(payload["locationId"], "locationId") if "locationId" in payload else None
+        container = parse_body_uuid(payload["containerId"], "containerId") if "containerId" in payload else None
+        location = parse_body_uuid(payload["locationId"], "locationId") if "locationId" in payload else None
         key = normalize_idempotency_key(idempotency_key)
         normalized = {"placementId": str(placement_id), "expectedVersion": expected_version,
                       "quantity": quantity, "containerId": str(container) if container else None,

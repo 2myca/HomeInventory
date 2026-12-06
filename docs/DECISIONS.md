@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-06 — Whole-container relocation (proposed for review)
+
+Version the container and update its physical location atomically with retry receipt. Contents inherit its effective location without rewriting placements. Same destination is not a move; physical confirmation is a separate operation. Preserve printed number, identity and move status. Search exposes effectiveLocationId with container precedence. No deployed writes.
+
 ## 2026-12-06 — Counted-stock transfers (proposed for review)
 
 Distinguish newly recorded stock (add) from transfer of existing quantity (update). Full transfer keeps placement ID, partial splits into distinct placement; no implicit merge/delete, total preserved. Require placement version and shared idempotency. Destination is one box or loose physical location. See PACKING.md for scope and deferred workflows.

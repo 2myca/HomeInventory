@@ -31,11 +31,12 @@ PLACE = UUID("018f0000-0000-7000-8000-000000000006")
 BASE = f"{PREFIX}/groups/{GROUP}"
 LOCATION = {"id": str(PLACE), "groupId": str(GROUP), "name": "Garage", "parentId": None, "version": 1}
 CONTAINER = {"id": str(BOX), "groupId": str(GROUP), "number": 1, "label": None,
-             "locationId": str(PLACE), "description": None, "moveStatus": None}
+             "locationId": str(PLACE), "description": None, "moveStatus": None, "version": 1}
 CATALOGUE = {"id": str(ITEM), "groupId": str(GROUP), "name": "Cable", "upc": None, "category": None, "version": 1}
 PLACEMENT = {"id": str(PLACE), "groupId": str(GROUP), "itemId": str(ITEM), "quantity": 2,
              "containerId": str(BOX), "locationId": None, "locationNote": None, "notes": None, "version": 1}
-MATCH = {"item": CATALOGUE, "placement": PLACEMENT, "container": CONTAINER}
+MATCH = {"item": CATALOGUE, "placement": PLACEMENT, "container": CONTAINER,
+         "effectiveLocationId": str(PLACE)}
 
 
 class HttpContractTests(unittest.TestCase):
@@ -82,6 +83,7 @@ class HttpContractTests(unittest.TestCase):
         for suffix in (f"/locations/{PLACE}", f"/catalogue-items/{ITEM}"):
             self.assertEqual(self.client.patch(BASE + suffix).status_code, 404)
         self.assertEqual(self.client.post(BASE + f"/placements/{PLACE}/transfer").status_code, 404)
+        self.assertEqual(self.client.post(BASE + f"/containers/{BOX}/relocate").status_code, 404)
         self.assertEqual(self.client.post(BASE + f"/containers/{BOX}/placements").status_code, 405)
         self.assertEqual(self.client.get(PREFIX + "/locations").status_code, 404)
 

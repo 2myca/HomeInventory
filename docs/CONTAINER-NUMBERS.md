@@ -53,3 +53,6 @@ independent households, no number reuse after deletion, concurrent
 distinct and identical requests, permission revocation, cross-group
 location rejection, rollback and exhaustion. Existing migrations and
 read regressions must continue passing. No production data.
+
+Draft.7 adds container versions and whole-container relocation; printed
+numbers and identities are unchanged. Old create receipts replay version 1.

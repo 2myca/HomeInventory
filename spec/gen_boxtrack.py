@@ -17,7 +17,7 @@ from groundcore_spec import (
     register_shared_components, s, schema, uid, envelope, write_document,
 )
 
-SPEC_VERSION = "1.0.0-draft.6"
+SPEC_VERSION = "1.0.0-draft.7"
 OUTPUT = Path(__file__).with_name("boxtrack-cloud-openapi.yaml")
 PREFIX = "/api/boxtrack/v1"
 
@@ -49,12 +49,13 @@ schema("Location", obj({
 schema("Container", obj({
     "id": uid(),
     "groupId": uid("GroundCore household/group that owns this container"),
+    "version": i("Current revision for If-Match", minimum=1),
     "number": i("Preserved legacy printed box number; not an access credential", minimum=1),
     "label": nullable(s()),
     "description": nullable(s()),
     "locationId": nullable(uid()),
     "moveStatus": nullable(s()),
-}, ["id", "groupId", "number", "label", "locationId"]))
+}, ["id", "groupId", "number", "label", "locationId", "version"]))
 
 schema("CatalogueItem", obj({
     "id": uid(),
@@ -122,11 +123,16 @@ schema("UpdateCatalogueItem", obj({
     "category": nullable(s("Category label; null clears it", minLength=1, maxLength=200)),
 }) | {"additionalProperties": False, "minProperties": 1})
 
+schema("RelocateContainer", obj({
+    "locationId": uid("Existing authorized destination physical location"),
+}, ["locationId"]) | {"additionalProperties": False})
+
 schema("SearchMatch", obj({
     "item": ref("CatalogueItem"),
     "placement": ref("Placement"),
     "container": nullable(ref("Container")),
-}, ["item", "placement"]))
+    "effectiveLocationId": nullable(uid("Container location when boxed, otherwise placement location; null if unknown")),
+}, ["item", "placement", "effectiveLocationId"]))
 
 # Shared responses from the pinned toolkit: {data, meta}, pagination and
 # RFC 9457 Problem Details, including the standard 503 Retry-After header.
@@ -235,6 +241,21 @@ op("post", GROUP + "/placements/{placementId}/transfer", "Containers",
         "normalized request including placementId and expected version replay the original 200 result "
         "after rechecking authorization; a changed request returns 409. An authorized replay precedes "
         "current-version checks.")
+
+op("post", GROUP + "/containers/{containerId}/relocate", "Containers",
+   "Relocate an entire container and its contents", "relocateContainer",
+   params=GROUP_PARAM + [p("containerId"), p("IfMatch"), p("IdempotencyKey")],
+   req=body(ref("RelocateContainer")), resp=ok(envelope("Container")), errors=ERRORS + [PF, CF],
+   desc="Requires live inventory area access and boxtrack.inventory.update permission. "
+        "Supply the current quoted positive integer version in If-Match; missing 428, malformed 400, stale 412. "
+        "Missing or inaccessible container or destination returns 404; denied update permission 403. "
+        "Move to an existing same-household physical location. Same destination returns 409. "
+        "Only the container location and version change; number, identity, move status and placements remain unchanged. "
+        "Search effectiveLocationId follows the container even when a legacy placement has its own location. "
+        "Within 24 hours the same scoped Idempotency-Key and normalized request including containerId and "
+        "expected version replay the original 200 result after rechecking authorization, before current-version checks. "
+        "Changed request with the same key returns 409; offline-queued writes require a key. "
+        "A same-location physical confirmation is a separate future operation; no scan or activity event is implied.")
 
 doc = build_document(
     title="BoxTrack Cloud Inventory API",

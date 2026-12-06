@@ -37,3 +37,18 @@ def normalize_idempotency_key(key):
     return key
 
 
+
+
+def parse_body_uuid(value, field):
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a UUIDv7 string")
+    try:
+        result = UUID(value)
+    except ValueError:
+        raise ValueError(f"{field} must be a UUIDv7 string") from None
+    _require_uuidv7(result, field)
+    if str(result) != value.lower():
+        raise ValueError(f"{field} must be a UUIDv7 string")
+    return result
+
+
