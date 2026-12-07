@@ -108,3 +108,18 @@ scan telemetry. Repeated opens update recency, not historical counts.
 Count-only retention is deliberate for resume; time expiry, user clear
 and account removal cleanup need separate release review. No hosted
 route. Actual CI pending; no production migrations.
+
+## Local box activity — draft.9 (review)
+
+GET /groups/{groupId}/containers/{containerId}/activity returns existing
+container-subject created, metadata_changed, move and physical_confirm
+events in descending server timestamp/id order, bounded pages. Live local
+owner access and current box existence required; missing/foreign 404.
+Projection is exactly kind and occurredAt. No actors, event identifiers,
+raw details, free text, stock placement events, digital views or scans.
+No backfill or new activity on read. The Activity panel loads on demand,
+shows local formatted time and separates physical confirmation from move.
+It does not show historical location names or claim current confirmation;
+that remains the separate confirmation read. No migration or hosted route.
+CI pending; full retention, export/deletion and richer timeline privacy
+review remain release gates.
