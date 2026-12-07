@@ -283,6 +283,38 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     InventoryActivity.id.in_(ids)))
                 session.execute(delete(Container).where(Container.group_id == GROUP, Container.id == subject))
 
+    def test_workspace_preferences_persist_and_are_scoped(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        path = "/workspace-preferences"
+        def read(client=browser, status=200, group=GROUP):
+            return self.validate(client.get(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN), path, status)
+        def save(body, status=200, group=GROUP):
+            return self.validate(browser.post(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN, headers=HEADERS, json=body), path, status, method="post")
+        default = {"showUpcoming": True, "disabledWorkspaces": []}
+        chosen = {"showUpcoming": False, "disabledWorkspaces": ["pantry"]}
+        read(status=401)
+        save(chosen, 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read()["data"], default)
+        self.assertEqual(save(chosen)["data"], chosen)
+        save({"showUpcoming": True, "disabledWorkspaces": ["storage"]}, 400)
+        save({"showUpcoming": True, "disabledWorkspaces": ["pantry", "pantry"]}, 400)
+        save({"showUpcoming": True, "disabledWorkspaces": [], "accountId": str(OTHER)}, 400)
+        save(chosen, 404, group=OTHER)
+        read(status=404, group=OTHER)
+        self.assertEqual(browser.post(BASE + path, base_url=ORIGIN, headers={"Origin": ORIGIN},
+            json=default).status_code, 403)
+        self.assertEqual(browser.post(AUTH + "/logout", base_url=ORIGIN, headers=HEADERS,
+            json={}).status_code, 204)
+        other = self.app.test_client()
+        self.assertEqual(other.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read(other)["data"], chosen)
+
     def test_wrong_mode_or_inventory_database_refused(self):
         with self.assertRaises(RuntimeError):
             create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})
