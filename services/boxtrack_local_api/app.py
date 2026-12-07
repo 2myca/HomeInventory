@@ -1,6 +1,7 @@
 """Compose authenticated inventory reads and mutations without importing GroundCore."""
 from services.boxtrack_application.inventory_reads import InventoryReadService
 from services.boxtrack_application.recent_views import RecentViewService
+from services.boxtrack_application.workspace_preferences import WorkspacePreferenceService
 from services.boxtrack_application.inventory_creates import InventoryCreateService
 from services.boxtrack_application.inventory_updates import InventoryUpdateService
 from services.boxtrack_application.stock_transfers import StockTransferService
@@ -26,12 +27,14 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
 
     recent_views = RecentViewService(auth_engine, inventory_engine)
 
+    workspace_preferences = WorkspacePreferenceService(auth_engine, inventory_engine)
+
     def authenticate(request):
         return sessions.authenticate(read_session_cookie(request)).principal.account_id
 
     app.register_blueprint(create_read_routes(
         service, authenticate=authenticate, protocol=LocalReadProtocol(), local_confirmation=True, local_labels=True,
-        local_location_contents=True, recent_views=recent_views, local_box_activity=True))
+        local_location_contents=True, recent_views=recent_views, local_box_activity=True, workspace_preferences=workspace_preferences))
     creates = InventoryCreateService(inventory_engine, check_access=identity.check_access,
                                      check_permission=identity.check_permission)
     updates = InventoryUpdateService(inventory_engine, check_access=identity.check_access,
@@ -39,5 +42,5 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
     stock = StockTransferService(inventory_engine, check_access=identity.check_access,
                                  check_permission=identity.check_permission)
     app.register_blueprint(create_local_creation_routes(creates, authenticate=authenticate,
-                                                       origin=origin, updates=updates, stock=stock, recent_views=recent_views))
+                                                       origin=origin, updates=updates, stock=stock, recent_views=recent_views, workspace_preferences=workspace_preferences))
     return app
