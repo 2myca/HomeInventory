@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import jsQR from 'jsqr'
 import { createCameraScanner } from '../cameraScanner'
 
+const props = defineProps<{ autoStart?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
 const video = ref<HTMLVideoElement | null>(null)
 const active = ref(false)
@@ -66,6 +67,7 @@ function visibilityChanged() {
 onMounted(() => {
   document.addEventListener('visibilitychange', visibilityChanged)
   window.addEventListener('pagehide', stop)
+  if (props.autoStart) void start()
 })
 onBeforeUnmount(() => {
   stop()

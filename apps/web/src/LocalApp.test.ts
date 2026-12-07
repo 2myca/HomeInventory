@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
+import LocalCameraScanner from './components/LocalCameraScanner.vue'
+import { labelCode } from './labelCode'
 import { createLocalApi, type LocalInventory, type LocalSession } from './localApi'
 
 const session: LocalSession = {
@@ -71,6 +73,13 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
+    if (path === base + '/labels/resolve') {
+      const code = url.searchParams.get('code')
+      const data = code === labelCode('container', currentBox)
+        ? { kind: 'container', container: currentBox }
+        : { kind: 'location', location: room }
+      return json({ data, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/locations') {
       if (request.method === 'POST') {
         const body = await request.clone().json() as LocalInventory['CreateLocation']
@@ -114,6 +123,9 @@ function fixture() {
       const result = { ...original, ...body, version: original.version + 1 }
       rooms = rooms.map(value => value.id === id ? result : value)
       return json({ data: result, meta: { requestId: 'fixture' } })
+    }
+    if (path === base + '/locations/' + room.id + '/containers') {
+      return json(page([{ container: currentBox, confirmation: sighting }], url))
     }
     if (path === base + '/containers') {
       if (request.method === 'POST') {
@@ -485,6 +497,32 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('opens a scoped QR search directly from the Find search bar', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('form[role="search"] [aria-label="Scan QR to search"]').trigger('click')
+    expect(wrapper.getComponent(LocalCameraScanner).props('autoStart')).toBe(true)
+    wrapper.getComponent(LocalCameraScanner).vm.$emit('code', labelCode('container', box))
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    wrapper.unmount()
+  })
+  it('opens a location from Find QR with manual fallback', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('[aria-label="Scan QR to search"]').trigger('click')
+    await wrapper.get('#local-qr-code').setValue(labelCode('location', room))
+    await wrapper.get('.local-label-lookup form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Garage shelf')
+    wrapper.unmount()
+  })
+
   it('keeps QR and placement actions out of Find and opens location details from Locations', async () => {
     const f = fixture()
     f.signIn()
@@ -503,6 +541,11 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Garage shelf')
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Preview QR label')
+    await flushPromises()
+    const expected = wrapper.get('[aria-label="Expected boxes"]')
+    expect(expected.text()).toContain('Camping tote')
+    expect(expected.text()).toContain('Not physically confirmed at this location')
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/locations/' + room.id + '/containers')).toBe(true)
     wrapper.unmount()
   })
 

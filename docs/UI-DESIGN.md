@@ -180,3 +180,14 @@ scanning and moving; implement reviewed safe operations behind the
 design. The complete PNG attachments are in the owner chat; this file
 records the screen inventory for future sessions. Reopen the original
 boards for visual acceptance. No images have been committed to GitHub.
+
+## Owner clarification — universal QR search
+
+The owner rejected the standalone Find by QR button, not dashboard QR
+search. Restore a compact QR icon INSIDE the universal search field, next
+to the keyboard shortcut hint. Explicit tap opens the reusable scanner
+immediately with manual fallback; authorized box/location results open
+the corresponding record. This supersedes any earlier wording restricting
+QR lookup to Labels. Labels remains the label management task; placement
+remains in Locations. Command/Ctrl+K focuses the search field when present.
+No scan-triggered writes or unsupported product barcode claims.

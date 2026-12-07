@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Direct expected boxes and universal QR search (review)
+
+Local draft.7 adds paginated direct-location boxes and minimized current physical confirmation using existing scoped reads. No descendant/loose stock aggregation or raw history. Owner clarified Find QR must be an icon inside the universal search bar, not removed; explicit activation opens shared scanner and resolves authorized box/location directly. Labels and placement remain contextual. CI pending.
+
 ## 2026-12-07 — Task navigation and bounded location hierarchy (review)
 
 Owner rejected standalone dashboard QR action. Move lookup to Labels and placement to Locations; align working nav order with mockup. Use bounded location records for hierarchy and metadata detail; mark missing/cyclic paths. Expected boxes and confirmation need a separate location-scoped read contract; no unbounded box joins or inferred empty contents.

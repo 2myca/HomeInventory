@@ -62,6 +62,17 @@ class InventoryReader:
         ).order_by(Container.id)
         return self._page(statement, page, page_size)
 
+    def location_containers(self, location_id: UUID, *, page: int = 1,
+                            page_size: int = 50) -> Page[Container] | None:
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if self.location(location_id) is None:
+            return None
+        statement = select(Container).where(
+            Container.group_id == self._group, Container.location_id == location_id,
+        ).order_by(Container.id)
+        return self._page(statement, page, page_size)
+
     def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
         return self._list(CatalogueItem, page, page_size)
 

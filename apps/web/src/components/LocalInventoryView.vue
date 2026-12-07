@@ -20,6 +20,19 @@ type CatalogueItem = LocalInventory['CatalogueItem']
 const props = defineProps<{ inventory: InventoryClient }>()
 const emit = defineEmits<{ expired: [] }>()
 const query = ref('')
+const searchScanner = ref(false)
+const searchInput = ref<HTMLInputElement | null>(null)
+function focusSearch(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value) {
+    event.preventDefault()
+    searchInput.value.focus()
+  }
+}
+function searchResolved(value: LocalInventory['LabelResolution']) {
+  searchScanner.value = false
+  if (value.kind === 'container') openLabelBox(value.container.id)
+  else openManager('locations', null, value.location)
+}
 const submitted = ref('')
 const view = ref<'boxes' | 'search'>('boxes')
 const boxes = shallowRef<LocalInventory['ContainerPage'] | null>(null)
@@ -170,6 +183,7 @@ function closeManager(restore = true) {
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels') {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
+  searchScanner.value = false
   if (manager.value === destination) return
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
@@ -192,6 +206,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
   }
 }
 
+function openLocationBox(id: string) { closeManager(false); openLabelBox(id) }
 function openLabelBox(id: string) { task.value = 'find'; void openBox(id) }
 function finishPlacement() { scanPlacement.value = null; void loadLookups() }
 function startMovement(action: NonNullable<typeof movement.value>) {
@@ -278,6 +293,7 @@ async function browse(page = 1) {
 }
 
 async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
+  searchScanner.value = false
   if (!term) { await browse(); return }
   if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
   closeBox()
@@ -325,8 +341,8 @@ async function openBox(id: string, page = 1) {
   }
 }
 
-onMounted(() => { void browse(); void loadLookups() })
-onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
+onMounted(() => { void browse(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); active = false; ++viewGeneration; ++detailGeneration })
 </script>
 
 <template>
@@ -364,7 +380,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-location="initialLocation" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-location="initialLocation" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -390,11 +406,14 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         <form class="search-form" role="search" @submit.prevent="search()">
         <label for="modern-search" class="sr-only">Search your inventory</label>
         <LocalIcon name="search" class="search-glyph" />
-        <input id="modern-search" v-model="query" type="search" maxlength="200" autocomplete="off"
+        <input ref="searchInput" id="modern-search" v-model="query" type="search" maxlength="200" autocomplete="off"
           placeholder="Item, UPC, box description, colour…" />
+        <button type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="searchScanner = !searchScanner"><LocalIcon name="qr" /></button>
+        <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
         <button type="submit">Find it</button>
       </form>
       </div>
+      <LocalLabelLookup v-if="searchScanner && task === 'find' && !selected && !detailLoading" :inventory="inventory" :locations="locations" search-mode @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
       <div v-if="!selected && !detailLoading" class="local-workspace-bar">
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>

@@ -72,6 +72,27 @@ class InventoryReadService:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.containers(page=page, page_size=page_size, query=query), container_record)
 
+    def location_containers(self, location_id: UUID, *, account_id: UUID,
+                            group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(location_id, "location ID")
+            result = reader.location_containers(location_id, page=page, page_size=page_size)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            def project(box):
+                event = reader.container_confirmation(box.id)
+                confirmation = None
+                if (event is not None and event.details["locationId"] == str(box.location_id)
+                        and event.details["version"] <= box.version):
+                    record = activity_record(event)
+                    confirmation = {
+                        "locationId": record["details"]["locationId"],
+                        "version": record["details"]["version"],
+                        "recordedAt": record["occurredAt"],
+                    }
+                return {"container": container_record(box), "confirmation": confirmation}
+            return _mapped_page(result, project)
+
     def catalogue_items(self, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
