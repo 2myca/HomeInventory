@@ -10,6 +10,7 @@ import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
+import LocalFindDashboard from './LocalFindDashboard.vue'
 import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
@@ -19,6 +20,12 @@ type CatalogueItem = LocalInventory['CatalogueItem']
 
 const props = defineProps<{ inventory: InventoryClient }>()
 const emit = defineEmits<{ expired: [] }>()
+const recentBoxes = shallowRef<Container[]>([])
+const recentLocations = shallowRef<Location[]>([])
+const recentItems = shallowRef<CatalogueItem[]>([])
+function remember<T extends { id: string }>(list: T[], record: T): T[] {
+  return [record, ...list.filter(row => row.id !== record.id)].slice(0, 3)
+}
 const query = ref('')
 const searchScanner = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -157,6 +164,8 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   returnSearch.value = item && view.value === 'search' ? submitted.value : null
   closeBox()
   loading.value = false
+  if (item) recentItems.value = remember(recentItems.value, item)
+  if (location) recentLocations.value = remember(recentLocations.value, location)
   editingItem.value = item
   initialLocation.value = location
   manager.value = kind
@@ -332,6 +341,7 @@ async function openBox(id: string, page = 1) {
     ])
     if (active && request === detailGeneration) {
       selected.value = box.data
+      recentBoxes.value = remember(recentBoxes.value, box.data)
       placements.value = contents
     }
   } catch (cause) {
@@ -348,7 +358,6 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
 <template>
   <div class="app-layout">
     <aside class="sidebar">
-      <span class="sidebar-label">WORKSPACE</span>
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: !manager && task === 'find' }"
           :aria-current="!manager && task === 'find' ? 'page' : undefined"
@@ -380,7 +389,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-location="initialLocation" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-location="initialLocation" @location-viewed="recentLocations = remember(recentLocations, $event)" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -399,21 +408,23 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
       <template v-if="!form && !movement && !scanPlacement">
       <div v-if="task === 'find' && !selected && !detailLoading" class="local-search-banner">
         <div class="welcome">
-          <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>
           <h1>Find anything in BoxTrack</h1>
-          <p>Find your things by name, barcode, box or description.</p>
+          <p>Your stuff, food, projects, inventory, and more — all in one place.</p>
         </div>
         <form class="search-form" role="search" @submit.prevent="search()">
         <label for="modern-search" class="sr-only">Search your inventory</label>
-        <LocalIcon name="search" class="search-glyph" />
+        <button type="submit" class="search-submit" aria-label="Search inventory"><LocalIcon name="search" /></button>
         <input ref="searchInput" id="modern-search" v-model="query" type="search" maxlength="200" autocomplete="off"
-          placeholder="Item, UPC, box description, colour…" />
+          placeholder="Search across your inventory by item, barcode, box or description…" />
         <button type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="searchScanner = !searchScanner"><LocalIcon name="qr" /></button>
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
-        <button type="submit">Find it</button>
       </form>
       </div>
       <LocalLabelLookup v-if="searchScanner && task === 'find' && !selected && !detailLoading" :inventory="inventory" :locations="locations" search-mode @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
+        :boxes="recentBoxes" :locations="recentLocations" :items="recentItems"
+        @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event)"
+        @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
       <div v-if="!selected && !detailLoading" class="local-workspace-bar">
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
