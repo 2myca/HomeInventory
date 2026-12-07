@@ -142,10 +142,13 @@
 
 .local-label-preview { margin: 12px 0; }
 .local-reference-manager .local-label-preview { margin: 0; }
-.local-label-paper { display: flex; gap: 12px; align-items: center; color: black; background: white; border: 1px solid #d6d6d6; border-radius: 7px; width: min(100%, 420px); padding: 8px; margin: 12px 0; }
-.local-label-paper svg { width: 42%; max-width: 164px; height: auto; flex: none; }
-.local-label-paper strong { font-size: 20px; overflow-wrap: anywhere; }
-.local-label-paper p { font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
+.label-options { display: flex; flex-wrap: wrap; gap: 12px; }
+.label-options select { display: block; font: inherit; max-width: 100%; }
+.local-label-paper { display: flex; box-sizing: border-box; align-items: center; overflow: hidden; color: black; background: white; outline: 1px solid #d6d6d6; margin: 12px 0; }
+.local-label-paper svg { flex: none; display: block; }
+.local-label-paper .label-text { flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow-wrap: anywhere; font-family: Arial, sans-serif; line-height: 1.15; }
+.local-label-paper strong { display: block; font-size: 9pt; }
+.local-label-paper p { font-size: 7pt; margin: 1mm 0 0; }
 .local-label-preview label { display: block; }
 .local-label-preview input, .local-label-lookup input { font: inherit; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 9px; background: white; color: var(--ink); }
 .local-label-lookup input { flex: 1 1 200px; }
