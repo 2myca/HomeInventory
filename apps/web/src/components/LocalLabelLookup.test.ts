@@ -40,6 +40,28 @@ describe('label previews and manual lookup', () => {
     expect(wrapper.find('svg').exists()).toBe(false)
     wrapper.unmount()
   })
+  it('changes physical size without changing the code and handles blocked printing', async () => {
+    const wrapper = mount(LocalLabelPreview, { props: { kind: 'container', record: box, heading: 'BOX 42', description: 'Long text '.repeat(100) } })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      await wrapper.get('button').trigger('click')
+      const original = wrapper.get('svg path').attributes('d')
+      const selects = wrapper.findAll('select')
+      await selects[0].setValue('40x70')
+      await selects[1].setValue('portrait')
+      const paper = wrapper.get('.local-label-paper').element as HTMLElement
+      expect(paper.style.width).toBe('40mm')
+      expect(paper.style.height).toBe('70mm')
+      expect(wrapper.get('svg path').attributes('d')).toBe(original)
+      await wrapper.findAll('button')[1].trigger('click')
+      expect(open).toHaveBeenCalledOnce()
+      expect(wrapper.get('[role="alert"]').text()).toContain('Allow pop-ups')
+      expect(wrapper.emitted()).not.toHaveProperty('printed')
+    } finally {
+      open.mockRestore()
+      wrapper.unmount()
+    }
+  })
   it('resolves a box with a scoped GET and emits open only on explicit action', async () => {
     const { fetcher, wrapper } = fixture()
     await wrapper.get('button').trigger('click')
