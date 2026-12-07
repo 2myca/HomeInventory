@@ -4,34 +4,35 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #65 squash-merged to main at
-`9a20ad57ad612bfce167479a38f2b714242f25e3`. Both actual head workflows
-passed (head `e24b5821baf183971d1f896b8d9cd17b78f4ebec`):
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47873155501)
-and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47873155667).
-No open PR at verification. Candidate `local-scan-placement` awaits
-review; CI pending.
+**Verified base:** PR #66 squash-merged to main at
+`1651c60f14a78fe444028335058b19f602c366f7`. Corrected head
+`280ab21b6be5dc4c686e18574df14bb169cbdd75` passed both workflows
+and all three jobs: [Vue](https://github.com/2myca/HomeInventory/actions/runs/47881552747)
+and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47881552574).
+No open PR at verification. Candidate `local-location-navigation`
+awaits review; CI pending.
 
 **Current implementation:** local draft.6/auth draft.1, shared Alembic
-0008/auth 0003, hosted draft.8 unchanged. Stable QR, authenticated lookup,
-media preview/system print and one-shot camera lookup. Candidate adds
-box-first and location-first placement with manual selection, destination
-preview, explicit versioned relocation and existing receipt/review rules.
-Location-first retains destination between individual moves. No implicit
-sighting, scan events, new API or migrations. Actual mobile camera,
-HTTPS ingress and physical B1 calibration remain unverified.
+0008/auth 0003, hosted draft.8 unchanged. Stable QR, camera, label
+printing and explicit two-order placement. Candidate moves QR lookup
+to Labels and placement to Locations, aligns functional task navigation
+with owner mockup, adds bounded location hierarchy and selected metadata,
+child and label details. No new API/schema; expected boxes and physical
+confirmations not yet shown on location detail. No fake recents or Settings.
+Actual mobile camera, HTTPS ingress and physical B1 calibration unverified.
 
-**Next concrete slice:** location hierarchy and location detail. Read
-DESIGN.md, UX.md, SCANNING-LABELS.md, INVENTORY-HTTP.md, UI-DESIGN.md,
-local draft.6, existing LocalReferenceManager, locationPath and
-LocalInventoryView, local API and tests. Review whether existing
-read contracts support expected contents and last physical confirmations
-without unbounded client joins; use spec-first if new reads are needed.
-Scoped history/privacy review follows. Item information must follow
-owner reference in UI-DESIGN, distinguishing definition from
-stock/lot/placement. HA synthetic preview and ingress verification
-outstanding. No real migration/cutover, hosted activation or GroundCore
-changes.
+**Next concrete slice:** location-scoped expected inventory reads and
+detail. Current local draft.6 container listing has no location filter;
+do not infer expected contents by fetching all boxes or guessing.
+Read INVENTORY-HTTP.md, SCANNING-LABELS.md, INVENTORY-ACTIVITY.md,
+spec/boxtrack-local-reads.openapi.json, shared inventory reader/service
+and read routes, local HTTP tests, LocalReferenceManager and locationTree.
+Define bounded location-scoped reads spec-first, distinguish direct vs
+descendant contents and current confirmation status, preserve hosted
+contract and authorization. Scoped history/privacy review follows.
+Item information must follow owner reference in UI-DESIGN. HA synthetic
+preview and ingress verification outstanding. No real migration/cutover,
+hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
