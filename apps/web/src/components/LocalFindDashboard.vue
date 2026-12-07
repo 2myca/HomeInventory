@@ -11,8 +11,13 @@ const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pa
 <template>
   <section class="find-dashboard" aria-label="Find dashboard">
     <div class="find-workspaces" aria-label="Inventory workspaces">
-      <span class="find-workspace active"><LocalIcon name="box" /> Storage</span>
-      <span v-for="workspace in workspaces.filter(row => row.id !== 'storage')" :key="workspace.id" class="find-workspace unavailable" aria-disabled="true" :title="workspace.name + ' workspace is not available yet'">{{ workspace.name }} <small>Coming later</small></span>
+      <span v-for="workspace in workspaces" :key="workspace.id" class="find-workspace"
+        :class="{ active: workspace.id === 'storage', unavailable: !workspace.available }"
+        :aria-disabled="!workspace.available ? 'true' : undefined"
+        :title="workspace.available ? workspace.name : workspace.name + ' workspace is not available yet'">
+        <LocalIcon v-if="workspace.id === 'storage'" name="box" /> {{ workspace.name }}
+        <small v-if="!workspace.available">Coming later</small>
+      </span>
     </div>
     <div class="find-section-heading"><h2>Continue where you left off</h2></div>
     <div class="find-continuations">
