@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import { isLabelCode } from '../labelCode'
 import { locationPath } from '../locationPath'
+import LocalCameraScanner from './LocalCameraScanner.vue'
 
 const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][] }>()
 const emit = defineEmits<{ box: [string]; expired: [] }>()
@@ -28,6 +29,10 @@ function toggle() {
   expanded.value = !expanded.value
   clear()
   input.value = ''
+}
+function scanned(code: string) {
+  input.value = code
+  void lookup()
 }
 async function lookup() {
   clear()
@@ -61,7 +66,8 @@ onBeforeUnmount(() => { ++generation })
         <input id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
         <button type="submit" class="small-action" :disabled="busy">Find label</button>
       </form>
-      <p class="subtle">Manual entry or keyboard scanner. Lookup never moves or confirms anything.</p>
+      <LocalCameraScanner v-if="!busy" @code="scanned" />
+      <p class="subtle">Camera, manual entry or keyboard scanner. Lookup never moves or confirms anything.</p>
       <p v-if="busy" role="status">Finding label…</p>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <div v-if="result" class="local-label-result">
