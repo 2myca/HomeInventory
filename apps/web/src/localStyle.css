@@ -35,3 +35,6 @@
 .local-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
 .local-container-form fieldset:disabled { opacity: .75; }
 @media (max-width: 600px) { .local-form-grid { grid-template-columns: 1fr; } }
+
+.local-reference-manager .section-heading { margin-top: 24px; }
+@media (max-width: 700px) { .local-shell .nav { flex-wrap: wrap; } .local-shell .nav-link { flex: 1 1 42%; } }
