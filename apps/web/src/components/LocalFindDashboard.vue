@@ -11,7 +11,7 @@ const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pa
   <section class="find-dashboard" aria-label="Find dashboard">
     <div class="find-workspaces" aria-label="Inventory workspaces">
       <span class="find-workspace active"><LocalIcon name="box" /> Storage</span>
-      <span v-for="workspace in ['Pantry', 'Belongings', 'Crafts', 'Make & Sell', 'Garden', 'Digital', 'Camping/RV']" :key="workspace" class="find-workspace unavailable" :title="workspace + ' workspace is not available yet'">{{ workspace }}</span>
+      <span v-for="workspace in ['Pantry', 'Belongings', 'Crafts', 'Make & Sell', 'Garden', 'Digital', 'Camping/RV']" :key="workspace" class="find-workspace unavailable" aria-disabled="true" :title="workspace + ' workspace is not available yet'">{{ workspace }} <small>Coming later</small></span>
     </div>
     <div class="find-section-heading"><h2>Continue where you left off</h2></div>
     <div class="find-continuations">
@@ -21,7 +21,7 @@ const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pa
       </article>
       <article class="find-continuation">
         <div class="find-card-art item-art"><LocalIcon name="items" /></div>
-        <div><h3>{{ items.length ? 'Last opened item' : 'Your items' }}</h3><p>{{ items[0]?.name || 'Browse your item catalogue.' }}</p><button type="button" @click="items[0] ? emit('item', items[0]) : emit('items')">Open items →</button></div>
+        <div><h3>{{ items.length ? 'Last edited item' : 'Your items' }}</h3><p>{{ items[0]?.name || 'Browse your item catalogue.' }}</p><button type="button" @click="items[0] ? emit('item', items[0]) : emit('items')">Open items →</button></div>
       </article>
       <article class="find-continuation">
         <div class="find-card-art location-art"><LocalIcon name="location" /></div>
@@ -31,7 +31,7 @@ const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pa
     <div class="find-recents">
       <section><h3><LocalIcon name="location" /> Recent locations</h3><button v-for="row in locations" :key="row.id" type="button" @click="emit('location', row)">{{ row.name }} <span>›</span></button><p v-if="!locations.length">No locations opened this session.</p></section>
       <section><h3><LocalIcon name="box" /> Recent boxes</h3><button v-for="row in boxes" :key="row.id" type="button" @click="emit('box', row.id)">Box {{ row.number }} · {{ row.label || 'Untitled box' }} <span>›</span></button><p v-if="!boxes.length">No boxes opened this session.</p></section>
-      <section><h3><LocalIcon name="items" /> Recent items</h3><button v-for="row in items" :key="row.id" type="button" @click="emit('item', row)">{{ row.name }} <span>›</span></button><p v-if="!items.length">No items opened this session.</p></section>
+      <section><h3><LocalIcon name="items" /> Recent items</h3><button v-for="row in items" :key="row.id" type="button" @click="emit('item', row)">{{ row.name }} <span>›</span></button><p v-if="!items.length">No item details opened this session.</p></section>
     </div>
     <p class="find-session-note">Recent activity is for this signed-in session only. Additional workspaces are not available yet.</p>
   </section>
