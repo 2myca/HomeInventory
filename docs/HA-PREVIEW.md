@@ -39,3 +39,8 @@ Container create/edit UI is the current candidate. Location/catalogue
 management and packing/movement follow. A synthetic read/write preview
 still needs an isolated runtime and verified HA Ingress; no installable
 add-on or version bump in this change.
+
+Location/catalogue management is the current candidate; packing and
+movement UI is next. The isolated synthetic HA preview remains the first
+hands-on milestone, not a production migration. Actual ingress trust
+and packaging are still required.

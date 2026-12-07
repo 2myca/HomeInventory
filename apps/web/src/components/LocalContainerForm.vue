@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 
+import { locationPath } from '../locationPath'
+
 type Container = LocalInventory['Container']
 type Details = LocalInventory['UpdateContainerDetails']
 type Create = LocalInventory['CreateContainer']
@@ -137,7 +139,7 @@ onBeforeUnmount(() => { active = false })
           <label for="box-location">Expected location</label>
           <select id="box-location" v-model="locationId">
             <option value="">Not assigned</option>
-            <option v-for="room in locations" :key="room.id" :value="room.id">{{ room.name }}</option>
+            <option v-for="room in locations" :key="room.id" :value="room.id">{{ locationPath(room.id, locations) }}</option>
           </select>
           <p v-if="locationWarning" class="subtle">Location list may be incomplete. You can leave this unassigned.</p>
         </template>

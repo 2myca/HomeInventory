@@ -3,6 +3,8 @@ import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
+import LocalReferenceManager from './LocalReferenceManager.vue'
+import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -28,6 +30,8 @@ const error = ref('')
 const lookupError = ref('')
 const form = shallowRef<{ container: Container | null } | null>(null)
 const lookupLoading = ref(true)
+const manager = ref<'locations' | 'catalogue' | null>(null)
+let lookupGeneration = 0
 let active = true
 let viewGeneration = 0
 let detailGeneration = 0
@@ -38,6 +42,7 @@ function failed(cause: unknown) {
     // Invalidate every outstanding request, not just the failed request.
     active = false
     form.value = null
+    manager.value = null
     boxes.value = null
     matches.value = null
     described.value = null
@@ -55,7 +60,7 @@ function failed(cause: unknown) {
 
 function locationName(id: string | null | undefined) {
   if (!id) return 'Location not assigned'
-  return locations.value.find(location => location.id === id)?.name ?? 'Location name unavailable'
+  return locationPath(id, locations.value)
 }
 function itemName(id: string) {
   return catalogue.value.find(item => item.id === id)?.name ?? 'Item name unavailable'
@@ -86,19 +91,23 @@ async function lookupNames<T>(read: (page: { page: number; pageSize: number }) =
   return records
 }
 async function loadLookups() {
+  const request = ++lookupGeneration
+  lookupLoading.value = true
+  lookupError.value = ''
+  lookupLimited.value = false
   try {
     const [rooms, items] = await Promise.all([
       lookupNames(props.inventory.locations), lookupNames(props.inventory.catalogue),
     ])
-    if (!active) return
+    if (!active || request !== lookupGeneration) return
     locations.value = rooms
     catalogue.value = items
   } catch (cause) {
     if (!active) return
     if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
-    else lookupError.value = 'Some location or item names could not be loaded. Refresh the page to retry.'
+    else if (request === lookupGeneration) lookupError.value = 'Some location or item names could not be loaded. Refresh the page to retry.'
   } finally {
-    if (active) lookupLoading.value = false
+    if (active && request === lookupGeneration) lookupLoading.value = false
   }
 }
 
@@ -110,6 +119,18 @@ function itemResultsPage(page: number) {
 }
 function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
+}
+
+function openManager(kind: 'locations' | 'catalogue') {
+  ++viewGeneration
+  closeBox()
+  loading.value = false
+  manager.value = kind
+}
+function closeManager() {
+  manager.value = null
+  void browse()
+  void loadLookups()
 }
 
 function startForm(container: Container | null) {
@@ -224,16 +245,22 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
   <div class="app-layout">
     <aside class="sidebar">
       <span class="sidebar-label">WORKSPACE</span>
-      <nav v-if="!form" aria-label="Main navigation" class="nav">
+      <nav v-if="!form && !manager" aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: view === 'search' }" type="button"
           @click="search()"><span class="nav-icon" aria-hidden="true">⌕</span> Find inventory</button>
         <button class="nav-link" :class="{ active: view === 'boxes' }" type="button"
           @click="browse()"><span class="nav-icon" aria-hidden="true">▢</span> My boxes</button>
+        <button class="nav-link" type="button" @click="openManager('locations')">Storage locations</button>
+        <button class="nav-link" type="button" @click="openManager('catalogue')">Item catalogue</button>
       </nav>
       <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
         <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
     <main class="main">
+      <LocalReferenceManager v-if="manager" :key="manager" :kind="manager" :inventory="inventory"
+        :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
+        @close="closeManager" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <template v-else>
       <div class="welcome">
         <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>
         <h1>Find what you own.</h1>
@@ -331,6 +358,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         @saved="saved" @cancel="cancelForm" @review="review"
         @expired="failed(new LocalApiError(401, undefined, null))" />
+      </template>
       <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
   </div>

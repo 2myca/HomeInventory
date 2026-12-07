@@ -37,6 +37,10 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let currentBox = { ...box }
+  let rooms: LocalInventory['Location'][] = [{ ...room }]
+  let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
+  let loseReferenceCreate = false
+  let staleReferenceEdit = false
   let loseCreate = false
   let staleEdit = false
   let expireWrite = false
@@ -64,8 +68,50 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
-    if (path === base + '/locations') return json(page([room], url))
-    if (path === base + '/catalogue-items') return json(page([item], url))
+    if (path === base + '/locations') {
+      if (request.method === 'POST') {
+        const body = await request.clone().json() as LocalInventory['CreateLocation']
+        const id = '018f0000-0000-7000-8000-000000000010'
+        let record = rooms.find(value => value.id === id)
+        if (!record) {
+          record = { ...room, ...body, id, version: 1 }
+          rooms.push(record)
+        }
+        if (loseReferenceCreate) { loseReferenceCreate = false; throw new TypeError('lost response') }
+        return json({ data: record, meta: { requestId: 'fixture' } }, 201)
+      }
+      return json(page(rooms, url))
+    }
+    if (path === base + '/catalogue-items') {
+      if (request.method === 'POST') {
+        const body = await request.clone().json() as LocalInventory['CreateCatalogueItem']
+        const record = { ...item, ...body, id: '018f0000-0000-7000-8000-000000000011', version: 1 }
+        items.push(record)
+        return json({ data: record, meta: { requestId: 'fixture' } }, 201)
+      }
+      return json(page(items, url))
+    }
+    if (request.method === 'PATCH' && path.startsWith(base + '/catalogue-items/')) {
+      const id = path.split('/').at(-1)
+      const original = items.find(value => value.id === id)!
+      if (staleReferenceEdit) {
+        staleReferenceEdit = false
+        items = items.map(value => value.id === id ? { ...value, name: 'Edited elsewhere', version: 2 } : value)
+        return json({ code: 'VERSION_MISMATCH', message: 'Stale' }, 412)
+      }
+      const body = await request.clone().json() as LocalInventory['UpdateCatalogueItem']
+      const result = { ...original, ...body, version: original.version + 1 }
+      items = items.map(value => value.id === id ? result : value)
+      return json({ data: result, meta: { requestId: 'fixture' } })
+    }
+    if (request.method === 'PATCH' && path.startsWith(base + '/locations/')) {
+      const id = path.split('/').at(-1)
+      const original = rooms.find(value => value.id === id)!
+      const body = await request.clone().json() as LocalInventory['UpdateLocation']
+      const result = { ...original, ...body, version: original.version + 1 }
+      rooms = rooms.map(value => value.id === id ? result : value)
+      return json({ data: result, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/containers') {
       if (request.method === 'POST') {
         if (expireWrite) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
@@ -104,6 +150,7 @@ function fixture() {
   })
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
+    loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
     expireSearch: () => { expireSearch = true }, delayBoxes: (promise: Promise<Response>) => { delayed = promise },
@@ -307,6 +354,111 @@ describe('authenticated container forms', () => {
     expect(wrapper.text()).toContain('Your session ended')
     expect(wrapper.find('#box-label').exists()).toBe(false)
     expect(wrapper.find('#local-password').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+
+describe('location and catalogue management', () => {
+  it('creates a nested location using the same action key after an uncertain response and refreshes box choices', async () => {
+    const f = fixture()
+    f.signIn()
+    f.loseReferenceCreate()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Storage locations')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
+    await wrapper.get('#reference-name').setValue('Upper shelf')
+    await wrapper.get('#reference-parent').setValue(room.id)
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Creation could not be confirmed')
+    expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    const posts = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'POST' && new URL(request.url).pathname === base + '/locations')
+    expect(posts).toHaveLength(2)
+    expect(posts[0].headers.get('Idempotency-Key')).toBeTruthy()
+    expect(posts[0].headers.get('Idempotency-Key')).toBe(posts[1].headers.get('Idempotency-Key'))
+    expect(await posts[0].json()).toEqual({ name: 'Upper shelf', parentId: room.id })
+    expect(await posts[1].json()).toEqual({ name: 'Upper shelf', parentId: room.id })
+    expect(wrapper.get('.local-reference-manager').text()).toContain('Upper shelf')
+    await wrapper.get('.local-reference-manager button.text-button').trigger('click')
+    await flushPromises()
+    await wrapper.get('button.local-primary').trigger('click')
+    expect(wrapper.get('#box-location').text()).toContain('Garage shelf / Upper shelf')
+    wrapper.unmount()
+  })
+
+  it('renames a location without changing its parent or moving inventory', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Storage locations')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.local-reference-manager li button').trigger('click')
+    expect(wrapper.find('#reference-parent').exists()).toBe(false)
+    await wrapper.get('#reference-name').setValue('Garage rack')
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    const patch = f.fetcher.mock.calls.map(([request]) => request as Request).find(request => request.method === 'PATCH')!
+    expect(patch.headers.get('If-Match')).toBe('"1"')
+    expect(await patch.json()).toEqual({ name: 'Garage rack' })
+    expect(wrapper.get('.local-reference-manager').text()).toContain('Garage rack')
+    wrapper.unmount()
+  })
+
+  it('creates an item definition with a leading-zero barcode and edits only changed fields', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Item catalogue')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
+    await wrapper.get('#reference-name').setValue('Spare cable')
+    await wrapper.get('#reference-upc').setValue('000123')
+    await wrapper.get('#reference-category').setValue('Electronics')
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    const create = f.fetcher.mock.calls.map(([request]) => request as Request).find(request =>
+      request.method === 'POST' && new URL(request.url).pathname === base + '/catalogue-items')!
+    expect(await create.json()).toEqual({ name: 'Spare cable', upc: '000123', category: 'Electronics' })
+    expect(create.headers.get('Idempotency-Key')).toBeTruthy()
+    const row = wrapper.findAll('.local-reference-manager li').find(value => value.text().includes('Spare cable'))!
+    expect(row.text()).toContain('UPC 000123')
+    await row.get('button').trigger('click')
+    await wrapper.get('#reference-category').setValue('')
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    const patch = f.fetcher.mock.calls.map(([request]) => request as Request).find(request => request.method === 'PATCH')!
+    expect(patch.headers.get('If-Match')).toBe('"1"')
+    expect(await patch.json()).toEqual({ category: null })
+    expect(wrapper.text()).toContain('UPC 000123')
+    wrapper.unmount()
+  })
+
+  it('requires review after a stale catalogue edit rather than retrying with a new version', async () => {
+    const f = fixture()
+    f.signIn()
+    f.staleReferenceEdit()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Item catalogue')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.local-reference-manager li button').trigger('click')
+    await wrapper.get('#reference-name').setValue('Conflicting name')
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Review the current record before editing again')
+    expect(wrapper.find('.local-reference-manager button[type="submit"]').exists()).toBe(false)
+    await wrapper.get('.local-reference-manager form button.small-action').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Edited elsewhere')
+    expect(f.fetcher.mock.calls.filter(([request]) => (request as Request).method === 'PATCH')).toHaveLength(1)
     wrapper.unmount()
   })
 })

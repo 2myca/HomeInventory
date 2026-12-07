@@ -170,3 +170,12 @@ itemization requirement. Conditional edit sends changed metadata only.
 Explicit uncertain create retry uses same immutable request/key within
 23h client window; stale/uncertain PATCH requires review. Memory-only
 state, no offline queue; do not repeat unresolved actions after leaving.
+
+## 2026-12-07 — Location and catalogue management
+
+Paginated reference lists, optional parent on create, rename only on
+location edit; item definition separate from stock acquisition. Preserve
+UPC strings, null clearing and original metadata version. Keyed creates
+retain the same request on uncertain retry, no offline persistence.
+Display hierarchy paths without guessing missing parents. No runtime
+or contract change.
