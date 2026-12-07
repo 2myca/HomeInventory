@@ -4,37 +4,41 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #58 squash-merged to main at
-`8f3495407db1ee9889ef8f2163482f2e54e2f0c6`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47736245738)
-passed. No open PR at verification. Candidate branch
-`modern-mac-runtime` packages the modern synthetic Mac preview; actual
-amd64 and arm64 runtime CI pending. Do not claim Mac readiness until verified.
+**Verified base:** PR #59 squash-merged to main at
+`aa4b43812a56e85a440edc14cdae98e84e8622ca`. [Runtime smoke amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47746857295)
+and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47746857231)
+passed. Owner's actual Mac acceptance failed after image build and
+healthy MariaDB, during provisioning with generic OperationalError.
+Owner then supplied MariaDB log: access denied for boxtrack_local@127.0.0.1
+(using password YES) after fresh database initialization. Connection
+works; exact missing-account/password/host cause remains unverified.
+Candidate branch
+`modern-mac-startup-diagnostics` adds sanitized stage/code diagnostics,
+read-only probes, bounded transient connection retry and explicit
+first-start auth account provisioning independent of entrypoint script
+permissions. Explicit repair-auth reuses saved credential for loopback
+account; no inventory or owner changes. CI pending.
 
-**Current implementation:** shared inventory Alembic 0008, local auth
-0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged. Local
-inventory draft.4/auth draft.1, 15 inventory/four auth operations.
-Modern Vue supports sign-in, search, create/edit containers, location
-and catalogue management, acquisition, transfer and whole-box moves.
-Candidate `modern-dev.sh` builds actual modern UI/backend with explicit
-loopback HTTPS origin, dedicated generated CA, interactive owner,
-separate MariaDB schemas/users and one persistent synthetic volume.
-No external DB URL or legacy/hosted fallback. Existing dev.sh unchanged.
-No QR/physical confirmation/history UI, real migration or HA deployment.
-Read [MODERN-MAC.md](MODERN-MAC.md) for proposed startup and trust steps.
+**Current implementation:** modern synthetic Mac runtime and full ordinary
+inventory UI/API in main; local inventory draft.4/auth draft.1, shared
+Alembic 0008/auth 0003, hosted unchanged. Existing legacy preview and HA
+unchanged. Owner's isolated project and secrets must be preserved.
+No automatic password rotation, destructive reset or migration retry.
+First-start creates missing auth schema/account only; explicit operator
+repair can align loopback authentication DB credential. Diagnose uses actual app credentials without printing them.
 
-**Next concrete slice:** verify candidate actual runtime CI results,
-fix failures on the same branch; do not start another feature PR until
-the Mac runtime smoke passes. Read `modern-dev.sh`,
-`deploy/modern-mac/`, `tools/modern_mac/`,
-`tests/smoke_modern_mac.py`, `.github/workflows/modern-mac-runtime.yml`
-and [MODERN-MAC.md](MODERN-MAC.md). Owner requested exact instructions
-when ready: after both architecture checks pass and owner squash-merges,
-provide the one command, exact URL, login and CA trust steps, known
-limitations. Actual Docker Desktop/macOS/browser acceptance remains
-owner testing; do not claim it already ran. Address Mac feedback and
-bugs in small PRs, then opt-in HA preview and verified Ingress adapter
-per [HA-PREVIEW.md](HA-PREVIEW.md) and [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
-No migration/cutover, no real HA database access.
+**Next concrete slice:** verify revised PR #60 CI; owner squash-merges,
+updates checkout, runs modern-dev.sh; if 1045 persists, explicitly run
+modern-dev.sh repair-auth and retry. If still failing, collect sanitized
+diagnose output and full initialization stage (no credentials).
+Read `tools/modern_mac/{provision,diagnostics,runtime}.py`,
+`modern-dev.sh`, `deploy/modern-mac/compose.yml`,
+`tests/test_modern_mac_diagnostics.py`, `tests/smoke_modern_mac.py`
+and [MODERN-MAC.md](MODERN-MAC.md). Fix the established cause, preserve
+the existing synthetic volume and state; verify actual Mac startup and
+browser login before advancing to HA preview. Do not guess that green
+Linux runtime checks prove Docker Desktop compatibility. No additional
+feature PR or production data access until Mac acceptance is resolved.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

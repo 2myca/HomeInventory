@@ -115,3 +115,46 @@ removing only `.local/boxtrack-modern.lock`.
   through a stop/start, and actual published ports. Actual macOS trust,
   Docker Desktop and browser testing are owner acceptance, not implied
   by CI. No deploy, migration, or production release approval.
+
+## Troubleshooting provisioning after a healthy database
+
+A healthy MariaDB container does not prove the application's two schema
+credentials work over its shared TCP connection. A failed preparation now
+reports a fixed stage and numeric MariaDB driver code when available,
+without raw driver errors, SQL, URL or credentials. Only pre-migration
+read-only transport probes retry transient 2002/2003/2006/2013 errors
+(up to six attempts); authorization, missing schemas and migrations are
+never automatically retried or repaired. To inspect an existing running
+project with the built image, run `bash modern-dev.sh diagnose`. It
+independently checks both databases and version-table presence, without
+starting, rebuilding, migrating or modifying either schema. Share only
+its sanitized output. Preserve the volume and private state together.
+If connection probes pass but migration fails, report the exact migration
+stage/code. No reset or credential changes without an established cause.
+
+### Access denied for boxtrack_local@127.0.0.1 (1045)
+
+The owner reported this during fresh MariaDB initialization on Mac. The
+old startup depended on the official image sourcing a host-mounted shell
+script; Docker Desktop file mode differences or interrupted initialization
+can affect that step. The precise reason the original account failed is
+not proven. First-start now explicitly configures a missing authentication
+schema and loopback account using the isolated database administration
+socket, after readiness. No existing account password is changed by the
+normal startup command. If access is still denied, with the existing
+isolated database running, explicitly run:
+
+```bash
+bash modern-dev.sh repair-auth
+bash modern-dev.sh
+```
+
+Repair stops the app, uses the saved generated auth database credential
+to align only boxtrack_local@127.0.0.1, grants access only to the auth
+schema, and refuses to recreate a missing schema on an established
+installation. The inventory account, owner password, sessions, tables,
+volume and TLS files are unchanged. No secret is printed; no automatic
+repair on established startup. Do not use on a production database.
+If repair cannot authenticate to the administration socket, stop and
+report its sanitized error. CI exercises a deliberately mismatched
+credential and verifies owner/session/inventory persistence after repair.

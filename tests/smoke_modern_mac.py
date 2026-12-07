@@ -133,6 +133,31 @@ def main():
     assert not info[1]["HostConfig"]["PortBindings"]
     assert info[1]["HostConfig"]["ReadonlyRootfs"]
     assert info[1]["Config"]["User"] == "10001:10001"
+    # Read-only operator diagnostic uses the real one-off container network
+    # and the same two credentials as provisioning. It must not reset data.
+    diagnostic = subprocess.check_output(["bash", "modern-dev.sh", "diagnose"], cwd=ROOT, text=True)
+    assert "Authentication database: authenticated TCP connection OK." in diagnostic
+    assert "Inventory database: authenticated TCP connection OK." in diagnostic
+    assert diagnostic.count("migration version table present.") == 2
+    assert read(box_path) == relocated
+    # Simulate mismatched saved authentication DB credential on a disposable
+    # runner. Explicit repair must preserve owner, sessions and inventory.
+    # Write in place to preserve the existing bind-mount inode.
+    credential = STATE / "auth-password"
+    previous = credential.read_text().strip()
+    replacement = ("a" if previous[0] != "a" else "b") + previous[1:]
+    credential.write_text(replacement + "\n")
+    mismatch = subprocess.run(["bash", "modern-dev.sh", "diagnose"], cwd=ROOT,
+                              text=True, capture_output=True)
+    assert mismatch.returncode != 0
+    assert "MariaDB code 1045" in mismatch.stdout
+    assert "Inventory database: authenticated TCP connection OK." in mismatch.stdout
+    assert previous not in mismatch.stdout + mismatch.stderr
+    assert replacement not in mismatch.stdout + mismatch.stderr
+    subprocess.run(["bash", "modern-dev.sh", "repair-auth"], cwd=ROOT, check=True)
+    repaired = subprocess.check_output(["bash", "modern-dev.sh", "diagnose"], cwd=ROOT, text=True)
+    assert "Authentication database: authenticated TCP connection OK." in repaired
+    assert "Inventory database: authenticated TCP connection OK." in repaired
     # Down preserves the volume and credentials; start the exact owner command
     # without a terminal to prove it does not re-prompt or reseed.
     subprocess.run(["bash", "modern-dev.sh", "down"], cwd=ROOT, check=True)

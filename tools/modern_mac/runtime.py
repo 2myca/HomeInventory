@@ -34,7 +34,7 @@ def engines():
             raise ValueError("Invalid synthetic database secret")
         return URL.create("mariadb+pymysql", username=user, password=password,
                           host="127.0.0.1", port=3306, database=database,
-                          query={"charset": "utf8mb4"})
+                          query={"charset": "utf8mb4", "connect_timeout": "3"})
     auth = make_local_auth_engine(url("boxtrack_local", "boxtrack_local_auth", "auth-password"))
     inventory = make_engine(url("boxtrack_inventory", "boxtrack_inventory", "inventory-password"))
     return auth, inventory
