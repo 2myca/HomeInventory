@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'box' | 'search' | 'location' | 'items' | 'qr' }>()
+defineProps<{ name: 'box' | 'search' | 'location' | 'items' | 'qr' | 'settings' }>()
 </script>
 <template>
   <svg class="local-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -7,6 +7,7 @@ defineProps<{ name: 'box' | 'search' | 'location' | 'items' | 'qr' }>()
     <template v-else-if="name === 'search'"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 5 5"/></template>
     <template v-else-if="name === 'location'"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></template>
     <template v-else-if="name === 'qr'"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h4v4h-7v-4m7-3v1"/></template>
+    <template v-else-if="name === 'settings'"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/></template>
     <template v-else><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></template>
   </svg>
 </template>
