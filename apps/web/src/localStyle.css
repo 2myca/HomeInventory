@@ -157,3 +157,8 @@
 
 .local-camera-scanner { margin: 10px 0; }
 .local-camera-scanner video { display: block; width: 100%; max-width: 480px; max-height: 320px; object-fit: contain; background: #111; border-radius: 8px; margin: 8px 0; }
+
+.local-location-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.local-location-tree li { flex-wrap: wrap; }
+.local-location-tree button[aria-pressed=true] { outline: 2px solid #367343; }
+@media (max-width: 900px) { .local-location-layout { grid-template-columns: minmax(0, 1fr); } }
