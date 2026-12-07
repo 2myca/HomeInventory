@@ -144,3 +144,11 @@ class RecentView(Base):
         CheckConstraint("kind IN ('container', 'location', 'catalogue')", name="ck_recent_views_kind"),
         Index("recent_views_order_idx", "group_id", "account_id", "kind", "viewed_at_ms"),
     )
+
+
+class WorkspacePreference(Base):
+    """Personal display preferences, never access grants."""
+    __tablename__ = "workspace_preferences"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    preferences: Mapped[dict] = mapped_column(JSON)
