@@ -11,6 +11,7 @@ import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
+import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
@@ -423,12 +424,14 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
       </form>
       </div>
-      <LocalLabelLookup v-if="searchScanner && task === 'find' && !selected && !detailLoading" :inventory="inventory" :locations="locations" search-mode @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalModal v-if="searchScanner && task === 'find' && !selected && !detailLoading" title="Scan QR code" @close="searchScanner = false">
+        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
+      </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :boxes="recentBoxes" :locations="recentLocations" :items="recentItems"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
-      <div v-if="!selected && !detailLoading" class="local-workspace-bar">
+      <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
       </div>
@@ -507,7 +510,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
             <LocalPageNav :meta="described.meta" label="Box results" @page="boxResultsPage" />
           </section>
         </template>
-        <section v-else-if="boxes" aria-label="Inventory boxes">
+        <section v-else-if="task === 'pack' && boxes" aria-label="Inventory boxes">
           <div class="section-heading"><h2>All boxes</h2><span class="subtle">{{ boxes.meta.totalCount }} boxes</span></div>
           <p v-if="!boxes.data.length" class="empty-note">No boxes on this page.</p>
           <div v-else class="box-grid">
@@ -521,7 +524,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
           </div>
           <LocalPageNav :meta="boxes.meta" label="All boxes" @page="browse($event)" />
         </section>
-        <p v-else-if="view === 'search'" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
+        <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>
       <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
