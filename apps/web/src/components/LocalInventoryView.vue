@@ -11,6 +11,7 @@ import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
+import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
 import LocalBoxActivity from './LocalBoxActivity.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
@@ -22,6 +23,34 @@ type CatalogueItem = LocalInventory['CatalogueItem']
 
 const props = defineProps<{ inventory: InventoryClient }>()
 const emit = defineEmits<{ expired: [] }>()
+const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
+const preferencesLoading = ref(false)
+const preferencesSaving = ref(false)
+const preferencesError = ref('')
+async function loadPreferences() {
+  if (preferencesLoading.value || preferencesSaving.value) return
+  preferencesLoading.value = true
+  preferencesError.value = ''
+  try {
+    const result = await props.inventory.workspacePreferences()
+    if (active) preferences.value = result.data
+  } catch (cause) {
+    if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
+    else if (active) preferencesError.value = 'Workspace preferences unavailable.'
+  } finally { if (active) preferencesLoading.value = false }
+}
+async function savePreferences(body: LocalInventory['WorkspacePreferences']) {
+  if (preferencesSaving.value || preferencesLoading.value) return
+  preferencesSaving.value = true
+  preferencesError.value = ''
+  try {
+    const result = await props.inventory.saveWorkspacePreferences(body)
+    if (active) preferences.value = result.data
+  } catch (cause) {
+    if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
+    else if (active) preferencesError.value = 'Save could not be confirmed. Retry or reload preferences.'
+  } finally { if (active) preferencesSaving.value = false }
+}
 const activityOpen = ref(false)
 const recentBoxes = shallowRef<Container[]>([])
 const recentLocations = shallowRef<Location[]>([])
@@ -90,7 +119,7 @@ const form = shallowRef<{ container: Container | null } | null>(null)
 const lookupLoading = ref(true)
 const manager = ref<'locations' | 'catalogue' | null>(null)
 const managerEditing = ref(false)
-const task = ref<'find' | 'pack' | 'labels'>('find')
+const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const editingItem = shallowRef<CatalogueItem | null>(null)
@@ -114,6 +143,7 @@ function failed(cause: unknown) {
     boxes.value = null
     matches.value = null
     described.value = null
+    preferences.value = null
     recentBoxes.value = []
     recentLocations.value = []
     recentItems.value = []
@@ -224,12 +254,13 @@ function closeManager(restore = true) {
     if (id) void openBox(id)
   }
 }
-function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels') {
+function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
   searchScanner.value = false
   if (manager.value === destination) return
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
+  else if (destination === 'settings') { closeBox(); task.value = 'settings'; void loadPreferences() }
   else if (destination === 'labels') { closeBox(); task.value = 'labels' }
   else if (destination === 'boxes') { task.value = 'pack'; void browse() }
   else {
@@ -386,7 +417,7 @@ async function openBox(id: string, page = 1) {
   }
 }
 
-onMounted(() => { queueRecent(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
+onMounted(() => { void loadPreferences(); queueRecent(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
 onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); active = false; ++viewGeneration; ++detailGeneration })
 </script>
 
@@ -414,6 +445,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
           :aria-current="manager === 'catalogue' ? 'page' : undefined"
           :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('catalogue')">
           <LocalIcon name="items" /> Items</button>
+        <button class="nav-link" :class="{ active: !manager && task === 'settings' }" :aria-current="!manager && task === 'settings' ? 'page' : undefined" :disabled="!!form || !!movement || !!scanPlacement || managerEditing || preferencesSaving" type="button" @click="navigate('settings')"><LocalIcon name="settings" /> Settings</button>
       </nav>
       <p v-if="form || movement || scanPlacement || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
       <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
@@ -433,6 +465,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
           </div>
         </template>
       </LocalReferenceManager>
+      <LocalWorkspaceSettings v-else-if="task === 'settings'" :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError" @save="savePreferences" @retry="loadPreferences" />
       <section v-else-if="task === 'labels'" aria-label="Labels">
         <h2>Labels</h2>
         <p>Find an existing QR label to open its box or location. Preview and print labels from the corresponding record.</p>
@@ -459,7 +492,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
-        :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
+        :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
       <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
