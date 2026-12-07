@@ -82,6 +82,9 @@ function failed(cause: unknown) {
     boxes.value = null
     matches.value = null
     described.value = null
+    recentBoxes.value = []
+    recentLocations.value = []
+    recentItems.value = []
     selected.value = null
     placements.value = null
     locations.value = []
