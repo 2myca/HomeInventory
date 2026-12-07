@@ -511,7 +511,7 @@ describe('first Mac feedback', () => {
     expect(detail.get('.content-list').text()).toContain('Move items')
     await detail.findAll('button').find(button => button.text() === 'Edit item details')!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('#reference-name').element.value).toBe('Lantern')
+    expect((wrapper.get('#reference-name').element as HTMLInputElement).value).toBe('Lantern')
     expect(wrapper.text()).toContain('Changes to this item definition apply wherever the item is recorded.')
     await wrapper.get('#reference-name').setValue('LED lantern')
     await wrapper.get('.local-reference-manager form').trigger('submit')
