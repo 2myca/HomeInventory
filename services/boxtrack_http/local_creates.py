@@ -74,7 +74,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -156,6 +156,23 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         except ValueError:
             raise LocalValidation("body", "Invalid movement request.") from None
         return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
+
+    if packing_continuation is not None:
+        @blueprint.post("/groups/<group_id>/packing-continuation", provide_automatic_options=False)
+        def set_packing_continuation(group_id):
+            if request.args or "If-Match" in request.headers or "Idempotency-Key" in request.headers:
+                raise LocalValidation("request", "Unsupported query or header.")
+            group = _path_id(group_id, "groupId", protocol)
+            body = _body()
+            if set(body) != {"containerId", "expectedSessionId"}:
+                raise LocalValidation("body", "Expected containerId and expectedSessionId.")
+            for field in ("containerId", "expectedSessionId"):
+                if body[field] is not None and not isinstance(body[field], str):
+                    raise LocalValidation(field, "Expected UUID or null.")
+            target = _path_id(body["containerId"], "containerId", protocol) if body["containerId"] is not None else None
+            expected = _path_id(body["expectedSessionId"], "expectedSessionId", protocol) if body["expectedSessionId"] is not None else None
+            result = packing_continuation.set(target, expected, account_id=g.boxtrack_account_id, group_id=group)
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
     if workspace_preferences is not None:
         @blueprint.post("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)
