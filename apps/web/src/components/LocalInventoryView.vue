@@ -9,6 +9,7 @@ import LocalMovementForm from './LocalMovementForm.vue'
 import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
+import LocalScanPlacement from './LocalScanPlacement.vue'
 import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
@@ -37,6 +38,7 @@ const form = shallowRef<{ container: Container | null } | null>(null)
 const lookupLoading = ref(true)
 const manager = ref<'locations' | 'catalogue' | null>(null)
 const managerEditing = ref(false)
+const scanPlacement = ref<'box' | 'location' | null>(null)
 const editingItem = shallowRef<CatalogueItem | null>(null)
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
@@ -54,6 +56,7 @@ function failed(cause: unknown) {
     form.value = null
     manager.value = null
     movement.value = null
+    scanPlacement.value = null
     boxes.value = null
     matches.value = null
     described.value = null
@@ -133,7 +136,7 @@ function boxResultsPage(page: number) {
 }
 
 function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null) {
-  if (form.value || movement.value || managerEditing.value) return
+  if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
   ++viewGeneration
   returnBoxId.value = item ? selected.value?.id ?? null : null
   returnSearch.value = item && view.value === 'search' ? submitted.value : null
@@ -162,7 +165,7 @@ function closeManager(restore = true) {
   }
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue') {
-  if (form.value || movement.value || managerEditing.value) return
+  if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
   if (manager.value === destination) return
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
@@ -325,22 +328,22 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: !manager && view === 'search' }"
           :aria-current="!manager && view === 'search' ? 'page' : undefined"
-          :disabled="!!form || !!movement || managerEditing" type="button" @click="navigate('search')">
+          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('search')">
           <LocalIcon name="search" /> Find inventory</button>
         <button class="nav-link" :class="{ active: !manager && view === 'boxes' }"
           :aria-current="!manager && view === 'boxes' ? 'page' : undefined"
-          :disabled="!!form || !!movement || managerEditing" type="button" @click="navigate('boxes')">
+          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('boxes')">
           <LocalIcon name="box" /> My boxes</button>
         <button class="nav-link" :class="{ active: manager === 'locations' }"
           :aria-current="manager === 'locations' ? 'page' : undefined"
-          :disabled="!!form || !!movement || managerEditing" type="button" @click="navigate('locations')">
+          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('locations')">
           <LocalIcon name="location" /> Storage locations</button>
         <button class="nav-link" :class="{ active: manager === 'catalogue' }"
           :aria-current="manager === 'catalogue' ? 'page' : undefined"
-          :disabled="!!form || !!movement || managerEditing" type="button" @click="navigate('catalogue')">
+          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('catalogue')">
           <LocalIcon name="items" /> Item catalogue</button>
       </nav>
-      <p v-if="form || movement || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
+      <p v-if="form || movement || scanPlacement || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
       <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
         <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
@@ -350,7 +353,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
          :initial-item="editingItem" @editing="managerEditing = $event"
         @close="closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
-      <template v-if="!form && !movement">
+      <template v-if="!form && !movement && !scanPlacement">
       <div v-if="!selected && !detailLoading" class="local-search-banner">
         <div class="welcome">
           <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>
@@ -368,6 +371,10 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
       <div v-if="!selected && !detailLoading" class="local-workspace-bar">
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
+      </div>
+      <div v-if="!selected && !detailLoading" class="local-form-actions">
+        <button type="button" class="small-action" @click="scanPlacement = 'box'">Place box — box first</button>
+        <button type="button" class="small-action" @click="scanPlacement = 'location'">Place boxes — location first</button>
       </div>
       <LocalLabelLookup v-if="!selected && !detailLoading" :inventory="inventory" :locations="locations"
         @box="openBox($event)" @expired="failed(new LocalApiError(401, undefined, null))" />
@@ -463,6 +470,9 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         <p v-else-if="view === 'search'" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>
+      <LocalScanPlacement v-else-if="scanPlacement" :order="scanPlacement" :inventory="inventory" :locations="locations"
+        :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
+        @done="scanPlacement = null; browse()" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
         :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
         @saved="refreshMovement" @review="refreshMovement" @cancel="cancelMovement"
