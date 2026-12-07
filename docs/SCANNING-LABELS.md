@@ -110,3 +110,19 @@ page sizes varies. Test physical B1 media and orientation with a ruler
 and scanner before relying on the output; CI does not certify printing.
 Close the print window after use. Camera scanner and explicit two-order
 placement remain next, with manual entry retained.
+
+
+## Local camera lookup — 2026-12-07
+
+Explicit Scan with camera uses HTTPS getUserMedia, rear-camera preference
+and pinned jsQR 1.4.0 (Apache-2.0) for local QR decoding. No audio,
+frame uploads, recording or telemetry. Frames are downscaled to at most
+960 pixels on the long edge and decoded sequentially every 150 ms.
+Only canonical BoxTrack codes are accepted; external URLs/UPCs are
+ignored, never navigated to. One valid scan stops all tracks before
+using the existing authenticated read-only resolution. Closing lookup,
+manual submission, page hiding, navigation/unmount and cancellation
+stop capture; late permission or decode results are discarded. Manual
+and keyboard entry remain available. Camera permission and actual
+Safari/iOS/Android/desktop hardware acceptance are still required.
+No new routes, writes, scan history or implicit confirmation.
