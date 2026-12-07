@@ -4,31 +4,31 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #67 squash-merged to main at
-`9844d0d795b687a1d6eae84f612862f7f64ed5a9`. Corrected head
-`1faaffb2238d9e594af407d169d4aa453d03b502` passed both workflows:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47884117121)
-and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47884116998).
-No open PR at verification. Candidate `local-location-contents` CI pending.
+**Verified base:** PR #68 squash-merged at
+`b39aa5bc8e208f6148ea434e22056204b4291af0`. Owner reported passing CI;
+connector currently returns only queued MariaDB workflow 47899850711
+for head d30fe58, so independent full CI verification is outstanding.
+No open PR at branch creation. Candidate `find-dashboard-refinement`.
 
-**Current implementation:** candidate local draft.7/auth draft.1,
-shared Alembic 0008/auth 0003, hosted draft.8 unchanged. Direct location
-expected boxes with bounded pages and minimized current sighting
-projection; no descendant or loose-stock aggregation. Location details
-show real data and explicit box opening. Owner clarified QR lookup must
-remain in Find as an integrated search-bar icon; candidate restores it
-with immediate camera, manual fallback and typed navigation. Full mockup
-fidelity, actual camera/print hardware, HA ingress still outstanding.
+**Current implementation:** local draft.7/auth draft.1, shared Alembic
+0008/auth 0003, hosted draft.8 unchanged. Direct location expected boxes
+and physical confirmation, integrated Find QR search. Owner requested
+dashboard refinement before history. Candidate adds light sidebar,
+local illustrated storage hero, search controls, workspace pills with
+unavailable states, three continuation cards and three recent panels.
+Recents use actual opens in current authenticated session only; no
+persistent history, fake inventory, sync or offline claims. Existing
+box browse remains below dashboard for functional access. Real
+photography, full workspace support, Settings, item detail and persistent
+resume state remain outstanding. Candidate CI and browser visual
+acceptance pending.
 
-**Next concrete slice:** scoped inventory activity/history and privacy
-review. Read INVENTORY-ACTIVITY.md, INVENTORY-HTTP.md, UI-DESIGN.md,
-SCANNING-LABELS.md and current local draft.7. Define minimized scoped
-history contract spec-first; distinguish move, sighting, digital open,
-scan, do not fabricate history or expose actor IDs without review.
-Item information must follow original owner mockup. Descendant and
-loose-stock location reads, audit, real recents and full visual refinement
-remain upcoming. No real migration/cutover, hosted activation or
-GroundCore changes.
+**Next concrete slice:** after dashboard owner acceptance, scoped
+inventory activity/history and privacy review. Read INVENTORY-ACTIVITY.md,
+INVENTORY-HTTP.md, UI-DESIGN.md, SCANNING-LABELS.md and local draft.7.
+Define minimized scoped history contract spec-first; distinguish move,
+sighting, digital open and scan. Item information follows owner mockup.
+No real migration/cutover, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
