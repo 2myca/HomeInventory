@@ -4,31 +4,36 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #68 squash-merged at
-`b39aa5bc8e208f6148ea434e22056204b4291af0`. Owner reported passing CI;
-connector currently returns only queued MariaDB workflow 47899850711
-for head d30fe58, so independent full CI verification is outstanding.
-No open PR at branch creation. Candidate `find-dashboard-refinement`.
+**Verified base:** PR #69 squash-merged to main at
+`892111ebefe7023cb8ecef2c698dbc0ff343cec9` (head
+`9d96ec883866428aad419070f5cf0bee6b560876`). Connector returned no
+workflow runs/check-runs for that head, so independent CI verification
+is outstanding. No open PR at verification. Candidate
+`find-photo-modal` awaits CI and review.
 
 **Current implementation:** local draft.7/auth draft.1, shared Alembic
-0008/auth 0003, hosted draft.8 unchanged. Direct location expected boxes
-and physical confirmation, integrated Find QR search. Owner requested
-dashboard refinement before history. Candidate adds light sidebar,
-local illustrated storage hero, search controls, workspace pills with
-unavailable states, three continuation cards and three recent panels.
-Recents use actual opens in current authenticated session only; no
-persistent history, fake inventory, sync or offline claims. Existing
-box browse remains below dashboard for functional access. Real
-photography, full workspace support, Settings, item detail and persistent
-resume state remain outstanding. Candidate CI and browser visual
-acceptance pending.
+0008/auth 0003, hosted draft.8 unchanged. Candidate replaces rejected
+SVG with locally bundled generated photographic hero (compressed
+600x273 WebP, verified Git blob checksum), removes All boxes and Add a
+box from Find (Pack retains both), puts QR search inside reusable native
+modal with Escape/focus restoration, introduces workspace availability
+registry. Current recents remain session-only; no persistent preferences
+or gallery/upload yet. Owner explicitly requires persistence across
+sessions and generated common-room gallery with custom image choice.
+See UI-DESIGN.md. Physical browser/device visual acceptance outstanding.
 
-**Next concrete slice:** after dashboard owner acceptance, scoped
-inventory activity/history and privacy review. Read INVENTORY-ACTIVITY.md,
-INVENTORY-HTTP.md, UI-DESIGN.md, SCANNING-LABELS.md and local draft.7.
-Define minimized scoped history contract spec-first; distinguish move,
-sighting, digital open and scan. Item information follows owner mockup.
-No real migration/cutover, hosted activation or GroundCore changes.
+**Next concrete slice:** persistent account/household-scoped recent views
+and scoped activity/history privacy review. Read INVENTORY-ACTIVITY.md,
+INVENTORY-HTTP.md, UI-DESIGN.md, SCANNING-LABELS.md, local draft.7,
+local identity/session boundaries and activity models. Define minimized
+read/write contracts and retention spec-first; distinguish views, scans,
+movement and physical confirmation, live authorization on every read
+and write. No unscoped browser persistence. Then workspace preferences
+and real continuation/packing state, generated reusable room gallery and
+custom image attachment with media authorization/validation, item
+information per owner reference. Full visual/HA ingress acceptance
+outstanding. No production migration/cutover, hosted activation or
+GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)

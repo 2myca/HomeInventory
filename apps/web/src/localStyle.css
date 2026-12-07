@@ -179,7 +179,7 @@
 .local-shell .topbar { border: 0; background: var(--ivory); }
 .local-shell .logo-icon { background: transparent; color: #225335; }
 .local-shell .main { padding: clamp(16px, 2vw, 30px); }
-.local-shell .local-search-banner { background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.svg') center / cover; padding: clamp(24px,3.2vw,44px); }
+.local-shell .local-search-banner { background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.webp') center / cover; padding: clamp(24px,3.2vw,44px); }
 .local-shell .local-search-banner h1 { font-size: clamp(25px,3vw,38px); }
 .local-shell .local-search-banner p { font-size: 15px; }
 .local-shell .search-form { max-width: 1000px; gap: 5px; padding: 5px 9px; }
@@ -212,3 +212,10 @@
 .find-session-note { font-size: 12px; color: var(--muted); margin-top: 10px; }
 @media (max-width: 1100px) { .find-continuation { grid-template-columns: 1fr; } .find-card-art { min-height: 64px; } }
 @media (max-width: 700px) { .local-shell .nav { grid-template-columns: repeat(5,minmax(0,1fr)); } .find-continuations, .find-recents { grid-template-columns: 1fr; } .find-continuation { grid-template-columns: 90px minmax(0,1fr); } .local-shell .search-form { padding: 3px; } }
+
+.local-modal { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line, #e9e5de); border-radius: 18px; padding: 22px; background: var(--paper, #fdfbf8); color: var(--ink, #17241b); box-shadow: 0 18px 70px #0004; }
+.local-modal::backdrop { background: #17241b80; }
+.local-modal header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.local-modal h2 { margin: 0; font-size: 22px; }
+.local-modal .local-camera-scanner video { max-width: 100%; width: 100%; }
+@media (max-width: 600px) { .local-modal { padding: 16px; width: calc(100% - 20px); } }
