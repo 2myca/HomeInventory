@@ -11,6 +11,7 @@ import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
+import LocalBoxActivity from './LocalBoxActivity.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 
@@ -21,6 +22,7 @@ type CatalogueItem = LocalInventory['CatalogueItem']
 
 const props = defineProps<{ inventory: InventoryClient }>()
 const emit = defineEmits<{ expired: [] }>()
+const activityOpen = ref(false)
 const recentBoxes = shallowRef<Container[]>([])
 const recentLocations = shallowRef<Location[]>([])
 const recentItems = shallowRef<CatalogueItem[]>([])
@@ -307,6 +309,7 @@ async function review(id: string | null) {
 }
 
 function closeBox() {
+  activityOpen.value = false
   ++detailGeneration
   selected.value = null
   placements.value = null
@@ -476,6 +479,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
           <div><div class="eyebrow">BOX {{ selected.number }}</div>
             <h2>{{ selected.label || 'Untitled box' }}</h2><p>{{ selected.description || 'No summary recorded.' }}</p></div>
         </div>
+        <div class="local-detail-tabs" aria-label="Box detail sections">
+          <button type="button" :aria-pressed="!activityOpen" @click="activityOpen = false">Details &amp; contents</button>
+          <button type="button" :aria-pressed="activityOpen" @click="activityOpen = true">Activity</button>
+        </div>
+        <LocalBoxActivity v-if="activityOpen" :key="selected.id + ':' + selected.version" :box-id="selected.id" :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" />
+        <template v-else>
         <div class="detail-meta">
           <div><span class="meta-label">Expected location</span><strong>{{ locationName(selected.locationId) }}</strong></div>
           <div><span class="meta-label">Physical description</span><strong>{{ physicalDescription(selected) || 'Not recorded' }}</strong></div>
@@ -502,6 +511,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
           </li>
         </ul>
         <LocalPageNav :meta="placements.meta" label="Contents" @page="contentsPage" />
+        </template>
       </section>
       <template v-else>
         <p v-if="loading" class="loading-card" role="status">Loading inventory…</p>
