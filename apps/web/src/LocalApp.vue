@@ -2,6 +2,7 @@
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { createLocalApi, LocalApiError, type LocalSession } from './localApi'
 import LocalInventoryView from './components/LocalInventoryView.vue'
+import LocalIcon from './components/LocalIcon.vue'
 
 const props = defineProps<{ api?: ReturnType<typeof createLocalApi> }>()
 const api = props.api ?? createLocalApi()
@@ -97,8 +98,8 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
   <div class="shell local-shell">
     <header class="topbar">
       <div class="logo" aria-label="BoxTrack">
-        <div class="logo-icon" aria-hidden="true">▣</div>
-        <span>box<span class="logo-accent">track</span></span>
+        <div class="logo-icon"><LocalIcon name="box" /></div>
+        <span>BoxTrack</span>
       </div>
       <div class="local-account">
         <span class="environment">LOCAL PREVIEW</span>

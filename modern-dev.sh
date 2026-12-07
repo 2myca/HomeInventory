@@ -171,7 +171,11 @@ if [[ "$ready" != 1 ]]; then
   "${compose[@]}" logs --tail=40 app >&2
   exit 1
 fi
-echo "Modern synthetic BoxTrack ready: $origin"
+printf '\n==============================================\n'
+echo "BoxTrack is ready — open this exact URL:"
+printf '\n  %s/\n\n' "$origin"
+echo "Use 127.0.0.1, not localhost (HTTPS certificate and origin are exact)."
 echo "Login: owner (your chosen password)."
+echo "=============================================="
 echo "First use: trust ONLY the dedicated CA at $PWD/$state/ca.crt in your Mac/browser keychain (see docs/MODERN-MAC.md)."
 echo "Stop: bash modern-dev.sh down | Logs: bash modern-dev.sh logs"
