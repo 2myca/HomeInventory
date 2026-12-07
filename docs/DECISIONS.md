@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Task navigation and bounded location hierarchy (review)
+
+Owner rejected standalone dashboard QR action. Move lookup to Labels and placement to Locations; align working nav order with mockup. Use bounded location records for hierarchy and metadata detail; mark missing/cyclic paths. Expected boxes and confirmation need a separate location-scoped read contract; no unbounded box joins or inferred empty contents.
+
 ## 2026-12-07 — Two-order placement (review)
 
 Compose typed QR lookup and existing versioned relocation form. Manual search/selection fallback; location-first retains destination for successive explicit moves. Same location is not a move or sighting. Conflict review exits to fresh inventory; no implicit retry, scan event or new API.
