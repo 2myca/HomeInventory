@@ -207,3 +207,14 @@ Expose only fixed stage and numeric driver code, probe both schema users
 independently, retry known transient connection failures before DDL only.
 Preserve existing test state, no automatic grant/password changes, reseed
 or migration retry. Mac acceptance remains blocked pending diagnostics.
+
+## 2026-12-06 — Explicit synthetic authentication DB provisioning
+
+Owner log identifies boxtrack_local@127.0.0.1 access denied, not a
+network outage. Avoid reliance on Docker entrypoint sourcing a mounted
+shell script. Explicit post-readiness first-start creates only missing
+schema and loopback account. Optional operator repair aligns that account
+with the saved preview credential; no owner password, inventory account,
+volume or table reset. Existing startup does not rotate credentials.
+Exact original failure cause not established; test mismatched credentials
+and persistence before Mac retry.

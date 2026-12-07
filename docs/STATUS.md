@@ -9,19 +9,28 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47746857231)
 passed. Owner's actual Mac acceptance failed after image build and
 healthy MariaDB, during provisioning with generic OperationalError.
-Root cause not yet established. Candidate branch
+Owner then supplied MariaDB log: access denied for boxtrack_local@127.0.0.1
+(using password YES) after fresh database initialization. Connection
+works; exact missing-account/password/host cause remains unverified.
+Candidate branch
 `modern-mac-startup-diagnostics` adds sanitized stage/code diagnostics,
-read-only probes and bounded transient connection retry. CI pending.
+read-only probes, bounded transient connection retry and explicit
+first-start auth account provisioning independent of entrypoint script
+permissions. Explicit repair-auth reuses saved credential for loopback
+account; no inventory or owner changes. CI pending.
 
 **Current implementation:** modern synthetic Mac runtime and full ordinary
 inventory UI/API in main; local inventory draft.4/auth draft.1, shared
 Alembic 0008/auth 0003, hosted unchanged. Existing legacy preview and HA
 unchanged. Owner's isolated project and secrets must be preserved.
-No automatic repair, credential rotation, destructive reset or migration
-retry. Diagnose uses actual app credentials without printing them.
+No automatic password rotation, destructive reset or migration retry.
+First-start creates missing auth schema/account only; explicit operator
+repair can align loopback authentication DB credential. Diagnose uses actual app credentials without printing them.
 
-**Next concrete slice:** verify candidate CI, obtain owner Mac diagnostic
-output and exact numeric MariaDB code/stage (no passwords or DB URLs).
+**Next concrete slice:** verify revised PR #60 CI; owner squash-merges,
+updates checkout, runs modern-dev.sh; if 1045 persists, explicitly run
+modern-dev.sh repair-auth and retry. If still failing, collect sanitized
+diagnose output and full initialization stage (no credentials).
 Read `tools/modern_mac/{provision,diagnostics,runtime}.py`,
 `modern-dev.sh`, `deploy/modern-mac/compose.yml`,
 `tests/test_modern_mac_diagnostics.py`, `tests/smoke_modern_mac.py`
