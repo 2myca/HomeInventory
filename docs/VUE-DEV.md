@@ -116,3 +116,10 @@ stable action key retained on uncertain retry; stale/conflicting actions
 require review. After success/review re-read authoritative data, not the
 historical receipt response. No offline queue. Next: real modern Mac
 Docker test runtime before HA preview.
+
+## Modern synthetic Mac runtime
+
+Candidate `modern-dev.sh` builds `dist-local` and serves it with the
+actual local API over verified loopback HTTPS. See [MODERN-MAC.md](MODERN-MAC.md)
+for prerequisites, smoke gate and operator acceptance. No change to the
+older disposable Vite/API workflow. No actual Mac or HA verification yet.

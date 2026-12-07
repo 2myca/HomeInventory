@@ -1,0 +1,83 @@
+"""Explicit synthetic-only runtime. No configurable database destinations."""
+import os
+from pathlib import Path
+import re
+
+from flask import jsonify, send_from_directory
+from sqlalchemy import select
+from sqlalchemy.engine import URL
+
+from services.boxtrack_local_api.app import create_local_inventory_app
+from services.boxtrack_local_auth.administration import owner_status
+from services.boxtrack_local_auth.database import make_local_auth_engine
+from services.boxtrack_persistence.database import make_engine, inventory_session
+from services.boxtrack_persistence.models import ContainerNumberSequence
+
+from .fixture import GROUP
+
+ORIGIN = "https://127.0.0.1:58443"
+SECRETS = Path("/run/boxtrack")
+WEB = Path("/opt/boxtrack/web")
+
+
+def engines():
+    if os.environ.get("BOXTRACK_MODERN_MAC") != "synthetic-only":
+        raise RuntimeError("Explicit synthetic Mac preview required")
+    # Refuse generic injected database URLs rather than accidentally honoring them.
+    for name in ("BOXTRACK_LOCAL_AUTH_DATABASE_URL", "BOXTRACK_INVENTORY_DATABASE_URL",
+                 "DATABASE_URL", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+        if name in os.environ:
+            raise RuntimeError("External database configuration is not supported")
+    def url(user, database, file):
+        password = (SECRETS / file).read_text().strip()
+        if not re.fullmatch(r"[a-f0-9]{64}", password):
+            raise ValueError("Invalid synthetic database secret")
+        return URL.create("mariadb+pymysql", username=user, password=password,
+                          host="127.0.0.1", port=3306, database=database,
+                          query={"charset": "utf8mb4"})
+    auth = make_local_auth_engine(url("boxtrack_local", "boxtrack_local_auth", "auth-password"))
+    inventory = make_engine(url("boxtrack_inventory", "boxtrack_inventory", "inventory-password"))
+    return auth, inventory
+
+
+def check_ready(auth, inventory):
+    owner = owner_status(auth)
+    if owner.principal.group_id != GROUP:
+        raise RuntimeError("Not the synthetic preview household")
+    with inventory_session(inventory, authorized_group_id=GROUP) as session:
+        if session.scalar(select(ContainerNumberSequence.next_number).where(
+                ContainerNumberSequence.group_id == GROUP)) is None:
+            raise RuntimeError("Synthetic inventory is not initialized")
+    return owner
+
+
+def create_app():
+    auth, inventory = engines()
+    check_ready(auth, inventory)
+    if not (WEB / "modern.html").is_file():
+        raise RuntimeError("Modern frontend build missing")
+    app = create_local_inventory_app(auth, inventory, origin=ORIGIN)
+
+    @app.get("/", provide_automatic_options=False)
+    def index():
+        response = send_from_directory(WEB, "modern.html", conditional=False)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'"
+        )
+        return response
+
+    @app.get("/assets/<path:name>", provide_automatic_options=False)
+    def asset(name):
+        return send_from_directory(WEB / "assets", name, conditional=False)
+
+    @app.get("/healthz", provide_automatic_options=False)
+    def health():
+        try:
+            check_ready(auth, inventory)
+        except Exception:
+            return jsonify({"status": "unavailable"}), 503
+        return jsonify({"status": "ready", "mode": "synthetic-mac"})
+
+    return app

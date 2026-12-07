@@ -1,5 +1,9 @@
 # Run BoxTrack on your Mac — one command
 
+**Modern authenticated preview:** see [MODERN-MAC.md](MODERN-MAC.md) for
+the separate `modern-dev.sh` candidate, readiness checks and TLS trust.
+The instructions below are the older disposable read-only preview.
+
 **Prerequisite:** Docker Desktop running, and this repository checked out. No second Home Assistant, Node, Python, Flask, or MariaDB installation is required on the Mac.
 
 From the repository root:

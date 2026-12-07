@@ -1,0 +1,63 @@
+"""Atomic one-time synthetic inventory; never import or overwrite user data."""
+from uuid import UUID
+
+from sqlalchemy import select, func
+
+from services.boxtrack_persistence.database import inventory_session
+from services.boxtrack_persistence.container_numbers import initialize_number_sequence
+from services.boxtrack_persistence.models import (
+    Base, ContainerNumberSequence, Location, Container, CatalogueItem, Placement,
+)
+
+
+def fixture_id(number):
+    return UUID(f"018f0000-0000-7000-8000-{number:012d}")
+
+
+GROUP = fixture_id(100)
+
+
+def seed_once(engine, *, allow_new: bool):
+    with inventory_session(engine, authorized_group_id=GROUP) as session:
+        marker = session.get(ContainerNumberSequence, GROUP)
+        if marker is not None:
+            # A later restart must preserve the high-water mark and all edits.
+            return False
+        if not allow_new:
+            raise RuntimeError("Existing owner or installation has no inventory marker")
+        # MariaDB has no RLS: refuse ANY existing domain rows, regardless of
+        # household, before claiming this is a new synthetic installation.
+        for table in Base.metadata.sorted_tables:
+            if session.scalar(select(func.count()).select_from(table)):
+                raise RuntimeError("Refusing to seed a nonempty inventory database")
+        garage, shelf, basement, camping, tools, lantern, cable, tote = (
+            fixture_id(n) for n in range(101, 109)
+        )
+        session.add_all([Location(id=garage, group_id=GROUP, name="Garage"),
+                         Location(id=basement, group_id=GROUP, name="Storage room")])
+        session.flush()
+        session.add(Location(id=shelf, group_id=GROUP, name="Upper shelf", parent_id=garage))
+        session.add_all([
+            CatalogueItem(id=lantern, group_id=GROUP, name="Camping lantern", category="Camping"),
+            CatalogueItem(id=cable, group_id=GROUP, name="USB-C cable", upc="000123", category="Electronics"),
+        ])
+        session.flush()
+        session.add_all([
+            Container(id=camping, group_id=GROUP, number=42, label="Camping gear", location_id=shelf,
+                      container_type="Plastic tote", relative_size="large", body_color="black",
+                      lid_color="yellow", qr_status="unlabelled", contents_status="partial"),
+            Container(id=tools, group_id=GROUP, number=43, label="Tools", location_id=garage,
+                      description="Hand tools", qr_status="labelled", contents_status="summary"),
+            Container(id=tote, group_id=GROUP, number=44, location_id=basement,
+                      description="Inherited kitchen supplies", container_type="Plastic tote",
+                      relative_size="medium", body_color="clear", qr_status="unlabelled",
+                      contents_status="unknown"),
+        ])
+        session.flush()
+        session.add_all([
+            Placement(id=fixture_id(109), group_id=GROUP, item_id=lantern, container_id=camping, quantity=5),
+            Placement(id=fixture_id(110), group_id=GROUP, item_id=cable, location_id=shelf, quantity=2),
+        ])
+        # Verified synthetic number history is 42..44; no real source.
+        initialize_number_sequence(session, historical_next_number=45)
+        return True

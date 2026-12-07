@@ -1,0 +1,65 @@
+name: BoxTrack modern Mac runtime smoke
+
+on:
+  pull_request:
+    paths:
+      - 'modern-dev.sh'
+      - 'deploy/modern-mac/**'
+      - 'tools/modern_mac/**'
+      - 'tests/smoke_modern_mac.py'
+      - 'apps/web/**'
+      - 'spec/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/**'
+      - 'services/boxtrack_http/**'
+      - 'services/boxtrack_local_auth/**'
+      - 'services/boxtrack_local_api/**'
+      - '.github/workflows/modern-mac-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify shell syntax and install test-only terminal driver
+        run: |
+          bash -n modern-dev.sh deploy/modern-mac/init-auth.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq expect
+      - name: Run the actual first-start command in a terminal
+        # Only a synthetic CI fixture password. No user or repo secrets.
+        run: |
+          expect <<'EXPECT'
+          set timeout 900
+          spawn bash modern-dev.sh
+          expect {
+            "New local password:" { send -- "CI synthetic preview password 123\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "Confirm local password:" { send -- "CI synthetic preview password 123\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            eof {}
+            timeout { exit 1 }
+          }
+          set result [wait]
+          exit [lindex $result 3]
+          EXPECT
+      - name: Verify actual TLS, local login, stock changes and persistent restart
+        run: python3 tests/smoke_modern_mac.py
+      - name: Stop isolated project
+        if: always()
+        run: bash modern-dev.sh down

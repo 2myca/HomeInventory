@@ -1,0 +1,154 @@
+"""Hosted-runner smoke only: the actual first-run stack, no fake WSGI or DB.
+
+The owner is provisioned interactively by the workflow, using a CI-only
+fixture password. Never execute this against an operator's preview.
+"""
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import ssl
+import subprocess
+import urllib.error
+import urllib.request
+
+ORIGIN = "https://127.0.0.1:58443"
+ROOT = Path(__file__).resolve().parents[1]
+STATE = ROOT / ".local/boxtrack-modern"
+PASSWORD = "CI synthetic preview password 123"
+
+
+def main():
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("CI") != "true":
+        raise RuntimeError("Disposable GitHub runner only")
+    # No system-wide certificate installation, no certificate validation bypass.
+    context = ssl.create_default_context(cafile=str(STATE / "ca.crt"))
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert not (STATE / "ca.key").exists()
+    jar = http.cookiejar.CookieJar()
+    browser = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context),
+        urllib.request.HTTPCookieProcessor(jar),
+    )
+
+    def request(path, method="GET", body=None, expected=200, headers=None, csrf=True):
+        supplied = dict(headers or {})
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            supplied["Content-Type"] = "application/json"
+        if method in ("POST", "PATCH") and csrf:
+            supplied.setdefault("Origin", ORIGIN)
+            supplied.setdefault("X-CSRF", "1")
+        req = urllib.request.Request(ORIGIN + path, data=payload, method=method, headers=supplied)
+        try:
+            response = browser.open(req, timeout=30)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            assert response.code == expected, (method, path, response.code, expected)
+            assert response.headers.get("Cache-Control") == "no-store"
+            raw = response.read()
+            if response.headers.get_content_type() in ("application/json", "application/problem+json"):
+                value = json.loads(raw)
+            else:
+                value = raw.decode("utf-8")
+            return value, response.headers
+
+    ready, _ = request("/healthz")
+    assert ready == {"status": "ready", "mode": "synthetic-mac"}
+    html, headers = request("/")
+    assert "BoxTrack" in html and "Content-Security-Policy" in headers
+    assets = re.findall(r'(?:src|href)="(?:\./|/)?(assets/[^"]+)"', html)
+    assert any(asset.endswith(".js") for asset in assets)
+    assert any(asset.endswith(".css") for asset in assets)
+    for asset in assets:
+        raw, _ = request("/" + asset)
+        assert len(raw) > 100
+    request("/api/local-auth/v1/session", expected=401)
+    request("/api/v1/containers", expected=404)  # no disposable API fallback
+    login = {"username": "owner", "password": PASSWORD}
+    request("/api/local-auth/v1/login", "POST", login, 403, csrf=False)
+    request("/api/local-auth/v1/login", "POST", login, 403, {"Origin": "https://evil.invalid"})
+    session, headers = request("/api/local-auth/v1/login", "POST", login)
+    cookie = headers["Set-Cookie"]
+    assert all(flag in cookie for flag in ("__Host-boxtrack-local=", "Secure", "HttpOnly", "SameSite=Strict", "Path=/"))
+    assert "Domain=" not in cookie
+    assert len(list(jar)) == 1 and list(jar)[0].secure
+    assert list(jar)[0].value not in json.dumps(session)
+    group = session["groupId"]
+    base = "/api/boxtrack/v1/groups/" + group
+
+    def read(path):
+        return request(base + path)[0]["data"]
+
+    def create(path, body, key, status=201):
+        return request(base + path, "POST", body, status, {"Idempotency-Key": key})[0]["data"]
+
+    def move(path, body, version, key, status=200):
+        return request(base + path, "POST", body, status,
+                       {"Idempotency-Key": key, "If-Match": f'"{version}"'})[0]
+
+    boxes = read("/containers")
+    assert sorted(box["number"] for box in boxes) == [42, 43, 44]
+    assert any(box["contentsStatus"] == "unknown" for box in boxes)
+    rooms = read("/locations")
+    parent = next(room for room in rooms if room["name"] == "Garage")
+    shelf = create("/locations", {"name": "CI persistent shelf", "parentId": parent["id"]}, "smoke-room")
+    item = create("/catalogue-items", {"name": "CI counted item", "upc": "000123"}, "smoke-item")
+    assert item["upc"] == "000123"
+    box_body = {"label": "CI persistent box", "locationId": shelf["id"], "qrStatus": "unlabelled"}
+    box = create("/containers", box_body, "smoke-box")
+    assert box["number"] == 45
+    assert create("/containers", box_body, "smoke-box") == box
+    box_path = "/containers/" + box["id"]
+    updated, _ = request(base + box_path, "PATCH", {"lidColor": "yellow"}, 200,
+                         {"If-Match": '"1"'})
+    assert updated["data"]["version"] == 2
+    request(base + box_path, "PATCH", {"lidColor": "red"}, 412, {"If-Match": '"1"'})
+    placement = create(box_path + "/placements", {"itemId": item["id"], "quantity": 5}, "smoke-pack")
+    transfer_path = "/placements/" + placement["id"] + "/transfer"
+    transfer_body = {"quantity": 2, "locationId": parent["id"]}
+    split = move(transfer_path, transfer_body, 1, "smoke-unpack")["data"]
+    assert split["remaining"]["quantity"] == 3 and split["destination"]["quantity"] == 2
+    assert move(transfer_path, transfer_body, 1, "smoke-unpack")["data"] == split
+    move(transfer_path, transfer_body, 1, "smoke-unpack-new", 412)
+    relocated = move(box_path + "/relocate", {"locationId": parent["id"]}, 2, "smoke-move")["data"]
+    assert relocated["locationId"] == parent["id"] and relocated["version"] == 3
+    assert read(box_path + "/placements")[0]["quantity"] == 3
+    matches = read("/search?q=CI%20counted%20item")
+    assert sum(match["placement"]["quantity"] for match in matches) == 5
+    request("/api/boxtrack/v1/groups/018f0000-0000-7000-8000-000000009999/locations", expected=404)
+    request(base + "/locations", expected=403, headers={"Origin": "https://evil.invalid"})
+    # Inspect real network and image architecture, not only Compose config.
+    project = "boxtrack-modern-" + (STATE / "project-id").read_text().strip()
+    compose = ["docker", "compose", "--env-file", "/dev/null", "-p", project,
+               "-f", "deploy/modern-mac/compose.yml"]
+    db = subprocess.check_output(compose + ["ps", "-q", "db"], cwd=ROOT, text=True).strip()
+    app = subprocess.check_output(compose + ["ps", "-q", "app"], cwd=ROOT, text=True).strip()
+    info = json.loads(subprocess.check_output(["docker", "inspect", db, app], text=True))
+    bindings = info[0]["HostConfig"]["PortBindings"]
+    assert bindings == {"58443/tcp": [{"HostIp": "127.0.0.1", "HostPort": "58443"}]}
+    assert not info[1]["HostConfig"]["PortBindings"]
+    assert info[1]["HostConfig"]["ReadonlyRootfs"]
+    assert info[1]["Config"]["User"] == "10001:10001"
+    # Down preserves the volume and credentials; start the exact owner command
+    # without a terminal to prove it does not re-prompt or reseed.
+    subprocess.run(["bash", "modern-dev.sh", "down"], cwd=ROOT, check=True)
+    subprocess.run(["bash", "modern-dev.sh"], cwd=ROOT, check=True, stdin=subprocess.DEVNULL)
+    resumed, _ = request("/api/local-auth/v1/session")
+    assert resumed["accountId"] == session["accountId"] and resumed["groupId"] == group
+    assert read(box_path) == relocated
+    assert read(box_path + "/placements")[0]["quantity"] == 3
+    assert len(read("/containers")) == 4
+    next_box = create("/containers", {"label": "After restart"}, "smoke-next")
+    assert next_box["number"] == 46
+    assert create("/containers", box_body, "smoke-box") == box
+    request("/api/local-auth/v1/logout", "POST", {}, 204)
+    request(base + "/locations", expected=401)
+    print("PASS: actual HTTPS application, session, inventory mutations, replay and persistent restart")
+
+
+if __name__ == "__main__":
+    main()

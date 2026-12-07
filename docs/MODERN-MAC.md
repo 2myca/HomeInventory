@@ -1,0 +1,117 @@
+# Modern BoxTrack — synthetic Mac preview
+
+This is a **separate test application**, not an upgrade of the existing
+Home Assistant add-on or the older read-only `dev.sh` preview.
+It builds the modern Vue interface and the real local API, with MariaDB
+inventory and credential schemas, secure cookie sign-in and ordinary
+inventory read/write operations. No GroundCore account or HA connection.
+
+## Readiness gate
+
+Before recommending this command to the owner, verify the candidate's
+**BoxTrack modern Mac runtime smoke** checks on both x86-64 and ARM64.
+Linux container verification does not establish actual Docker Desktop,
+macOS browser trust, responsive device or HA ingress compatibility.
+The first owner run on Mac is still a synthetic acceptance test.
+
+## Start (Docker Desktop running)
+
+From the repository root, on a checkout containing the merged runtime:
+
+```bash
+bash modern-dev.sh
+```
+
+No host Node, Python or MariaDB required. Uses the Mac's Bash, OpenSSL
+and curl, and a local Docker Desktop Compose v2 context. First start
+builds the frontend/backend, creates a uniquely named project and
+private test state, starts MariaDB, explicitly upgrades both schemas,
+seeds three boxes (#42–44), locations, items and placements, and prompts
+twice for a new **owner** password (15–128 characters). No preset password.
+Keep it for later sign-in. The startup command checks actual HTTPS
+readiness with the generated CA, never skips TLS validation.
+
+Open **https://127.0.0.1:58443**. Fixed port 58443; if occupied, stop
+the conflicting local service or report the conflict, do not publish
+BoxTrack to your LAN. Do not use localhost, a different hostname or port.
+
+### One-time certificate trust on the Mac
+
+The script generates a dedicated test CA and a leaf certificate with
+IP SAN 127.0.0.1. It discards the CA private key after signing and keeps
+the leaf private key inside a private local state directory. No automatic
+trust-store changes. The browser needs to trust the public CA certificate:
+
+1. Open Keychain Access on the Mac and choose the **login** keychain.
+   Import only `.local/boxtrack-modern/ca.crt` (Finder's Go to Folder
+   or the absolute path printed by the script).
+2. Open the imported "BoxTrack Mac Preview CA" certificate, expand
+   Trust, and explicitly trust it for SSL (if the browser requires
+   a different trust store, import the same CA there).
+3. Close and reopen the browser if necessary. Check the exact HTTPS
+   address and sign in with username `owner` and the chosen password.
+
+Never accept a certificate warning or disable certificate validation.
+Do not trust a CA sent by another person or import the private TLS key.
+If the dedicated CA is not acceptable, stop here; no insecure fallback.
+This CA is for this preview only; remove its trust when finished testing.
+The leaf is valid 365 days; certificate expiry fails startup. Renewal
+without losing the data is a future operator workflow; do not delete
+the state directory to work around it.
+
+## Test workflows
+
+Search for "yellow" or "camping", open box #42, create and edit boxes,
+add nested locations, define a catalogue item, pack newly counted
+stock, move existing items to a shelf or another box, relocate the
+whole box and check search results. No QR camera/printing, photos,
+gift/private modes, stock disposal or offline queue yet. Use invented
+inventory only. Existing HA data is never read or imported.
+
+## Stop, resume and troubleshoot
+
+```bash
+bash modern-dev.sh down
+bash modern-dev.sh
+bash modern-dev.sh logs
+bash modern-dev.sh status
+bash modern-dev.sh reset-password
+```
+
+Stop retains the named test volume and private state. Restart reuses
+the owner, sessions, sample inventory plus your edits, and number
+high-water mark. Reset-password is interactive, revokes all preview
+sessions, and does not change household identity. Status/reset require
+the test database running. Build/migration occurs with the app stopped.
+Do not run `docker compose down -v`, prune volumes, remove credentials,
+delete the local CA, or point at another database. If a previously
+initialized volume or secret is missing, the script refuses automatic
+recreation. No silent reseed. If Docker was interrupted and a startup
+lock remains, ensure no startup operation is still running before
+removing only `.local/boxtrack-modern.lock`.
+
+## Boundaries and test evidence
+
+- Unique Compose project name in Git-ignored `.local/boxtrack-modern`.
+  Private directory mode 0700, container-readable individual mounted
+  files, no secret build context, no root credential in app.
+- Official MariaDB 11.4 with two separate databases/users (same isolated
+  instance and volume); no published DB port, binds to shared loopback.
+  Reuses Docker bridge and shared network namespace to avoid allocating
+  another subnet. Host publishes only 127.0.0.1:58443. Other containers
+  on the Docker bridge are not a hardened multi-tenant boundary;
+  use a trusted local Docker daemon only. Hostname-scoped cookies are
+  not port-scoped; do not run untrusted HTTPS apps on the same loopback
+  host. No exposed HA/LAN/cloud runtime.
+- Built-in Gunicorn 23 TLS, single synchronous worker, no forwarded-header
+  trust. Non-root read-only application, temporary filesystem, no access
+  log, strict same-origin and CSRF from existing local HTTP boundary.
+  No automatic account creation on HTTP, token storage, or insecure cookie
+  fallback. No production security/load claims. The one worker is
+  suitable for isolated feedback, not HA performance qualification.
+- CI drives the actual interactive script on Linux amd64 and arm64, checks
+  built assets, CA-verified TLS, secure session, unauthenticated rejection,
+  CSRF, real create/edit/pack/transfer/relocate, replay and persistence
+  through a stop/start, and actual published ports. Actual macOS trust,
+  Docker Desktop and browser testing are owner acceptance, not implied
+  by CI. No deploy, migration, or production release approval.
