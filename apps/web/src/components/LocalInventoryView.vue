@@ -30,6 +30,11 @@ function remember<T extends { id: string }>(list: T[], record: T): T[] {
 const query = ref('')
 const searchScanner = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
+const searchTrigger = ref<HTMLButtonElement | null>(null)
+function openSearchScanner() {
+  searchTrigger.value?.focus()
+  searchScanner.value = true
+}
 function focusSearch(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value) {
     event.preventDefault()
@@ -355,7 +360,7 @@ async function openBox(id: string, page = 1) {
   }
 }
 
-onMounted(() => { void browse(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
+onMounted(() => { void loadLookups(); window.addEventListener('keydown', focusSearch) })
 onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); active = false; ++viewGeneration; ++detailGeneration })
 </script>
 
@@ -420,12 +425,12 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <button type="submit" class="search-submit" aria-label="Search inventory"><LocalIcon name="search" /></button>
         <input ref="searchInput" id="modern-search" v-model="query" type="search" maxlength="200" autocomplete="off"
           placeholder="Search across your inventory by item, barcode, box or description…" />
-        <button type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="searchScanner = !searchScanner"><LocalIcon name="qr" /></button>
+        <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
       </form>
       </div>
       <LocalModal v-if="searchScanner && task === 'find' && !selected && !detailLoading" title="Scan QR code" @close="searchScanner = false">
-        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
+        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :boxes="recentBoxes" :locations="recentLocations" :items="recentItems"
