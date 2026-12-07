@@ -4,36 +4,33 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #71 squash-merged at
-`82c7f6b7b8a60903f1a97534b0d0d966b75715ed`. All nine workflows
-passed on head `0253c86ba21f7ab3e7360a79ecf0ecc05924c36b`, including
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47919395140),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47919395343)
-and [shared persistence](https://github.com/2myca/HomeInventory/actions/runs/47919395536).
-No open PR at verification. Candidate `local-box-activity`: initial head passed eight of nine workflows;
-local HTTP run 47921089738 failed with login rate-limit 429 in recents.
-Reset disposable login budget between independent tests; new CI pending.
+**Verified base:** PR #72 squash-merged at
+`dde6b4b5bdf1756ec9ec84957cdadc3ba7f2b3d5`. All nine workflows
+passed on corrected head `bc6f63646f953ced7ae4a3604b4191aacc011c69`,
+including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47921823702)
+and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47921823741).
+Candidate `local-workspace-settings` awaits CI and review.
 
-**Current implementation:** candidate local draft.9/auth draft.1,
-shared Alembic 0009/auth 0003, hosted draft.8 unchanged. Persistent
-personal recents merged. Candidate exposes bounded per-box lifecycle
-activity with only kind and server timestamp, live local authorization,
-and contextual Activity panel. No actor identifiers, raw details,
-placement/stock history, scan or digital view history exposed; no
-synthetic imported events. No migration. General retention/export/
-deletion review remains a release gate.
+**Current implementation:** candidate local draft.10/auth draft.1,
+shared additive Alembic 0010/auth 0003, hosted draft.8 unchanged.
+Dedicated Settings page and account/household-scoped workspace
+visibility preferences. Storage remains core; upcoming previews can
+be hidden globally or individually. Registry determines availability;
+preferences never grant access or implement unavailable modules.
+Server replacement is last successful save wins; no browser storage.
+No display-order editing yet. All workspace modules except Storage
+remain unavailable. Candidate CI and browser acceptance pending.
 
-**Next concrete slice:** workspace preferences and Settings. Read
-UI-DESIGN.md, DESIGN.md, HA-LOCAL-AUTH.md, local draft.9,
-`apps/web/src/workspaces.ts`, LocalFindDashboard, LocalApp and current
-local preference/identity and recents implementation. Define
-account/household-scoped preferences spec-first; distinguish
-implementation availability, preference and authorization. Then real
-packing continuation, generated common-room gallery/custom images,
-item information per owner mockup. Broader history (stock transitions,
-view/scan event consent/retention, location names and audit) remains
-separate. Browser visual/device/HA ingress acceptance outstanding.
-No production migration/cutover, hosted activation or GroundCore changes.
+**Next concrete slice:** persistent packing continuation. Read
+PACKING.md, UI-DESIGN.md, INVENTORY-WRITES.md, local draft.10,
+recent_views.py and current movement/packing components. Define actual
+active packing state, safe resume and explicit completion, preserving
+idempotent inventory writes. Then generated reusable room gallery,
+custom location image attachment with media authorization/validation,
+and item information per owner mockup. Broader history/privacy,
+workspace ordering, physical hardware and HA ingress acceptance
+remain separate. No production migration/cutover, hosted activation
+or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)

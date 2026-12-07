@@ -1,23 +1,26 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import { workspaces } from '../workspaces'
 import type { LocalInventory } from '../localApi'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
-defineProps<{ boxes: Box[]; locations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
-const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: [] }>()
+const props = defineProps<{ preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
+const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: [] }>()
+const visible = computed(() => workspaces.filter(workspace => workspace.id === 'storage' || (props.preferences !== null && !props.preferences.disabledWorkspaces.includes(workspace.id) && (workspace.available || props.preferences.showUpcoming))))
 </script>
 <template>
   <section class="find-dashboard" aria-label="Find dashboard">
     <div class="find-workspaces" aria-label="Inventory workspaces">
-      <span v-for="workspace in workspaces" :key="workspace.id" class="find-workspace"
+      <span v-for="workspace in visible" :key="workspace.id" class="find-workspace"
         :class="{ active: workspace.id === 'storage', unavailable: !workspace.available }"
         :aria-disabled="!workspace.available ? 'true' : undefined"
         :title="workspace.available ? workspace.name : workspace.name + ' workspace is not available yet'">
         <LocalIcon v-if="workspace.id === 'storage'" name="box" /> {{ workspace.name }}
         <small v-if="!workspace.available">Coming later</small>
       </span>
+      <button type="button" class="find-workspace" @click="emit('settings')"><LocalIcon name="settings" /> Manage workspaces</button>
     </div>
     <div class="find-section-heading"><h2>Continue where you left off</h2></div>
     <p v-if="loading" role="status">Loading recent activity…</p>
@@ -41,6 +44,6 @@ const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pa
       <section><h3><LocalIcon name="box" /> Recent boxes</h3><button v-for="row in boxes" :key="row.id" type="button" @click="emit('box', row.id)">Box {{ row.number }} · {{ row.label || 'Untitled box' }} <span>›</span></button><p v-if="!boxes.length && !loading && !unavailable">No boxes opened yet.</p></section>
       <section><h3><LocalIcon name="items" /> Recent items</h3><button v-for="row in items" :key="row.id" type="button" @click="emit('item', row)">{{ row.name }} <span>›</span></button><p v-if="!items.length && !loading && !unavailable">No item details opened yet.</p></section>
     </div>
-    <p class="find-session-note">Recent views are saved to your account in this household. Additional workspaces are not available yet.</p>
+    <p class="find-session-note">Recent views are saved to your account in this household.</p>
   </section>
 </template>

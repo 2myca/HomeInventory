@@ -74,7 +74,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -156,6 +156,20 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         except ValueError:
             raise LocalValidation("body", "Invalid movement request.") from None
         return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
+
+    if workspace_preferences is not None:
+        @blueprint.post("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)
+        def save_workspace_preferences(group_id):
+            if request.args or "If-Match" in request.headers or "Idempotency-Key" in request.headers:
+                raise LocalValidation("request", "Unsupported query or header.")
+            group = _path_id(group_id, "groupId", protocol)
+            try:
+                result = workspace_preferences.save(_body(), account_id=g.boxtrack_account_id, group_id=group)
+            except LocalValidation:
+                raise
+            except ValueError:
+                raise LocalValidation("body", "Invalid workspace preferences.") from None
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
     if recent_views is not None:
         @blueprint.post("/groups/<group_id>/recent-views", provide_automatic_options=False)

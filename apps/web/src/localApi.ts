@@ -92,6 +92,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
     forSession(session: LocalSession) {
       const groupId = session.groupId
       return {
+        async workspacePreferences() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/workspace-preferences', { params: { path: { groupId } } }))
+        },
+        async saveWorkspacePreferences(body: LocalInventory['WorkspacePreferences']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/workspace-preferences', { params: { path: { groupId }, header: csrf }, body }))
+        },
         async recentViews() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/recent-views', { params: { path: { groupId } } }))
         },

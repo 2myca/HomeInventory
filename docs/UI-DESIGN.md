@@ -242,3 +242,16 @@ Browser visual comparison and remaining photographic fidelity outstanding.
   semantics provide background inertness, Escape cancellation and focus
   restoration; close/unmount releases camera and ignores late results.
   Mobile sizing and hardware behavior require browser verification.
+
+## 2026-12-07 — Personal workspace settings (review)
+
+Dedicated Settings destination with registry-driven visibility switches.
+Local draft.10 GET/POST workspace-preferences persists a closed personal
+preference object in additive shared table 0010, scoped by authenticated
+account and household with live local owner checks and exact Origin/CSRF
+on writes. Storage is core and always visible; unavailable modules may
+be hidden individually or globally but cannot be activated. Preferences
+are not permissions. Last successful replacement wins; no local browser
+storage, display-order editing or new module activation. New registry
+entries appear by default unless hidden by upcoming preference.
+CI and visual acceptance pending.

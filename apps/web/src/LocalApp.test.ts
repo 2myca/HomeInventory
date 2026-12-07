@@ -39,6 +39,7 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let currentBox = { ...box }
+  let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
@@ -74,6 +75,10 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
+    if (path === base + '/workspace-preferences') {
+      if (request.method === 'POST') preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
+      return json({ data: preferences, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/recent-views') {
       if (request.method === 'POST') {
         const body = await request.clone().json() as LocalInventory['RecentViewInput']
@@ -531,6 +536,31 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('saves individual workspace visibility and restores it in a new app', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(wrapper.get('.find-workspaces').text()).toContain('Pantry')
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
+    await flushPromises()
+    const settings = wrapper.get('[aria-label="Settings"]')
+    const pantry = settings.findAll('label').find(row => row.text().includes('Pantry'))!
+    await pantry.get('input').setValue(false)
+    await settings.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.find-workspaces').text()).not.toContain('Pantry')
+    expect(wrapper.get('.find-workspaces').text()).toContain('Storage')
+    wrapper.unmount()
+    const second = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
+    expect(second.get('.find-workspaces').text()).toContain('Crafts')
+    second.unmount()
+  })
+
   it('loads real box activity only when requested and returns to details', async () => {
     const f = fixture()
     f.signIn()
@@ -674,7 +704,7 @@ describe('first Mac feedback', () => {
     const nav = (text: string) => wrapper.findAll('.nav-link').find(button => button.text() === text)!
     await nav('Locations').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('.nav-link')).toHaveLength(5)
+    expect(wrapper.findAll('.nav-link')).toHaveLength(6)
     expect(nav('Locations').attributes('aria-current')).toBe('page')
     expect(nav('Pack').attributes('aria-current')).toBeUndefined()
     await nav('Items').trigger('click')
@@ -682,7 +712,7 @@ describe('first Mac feedback', () => {
     expect(nav('Items').attributes('aria-current')).toBe('page')
     expect(wrapper.get('.local-reference-manager').text()).toContain('Lantern')
     await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
-    expect(wrapper.findAll('.nav-link')).toHaveLength(5)
+    expect(wrapper.findAll('.nav-link')).toHaveLength(6)
     expect(nav('Locations').attributes('disabled')).toBeDefined()
     await wrapper.get('.local-reference-manager form button.small-action').trigger('click')
     expect(nav('Locations').attributes('disabled')).toBeUndefined()

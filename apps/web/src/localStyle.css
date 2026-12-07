@@ -230,3 +230,16 @@
 .activity-marker.physical_confirm { background:#dcebb6; }
 .activity-marker.move { background:#d7e9e3; }
 .local-activity-timeline time { display:block; font-size:13px; color:var(--muted); margin-top:4px; }
+
+.local-settings { max-width:760px; }
+.local-settings fieldset { border:0; padding:0; margin:18px 0; }
+.workspace-setting-row { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:15px 4px; border-bottom:1px solid var(--line); }
+.workspace-setting-row small { display:block; color:var(--muted); margin-top:4px; }
+.workspace-setting-row input { appearance:none; width:44px; height:26px; flex:none; border-radius:18px; background:#9a9d95; position:relative; cursor:pointer; }
+.workspace-setting-row input::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:white; }
+.workspace-setting-row input:checked { background:#245135; }
+.workspace-setting-row input:checked::before { left:21px; }
+.workspace-setting-row input:disabled { opacity:.65; cursor:default; }
+.local-settings .local-primary { margin-top:20px; }
+.find-workspaces button { cursor:pointer; color:var(--forest); }
+@media(max-width:700px) { .local-shell .nav { grid-template-columns:repeat(6,minmax(0,1fr)); } }
