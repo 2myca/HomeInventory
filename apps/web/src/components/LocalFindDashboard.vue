@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LocalIcon from './LocalIcon.vue'
+import { workspaces } from '../workspaces'
 import type { LocalInventory } from '../localApi'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
@@ -11,7 +12,7 @@ const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pa
   <section class="find-dashboard" aria-label="Find dashboard">
     <div class="find-workspaces" aria-label="Inventory workspaces">
       <span class="find-workspace active"><LocalIcon name="box" /> Storage</span>
-      <span v-for="workspace in ['Pantry', 'Belongings', 'Crafts', 'Make & Sell', 'Garden', 'Digital', 'Camping/RV']" :key="workspace" class="find-workspace unavailable" aria-disabled="true" :title="workspace + ' workspace is not available yet'">{{ workspace }} <small>Coming later</small></span>
+      <span v-for="workspace in workspaces.filter(row => row.id !== 'storage')" :key="workspace.id" class="find-workspace unavailable" aria-disabled="true" :title="workspace.name + ' workspace is not available yet'">{{ workspace.name }} <small>Coming later</small></span>
     </div>
     <div class="find-section-heading"><h2>Continue where you left off</h2></div>
     <div class="find-continuations">
