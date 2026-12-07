@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vu
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
+import LocalLabelPreview from './LocalLabelPreview.vue'
 
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
@@ -203,6 +204,8 @@ onBeforeUnmount(() => { active = false; ++generation })
           <li v-for="record in page.data" :key="record.id">
             <div class="result-info"><strong>{{ record.name }}</strong><span>{{ recordContext(record) }}</span></div>
             <button type="button" class="small-action" :disabled="busy" @click="begin(record)">Edit</button>
+            <LocalLabelPreview v-if="'parentId' in record" kind="location" :record="record" :heading="record.name"
+              :description="record.parentId ? locationPath(record.parentId, locations) : null" />
           </li>
         </ul>
         <LocalPageNav :meta="page.meta" :label="title" :busy="busy" @page="load" />

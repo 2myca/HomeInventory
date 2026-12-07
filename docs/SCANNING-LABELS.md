@@ -60,3 +60,33 @@ required. Relocation is separate; viewing or scanning alone is not a
 sighting. Next define typed stable QR payload and authenticated lookup,
 then real label rendering and two-order scan workflows. No printing or
 external label association implemented by confirmation.
+
+
+## Local stable QR foundation — draft.6
+
+Canonical ASCII format:
+`boxtrack:v1:<group UUIDv7>:<container|location>:<resource UUIDv7>`.
+The household is included because domain IDs are composite-scoped;
+a copied code from a different household must not resolve even if the
+same resource UUID exists locally. All UUIDs lowercase canonical
+RFC-variant v7, fixed grammar, no whitespace, maximum 100 chars.
+Version 1 identifies only boxes and locations. Never treat a label as
+authentication, a URL, a redirect or a mutable name. Preserve IDs
+across migration to keep these labels valid; moving to a new household
+would need a separately reviewed mapping/relabel policy.
+
+GET /groups/{groupId}/labels/resolve?code=... returns typed container
+or location record only after live session/household checks. Malformed,
+unknown versions/kinds, duplicate or extra parameters 400; missing
+or foreign 404; unauthenticated 401. No raw code reflected in errors,
+no scan/view event, no relocation, physical confirmation or label
+status mutation. No legacy/UPC lookup or arbitrary URL traversal.
+
+Modern preview uses pinned qrcode 1.5.4 with type definitions 1.5.5.
+Actual encoded modules rendered as SVG, black on white, error correction
+M, four-module quiet zone, readable box number/title/summary or location
+name/path. Manual/keyboard code entry resolves to current record; box
+open is explicit, location displays path. No camera or printing claimed.
+Preview is not calibrated media output; next implement physical dimensions,
+orientation, browser/system print, then verify printed B1 rolls and
+camera workflows. Generating a preview never marks physical QR attached.

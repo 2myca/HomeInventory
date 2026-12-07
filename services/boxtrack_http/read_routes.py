@@ -53,7 +53,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
-                       protocol, local_confirmation: bool = False) -> Blueprint:
+                       protocol, local_confirmation: bool = False, local_labels: bool = False) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -149,5 +149,21 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
                 _path_id(container_id, "containerId", protocol), **identity)
             return jsonify(protocol.detail_body(
                 {"confirmation": confirmation_summary(event)}, g.boxtrack_request_id))
+
+    if local_labels:
+        from services.boxtrack_application.label_codes import parse_label_code
+
+        @blueprint.get("/groups/<group_id>/labels/resolve", provide_automatic_options=False)
+        def resolve_label(group_id):
+            identity = scope(group_id)
+            if set(request.args) != {"code"} or len(request.args.getlist("code")) != 1:
+                raise protocol.validation("code", "Exactly one BoxTrack label code is required.")
+            code = request.args["code"]
+            try:
+                parse_label_code(code)
+            except ValueError:
+                raise protocol.validation("code", "Invalid or unsupported BoxTrack label.") from None
+            record = service.resolve_label(code, **identity)
+            return jsonify(protocol.detail_body(record, g.boxtrack_request_id))
 
     return blueprint

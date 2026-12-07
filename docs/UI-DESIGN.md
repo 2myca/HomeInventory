@@ -91,3 +91,43 @@ browser/device comparisons should assess layout, typography, photography,
 information architecture and task flows against the boards, not merely
 colour matching. Keep all currently working interactions and accessibility
 when redesigning. Owner explicitly deferred the visual work for now.
+
+
+## Item information page — explicit owner reference, 2026-12-07
+
+Owner supplied a close-up of the tablet item-information mockup
+(Homemade Tomato Sauce — 6 jars) and expressly asked that the eventual
+item information page look like it. This is a separate design acceptance
+requirement even though the broader visual redesign is deferred. Reopen
+the original attachment at implementation time; image is in the chat,
+not committed as a repository asset.
+
+- Full information page, not the current catalogue edit form. Back to
+  Items and overflow action at top; warm off-white canvas and rounded
+  information panels, compact density.
+- Responsive two-column tablet/desktop composition: large real item
+  photo at left (image count overlay), four-thumbnail strip below.
+  At right title with stock quantity and unit, followed by capability
+  chips (Locatable, Perishable, Sellable, Traceable), description and
+  batch context. On phone stack content without losing gallery/actions.
+- Compact structured 2x2 field panel: quantity step controls and units,
+  location with pin and drill-in, expiry/best-by date, batch/lot.
+  Use actual typed fields and actual stock/lot context; an aggregate
+  catalogue definition is not a unique stock lot or placement. Only
+  supported capability chips/actions appear, no inferred expiry/lot.
+- Equal prominent action cards with icon/text: Move, Consume, Allocate
+  for Sale, Print Label. Show only working capabilities; don't implement
+  quantity adjustment as a silent metadata edit or confuse consumption
+  with transfer. Require existing permission/concurrency/receipt rules.
+- Lower full-width tabs Notes & History (selected, green underline),
+  Details, Linked, Images. Readable dated history rows and contextual
+  Edit. No fabricated history, linked items, photos or fake buttons.
+- The sample sauce, quantity, expiry and batch are illustrative only;
+  never seed or hardcode this mockup as real inventory. When the item
+  detail slice arrives, verify actual browser rendering against the
+  attachment, preserve accessibility and include empty/loading/error
+  and missing-media states.
+
+The owner wants functional development to continue now. This specific
+page layout must guide the item-information implementation rather than
+being deferred into generic recolouring.

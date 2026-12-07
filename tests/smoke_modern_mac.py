@@ -103,6 +103,10 @@ def main():
     assert box["number"] == 45
     assert create("/containers", box_body, "smoke-box") == box
     box_path = "/containers/" + box["id"]
+    box_code = f"boxtrack:v1:{group}:container:{box['id']}"
+    shelf_code = f"boxtrack:v1:{group}:location:{shelf['id']}"
+    assert read("/labels/resolve?code=" + box_code) == {"kind": "container", "container": box}
+    assert read("/labels/resolve?code=" + shelf_code) == {"kind": "location", "location": shelf}
     updated, _ = request(base + box_path, "PATCH", {"lidColor": "yellow"}, 200,
                          {"If-Match": '"1"'})
     assert updated["data"]["version"] == 2
@@ -147,6 +151,7 @@ def main():
     assert "Inventory database: authenticated TCP connection OK." in diagnostic
     assert diagnostic.count("migration version table present.") == 2
     assert read(box_path) == relocated
+    assert read("/labels/resolve?code=" + box_code) == {"kind": "container", "container": relocated}
     # Simulate mismatched saved authentication DB credential on a disposable
     # runner. Explicit repair must preserve owner, sessions and inventory.
     # Write in place to preserve the existing bind-mount inode.

@@ -1,0 +1,79 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
+import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { isLabelCode } from '../labelCode'
+import { locationPath } from '../locationPath'
+
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][] }>()
+const emit = defineEmits<{ box: [string]; expired: [] }>()
+const expanded = ref(false)
+const input = ref('')
+const result = shallowRef<LocalInventory['LabelResolution'] | null>(null)
+const resultPath = computed(() => {
+  const resolved = result.value
+  if (!resolved || resolved.kind !== 'location') return ''
+  const location = resolved.location
+  return locationPath(location.id, [...props.locations.filter(row => row.id !== location.id), location])
+})
+const busy = ref(false)
+const error = ref('')
+let generation = 0
+function clear() {
+  ++generation
+  busy.value = false
+  result.value = null
+  error.value = ''
+}
+function toggle() {
+  expanded.value = !expanded.value
+  clear()
+  input.value = ''
+}
+async function lookup() {
+  clear()
+  const code = input.value.trim()
+  if (!isLabelCode(code)) {
+    error.value = 'Enter a BoxTrack QR code. Legacy URLs, UPCs and other labels are not supported here yet.'
+    return
+  }
+  const request = generation
+  busy.value = true
+  try {
+    const response = await props.inventory.resolveLabel(code)
+    if (request === generation) result.value = response.data
+  } catch (cause) {
+    if (request !== generation) return
+    if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
+    else error.value = cause instanceof LocalApiError && cause.status === 404
+      ? 'Label not found in this inventory.' : 'Unable to resolve label. Try again.'
+  } finally {
+    if (request === generation) busy.value = false
+  }
+}
+onBeforeUnmount(() => { ++generation })
+</script>
+<template>
+  <section class="local-label-lookup" aria-label="Find by QR code">
+    <button type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
+    <template v-if="expanded">
+      <form class="local-form-actions" @submit.prevent="lookup">
+        <label for="local-qr-code">Paste or scan a BoxTrack label code</label>
+        <input id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
+        <button type="submit" class="small-action" :disabled="busy">Find label</button>
+      </form>
+      <p class="subtle">Manual entry or keyboard scanner. Lookup never moves or confirms anything.</p>
+      <p v-if="busy" role="status">Finding label…</p>
+      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <div v-if="result" class="local-label-result">
+        <template v-if="result.kind === 'container'">
+          <strong>Box {{ result.container.number }} · {{ result.container.label || 'Untitled box' }}</strong>
+          <button type="button" class="small-action" @click="result && result.kind === 'container' && emit('box', result.container.id)">Open box</button>
+        </template>
+        <template v-else>
+          <strong>{{ result.location.name }}</strong>
+          <p class="subtle">{{ resultPath }}</p>
+        </template>
+      </div>
+    </template>
+  </section>
+</template>

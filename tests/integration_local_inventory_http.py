@@ -536,3 +536,47 @@ class LocalInventoryHttpTests(unittest.TestCase):
         manage_owner_sessions(self.auth, enabled=False, environ=MODE)
         read(401)
         confirm(status=401)
+
+
+    def test_zz_label_resolution_is_scoped_typed_and_read_only(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        route = "/labels/resolve"
+        def lookup(code, status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}" + route,
+                base_url=ORIGIN, query_string={"code": code}), route, status)
+        box_code = f"boxtrack:v1:{GROUP}:container:{BOX}"
+        room_code = f"boxtrack:v1:{GROUP}:location:{ROOM}"
+        lookup(box_code, 401)
+        with patch("services.boxtrack_local_auth.throttle.time", return_value=6_000_000_000):
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            before = session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP))
+        box = lookup(box_code)["data"]
+        self.assertEqual(box["kind"], "container")
+        self.assertEqual(box["container"]["id"], str(BOX))
+        room = lookup(room_code)["data"]
+        self.assertEqual(room["kind"], "location")
+        self.assertEqual(room["location"]["id"], str(ROOM))
+        # Same resource IDs exist in both groups. A foreign QR must not
+        # resolve to the local copy even when the request path is local.
+        missing = lookup(f"boxtrack:v1:{GROUP}:container:{identifier(9999)}", 404)
+        foreign = lookup(f"boxtrack:v1:{OTHER}:container:{BOX}", 404)
+        denied = lookup(f"boxtrack:v1:{OTHER}:container:{BOX}", 404, group=OTHER)
+        for value in (missing, foreign, denied):
+            value.pop("requestId", None)
+        self.assertEqual(missing, foreign)
+        self.assertEqual(missing, denied)
+        lookup(f"boxtrack:v1:{GROUP}:location:{BOX}", 404)
+        for code in ("https://legacy.invalid/?box=42", "000123", box_code + "\\n",
+                     box_code.replace("v1", "v2"), box_code.upper(), "x" * 101):
+            lookup(code, 400)
+        for query in ("", "?code=x&code=y", "?code=x&groupId=spoof"):
+            self.validate(browser.get(BASE + route + query, base_url=ORIGIN), route, 400)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP)), before)
+        manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+        lookup(box_code, 401)
