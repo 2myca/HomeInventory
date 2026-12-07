@@ -7,6 +7,8 @@ import LocalContainerForm from './LocalContainerForm.vue'
 import LocalReferenceManager from './LocalReferenceManager.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
+import LocalLabelPreview from './LocalLabelPreview.vue'
+import LocalLabelLookup from './LocalLabelLookup.vue'
 import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
@@ -367,6 +369,8 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
       </div>
+      <LocalLabelLookup v-if="!selected && !detailLoading" :inventory="inventory" :locations="locations"
+        @box="openBox($event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       <p v-if="error" role="alert" class="alert">{{ error }}</p>
       <p v-if="lookupError || lookupLimited" class="subtle" role="status">{{ lookupError || 'Some names are beyond the current lookup limit.' }}</p>
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
@@ -388,6 +392,8 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
           <div><span class="meta-label">Contents knowledge</span><strong>{{ contentsDescription(selected) }}</strong></div>
           <div><span class="meta-label">Recorded placements</span><strong>{{ placements.meta.totalCount }}</strong></div>
         </div>
+        <LocalLabelPreview :key="selected.id" kind="container" :record="selected"
+          :heading="'BOX ' + selected.number" :description="[selected.label, selected.description].filter(Boolean).join(' · ')" />
         <LocalConfirmationStatus :key="selected.id + ':' + selected.version" :box="selected" :locations="locations" :inventory="inventory"
           @confirm="selected && startMovement({ kind: 'confirm', box: selected })"
           @refresh="selected && openBox(selected.id)" @expired="failed(new LocalApiError(401, undefined, null))" />

@@ -139,3 +139,15 @@
 .local-confirmation { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; margin: 16px 0 24px; border: 1px solid var(--line); border-radius: 10px; background: #f1f2e7; }
 .local-confirmation p { margin: 5px 0; }
 .local-confirmation .local-form-actions { margin: 0; }
+
+.local-label-preview { margin: 12px 0; }
+.local-reference-manager .local-label-preview { margin: 0; }
+.local-label-paper { display: flex; gap: 12px; align-items: center; color: black; background: white; border: 1px solid #d6d6d6; border-radius: 7px; width: min(100%, 420px); padding: 8px; margin: 12px 0; }
+.local-label-paper svg { width: 42%; max-width: 164px; height: auto; flex: none; }
+.local-label-paper strong { font-size: 20px; overflow-wrap: anywhere; }
+.local-label-paper p { font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
+.local-label-preview label { display: block; }
+.local-label-preview input, .local-label-lookup input { font: inherit; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 9px; background: white; color: var(--ink); }
+.local-label-lookup input { flex: 1 1 200px; }
+.local-label-lookup { margin-bottom: 18px; }
+.local-label-result { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }

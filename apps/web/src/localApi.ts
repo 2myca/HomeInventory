@@ -92,6 +92,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
     forSession(session: LocalSession) {
       const groupId = session.groupId
       return {
+        async resolveLabel(code: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/labels/resolve', { params: { path: { groupId }, query: { code } } }))
+        },
         async locations(query?: InventoryPaths['/groups/{groupId}/locations']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/locations', { params: { path: { groupId }, query } }))
         },
