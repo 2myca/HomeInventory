@@ -192,6 +192,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
   }
 }
 
+function openLocationBox(id: string) { closeManager(false); openLabelBox(id) }
 function openLabelBox(id: string) { task.value = 'find'; void openBox(id) }
 function finishPlacement() { scanPlacement.value = null; void loadLookups() }
 function startMovement(action: NonNullable<typeof movement.value>) {
@@ -364,7 +365,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-location="initialLocation" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-location="initialLocation" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
