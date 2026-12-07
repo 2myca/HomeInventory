@@ -245,3 +245,12 @@ in MODERN-MAC.md, indexed in RESUME.md. Local physical confirmation
 exposes only location/version/server time via live authorized GET/POST,
 no generic activity/actor IDs, no implicit confirmation or hosted change.
 Next stable typed labels and scan resolution. No production data changes.
+
+## 2026-12-07 — Local scoped QR pointers and item detail design
+
+Use versioned typed household/resource UUIDv7 labels, scoped resolution
+and actual local SVG preview with quiet zone. No implicit writes,
+external URL/UPC resolution or attachment state. Preserve printed numbers
+and old migration maps. Owner supplied item-detail close-up; retain
+specific gallery, capability fields/actions and tab layout in UI-DESIGN.
+Current styling remains interim, no production data or hosted changes.

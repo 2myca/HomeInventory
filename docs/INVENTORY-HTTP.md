@@ -122,3 +122,12 @@ locationId and quoted If-Match; optional Idempotency-Key with existing
 24h semantics. Returns updated container and same minimized confirmation.
 No raw history/actor IDs or change to hosted routes; errors use existing
 local Problem and boundary formats. See INVENTORY-ACTIVITY.md.
+
+## Local QR resolution — draft.6
+
+GET groups/{groupId}/labels/resolve accepts exactly one code query
+parameter with canonical typed UUIDv7 grammar. Returns a discriminated
+LabelResolution union in the standard envelope. Live household access,
+no-store, 400 malformed or unsupported, 404 inaccessible or absent.
+No authorization by QR, legacy redirects, scan log or writes. Hosted
+spec/routes unchanged; see SCANNING-LABELS.md.

@@ -63,3 +63,11 @@ is used.
 GroundCore-backed authorization, production database decision, protected
 domain reads, legacy hostname/QR route migration, backup restore and
 end-to-end cutover rehearsal remain release gates. **HA stays authoritative.**
+
+## Modern typed QR labels
+
+Local draft.6 adds a separate versioned scoped UUID pointer format. It
+does not parse or redirect old absolute URLs or ?box=N. Existing source
+number mapping and printed numbers are untouched; explicit legacy host
+routing and authorized migration mapping remain release requirements.
+See SCANNING-LABELS.md for the new code format and compatibility limits.

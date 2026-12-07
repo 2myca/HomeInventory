@@ -142,3 +142,12 @@ explicit manual form requires a known expected location; uses original
 version and stable replay key, no quantity change. Displays recordedAt
 in browser-local time and reads back authoritative state after save.
 No actor feed, scan telemetry, camera/print support or new schema.
+
+## QR preview and manual lookup
+
+Modern UI renders actual QR modules using qrcode 1.5.4 and @types/qrcode
+1.5.5, no remote encoder or canvas dependency. Box detail and storage
+location list expose preview; separate manual/keyboard input uses the
+local generated resolver. No physical print size, camera, attachment
+status or automatic movement. See SCANNING-LABELS.md. Item information
+page reference is recorded separately in UI-DESIGN.md.

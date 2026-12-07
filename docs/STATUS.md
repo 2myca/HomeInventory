@@ -4,59 +4,56 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #61 squash-merged to main at
-`4e80c9277a36403671fe0e21cd321f0e9db48a46`. All five workflows
-passed: [Vue frontend](https://github.com/2myca/HomeInventory/actions/runs/47855837704),
-[Mac runtime amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47855837855),
-[local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47855837640),
-[local identity](https://github.com/2myca/HomeInventory/actions/runs/47855837798)
-and [Python](https://github.com/2myca/HomeInventory/actions/runs/47855837633).
-No open PR at verification. Owner confirmed Mac app ran, and first
-feedback fixed in PR #61. Owner explicitly says current UI still does
-not match original mockups; continue functional work now, defer visual
-redesign. Do not regard styling as accepted. Candidate branch
-`local-physical-confirmation` adds local confirmation read/write and
-modern UI; CI pending.
+**Verified base:** PR #62 squash-merged to main at
+`ca4a7e1c14fb7833150d1f00e5c057d58d461979`. All seven triggered
+workflows passed, including [Vue](https://github.com/2myca/HomeInventory/actions/runs/47858863497),
+[Mac runtime amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47858863470),
+[local MariaDB HTTP](https://github.com/2myca/HomeInventory/actions/runs/47858863454),
+[hosted HTTP](https://github.com/2myca/HomeInventory/actions/runs/47858863631)
+and [Python](https://github.com/2myca/HomeInventory/actions/runs/47858863515).
+No open PR at verification. Candidate `local-qr-label-foundation`
+adds QR pointers, local authenticated lookup and label previews.
+CI pending. Owner reiterated item-information mockup requirement;
+recorded in [UI-DESIGN.md](UI-DESIGN.md); current styling is interim.
 
 **Current implementation:** modern synthetic Mac runtime, ordinary
-inventory UI/API, local draft.5/auth draft.1 in candidate (main draft.4),
-shared inventory Alembic 0008/auth 0003, hosted draft.8 unchanged.
-Box details distinguish expected location from last explicit physical
-confirmation. Local authenticated GET and versioned keyed POST reuse
-existing shared domain, return only location/version/server-recorded
-timestamp (no raw event, actor ID or generic history). Opening/viewing,
-packing or moving a box is not confirmation. Relocation invalidates it,
-including moving away and back; metadata/stock edits do not. Modern Vue
-uses generated client, explicit confirmation form, same-key retry and
-authoritative refresh. No camera scan, label creation, audit/history feed
-or offline queue yet. No schema changes, hosted or legacy activation.
+inventory UI/API, confirmation read/write. Local draft.6/auth draft.1,
+shared Alembic 0008/auth 0003, hosted draft.8 unchanged. Stable
+`boxtrack:v1:<group UUIDv7>:<container|location>:<resource UUIDv7>`
+payload, exact scoped authenticated GET resolution and read-only
+manual/keyboard entry; no redirects, implicit movement or sighting,
+scan telemetry or raw actor history. Vue actual QR SVG preview using
+pinned qrcode 1.5.4 / @types/qrcode 1.5.5, 4-module quiet zone; no
+printer/dimensions/orientation or camera yet, no attachment state
+change. Existing printed box numbers and legacy resolution untouched.
+No new schema, hosted or legacy activation.
 
-**Next concrete slice:** stable BoxTrack QR payload/label preview and
-authenticated resolution for boxes and locations, then explicit two-order
-scan workflows and print adapters. Read [SCANNING-LABELS.md](SCANNING-LABELS.md),
+**Next concrete slice:** label template sizing/orientation and
+browser/system printing, followed by camera scanner and explicit
+box-first/location-first placement. Read [SCANNING-LABELS.md](SCANNING-LABELS.md),
 [LEGACY-BOX-RESOLUTION.md](LEGACY-BOX-RESOLUTION.md),
-[CONTAINER-NUMBERS.md](CONTAINER-NUMBERS.md),
-[INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md),
-[UI-DESIGN.md](UI-DESIGN.md), local draft.5, `services/boxtrack_http/`,
-`apps/web/src/localApi.ts` and `apps/web/src/components/LocalInventoryView.vue`.
-Define a versioned opaque typed identifier; never embed auth secrets,
-mutable paths or a development hostname. Preserve legacy label resolution
-and printed box numbers; external label/legacy URL compatibility requires
-review, not arbitrary redirects. Prefer maintained QR/print libraries;
-no fabricated camera or printer support. Generating or printing a label
-does not confirm attachment, nor does scanning alone confirm a sighting.
-Do not expose general activity/actor history before visibility/retention
-review. Actual Niimbot B1 hardware and mobile camera verification remain
-future acceptance. HA synthetic preview packaging and Ingress security
-are outstanding; keep them on delivery path. No real inventory migration,
-HA cutover, hosted activation or GroundCore changes.
+[UI-DESIGN.md](UI-DESIGN.md), local draft.6,
+`apps/web/src/labelCode.ts`,
+`apps/web/src/components/{LocalLabelPreview,LocalLabelLookup}.vue`,
+`services/boxtrack_application/label_codes.py` and tests.
+Use actual label preview and physical media dimensions; validate quiet
+zone, fit and test B1 roll orientation before claiming direct printing.
+Keep physical attachment distinct. No old URL redirect/UPCs/external
+label association without reviewed mapping. Camera permission and
+mobile HTTPS testing required; allow manual fallback. Explicit versioned
+movement and confirmation, not scan-as-confirmation. Location tree,
+location detail and scoped history/privacy review remain upcoming.
+Item information page must follow owner reference (see UI-DESIGN),
+not catalogue edit form; distinguish item definition from specific
+stock/lot/placement, do not fake capability fields/actions/media.
+HA synthetic preview and Ingress verification remain outstanding.
+No real migration/cutover, hosted activation or GroundCore changes.
 
-**Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) includes confirmed
-operator gotchas (exact 127.0.0.1 origin, certificate trust, minimum
-password, DB authentication failure, non-destructive diagnose/repair,
-persistent state). [UI-DESIGN.md](UI-DESIGN.md) records the two original
-concept boards and remaining visual gaps. Review these and
-[RESUME.md](RESUME.md) in future sessions, not stale conversation details.
+**Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
+operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
+describes original concept boards and the added item-detail close-up.
+Use [RESUME.md](RESUME.md) for the next session. Visual redesign
+explicitly deferred, not approved as complete.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
