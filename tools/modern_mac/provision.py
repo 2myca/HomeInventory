@@ -4,12 +4,24 @@ import sys
 
 from services.boxtrack_local_auth.administration import OwnerNotFound, owner_status, reset_owner_password
 from services.boxtrack_local_auth.identity import bootstrap_owner
-from services.boxtrack_local_auth.provision import _prompt_password, upgrade_local_auth
+from services.boxtrack_local_auth.provision import PasswordInputError, _prompt_password, upgrade_local_auth
 from services.boxtrack_persistence.migrate import upgrade
 
 from .fixture import GROUP, seed_once
 from .diagnostics import check_connection, failure_summary, inspect_connection
 from .runtime import check_ready, engines
+
+
+def _prompt_preview_password():
+    """Retry only expected input validation, never owner writes or DB operations."""
+    for attempt in range(3):
+        try:
+            return _prompt_password()
+        except PasswordInputError as error:
+            print(str(error), file=sys.stderr)
+            if attempt == 2:
+                raise
+            print("Try again (15–128 characters; Ctrl-C to cancel).", file=sys.stderr)
 
 
 def main():
@@ -56,9 +68,14 @@ def main():
             try:
                 owner_status(auth)
             except OwnerNotFound:
+                stage = "synthetic inventory verification"
                 seed_once(inventory, allow_new=False)
+                stage = "local password entry"
+                password = _prompt_preview_password()
+                stage = "owner account creation"
                 principal = bootstrap_owner(auth, group_id=GROUP, username="owner",
-                                            password=_prompt_password())
+                                            password=password)
+                del password
                 print(f"Local preview owner created: {principal.username}")
             else:
                 raise RuntimeError("Owner already exists; use reset-password")
@@ -69,10 +86,19 @@ def main():
         else:
             stage = "interactive password recovery"
             owner = check_ready(auth, inventory)
-            reset_owner_password(auth, account_id=owner.principal.account_id,
-                                 password=_prompt_password())
+            stage = "local password entry"
+            password = _prompt_preview_password()
+            stage = "owner password update"
+            reset_owner_password(auth, account_id=owner.principal.account_id, password=password)
+            del password
             print("Preview password changed; all preview sessions revoked.")
         return 0
+    except PasswordInputError:
+        print("Password entry unsuccessful. Run the same command again; no account changes made.", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("Password entry cancelled; run the same command again.", file=sys.stderr)
+        return 1
     except Exception as error:
         # No exception messages/URLs/credentials from database drivers.
         print(failure_summary(stage, error), file=sys.stderr)

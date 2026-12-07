@@ -158,3 +158,23 @@ repair on established startup. Do not use on a production database.
 If repair cannot authenticate to the administration socket, stop and
 report its sanitized error. CI exercises a deliberately mismatched
 credential and verifies owner/session/inventory persistence after repair.
+
+### Password entry rejected during owner bootstrap
+
+The owner password must be 15–128 characters (no composition rules,
+no trimming) and confirmation must match. First-run password input and
+password recovery now explain expected validation failures and offer up
+to three attempts without rerunning migrations or writing an owner.
+Cancel with Ctrl-C; after three invalid attempts rerun the same command.
+Unexpected owner-creation failures report a separate sanitized stage.
+Never send your password to a support chat. Do not delete the volume,
+regenerate database credentials or run repair-auth for password input
+errors. A failed owner creation does not require reseeding inventory.
+
+### Confirmed Mac acceptance and first feedback
+
+Owner confirmed startup and browser access at https://127.0.0.1:58443.
+Use the printed exact URL (not localhost). After merging UI changes,
+`git pull` then `bash modern-dev.sh` rebuilds the app without losing test
+inventory. See [UI-DESIGN.md](UI-DESIGN.md) for initial feedback and design
+baseline. No need to repair auth or delete state for a UI update.

@@ -25,7 +25,6 @@ const size = ref<NonNullable<Details['size']> | ''>(initial?.size ?? '')
 const bodyColor = ref(initial?.bodyColor ?? '')
 const lidColor = ref(initial?.lidColor ?? '')
 const storedFor = ref(initial?.storedFor ?? '')
-const qrStatus = ref<NonNullable<Details['qrStatus']> | ''>(initial?.qrStatus ?? '')
 const contentsStatus = ref<NonNullable<Details['contentsStatus']> | ''>(initial?.contentsStatus ?? '')
 const expanded = ref(!!initial)
 const busy = ref(false)
@@ -44,7 +43,7 @@ function details(): Details {
     label: clean(label.value), description: clean(description.value),
     containerType: clean(containerType.value), size: size.value || null,
     bodyColor: clean(bodyColor.value), lidColor: clean(lidColor.value),
-    storedFor: clean(storedFor.value), qrStatus: qrStatus.value || null,
+    storedFor: clean(storedFor.value),
     contentsStatus: contentsStatus.value || null,
   }
 }
@@ -128,7 +127,7 @@ onBeforeUnmount(() => { active = false })
   <section class="detail local-container-form" :aria-label="initial ? 'Edit box' : 'Create box'">
     <div class="eyebrow">{{ initial ? 'BOX ' + initial.number : 'QUICK ADD' }}</div>
     <h2>{{ initial ? 'Edit box details' : 'Add a box' }}</h2>
-    <p class="subtle">A title or short summary is enough to get started. No QR label or item list required.</p>
+    <p class="subtle">A title or short summary is enough to get started. Label setup is a separate step; no QR label or item list required.</p>
     <form @submit.prevent="save">
       <fieldset :disabled="locked">
         <label for="box-label">Title (optional)</label>
@@ -157,9 +156,6 @@ onBeforeUnmount(() => { active = false })
           <div><label for="box-lid-color">Lid colour</label><input id="box-lid-color" v-model="lidColor" maxlength="100" /></div>
           <div><label for="box-stored-for">Stored for</label><input id="box-stored-for" v-model="storedFor" maxlength="200" />
             <span class="subtle">A descriptive note, not an access permission.</span></div>
-          <div><label for="box-qr-status">Physical QR label</label><select id="box-qr-status" v-model="qrStatus">
-            <option value="">Not recorded</option><option value="unlabelled">Unlabelled</option><option value="labelled">Labelled</option>
-          </select></div>
           <div><label for="box-contents-status">Contents knowledge</label><select id="box-contents-status" v-model="contentsStatus">
             <option value="">Not assessed</option><option value="unknown">Unknown</option><option value="summary">Summary only</option>
             <option value="partial">Partially itemized</option><option value="itemized">Itemized</option>

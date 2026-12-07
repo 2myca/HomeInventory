@@ -8,6 +8,7 @@ on:
       - 'tools/modern_mac/**'
       - 'tests/smoke_modern_mac.py'
       - 'tests/test_modern_mac_diagnostics.py'
+      - 'tests/test_modern_mac_password.py'
       - 'apps/web/**'
       - 'spec/**'
       - 'services/boxtrack_application/**'
@@ -42,6 +43,37 @@ jobs:
           expect <<'EXPECT'
           set timeout 900
           spawn bash modern-dev.sh
+          # Exercise two rejected inputs before successful owner creation.
+          expect {
+            "New local password:" { send -- "short\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "Confirm local password:" { send -- "short\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "Password must contain 15 to 128 characters" {}
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "New local password:" { send -- "CI synthetic preview password 123\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "Confirm local password:" { send -- "CI mismatched fixture password\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "Passwords do not match." {}
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
           expect {
             "New local password:" { send -- "CI synthetic preview password 123\r" }
             timeout { exit 1 }

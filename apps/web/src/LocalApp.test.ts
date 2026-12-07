@@ -37,6 +37,7 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let currentBox = { ...box }
+  let showContents = false
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
   let loseReferenceCreate = false
@@ -116,7 +117,7 @@ function fixture() {
       if (request.method === 'POST') {
         if (expireWrite) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
         const body = await request.clone().json() as LocalInventory['CreateContainer']
-        created ??= { ...box, ...body, id: '018f0000-0000-7000-8000-000000000007', number: 43, version: 1 }
+        created ??= { ...box, qrStatus: null, ...body, id: '018f0000-0000-7000-8000-000000000007', number: 43, version: 1 }
         if (loseCreate) { loseCreate = false; throw new TypeError('connection lost after commit') }
         return json({ data: created, meta: { requestId: 'fixture' } }, 201)
       }
@@ -128,7 +129,7 @@ function fixture() {
     }
     if (path === base + '/search') {
       if (expireSearch) { signedIn = false; return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401) }
-      const result: LocalInventory['SearchMatch'] = { item, placement, container: box, effectiveLocationId: room.id }
+      const result: LocalInventory['SearchMatch'] = { item: items[0], placement, container: currentBox, effectiveLocationId: room.id }
       return json(page(url.searchParams.get('q') === 'yellow' ? [] : [result], url))
     }
     if (path === base + '/containers/' + box.id) {
@@ -145,11 +146,12 @@ function fixture() {
     }
     if (created && path === base + '/containers/' + created.id) return json({ data: created, meta: { requestId: 'fixture' } })
     if (created && path === base + '/containers/' + created.id + '/placements') return json(page([], url))
-    if (path === base + '/containers/' + box.id + '/placements') return json(page([], url))
+    if (path === base + '/containers/' + box.id + '/placements') return json(page(showContents ? [placement] : [], url))
     throw new Error('Unexpected request ' + path)
   })
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
+    showContents: () => { showContents = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
@@ -263,7 +265,7 @@ describe('modern authenticated Vue entry', () => {
 
 
 describe('authenticated container forms', () => {
-  it('creates an unlabelled descriptive box and retries an uncertain create with identical body and key', async () => {
+  it('creates a descriptive box without assessing QR status and retries an uncertain create with identical body and key', async () => {
     const f = fixture()
     f.signIn()
     f.loseCreate()
@@ -275,7 +277,7 @@ describe('authenticated container forms', () => {
     await wrapper.get('.local-container-form button.text-button').trigger('click')
     await wrapper.get('#box-body-color').setValue('black')
     await wrapper.get('#box-lid-color').setValue('yellow')
-    await wrapper.get('#box-qr-status').setValue('unlabelled')
+    expect(wrapper.find('#box-qr-status').exists()).toBe(false)
     await wrapper.get('#box-contents-status').setValue('unknown')
     await wrapper.get('.local-container-form form').trigger('submit')
     await flushPromises()
@@ -292,7 +294,8 @@ describe('authenticated container forms', () => {
     const first = await posts[0].json()
     expect(await posts[1].json()).toEqual(first)
     expect(first).toMatchObject({ label: 'Inherited kitchen supplies', locationId: room.id,
-      bodyColor: 'black', lidColor: 'yellow', qrStatus: 'unlabelled', contentsStatus: 'unknown' })
+      bodyColor: 'black', lidColor: 'yellow', contentsStatus: 'unknown' })
+    expect(first).not.toHaveProperty('qrStatus')
     expect(first).not.toHaveProperty('number')
     expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Inherited kitchen supplies')
     wrapper.unmount()
@@ -307,6 +310,7 @@ describe('authenticated container forms', () => {
     await flushPromises()
     await wrapper.get('[aria-label="Selected box details"] button.small-action').trigger('click')
     expect(wrapper.find('#box-location').exists()).toBe(false)
+    expect(wrapper.find('#box-qr-status').exists()).toBe(false)
     await wrapper.get('#box-lid-color').setValue('')
     await wrapper.get('#box-label').setValue('Renamed tote')
     await wrapper.get('.local-container-form form').trigger('submit')
@@ -459,6 +463,67 @@ describe('location and catalogue management', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Edited elsewhere')
     expect(f.fetcher.mock.calls.filter(([request]) => (request as Request).method === 'PATCH')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+
+describe('first Mac feedback', () => {
+  it('keeps navigation visible and highlights each active section, including during editing', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    const nav = (text: string) => wrapper.findAll('.nav-link').find(button => button.text() === text)!
+    await nav('Storage locations').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.nav-link')).toHaveLength(4)
+    expect(nav('Storage locations').attributes('aria-current')).toBe('page')
+    expect(nav('My boxes').attributes('aria-current')).toBeUndefined()
+    await nav('Item catalogue').trigger('click')
+    await flushPromises()
+    expect(nav('Item catalogue').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('.local-reference-manager').text()).toContain('Lantern')
+    await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
+    expect(wrapper.findAll('.nav-link')).toHaveLength(4)
+    expect(nav('Storage locations').attributes('disabled')).toBeDefined()
+    await wrapper.get('.local-reference-manager form button.small-action').trigger('click')
+    expect(nav('Storage locations').attributes('disabled')).toBeUndefined()
+    await nav('Find inventory').trigger('click')
+    await flushPromises()
+    expect(nav('Find inventory').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('#modern-search').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('offers distinct add, move and item edit actions from a box, and returns after shared item edit', async () => {
+    const f = fixture()
+    f.signIn()
+    f.showContents()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    const detail = wrapper.get('[aria-label="Selected box details"]')
+    expect(detail.text()).toContain('Add items to box')
+    expect(detail.text()).toContain('Move box')
+    expect(detail.text()).not.toContain('Add newly counted items')
+    expect(detail.get('.content-list').text()).toContain('Move items')
+    await detail.findAll('button').find(button => button.text() === 'Edit item details')!.trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#reference-name').element as HTMLInputElement).value).toBe('Lantern')
+    expect(wrapper.text()).toContain('Changes to this item definition apply wherever the item is recorded.')
+    await wrapper.get('#reference-name').setValue('LED lantern')
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    const request = f.fetcher.mock.calls.map(([request]) => request as Request).find(request => request.method === 'PATCH')!
+    expect(new URL(request.url).pathname).toBe(base + '/catalogue-items/' + item.id)
+    expect(request.headers.get('If-Match')).toBe('"1"')
+    expect(await request.json()).toEqual({ name: 'LED lantern' })
+    await wrapper.get('.local-reference-manager button.text-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('LED lantern')
+    expect(wrapper.get('.content-list').text()).toContain('× 2')
     wrapper.unmount()
   })
 })

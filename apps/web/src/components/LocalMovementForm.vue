@@ -34,7 +34,7 @@ const blocked = ref(false)
 const error = ref('')
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number } | null>(null)
 const locked = computed(() => busy.value || !!pending.value || blocked.value)
-const title = computed(() => action.kind === 'pack' ? 'Add newly counted items' : action.kind === 'relocate' ? 'Move whole box' : 'Move existing items')
+const title = computed(() => action.kind === 'pack' ? 'Add items to box' : action.kind === 'relocate' ? 'Move box' : 'Move items')
 const maxQuantity = action.kind === 'transfer' ? action.placement.quantity : 2147483647
 const matchingItems = computed(() => {
   const term = itemFilter.value.trim().toLowerCase()
@@ -166,9 +166,9 @@ onBeforeUnmount(() => { active = false; ++generation })
   <section class="detail local-container-form local-movement-form" :aria-label="title">
     <div class="eyebrow">INVENTORY MOVEMENT</div>
     <h2>{{ title }}</h2>
-    <p v-if="action.kind === 'pack'">Box {{ action.box.number }} · Record additional physical stock, not items already recorded elsewhere.</p>
+    <p v-if="action.kind === 'pack'">Box {{ action.box.number }} · Add items that are not yet recorded in your inventory. To transfer items already recorded elsewhere, use Move items from the item’s current location.</p>
     <p v-else-if="action.kind === 'relocate'">Box {{ action.box.number }} · All recorded contents follow the box. No quantities change.</p>
-    <p v-else>{{ action.itemName }} · {{ action.placement.quantity }} units available. Move existing stock without changing the total.</p>
+    <p v-else>{{ action.itemName }} · {{ action.placement.quantity }} units available. Choose where to move some or all of these items. The total quantity stays the same.</p>
     <p v-if="lookupWarning" class="subtle" role="status">Some location or catalogue choices may be unavailable.</p>
     <form @submit.prevent="save">
       <fieldset :disabled="locked">

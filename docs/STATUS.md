@@ -4,41 +4,37 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #59 squash-merged to main at
-`aa4b43812a56e85a440edc14cdae98e84e8622ca`. [Runtime smoke amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47746857295)
-and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47746857231)
-passed. Owner's actual Mac acceptance failed after image build and
-healthy MariaDB, during provisioning with generic OperationalError.
-Owner then supplied MariaDB log: access denied for boxtrack_local@127.0.0.1
-(using password YES) after fresh database initialization. Connection
-works; exact missing-account/password/host cause remains unverified.
-Candidate branch
-`modern-mac-startup-diagnostics` adds sanitized stage/code diagnostics,
-read-only probes, bounded transient connection retry and explicit
-first-start auth account provisioning independent of entrypoint script
-permissions. Explicit repair-auth reuses saved credential for loopback
-account; no inventory or owner changes. CI pending.
+**Verified base:** PR #60 squash-merged to main at
+`0b0dd832870306aec89cc7bc2f2233e2a59f66b0`. PR #61 initial password
+feedback candidate passed all four checks (runtime amd64/arm64, Python,
+local identity and inventory HTTP). Owner confirmed password minimum
+caused rejection and successfully opened the modern Mac app using
+https://127.0.0.1:58443. First hands-on feedback received; extend open
+PR #61 in distinct commits for these related Mac acceptance fixes.
+Revised candidate CI pending.
 
-**Current implementation:** modern synthetic Mac runtime and full ordinary
-inventory UI/API in main; local inventory draft.4/auth draft.1, shared
-Alembic 0008/auth 0003, hosted unchanged. Existing legacy preview and HA
-unchanged. Owner's isolated project and secrets must be preserved.
-No automatic password rotation, destructive reset or migration retry.
-First-start creates missing auth schema/account only; explicit operator
-repair can align loopback authentication DB credential. Diagnose uses actual app credentials without printing them.
+**Current implementation:** modern synthetic Mac runtime, full ordinary
+inventory UI/API, local draft.4/auth draft.1, shared Alembic 0008/auth
+0003, hosted unchanged. Candidate improves password-entry errors,
+prominent exact URL, persistent navigation, QR status deferred from
+general forms, add/move/edit terminology and contextual shared item
+edit. First visual styling pass based on owner's attached mockups:
+forest/ivory/lime, cube icons, compact responsive navigation and search.
+See [UI-DESIGN.md](UI-DESIGN.md) for visual target and remaining gaps.
+No fake recents, unavailable workspaces, label generation, correction
+or offline functionality. Existing data and API unchanged.
 
-**Next concrete slice:** verify revised PR #60 CI; owner squash-merges,
-updates checkout, runs modern-dev.sh; if 1045 persists, explicitly run
-modern-dev.sh repair-auth and retry. If still failing, collect sanitized
-diagnose output and full initialization stage (no credentials).
-Read `tools/modern_mac/{provision,diagnostics,runtime}.py`,
-`modern-dev.sh`, `deploy/modern-mac/compose.yml`,
-`tests/test_modern_mac_diagnostics.py`, `tests/smoke_modern_mac.py`
-and [MODERN-MAC.md](MODERN-MAC.md). Fix the established cause, preserve
-the existing synthetic volume and state; verify actual Mac startup and
-browser login before advancing to HA preview. Do not guess that green
-Linux runtime checks prove Docker Desktop compatibility. No additional
-feature PR or production data access until Mac acceptance is resolved.
+**Next concrete slice:** verify revised PR #61 frontend/runtime and
+other CI; owner squash-merges and reruns `bash modern-dev.sh` (no reset).
+Gather browser visual and workflow feedback; continue mockup fidelity
+and prioritize working label/scan, location tree and history workflows
+with real data as appropriate. HA preview packaging and verified
+Ingress remain outstanding; do not replace existing HA or migrate
+real inventory. Read [UI-DESIGN.md](UI-DESIGN.md), [MODERN-MAC.md](MODERN-MAC.md),
+[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
+`apps/web/src/components/LocalInventoryView.vue`,
+`apps/web/src/localStyle.css` and `apps/web/src/LocalApp.test.ts`.
+No production deployment, GroundCore changes or real HA data access.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

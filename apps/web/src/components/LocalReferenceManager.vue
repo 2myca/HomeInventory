@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
@@ -15,8 +15,9 @@ const props = defineProps<{
   kind: Kind
   locations: Location[]
   locationWarning: boolean
+  initialItem?: Item | null
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: [] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean] }>()
 const page = shallowRef<LocalInventory['LocationPage'] | LocalInventory['CatalogueItemPage'] | null>(null)
 const editor = shallowRef<Editor | null>(null)
 const name = ref('')
@@ -174,7 +175,11 @@ function recordContext(record: Location | Item) {
   return [item.category, item.upc ? 'UPC ' + item.upc : null].filter(Boolean).join(' · ') || 'No category or UPC'
 }
 
-onMounted(() => { void load(1) })
+watch(() => !!editor.value || busy.value, value => emit('editing', value), { flush: 'sync' })
+onMounted(() => {
+  void load(1)
+  if (props.kind === 'catalogue' && props.initialItem) begin(props.initialItem)
+})
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
 
@@ -225,7 +230,7 @@ onBeforeUnmount(() => { active = false; ++generation })
             <input id="reference-upc" v-model="upc" maxlength="64" autocomplete="off" />
             <label for="reference-category">Category (optional)</label>
             <input id="reference-category" v-model="category" maxlength="200" />
-            <p class="subtle">This is an item definition, not a quantity or physical placement.</p>
+            <p class="subtle">Changes to this item definition apply wherever the item is recorded. To change its location, use Move items.</p>
           </template>
         </fieldset>
         <p v-if="error" role="alert" class="alert">{{ error }}</p>

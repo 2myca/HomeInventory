@@ -13,7 +13,7 @@ from sqlalchemy.engine import Engine
 
 from .administration import owner_status, reset_owner_password
 from .database import make_local_auth_engine, require_local_auth_engine
-from .identity import bootstrap_owner
+from .identity import bootstrap_owner, validate_password
 from .sessions import manage_owner_sessions
 
 
@@ -26,6 +26,17 @@ def upgrade_local_auth(engine: Engine, *, environ=None, revision: str = "head"):
         command.upgrade(config, revision)
 
 
+class PasswordInputError(ValueError):
+    """Expected operator input rejection, with only fixed public messages."""
+
+    def __init__(self, reason):
+        messages = {
+            "mismatch": "Passwords do not match.",
+            "invalid": "Password must contain 15 to 128 characters, with no invalid Unicode or NUL characters.",
+        }
+        super().__init__(messages[reason])
+
+
 def _prompt_password():
     if not sys.stdin.isatty():
         raise RuntimeError("Interactive terminal required")
@@ -35,8 +46,11 @@ def _prompt_password():
         password = getpass("New local password: ")
         confirmation = getpass("Confirm local password: ")
     if password != confirmation:
-        raise ValueError("Passwords do not match")
-    return password
+        raise PasswordInputError("mismatch")
+    try:
+        return validate_password(password)
+    except ValueError:
+        raise PasswordInputError("invalid") from None
 
 
 def main():
@@ -76,6 +90,9 @@ def main():
                                         username=args.username, password=_prompt_password())
             print(f"Local owner provisioned: account={principal.account_id}, group={principal.group_id}")
         return 0
+    except PasswordInputError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except Exception:
         # Database errors/config values must not print secrets in operator logs.
         print("Local identity operation failed. Check mode, database, migration, "
