@@ -219,3 +219,14 @@
 .local-modal h2 { margin: 0; font-size: 22px; }
 .local-modal .local-camera-scanner video { max-width: 100%; width: 100%; }
 @media (max-width: 600px) { .local-modal { padding: 16px; width: calc(100% - 20px); } }
+
+.local-detail-tabs { display:flex; gap:8px; border-bottom:1px solid var(--line); margin:16px 0; }
+.local-detail-tabs button { border:0; border-radius:8px 8px 0 0; padding:10px 14px; background:transparent; color:var(--ink); font:inherit; cursor:pointer; }
+.local-detail-tabs button[aria-pressed=true] { background:#e1e9ca; color:#163e26; font-weight:700; }
+.local-activity-timeline { list-style:none; margin:16px 0; padding:0; }
+.local-activity-timeline li { display:flex; align-items:flex-start; gap:14px; position:relative; padding-bottom:20px; }
+.local-activity-timeline li:not(:last-child)::before { content:''; position:absolute; left:16px; top:32px; bottom:0; width:1px; background:#c8d3c0; }
+.activity-marker { width:32px; height:32px; flex:none; display:grid; place-items:center; border-radius:50%; background:#e9ede5; color:#245135; font-weight:700; }
+.activity-marker.physical_confirm { background:#dcebb6; }
+.activity-marker.move { background:#d7e9e3; }
+.local-activity-timeline time { display:block; font-size:13px; color:var(--muted); margin-top:4px; }
