@@ -14,6 +14,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.inventory import InventoryReader, Page
 from .records import location_record, container_record, catalogue_record, placement_record, search_record
 from .activity import activity_record
+from .label_codes import parse_label_code
 
 
 class InventoryNotFound(LookupError):
@@ -83,6 +84,22 @@ class InventoryReadService:
             if record is None:
                 raise InventoryNotFound("Inventory not found")
             return container_record(record)
+
+    def resolve_label(self, code: str, *, account_id: UUID, group_id: UUID) -> dict:
+        """Resolve a typed pointer only within the freshly authorized household."""
+        label_group, kind, resource_id = parse_label_code(code)
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            if label_group != group_id:
+                raise InventoryNotFound("Inventory not found")
+            if kind == "container":
+                box = reader.container(resource_id)
+                if box is not None:
+                    return {"kind": kind, "container": container_record(box)}
+            else:
+                location = reader.location(resource_id)
+                if location is not None:
+                    return {"kind": kind, "location": location_record(location)}
+            raise InventoryNotFound("Inventory not found")
 
     def container_placements(self, container_id: UUID, *, account_id: UUID,
                              group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:

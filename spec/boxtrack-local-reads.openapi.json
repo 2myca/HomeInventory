@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory API",
-    "version": "1.0.0-draft.5",
+    "version": "1.0.0-draft.6",
     "description": "Isolated dedicated HTTPS origin only. Local cookie authentication and live household authorization. Creates, metadata edits and counted-stock movement require exact Origin, X-CSRF and live operation permission. Shared domain schemas reference the generated hosted inventory contract, not its security scheme. No deployed runtime or hosted token. Explicit physical confirmation is available locally; not a generic activity feed."
   },
   "servers": [
@@ -2655,6 +2655,113 @@
           }
         }
       }
+    },
+    "/groups/{groupId}/labels/resolve": {
+      "get": {
+        "operationId": "resolveLabel",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^boxtrack:v1:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:(container|location):[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized typed resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelResolutionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "description": "Resolve an exact versioned BoxTrack pointer within the authenticated requested household. No redirect, activity, confirmation or mutation. Unsupported/malformed code 400; missing or other household 404. Not a legacy URL or UPC resolver."
+      }
     }
   },
   "components": {
@@ -3079,6 +3186,60 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ConfirmationResult"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "LabelResolution": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "container"
+              },
+              "container": {
+                "$ref": "#/components/schemas/Container"
+              }
+            },
+            "required": [
+              "kind",
+              "container"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "location"
+              },
+              "location": {
+                "$ref": "#/components/schemas/Location"
+              }
+            },
+            "required": [
+              "kind",
+              "location"
+            ]
+          }
+        ]
+      },
+      "LabelResolutionEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LabelResolution"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"

@@ -27,7 +27,7 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
         return sessions.authenticate(read_session_cookie(request)).principal.account_id
 
     app.register_blueprint(create_read_routes(
-        service, authenticate=authenticate, protocol=LocalReadProtocol(), local_confirmation=True))
+        service, authenticate=authenticate, protocol=LocalReadProtocol(), local_confirmation=True, local_labels=True))
     creates = InventoryCreateService(inventory_engine, check_access=identity.check_access,
                                      check_permission=identity.check_permission)
     updates = InventoryUpdateService(inventory_engine, check_access=identity.check_access,

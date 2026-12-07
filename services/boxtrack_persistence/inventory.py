@@ -65,6 +65,12 @@ class InventoryReader:
     def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
         return self._list(CatalogueItem, page, page_size)
 
+    def location(self, location_id: UUID) -> Location | None:
+        self._check_scope()
+        return self._session.scalar(select(Location).where(
+            Location.group_id == self._group, Location.id == location_id,
+        ))
+
     def container(self, container_id: UUID) -> Container | None:
         self._check_scope()
         return self._session.scalar(select(Container).where(
