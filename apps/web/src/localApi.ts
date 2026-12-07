@@ -92,6 +92,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
     forSession(session: LocalSession) {
       const groupId = session.groupId
       return {
+        async packingContinuation() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/packing-continuation', { params: { path: { groupId } } }))
+        },
+        async setPackingContinuation(body: LocalInventory['PackingContinuationInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-continuation', { params: { path: { groupId }, header: csrf }, body }))
+        },
         async workspacePreferences() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/workspace-preferences', { params: { path: { groupId } } }))
         },
