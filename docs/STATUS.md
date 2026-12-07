@@ -4,38 +4,43 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #56 squash-merged to main at
-`574413662abea454d614c56768bac393893ce6ba`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47724371495)
+**Verified base:** PR #57 squash-merged to main at
+`0d4a199ad64f80b5e1324caa8baf103effcc8321`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47735561459)
 passed. No open PR at verification. Candidate branch
-`ha-local-reference-management` adds authenticated location and
-catalogue management; CI pending.
+`ha-local-movement-ui` adds acquisition, transfer and relocation forms;
+CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged. Local
 inventory draft.4/auth draft.1, 15 inventory/four auth operations.
-Separate modern Vue entry supports local sessions, search, box browsing,
-detail, quick create and conditional metadata edit. Location and item
-definition lists/creation/editing, nested location paths, UPC text and
-nullable metadata; no stock is added by creating an item definition.
-Keyed creates retry original payload within 23h; stale/uncertain PATCH
-requires review. In-memory drafts only. No packing/movement UI or
-deployed preview, real data migration or GroundCore activation.
+Modern Vue entry supports session, search, descriptive boxes, create/edit,
+location and catalogue management, newly counted stock, partial/full
+transfer (box/loose location) and whole-box relocation. Movement forms
+preserve original source version and action key; retry only identical
+uncertain actions within 23h and require review on stale/conflicting
+state. Read back authoritative records. Memory-only drafts. No QR scan,
+physical confirmation, history UI, deployed preview or real data import.
 
-**Next concrete slice:** packing, transfer and relocation interface.
-Read `apps/web/src/components/{LocalContainerForm,LocalReferenceManager,LocalInventoryView}.vue`,
-`apps/web/src/locationPath.ts`, `apps/web/src/LocalApp.test.ts`,
-`apps/web/src/localApi.ts`, [PACKING.md](PACKING.md),
-[CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md) and local draft.4.
-Select an existing catalogue item and positive quantity for acquisition;
-use existing placement ID/version for transfer, exactly one destination;
-relocate whole box separately. Keep original action key, payload and
-version for uncertain replay, no inferred empty contents or implicit
-quantity changes. Test stale/replay/401 and authoritative refresh.
-Prepare opt-in synthetic HA preview promptly after movement slice:
+**Next concrete slice — owner requested Mac testing first:** deliver an
+opt-in single-command modern Mac Docker test environment, not the
+existing disposable stub. Read [MAC-DEV.md](MAC-DEV.md),
+[LOCAL-START.md](LOCAL-START.md), [VUE-DEV.md](VUE-DEV.md),
 [HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
-isolated local API, HA config/build, Ingress trust, separate synthetic
-database, provider and resource gates. No existing HA data changes.
-No production migration or cutover.
+`dev.sh`, `deploy/dev/`, `apps/web/vite.local.config.ts`,
+`services/boxtrack_local_api/app.py`, local auth provisioning, inventory
+migrations/number initialization and local HTTP CI. Inspect real files
+before choosing packaging. Dedicated loopback HTTPS origin with explicit
+trust setup (no insecure cookie or origin bypass), real separate MariaDB
+auth/inventory schemas and isolated Compose project/volumes, synthetic
+fixtures only, explicit interactive owner credential, repeatable startup
+without destructive reset. No HA database access, shared credentials,
+published DB port or network exposure. Serve built modern assets and API
+same origin. Test cold start, restart/persistence, actual HTTPS login,
+read/write and failure paths with real stack, provide exact Mac command
+and stop/restart instructions only after verification. Owner has Apple
+Silicon Mac; verify multi-architecture packaging and local prerequisites.
+Then opt-in HA synthetic preview and trusted Ingress adapter, without
+waiting for full feature parity. No production migration/cutover.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

@@ -7,7 +7,7 @@ import LocalPageNav from './LocalPageNav.vue'
 type Container = LocalInventory['Container']
 type Placement = LocalInventory['Placement']
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
-type Action = { kind: 'pack' | 'relocate'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string }
+type Action = { kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string }
 const props = defineProps<{
   action: Action
   inventory: InventoryClient
@@ -44,6 +44,8 @@ const matchingItems = computed(() => {
 const locations = computed(() => props.locations.filter(location =>
   action.kind === 'relocate' ? location.id !== action.box.locationId :
     action.kind !== 'transfer' || !!action.placement.containerId || location.id !== action.placement.locationId))
+const destinationBoxes = computed(() => action.kind === 'transfer'
+  ? (boxPage.value?.data ?? []).filter(box => box.id !== action.placement.containerId) : [])
 let active = true
 let generation = 0
 function unauthorized(cause: unknown) {
@@ -132,6 +134,7 @@ async function save() {
   }
   busy.value = true
   try {
+    if (!pending.value) throw new Error('Missing movement action')
     await pending.value.send()
     if (active) emit('saved')
   } catch (cause) {
@@ -211,7 +214,7 @@ onBeforeUnmount(() => { active = false; ++generation })
           <p v-if="boxLoading" role="status">Loading destination boxes…</p>
           <p v-if="boxError" role="alert">{{ boxError }}</p>
           <template v-if="boxPage">
-            <div v-for="box in boxPage.data.filter(box => box.id !== action.placement.containerId)" :key="box.id" class="local-destination-option">
+            <div v-for="box in destinationBoxes" :key="box.id" class="local-destination-option">
               <label><input type="radio" name="destination-box" :checked="containerId === box.id" @change="selectBox(box)" /> Box {{ box.number }} · {{ box.label || 'Untitled box' }} · {{ box.locationId ? locationPath(box.locationId, props.locations) : 'Location not assigned' }}</label>
             </div>
             <LocalPageNav :meta="boxPage.meta" label="Destination boxes" @page="loadBoxes" />

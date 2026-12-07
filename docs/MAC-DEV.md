@@ -64,3 +64,12 @@ GroundCore remains a development-only stub; no login/household integration is re
 - **Image download errors:** Docker Desktop must be running and have network access to download MariaDB/Python images and Python dependencies during image build.
 - **Permission errors writing `.local/`:** ensure the repository directory is writable by your Mac user and Docker Desktop has file-sharing access.
 - **Failure on schema initialization:** inspect `db.py` behavior and the error; do not patch production data or bypass migrations to force the rehearsal through.
+
+## Next modern Mac feedback milestone (not ready yet)
+
+The existing disposable development preview remains unchanged. The next
+slice after movement UI is a separate, single-command Docker environment
+for the modern authenticated app: loopback HTTPS, actual local API and
+separate MariaDB credential/inventory databases, synthetic fixtures only.
+See STATUS.md and HA-PREVIEW.md. Do not point it at the existing HA database
+or weaken cookie/origin validation; exact commands follow verified packaging.

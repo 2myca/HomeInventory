@@ -179,3 +179,12 @@ UPC strings, null clearing and original metadata version. Keyed creates
 retain the same request on uncertain retry, no offline persistence.
 Display hierarchy paths without guessing missing parents. No runtime
 or contract change.
+
+## 2026-12-07 — Movement UI and Mac feedback milestone
+
+Separate acquisition, transfer and whole-box relocation; explicit item,
+quantity and destination. Preserve version/key on exact retry, require
+review of stale/conflicting actions and read back current state. Owner
+requests actual Mac testing before HA; next dedicated loopback HTTPS
+Docker environment with real MariaDB and synthetic data, no legacy or
+production DB connection.

@@ -44,3 +44,13 @@ Location/catalogue management is the current candidate; packing and
 movement UI is next. The isolated synthetic HA preview remains the first
 hands-on milestone, not a production migration. Actual ingress trust
 and packaging are still required.
+
+## Mac feedback milestone takes priority
+
+Owner requested a notification/instructions when the modern app is ready
+for local Mac testing. After movement UI, implement a dedicated single
+startup command for loopback HTTPS, actual local auth/inventory API,
+separate MariaDB schemas and synthetic fixtures. Keep existing preview
+and HA data untouched. Verify repeatable real-stack startup and persistence
+before calling it ready. Then continue HA preview packaging and ingress
+review. No deployment or install command yet in the movement candidate.
