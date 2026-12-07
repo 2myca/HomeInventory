@@ -4,32 +4,33 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #70 squash-merged to main at
-`19c3a120eb1d7f97fee69338bd48b1ecb0f9133a`. Actual head
-`f180c15f1213bede6edccaf9720998df4db5800a` passed both workflows:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47916443324)
-and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47916443305).
-No open PR at verification. Candidate `local-persistent-recents` CI pending.
+**Verified base:** PR #71 squash-merged at
+`82c7f6b7b8a60903f1a97534b0d0d966b75715ed`. All nine workflows
+passed on head `0253c86ba21f7ab3e7360a79ecf0ecc05924c36b`, including
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47919395140),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47919395343)
+and [shared persistence](https://github.com/2myca/HomeInventory/actions/runs/47919395536).
+No open PR at verification. Candidate `local-box-activity` CI pending.
 
-**Current implementation:** candidate local draft.8/auth draft.1,
-shared additive Alembic 0009/auth 0003, hosted draft.8 unchanged.
-Personal recent digital views persisted across sessions: up to three
-distinct records per kind/account/household, live authorization and
-current record projection. No inventory version/activity changes,
-physical sighting or scan telemetry. Local owner row lock serializes
-writes; no unscoped browser storage. Dashboard restores server data
-and distinguishes unavailable from empty. Retention is count-based,
-not a full history; account deletion/reset cleanup and user clear
-controls require review before release. Candidate CI pending.
+**Current implementation:** candidate local draft.9/auth draft.1,
+shared Alembic 0009/auth 0003, hosted draft.8 unchanged. Persistent
+personal recents merged. Candidate exposes bounded per-box lifecycle
+activity with only kind and server timestamp, live local authorization,
+and contextual Activity panel. No actor identifiers, raw details,
+placement/stock history, scan or digital view history exposed; no
+synthetic imported events. No migration. General retention/export/
+deletion review remains a release gate.
 
-**Next concrete slice:** minimized scoped inventory activity/history
-and privacy review; read INVENTORY-ACTIVITY.md, INVENTORY-HTTP.md,
-UI-DESIGN.md, current local draft.8, inventory reader/service, existing
-activity models and tests. Separate view, scan, move, physical sighting;
-do not expose actor IDs or raw details. Then workspace preferences and
-real packing continuation, generated common-room gallery/custom image
-attachment with media validation, item information per owner mockups.
-Browser visual/physical hardware/HA ingress acceptance outstanding.
+**Next concrete slice:** workspace preferences and Settings. Read
+UI-DESIGN.md, DESIGN.md, HA-LOCAL-AUTH.md, local draft.9,
+`apps/web/src/workspaces.ts`, LocalFindDashboard, LocalApp and current
+local preference/identity and recents implementation. Define
+account/household-scoped preferences spec-first; distinguish
+implementation availability, preference and authorization. Then real
+packing continuation, generated common-room gallery/custom images,
+item information per owner mockup. Broader history (stock transitions,
+view/scan event consent/retention, location names and audit) remains
+separate. Browser visual/device/HA ingress acceptance outstanding.
 No production migration/cutover, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
