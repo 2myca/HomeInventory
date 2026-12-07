@@ -130,3 +130,17 @@ class InventoryActivity(HouseholdRecord, Base):
         Index("activity_subject_time_idx", "group_id", "subject_type", "subject_id",
               "occurred_at_ms", "id"),
     )
+
+
+class RecentView(Base):
+    """Bounded personal navigation state, not an inventory audit event."""
+    __tablename__ = "recent_views"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    resource_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    viewed_at_ms: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        CheckConstraint("kind IN ('container', 'location', 'catalogue')", name="ck_recent_views_kind"),
+        Index("recent_views_order_idx", "group_id", "account_id", "kind", "viewed_at_ms"),
+    )
