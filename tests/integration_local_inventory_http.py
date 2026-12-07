@@ -445,3 +445,94 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 json={"locationId": str(second)}), move_template, 403, method="post")
         manage_owner_sessions(self.auth, enabled=False, environ=MODE)
         post(source, transfer_template, unpack, 401, version='"1"', key="unpack")
+
+
+    def test_z_physical_confirmation_is_explicit_and_invalidated_by_relocation(self):
+        # Run after the original shared fixtures' count assertions. Independent
+        # synthetic records; no modification of the original BOX or placement.
+        box, first, second = (identifier(n) for n in range(200, 203))
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([Location(group_id=GROUP, id=first, name="Confirmation shelf"),
+                             Location(group_id=GROUP, id=second, name="Other shelf")])
+            session.flush()
+            session.add(Container(group_id=GROUP, id=box, number=300, location_id=first))
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        path = f"/containers/{box}/confirmation"
+        template = "/containers/{containerId}/confirmation"
+        body = {"locationId": str(first)}
+
+        def read(status=200):
+            return self.validate(browser.get(BASE + path, base_url=ORIGIN), template, status)
+        def confirm(payload=body, status=200, version='"1"', key="sighting", headers=HEADERS, media=None):
+            supplied = {**headers, "Idempotency-Key": key}
+            if version is not None:
+                supplied["If-Match"] = version
+            return self.validate(browser.post(BASE + path, base_url=ORIGIN,
+                                 headers=supplied, json=payload), template, status, media, method="post")
+
+        read(401)
+        confirm(status=401)
+        with patch("services.boxtrack_local_auth.throttle.time", return_value=5_000_000_000):
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read()["data"], {"confirmation": None})
+        self.validate(browser.get(BASE + path + "?actorId=spoof", base_url=ORIGIN), template, 400)
+        confirm(status=403, headers={"Origin": ORIGIN}, media="application/json")
+        confirm(status=428, version=None)
+        confirm({"locationId": str(first), "recordedAt": "2020-01-01T00:00:00Z"}, 400)
+        confirm({"locationId": str(second)}, 409)
+        self.assertEqual(read()["data"], {"confirmation": None})
+        foreign = browser.get(f"{PREFIX}/groups/{OTHER}/containers/{BOX}/confirmation", base_url=ORIGIN)
+        self.validate(foreign, template, 404)
+        foreign_post = browser.post(f"{PREFIX}/groups/{OTHER}/containers/{BOX}/confirmation",
+                                    base_url=ORIGIN, headers={**HEADERS, "If-Match": '"1"'},
+                                    json={"locationId": str(ROOM)})
+        self.validate(foreign_post, template, 404, method="post")
+        with patch("services.boxtrack_application.inventory_updates.append_activity",
+                   side_effect=RuntimeError("private failure")):
+            confirm(status=500)
+        self.assertIsNone(read()["data"]["confirmation"])
+        result = confirm()["data"]
+        summary = result["confirmation"]
+        self.assertEqual(set(result), {"container", "confirmation"})
+        self.assertEqual(set(summary), {"locationId", "version", "recordedAt"})
+        self.assertEqual((summary["locationId"], summary["version"]), (str(first), 2))
+        self.assertEqual(result["container"]["version"], 2)
+        self.assertEqual(result["container"]["locationId"], str(first))
+        self.assertEqual(read()["data"]["confirmation"], summary)
+        self.assertEqual(confirm()["data"], result)
+        confirm(status=412, key="different-sighting")
+        confirm({"locationId": str(second)}, 409)
+        # Metadata revisions do not invalidate the location sighting.
+        detail = f"/containers/{box}"
+        self.validate(browser.patch(BASE + detail, base_url=ORIGIN,
+                      headers={**HEADERS, "If-Match": '"2"'}, json={"label": "Renamed"}),
+                      "/containers/{containerId}", method="patch")
+        self.assertEqual(read()["data"]["confirmation"], summary)
+        for version, destination in ((3, second), (4, first)):
+            self.validate(browser.post(BASE + detail + "/relocate", base_url=ORIGIN,
+                          headers={**HEADERS, "If-Match": f'"{version}"'},
+                          json={"locationId": str(destination)}),
+                          "/containers/{containerId}/relocate", method="post")
+            self.assertIsNone(read()["data"]["confirmation"])
+        # Receipt is the original historical result, not a fresh confirmation.
+        self.assertEqual(confirm()["data"], result)
+        self.assertIsNone(read()["data"]["confirmation"])
+        with patch("services.boxtrack_local_auth.identity.LocalIdentityStore.check_permission", return_value=False):
+            denied_app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ=MODE)
+            denied = denied_app.test_client()
+            denied.set_cookie(COOKIE, browser.get_cookie(COOKIE, domain="boxtrack.example.test").value,
+                              domain="boxtrack.example.test")
+            self.validate(denied.post(BASE + path, base_url=ORIGIN,
+                         headers={**HEADERS, "If-Match": '"1"', "Idempotency-Key": "sighting"},
+                         json=body), template, 403, method="post")
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            events = session.scalars(select(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == box,
+                InventoryActivity.kind == "physical_confirm")).all()
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].actor_id, self.owner.account_id)
+        manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+        read(401)
+        confirm(status=401)
