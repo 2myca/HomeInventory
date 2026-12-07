@@ -92,3 +92,19 @@ and version; no auto confirmation, contents audit or offline telemetry.
 MariaDB HTTP tests and runtime smoke cover isolation, rollback, stale
 version, replay, invalidation after move-away/back and persistence.
 General activity and actor visibility/retention remain future review.
+
+## Persistent personal recents — local draft.8 (review)
+
+GET/POST /groups/{groupId}/recent-views use authenticated cookie and
+live local owner membership; POST requires exact Origin/X-CSRF and
+closed kind/resourceId body. GET has no navigation write. Retain at
+most three distinct references per kind (container/location/catalogue)
+per account and household, with server-monotonic ordering, no name
+snapshots or client-supplied time. Join current household records on
+read, exclude deleted records. Existing owner row lock serializes local
+writes; additive shared migration 0009 adds household RLS in PostgreSQL.
+No physical confirmation, version advance, ordinary activity event or
+scan telemetry. Repeated opens update recency, not historical counts.
+Count-only retention is deliberate for resume; time expiry, user clear
+and account removal cleanup need separate release review. No hosted
+route. Actual CI pending; no production migrations.
