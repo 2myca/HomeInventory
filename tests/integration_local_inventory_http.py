@@ -86,12 +86,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         # Each test is an independent browser scenario. The disposable
         # installation shares a real persistent login budget; reset only
         # between tests, never within a scenario or in application code.
+        # Some scenarios advance the throttle clock to a synthetic future
+        # timestamp; reset the entire window, not just the attempt count.
         from sqlalchemy.orm import Session
         from services.boxtrack_local_auth.models import LoginBudget
         with Session(self.auth) as session, session.begin():
             budget = session.get(LoginBudget, 1)
-            if budget is not None:
-                budget.attempts = 0
+            self.assertIsNotNone(budget, "Migration must seed the login budget")
+            budget.window_started_at = 0
+            budget.attempts = 0
 
     def validate(self, response, path, status=200, media=None, method='get'):
         self.assertEqual(response.status_code, status, response.get_data(as_text=True))
