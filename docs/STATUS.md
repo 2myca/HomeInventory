@@ -1,40 +1,62 @@
 # BoxTrack — Status
 
-Updated 2026-12-06. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
+Updated 2026-12-07. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #60 squash-merged to main at
-`0b0dd832870306aec89cc7bc2f2233e2a59f66b0`. PR #61 initial password
-feedback candidate passed all four checks (runtime amd64/arm64, Python,
-local identity and inventory HTTP). Owner confirmed password minimum
-caused rejection and successfully opened the modern Mac app using
-https://127.0.0.1:58443. First hands-on feedback received; extend open
-PR #61 in distinct commits for these related Mac acceptance fixes.
-Revised candidate CI pending.
+**Verified base:** PR #61 squash-merged to main at
+`4e80c9277a36403671fe0e21cd321f0e9db48a46`. All five workflows
+passed: [Vue frontend](https://github.com/2myca/HomeInventory/actions/runs/47855837704),
+[Mac runtime amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47855837855),
+[local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47855837640),
+[local identity](https://github.com/2myca/HomeInventory/actions/runs/47855837798)
+and [Python](https://github.com/2myca/HomeInventory/actions/runs/47855837633).
+No open PR at verification. Owner confirmed Mac app ran, and first
+feedback fixed in PR #61. Owner explicitly says current UI still does
+not match original mockups; continue functional work now, defer visual
+redesign. Do not regard styling as accepted. Candidate branch
+`local-physical-confirmation` adds local confirmation read/write and
+modern UI; CI pending.
 
-**Current implementation:** modern synthetic Mac runtime, full ordinary
-inventory UI/API, local draft.4/auth draft.1, shared Alembic 0008/auth
-0003, hosted unchanged. Candidate improves password-entry errors,
-prominent exact URL, persistent navigation, QR status deferred from
-general forms, add/move/edit terminology and contextual shared item
-edit. First visual styling pass based on owner's attached mockups:
-forest/ivory/lime, cube icons, compact responsive navigation and search.
-See [UI-DESIGN.md](UI-DESIGN.md) for visual target and remaining gaps.
-No fake recents, unavailable workspaces, label generation, correction
-or offline functionality. Existing data and API unchanged.
+**Current implementation:** modern synthetic Mac runtime, ordinary
+inventory UI/API, local draft.5/auth draft.1 in candidate (main draft.4),
+shared inventory Alembic 0008/auth 0003, hosted draft.8 unchanged.
+Box details distinguish expected location from last explicit physical
+confirmation. Local authenticated GET and versioned keyed POST reuse
+existing shared domain, return only location/version/server-recorded
+timestamp (no raw event, actor ID or generic history). Opening/viewing,
+packing or moving a box is not confirmation. Relocation invalidates it,
+including moving away and back; metadata/stock edits do not. Modern Vue
+uses generated client, explicit confirmation form, same-key retry and
+authoritative refresh. No camera scan, label creation, audit/history feed
+or offline queue yet. No schema changes, hosted or legacy activation.
 
-**Next concrete slice:** verify revised PR #61 frontend/runtime and
-other CI; owner squash-merges and reruns `bash modern-dev.sh` (no reset).
-Gather browser visual and workflow feedback; continue mockup fidelity
-and prioritize working label/scan, location tree and history workflows
-with real data as appropriate. HA preview packaging and verified
-Ingress remain outstanding; do not replace existing HA or migrate
-real inventory. Read [UI-DESIGN.md](UI-DESIGN.md), [MODERN-MAC.md](MODERN-MAC.md),
-[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
-`apps/web/src/components/LocalInventoryView.vue`,
-`apps/web/src/localStyle.css` and `apps/web/src/LocalApp.test.ts`.
-No production deployment, GroundCore changes or real HA data access.
+**Next concrete slice:** stable BoxTrack QR payload/label preview and
+authenticated resolution for boxes and locations, then explicit two-order
+scan workflows and print adapters. Read [SCANNING-LABELS.md](SCANNING-LABELS.md),
+[LEGACY-BOX-RESOLUTION.md](LEGACY-BOX-RESOLUTION.md),
+[CONTAINER-NUMBERS.md](CONTAINER-NUMBERS.md),
+[INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md),
+[UI-DESIGN.md](UI-DESIGN.md), local draft.5, `services/boxtrack_http/`,
+`apps/web/src/localApi.ts` and `apps/web/src/components/LocalInventoryView.vue`.
+Define a versioned opaque typed identifier; never embed auth secrets,
+mutable paths or a development hostname. Preserve legacy label resolution
+and printed box numbers; external label/legacy URL compatibility requires
+review, not arbitrary redirects. Prefer maintained QR/print libraries;
+no fabricated camera or printer support. Generating or printing a label
+does not confirm attachment, nor does scanning alone confirm a sighting.
+Do not expose general activity/actor history before visibility/retention
+review. Actual Niimbot B1 hardware and mobile camera verification remain
+future acceptance. HA synthetic preview packaging and Ingress security
+are outstanding; keep them on delivery path. No real inventory migration,
+HA cutover, hosted activation or GroundCore changes.
+
+**Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) includes confirmed
+operator gotchas (exact 127.0.0.1 origin, certificate trust, minimum
+password, DB authentication failure, non-destructive diagnose/repair,
+persistent state). [UI-DESIGN.md](UI-DESIGN.md) records the two original
+concept boards and remaining visual gaps. Review these and
+[RESUME.md](RESUME.md) in future sessions, not stale conversation details.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

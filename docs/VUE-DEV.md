@@ -133,3 +133,12 @@ versioned catalogue edit directly from box contents/search results. First
 visual pass uses warm ivory, forest green and lime, original cube/line
 icons and a compact search banner; no fake photos, activity or workspace
 claims. Actual visual feedback pending revised build.
+
+## Physical location confirmation
+
+Local draft.5 generates confirmation read/write types. Box detail reads
+last current sighting separately and shows null vs unavailable. An
+explicit manual form requires a known expected location; uses original
+version and stable replay key, no quantity change. Displays recordedAt
+in browser-local time and reads back authoritative state after save.
+No actor feed, scan telemetry, camera/print support or new schema.
