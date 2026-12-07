@@ -191,3 +191,16 @@ the corresponding record. This supersedes any earlier wording restricting
 QR lookup to Labels. Labels remains the label management task; placement
 remains in Locations. Command/Ctrl+K focuses the search field when present.
 No scan-triggered writes or unsupported product barcode claims.
+
+## Dashboard refinement priority — 2026-12-07
+
+Owner requested actual Find dashboard refinement before continuing history.
+Use the original desktop crop as reference: light sidebar, wide storage
+hero, integrated QR/search/shortcut, horizontal workspace chips, three
+continuation cards and three recent columns. Candidate uses a local SVG
+illustration rather than a photo and icon panels rather than inventory
+photos. Only Storage is working; other workspace chips are visibly marked
+unavailable. Recents reflect actual opens in the current signed-in session,
+not seeded examples or persistent history. Retain working box browse
+below the dashboard. Settings and offline/sync status are not fabricated.
+Browser visual comparison and remaining photographic fidelity outstanding.

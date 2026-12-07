@@ -497,6 +497,24 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('shows the dashboard reference layout without fabricated recents and remembers real box visits', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    const dashboard = () => wrapper.get('[aria-label="Find dashboard"]')
+    expect(dashboard().text()).toContain('Continue where you left off')
+    expect(dashboard().text()).toContain('No boxes opened this session')
+    expect(dashboard().text()).not.toContain('Camping tote')
+    expect(dashboard().findAll('.find-recents section')).toHaveLength(3)
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    await wrapper.get('.back').trigger('click')
+    expect(dashboard().text()).toContain('Camping tote')
+    expect(dashboard().text()).not.toContain('No boxes opened this session')
+    wrapper.unmount()
+  })
+
   it('opens a scoped QR search directly from the Find search bar', async () => {
     const f = fixture()
     f.signIn()
