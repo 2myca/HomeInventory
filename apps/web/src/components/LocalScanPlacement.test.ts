@@ -48,7 +48,7 @@ describe('scan placement', () => {
     await flushPromises()
     expect(wrapper.emitted('done')).toBeUndefined()
     await pick({ kind: 'container', container: other })
-    expect(wrapper.getComponent(LocalMovementForm).exists()).toBe(true)
+    expect(wrapper.findComponent(LocalMovementForm).exists()).toBe(true)
     expect(fetcher).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
