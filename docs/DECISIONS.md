@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Browser label printing (review)
+
+Reuse the existing typed QR and render physical media dimensions in mm. Default 50x30 landscape; per-preview selection, no persisted printer settings. Separate blank print window contains only the selected label; no status mutation or printer success inference. Actual B1 driver sizing and scanning remain owner acceptance gates. See SCANNING-LABELS.md.
+
 ## 2026-12-06 — Shared read routes with local protocol adapter (review)
 
 Reuse the six existing inventory routes and service; explicitly inject protocol and authentication. Hosted adapter retains official GroundCore helpers, HA-local uses separate cookie contract with shared domain schema references and no platform runtime package. Live owner/group policy every request. Isolated dual-MariaDB composition only; writes, HA ingress and UI remain separate. See INVENTORY-HTTP.md.

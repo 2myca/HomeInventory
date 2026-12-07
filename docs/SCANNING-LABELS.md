@@ -90,3 +90,23 @@ open is explicit, location displays path. No camera or printing claimed.
 Preview is not calibrated media output; next implement physical dimensions,
 orientation, browser/system print, then verify printed B1 rolls and
 camera workflows. Generating a preview never marks physical QR attached.
+
+
+## Local physical label preview and system printing — 2026-12-07
+
+The modern local UI offers all eight existing media sizes and portrait or
+landscape orientation (default 50x30 landscape, per-preview only).
+The layout uses millimetres, 1 mm outer padding and a QR module target of
+at least 0.4 mm including the existing four-module quiet zone. QR identity
+does not change with media. Text is bounded and may clip; scanning opens
+live details. The print action copies only the selected label DOM into
+a blank same-origin print window, with explicit CSS page size and zero
+margins. It does not record print success or physical attachment. No
+new API, schema, direct Bluetooth adapter or saved preferences.
+
+Select the corresponding media in the system driver, actual size (100%),
+no margins and no headers/footers. Browser/driver support for custom
+page sizes varies. Test physical B1 media and orientation with a ruler
+and scanner before relying on the output; CI does not certify printing.
+Close the print window after use. Camera scanner and explicit two-order
+placement remain next, with manual entry retained.
