@@ -232,6 +232,46 @@ class LocalInventoryHttpTests(unittest.TestCase):
             session.execute(delete(Location).where(Location.group_id == GROUP,
                 Location.id.in_([identifier(n) for n in range(920, 924)])))
 
+    def test_box_activity_is_scoped_and_minimized(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        template = "/containers/{containerId}/activity"
+        def read(box=BOX, group=GROUP, status=200, query=""):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}/containers/{box}/activity" + query,
+                base_url=ORIGIN), template, status)
+        read(status=401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        from services.boxtrack_application.activity import append_activity
+        from sqlalchemy import delete
+        ids = []
+        # Separate disposable subject avoids changing existing fixture history.
+        subject = identifier(950)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Container(group_id=GROUP, id=subject, number=950, location_id=ROOM))
+            session.flush()
+            for kind in ("created", "move", "physical_confirm"):
+                event = append_activity(session, account_id=self.owner.account_id, kind=kind,
+                    subject_type="container", subject_id=subject, details={"privateFixture": "not exposed"})
+                ids.append(event.id)
+            event = append_activity(session, account_id=self.owner.account_id, kind="move",
+                subject_type="placement", subject_id=subject, details={})
+            ids.append(event.id)
+        try:
+            first = read(subject, query="?pageSize=2")
+            self.assertEqual(first["meta"]["totalCount"], 3)
+            self.assertEqual([row["kind"] for row in first["data"]], ["physical_confirm", "move"])
+            self.assertTrue(all(set(row) == {"kind", "occurredAt"} for row in first["data"]))
+            self.assertEqual(read(subject, query="?page=2&pageSize=2")["data"][0]["kind"], "created")
+            read(subject, query="?page=0", status=400)
+            read(subject, group=OTHER, status=404)
+            read(identifier(9999), status=404)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                    InventoryActivity.id.in_(ids)))
+                session.execute(delete(Container).where(Container.group_id == GROUP, Container.id == subject))
+
     def test_wrong_mode_or_inventory_database_refused(self):
         with self.assertRaises(RuntimeError):
             create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})
