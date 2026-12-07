@@ -4,43 +4,37 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #57 squash-merged to main at
-`0d4a199ad64f80b5e1324caa8baf103effcc8321`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47735561459)
+**Verified base:** PR #58 squash-merged to main at
+`8f3495407db1ee9889ef8f2163482f2e54e2f0c6`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47736245738)
 passed. No open PR at verification. Candidate branch
-`ha-local-movement-ui` adds acquisition, transfer and relocation forms;
-CI pending.
+`modern-mac-runtime` packages the modern synthetic Mac preview; actual
+amd64 and arm64 runtime CI pending. Do not claim Mac readiness until verified.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged. Local
 inventory draft.4/auth draft.1, 15 inventory/four auth operations.
-Modern Vue entry supports session, search, descriptive boxes, create/edit,
-location and catalogue management, newly counted stock, partial/full
-transfer (box/loose location) and whole-box relocation. Movement forms
-preserve original source version and action key; retry only identical
-uncertain actions within 23h and require review on stale/conflicting
-state. Read back authoritative records. Memory-only drafts. No QR scan,
-physical confirmation, history UI, deployed preview or real data import.
+Modern Vue supports sign-in, search, create/edit containers, location
+and catalogue management, acquisition, transfer and whole-box moves.
+Candidate `modern-dev.sh` builds actual modern UI/backend with explicit
+loopback HTTPS origin, dedicated generated CA, interactive owner,
+separate MariaDB schemas/users and one persistent synthetic volume.
+No external DB URL or legacy/hosted fallback. Existing dev.sh unchanged.
+No QR/physical confirmation/history UI, real migration or HA deployment.
+Read [MODERN-MAC.md](MODERN-MAC.md) for proposed startup and trust steps.
 
-**Next concrete slice — owner requested Mac testing first:** deliver an
-opt-in single-command modern Mac Docker test environment, not the
-existing disposable stub. Read [MAC-DEV.md](MAC-DEV.md),
-[LOCAL-START.md](LOCAL-START.md), [VUE-DEV.md](VUE-DEV.md),
-[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
-`dev.sh`, `deploy/dev/`, `apps/web/vite.local.config.ts`,
-`services/boxtrack_local_api/app.py`, local auth provisioning, inventory
-migrations/number initialization and local HTTP CI. Inspect real files
-before choosing packaging. Dedicated loopback HTTPS origin with explicit
-trust setup (no insecure cookie or origin bypass), real separate MariaDB
-auth/inventory schemas and isolated Compose project/volumes, synthetic
-fixtures only, explicit interactive owner credential, repeatable startup
-without destructive reset. No HA database access, shared credentials,
-published DB port or network exposure. Serve built modern assets and API
-same origin. Test cold start, restart/persistence, actual HTTPS login,
-read/write and failure paths with real stack, provide exact Mac command
-and stop/restart instructions only after verification. Owner has Apple
-Silicon Mac; verify multi-architecture packaging and local prerequisites.
-Then opt-in HA synthetic preview and trusted Ingress adapter, without
-waiting for full feature parity. No production migration/cutover.
+**Next concrete slice:** verify candidate actual runtime CI results,
+fix failures on the same branch; do not start another feature PR until
+the Mac runtime smoke passes. Read `modern-dev.sh`,
+`deploy/modern-mac/`, `tools/modern_mac/`,
+`tests/smoke_modern_mac.py`, `.github/workflows/modern-mac-runtime.yml`
+and [MODERN-MAC.md](MODERN-MAC.md). Owner requested exact instructions
+when ready: after both architecture checks pass and owner squash-merges,
+provide the one command, exact URL, login and CA trust steps, known
+limitations. Actual Docker Desktop/macOS/browser acceptance remains
+owner testing; do not claim it already ran. Address Mac feedback and
+bugs in small PRs, then opt-in HA preview and verified Ingress adapter
+per [HA-PREVIEW.md](HA-PREVIEW.md) and [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
+No migration/cutover, no real HA database access.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

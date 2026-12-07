@@ -54,3 +54,11 @@ separate MariaDB schemas and synthetic fixtures. Keep existing preview
 and HA data untouched. Verify repeatable real-stack startup and persistence
 before calling it ready. Then continue HA preview packaging and ingress
 review. No deployment or install command yet in the movement candidate.
+
+## Mac runtime candidate
+
+PR #58 merged with frontend CI green. Separate synthetic runtime and
+single-command startup are the current candidate; [MODERN-MAC.md](MODERN-MAC.md)
+contains the exact proposed steps and readiness gate. Require real-stack
+CI on both container architectures before requesting owner testing. Mac
+feedback precedes further HA packaging. No real-data or HA connection.

@@ -188,3 +188,13 @@ review of stale/conflicting actions and read back current state. Owner
 requests actual Mac testing before HA; next dedicated loopback HTTPS
 Docker environment with real MariaDB and synthetic data, no legacy or
 production DB connection.
+
+## 2026-12-06 — Modern synthetic Mac feedback runtime (review)
+
+Separate modern-dev.sh, real built UI and local API via direct Gunicorn
+TLS, single worker, loopback-only published port 58443, unique Compose
+project using shared bridge namespace and separate MariaDB schemas/users.
+No external DB configuration; generated test CA (explicit trust only),
+interactive password, one-time synthetic fixture and preserved volume.
+Separate runtime CI on amd64/arm64, actual Mac acceptance by owner.
+See MODERN-MAC.md. No production/HA deployment.

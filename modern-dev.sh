@@ -13,7 +13,10 @@ esac
 command -v docker >/dev/null
 docker compose version >/dev/null
 # Do not send local secrets to a remote Docker daemon.
-endpoint="${DOCKER_HOST:-$(docker context inspect "$(docker context show)" --format '{{.Endpoints.docker.Host}}')}"
+endpoint="$(docker context inspect "$(docker context show)" --format '{{.Endpoints.docker.Host}}')"
+case "${DOCKER_HOST:-unix://local}" in unix://*) ;; *)
+  echo "Remote DOCKER_HOST is not supported." >&2; exit 1;;
+esac
 case "$endpoint" in unix://*) ;; *)
   echo "Select a local Unix-socket Docker Desktop context." >&2; exit 1;;
 esac
@@ -115,10 +118,10 @@ if [[ -f "$state/initialized" ]]; then
 fi
 "${compose[@]}" build app
 "${compose[@]}" up -d --wait --wait-timeout 180 db
-existing=()
-if [[ -f "$state/initialized" ]]; then existing=(--existing); fi
+prepare_args=(prepare)
+if [[ -f "$state/initialized" ]]; then prepare_args+=(--existing); fi
 rc=0
-"${compose[@]}" run --rm --no-deps -T app "${operator[@]}" prepare "${existing[@]}" || rc=$?
+"${compose[@]}" run --rm --no-deps -T app "${operator[@]}" "${prepare_args[@]}" || rc=$?
 if [[ "$rc" != 0 && "$rc" != 3 ]]; then exit "$rc"; fi
 if [[ "$action" == prepare ]]; then
   # CI/diagnostic preparation only: never publish a running web app.
