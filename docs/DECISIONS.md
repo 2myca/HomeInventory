@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — One-shot local camera lookup (review)
+
+Use pinned jsQR 1.4.0 for cross-browser local decoding rather than relying on native BarcodeDetector support. Explicit camera start, canonical codes only, one result then stop, manual fallback. No audio, upload, telemetry, automatic movement or sighting. Physical device acceptance remains outstanding.
+
 ## 2026-12-07 — Browser label printing (review)
 
 Reuse the existing typed QR and render physical media dimensions in mm. Default 50x30 landscape; per-preview selection, no persisted printer settings. Separate blank print window contains only the selected label; no status mutation or printer success inference. Actual B1 driver sizing and scanning remain owner acceptance gates. See SCANNING-LABELS.md.
