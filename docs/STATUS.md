@@ -4,33 +4,31 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #72 squash-merged at
-`dde6b4b5bdf1756ec9ec84957cdadc3ba7f2b3d5`. All nine workflows
-passed on corrected head `bc6f63646f953ced7ae4a3604b4191aacc011c69`,
-including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47921823702)
-and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47921823741).
-Candidate `local-workspace-settings` awaits CI and review.
+**Verified base:** PR #73 squash-merged at
+`77c616a7b9286ef1b0f994c8b785f804ea26c5b5`. All nine workflows
+passed on corrected head `0c200aa99ee3c3b4bf649ce2cfc97593b7c2a535`,
+including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47930161278)
+and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47930161267).
+Candidate `local-packing-continuation` awaits CI and review.
 
-**Current implementation:** candidate local draft.10/auth draft.1,
-shared additive Alembic 0010/auth 0003, hosted draft.8 unchanged.
-Dedicated Settings page and account/household-scoped workspace
-visibility preferences. Storage remains core; upcoming previews can
-be hidden globally or individually. Registry determines availability;
-preferences never grant access or implement unavailable modules.
-Server replacement is last successful save wins; no browser storage.
-No display-order editing yet. All workspace modules except Storage
-remain unavailable. Candidate CI and browser acceptance pending.
+**Current implementation:** candidate local draft.11/auth draft.1,
+shared additive Alembic 0011/auth 0003, hosted draft.8 unchanged.
+Explicit one-per-account/household active packing box with compare-and-
+replace session token, current authorized box projection, dashboard
+resume and explicit finish/switch. Existing stock operations unchanged.
+No saved unsent drafts, retry keys, per-session additions or undo.
+Candidate CI and browser acceptance pending.
 
-**Next concrete slice:** persistent packing continuation. Read
-PACKING.md, UI-DESIGN.md, INVENTORY-WRITES.md, local draft.10,
-recent_views.py and current movement/packing components. Define actual
-active packing state, safe resume and explicit completion, preserving
-idempotent inventory writes. Then generated reusable room gallery,
-custom location image attachment with media authorization/validation,
-and item information per owner mockup. Broader history/privacy,
-workspace ordering, physical hardware and HA ingress acceptance
-remain separate. No production migration/cutover, hosted activation
-or GroundCore changes.
+**Next concrete slice:** generated reusable common-room gallery.
+Read UI-DESIGN.md, DESIGN.md, current location model/records, label
+assets, LocalReferenceManager and local draft.11. Generate photographic
+room variants (owner requirements in UI-DESIGN.md); define explicit
+gallery selection, stable asset IDs and fallback before custom uploads.
+Then custom location image attachment with media authorization/validation,
+item information per owner mockup, and remaining fast packing features.
+Broader history/privacy, workspace ordering, physical hardware and HA
+ingress acceptance remain separate. No production migration/cutover,
+hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)

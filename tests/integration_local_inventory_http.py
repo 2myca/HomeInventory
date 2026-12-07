@@ -318,6 +318,52 @@ class LocalInventoryHttpTests(unittest.TestCase):
             json={"username": "owner", "password": PASSWORD}).status_code, 200)
         self.assertEqual(read(other)["data"], chosen)
 
+    def test_packing_continuation_persists_without_inventory_mutation(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        path = "/packing-continuation"
+        def read(client=browser, status=200, group=GROUP):
+            return self.validate(client.get(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN), path, status)
+        def save(target, expected, status=200, group=GROUP, client=browser):
+            return self.validate(client.post(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN, headers=HEADERS,
+                json={"containerId": str(target) if target else None,
+                      "expectedSessionId": expected}), path, status, method="post")
+        empty = {"box": None, "sessionId": None}
+        read(status=401)
+        save(BOX, None, 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read()["data"], empty)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            version = session.get(Container, (GROUP, BOX)).version
+            before = session.scalar(select(func.count()).select_from(InventoryActivity).where(InventoryActivity.group_id == GROUP))
+        save(identifier(9999), None, 404)
+        started = save(BOX, None)["data"]
+        token = started["sessionId"]
+        self.assertEqual(started["box"]["id"], str(BOX))
+        self.assertEqual(save(BOX, token)["data"], started)
+        save(None, None, 409)
+        read(status=404, group=OTHER)
+        save(BOX, None, 404, group=OTHER)
+        self.assertEqual(browser.post(AUTH + "/logout", base_url=ORIGIN, headers=HEADERS,
+            json={}).status_code, 204)
+        second = self.app.test_client()
+        self.assertEqual(second.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read(second)["data"], started)
+        self.assertEqual(save(None, token, client=second)["data"], empty)
+        save(None, token, 409, client=second)
+        restarted = save(BOX, None, client=second)["data"]
+        self.assertNotEqual(restarted["sessionId"], token)
+        save(None, token, 409, client=second)
+        save(None, restarted["sessionId"], client=second)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            self.assertEqual(session.get(Container, (GROUP, BOX)).version, version)
+            self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP)), before)
+
     def test_wrong_mode_or_inventory_database_refused(self):
         with self.assertRaises(RuntimeError):
             create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})

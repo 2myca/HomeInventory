@@ -152,3 +152,17 @@ class WorkspacePreference(Base):
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     preferences: Mapped[dict] = mapped_column(JSON)
+
+
+class PackingContinuation(Base):
+    """One explicit active packing target per account and household."""
+    __tablename__ = "packing_continuations"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    container_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "container_id"],
+                             [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"],
+                             ondelete="CASCADE"),
+    )

@@ -51,6 +51,68 @@ async function savePreferences(body: LocalInventory['WorkspacePreferences']) {
     else if (active) preferencesError.value = 'Save could not be confirmed. Retry or reload preferences.'
   } finally { if (active) preferencesSaving.value = false }
 }
+const packing = shallowRef<LocalInventory['PackingContinuation'] | null>(null)
+const packingBusy = ref(false)
+const packingError = ref('')
+async function loadPacking() {
+  if (packingBusy.value) return
+  packingBusy.value = true
+  packingError.value = ''
+  try {
+    const result = await props.inventory.packingContinuation()
+    if (active) packing.value = result.data
+  } catch (cause) {
+    if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
+    else if (active) packingError.value = 'Packing continuation unavailable. Refresh to retry.'
+  } finally { if (active) packingBusy.value = false }
+}
+async function changePacking(target: string | null) {
+  if (!packing.value || packingBusy.value) return false
+  packingBusy.value = true
+  packingError.value = ''
+  try {
+    const result = await props.inventory.setPackingContinuation({ containerId: target, expectedSessionId: packing.value.sessionId })
+    if (!active) return false
+    packing.value = result.data
+    return true
+  } catch (cause) {
+    if (!active) return false
+    if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
+    else {
+      packing.value = null
+      packingError.value = 'Packing change could not be confirmed. Refresh before continuing.'
+    }
+    return false
+  } finally { if (active) packingBusy.value = false }
+}
+async function beginPacking(box: Container) {
+  if (packingBusy.value || !packing.value) return
+  if (packing.value.box && packing.value.box.id !== box.id) {
+    // A different active target requires an explicit switch, not a silent replacement.
+    packingSwitch.value = box
+    return
+  }
+  if (packing.value.box?.id !== box.id && !await changePacking(box.id)) return
+  if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box })
+}
+const packingSwitch = shallowRef<Container | null>(null)
+async function switchPacking() {
+  const target = packingSwitch.value
+  packingSwitch.value = null
+  if (target && await changePacking(target.id) && active && selected.value?.id === target.id) startMovement({ kind: 'pack', box: target })
+}
+async function resumePacking() {
+  if (packingBusy.value) return
+  await loadPacking()
+  const box = packing.value?.box
+  if (!box || packingError.value || !active || task.value !== 'find') return
+  task.value = 'pack'
+  await openBox(box.id)
+  if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box: selected.value })
+}
+async function finishPacking() {
+  await changePacking(null)
+}
 const activityOpen = ref(false)
 const recentBoxes = shallowRef<Container[]>([])
 const recentLocations = shallowRef<Location[]>([])
@@ -143,6 +205,8 @@ function failed(cause: unknown) {
     boxes.value = null
     matches.value = null
     described.value = null
+    packing.value = null
+    packingSwitch.value = null
     preferences.value = null
     recentBoxes.value = []
     recentLocations.value = []
@@ -223,7 +287,7 @@ function boxResultsPage(page: number) {
 }
 
 function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null) {
-  if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
+  if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item ? selected.value?.id ?? null : null
   returnSearch.value = item && view.value === 'search' ? submitted.value : null
@@ -340,6 +404,7 @@ async function review(id: string | null) {
 }
 
 function closeBox() {
+  packingSwitch.value = null
   activityOpen.value = false
   ++detailGeneration
   selected.value = null
@@ -417,7 +482,7 @@ async function openBox(id: string, page = 1) {
   }
 }
 
-onMounted(() => { void loadPreferences(); queueRecent(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
+onMounted(() => { void loadPacking(); void loadPreferences(); queueRecent(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
 onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); active = false; ++viewGeneration; ++detailGeneration })
 </script>
 
@@ -492,7 +557,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
-        :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
+        :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
       <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
@@ -506,7 +571,14 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <div class="local-form-actions"><button type="button" class="text-button back" @click="closeBox">← Back to results</button>
           <button type="button" class="small-action" @click="startForm(selected)">Edit details</button>
           <button type="button" class="small-action" @click="selected && startMovement({ kind: 'relocate', box: selected })">Move box</button>
-          <button type="button" class="small-action" @click="selected && startMovement({ kind: 'pack', box: selected })">Add items to box</button></div>
+          <button type="button" class="small-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)">Add items to box</button></div>
+        <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="loadPacking">Refresh packing status</button></p>
+        <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="finishPacking">Finish packing</button></div>
+        <LocalModal v-if="packingSwitch" title="Switch packing box?" @close="packingSwitch = null">
+          <p>Your active packing box will change to Box {{ packingSwitch.number }}. Previously saved items remain in their boxes.</p>
+          <button type="button" class="local-primary" @click="switchPacking">Switch packing box</button>
+          <button type="button" class="small-action" @click="packingSwitch = null">Cancel</button>
+        </LocalModal>
         <div class="detail-heading">
           <div class="box-number-large" aria-label="Box number">{{ selected.number }}</div>
           <div><div class="eyebrow">BOX {{ selected.number }}</div>

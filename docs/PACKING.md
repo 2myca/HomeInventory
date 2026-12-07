@@ -56,3 +56,26 @@ Both counted-stock operations are exposed in the isolated authenticated
 HA-local app (local draft.4); see INVENTORY-HTTP.md. Real MariaDB HTTP tests
 cover acquisition replay, partial unpack, full repack, preserved quantity,
 rollback, stale version and inaccessible destination. No deployed routes.
+
+## Persistent packing continuation — local draft.11 (review)
+
+A personal active packing target is distinct from recent views, a stock
+acquisition, or a verified box contents status. GET/POST packing-continuation
+is local-only, authenticated, account/household scoped with current owner
+checks; writes require exact Origin/CSRF. Additive migration 0011 stores
+one target and UUIDv7 session token, with scoped box foreign key and
+PostgreSQL forced RLS. A null target explicitly finishes; changing targets
+requires matching expected session token. A stale token returns 409;
+refresh rather than blindly retry. Switching to a different box requires
+explicit UI confirmation. Opening a box does not start packing. Start
+from Add items to box; cancel the current form to pause while retaining
+the active target. Dashboard resumes by loading the current box and
+opening the existing protected stock acquisition form. Finish packing
+clears the target only, not stock, box version or verification state.
+Existing stock receipts and permission checks remain authoritative; no
+new acquisition or undo semantics. This persists the active target,
+not unsaved form fields, retry keys or a list of per-session additions.
+Do not repeat an uncertain stock request after reload without reviewing
+inventory. UPC camera, photo capture, quick item creation, keep scanning,
+recent additions and undo remain separate UI/domain work. CI and browser
+acceptance pending. No production migration or hosted route.

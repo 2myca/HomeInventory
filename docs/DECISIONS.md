@@ -299,3 +299,11 @@ are not permissions. Last successful replacement wins; no local browser
 storage, display-order editing or new module activation. New registry
 entries appear by default unless hidden by upcoming preference.
 CI and visual acceptance pending.
+
+## 2026-12-07 — Explicit active packing continuation (review)
+
+One active box per account/household, explicit start/switch/finish and
+compare-and-replace UUIDv7 token. No stock or box-version changes from
+continuation itself; dashboard reads current authorized box. Unsaved
+form data and stock retry keys are not persisted. Fast packing, recent
+additions and undo are separate. Additive 0011 and local draft.11.

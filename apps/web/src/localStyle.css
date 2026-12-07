@@ -243,3 +243,5 @@
 .local-settings .local-primary { margin-top:20px; }
 .find-workspaces button { cursor:pointer; color:var(--forest); }
 @media(max-width:700px) { .local-shell .nav { grid-template-columns:repeat(6,minmax(0,1fr)); } }
+
+.local-packing-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:#edf2df; border:1px solid #dce6c8; border-radius:10px; padding:12px 14px; margin:12px 0; color:#24442b; }
