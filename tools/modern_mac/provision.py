@@ -8,20 +8,33 @@ from services.boxtrack_local_auth.provision import _prompt_password, upgrade_loc
 from services.boxtrack_persistence.migrate import upgrade
 
 from .fixture import GROUP, seed_once
+from .diagnostics import check_connection, failure_summary, inspect_connection
 from .runtime import check_ready, engines
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["prepare", "bootstrap", "status", "reset-password"])
+    parser.add_argument("command", choices=["prepare", "bootstrap", "status", "reset-password", "diagnose"])
     parser.add_argument("--existing", action="store_true", help="Require persisted installation")
     args = parser.parse_args()
     auth = inventory = None
+    stage = 'database configuration'
     try:
         auth, inventory = engines()
+        if args.command == "diagnose":
+            auth_ok = inspect_connection(auth, "Authentication database")
+            inventory_ok = inspect_connection(inventory, "Inventory database")
+            return 0 if auth_ok and inventory_ok else 1
         if args.command == "prepare":
+            stage = "authentication database connection"
+            check_connection(auth)
+            stage = "inventory database connection"
+            check_connection(inventory)
+            stage = "authentication schema migration"
             upgrade_local_auth(auth)
+            stage = "inventory schema migration"
             upgrade(inventory)
+            stage = "owner verification"
             try:
                 owner = owner_status(auth)
             except OwnerNotFound:
@@ -30,13 +43,16 @@ def main():
                 raise RuntimeError("Existing installation owner missing")
             if owner is not None and owner.principal.group_id != GROUP:
                 raise RuntimeError("Not the synthetic household")
+            stage = 'synthetic inventory initialization'
             seed_once(inventory, allow_new=owner is None and not args.existing)
             if owner is None:
                 print("Synthetic fixture prepared; explicit owner provisioning required.")
                 return 3
+            stage = 'readiness verification'
             check_ready(auth, inventory)
             print("Existing synthetic inventory and owner verified.")
         elif args.command == "bootstrap":
+            stage = "interactive owner bootstrap"
             try:
                 owner_status(auth)
             except OwnerNotFound:
@@ -47,9 +63,11 @@ def main():
             else:
                 raise RuntimeError("Owner already exists; use reset-password")
         elif args.command == "status":
+            stage = "owner and inventory status"
             owner = check_ready(auth, inventory)
             print(f"Username: {owner.principal.username}; enabled: {owner.enabled}")
         else:
+            stage = "interactive password recovery"
             owner = check_ready(auth, inventory)
             reset_owner_password(auth, account_id=owner.principal.account_id,
                                  password=_prompt_password())
@@ -57,8 +75,7 @@ def main():
         return 0
     except Exception as error:
         # No exception messages/URLs/credentials from database drivers.
-        print(f"Modern Mac provisioning failed ({type(error).__name__}). "
-              "Check the isolated project; no automatic reset.", file=sys.stderr)
+        print(failure_summary(stage, error), file=sys.stderr)
         return 1
     finally:
         if auth is not None:

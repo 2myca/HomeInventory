@@ -133,6 +133,13 @@ def main():
     assert not info[1]["HostConfig"]["PortBindings"]
     assert info[1]["HostConfig"]["ReadonlyRootfs"]
     assert info[1]["Config"]["User"] == "10001:10001"
+    # Read-only operator diagnostic uses the real one-off container network
+    # and the same two credentials as provisioning. It must not reset data.
+    diagnostic = subprocess.check_output(["bash", "modern-dev.sh", "diagnose"], cwd=ROOT, text=True)
+    assert "Authentication database: authenticated TCP connection OK." in diagnostic
+    assert "Inventory database: authenticated TCP connection OK." in diagnostic
+    assert diagnostic.count("migration version table present.") == 2
+    assert read(box_path) == relocated
     # Down preserves the volume and credentials; start the exact owner command
     # without a terminal to prove it does not re-prompt or reseed.
     subprocess.run(["bash", "modern-dev.sh", "down"], cwd=ROOT, check=True)

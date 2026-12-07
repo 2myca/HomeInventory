@@ -7,6 +7,7 @@ on:
       - 'deploy/modern-mac/**'
       - 'tools/modern_mac/**'
       - 'tests/smoke_modern_mac.py'
+      - 'tests/test_modern_mac_diagnostics.py'
       - 'apps/web/**'
       - 'spec/**'
       - 'services/boxtrack_application/**'

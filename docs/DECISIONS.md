@@ -198,3 +198,12 @@ No external DB configuration; generated test CA (explicit trust only),
 interactive password, one-time synthetic fixture and preserved volume.
 Separate runtime CI on amd64/arm64, actual Mac acceptance by owner.
 See MODERN-MAC.md. No production/HA deployment.
+
+## 2026-12-06 — Actual Mac provisioning failure
+
+PR #59 Linux smoke green on both architectures; owner Mac reported
+OperationalError after healthy DB. Diagnose before claiming root cause.
+Expose only fixed stage and numeric driver code, probe both schema users
+independently, retry known transient connection failures before DDL only.
+Preserve existing test state, no automatic grant/password changes, reseed
+or migration retry. Mac acceptance remains blocked pending diagnostics.

@@ -7,8 +7,8 @@ state=".local/boxtrack-modern"
 lock=".local/boxtrack-modern.lock"
 origin="https://127.0.0.1:58443"
 action="${1:-up}"
-case "$action" in up|prepare|down|logs|status|reset-password) ;; *)
-  echo "Usage: bash modern-dev.sh [up|down|logs|status|reset-password]" >&2; exit 2;;
+case "$action" in up|prepare|down|logs|status|reset-password|diagnose) ;; *)
+  echo "Usage: bash modern-dev.sh [up|down|logs|status|reset-password|diagnose]" >&2; exit 2;;
 esac
 command -v docker >/dev/null
 docker compose version >/dev/null
@@ -102,6 +102,9 @@ operator=(python -m tools.modern_mac.provision)
 case "$action" in
   down) "${compose[@]}" down; echo "Stopped; test inventory, owner and TLS state retained."; exit 0;;
   logs) rmdir "$lock"; trap - EXIT; "${compose[@]}" logs -f; exit 0;;
+  diagnose)
+    # Read-only probes against the existing running project. No build, start or migrate.
+    "${compose[@]}" run --rm --no-deps -T app "${operator[@]}" diagnose; exit $?;;
   status|reset-password)
     "${compose[@]}" run --rm --no-deps app "${operator[@]}" "$action"; exit 0;;
 esac
@@ -122,7 +125,10 @@ prepare_args=(prepare)
 if [[ -f "$state/initialized" ]]; then prepare_args+=(--existing); fi
 rc=0
 "${compose[@]}" run --rm --no-deps -T app "${operator[@]}" "${prepare_args[@]}" || rc=$?
-if [[ "$rc" != 0 && "$rc" != 3 ]]; then exit "$rc"; fi
+if [[ "$rc" != 0 && "$rc" != 3 ]]; then
+  echo "Read-only database checks: bash modern-dev.sh diagnose" >&2
+  exit "$rc"
+fi
 if [[ "$action" == prepare ]]; then
   # CI/diagnostic preparation only: never publish a running web app.
   exit 0

@@ -115,3 +115,19 @@ removing only `.local/boxtrack-modern.lock`.
   through a stop/start, and actual published ports. Actual macOS trust,
   Docker Desktop and browser testing are owner acceptance, not implied
   by CI. No deploy, migration, or production release approval.
+
+## Troubleshooting provisioning after a healthy database
+
+A healthy MariaDB container does not prove the application's two schema
+credentials work over its shared TCP connection. A failed preparation now
+reports a fixed stage and numeric MariaDB driver code when available,
+without raw driver errors, SQL, URL or credentials. Only pre-migration
+read-only transport probes retry transient 2002/2003/2006/2013 errors
+(up to six attempts); authorization, missing schemas and migrations are
+never automatically retried or repaired. To inspect an existing running
+project with the built image, run `bash modern-dev.sh diagnose`. It
+independently checks both databases and version-table presence, without
+starting, rebuilding, migrating or modifying either schema. Share only
+its sanitized output. Preserve the volume and private state together.
+If connection probes pass but migration fails, report the exact migration
+stage/code. No reset or credential changes without an established cause.
