@@ -146,6 +146,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async transfer(placementId: string, body: LocalInventory['TransferPlacement'], version: number, key: string) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/placements/{placementId}/transfer', { params: { path: { groupId, placementId }, header: moveHeaders(version, key) }, body }))
         },
+        async boxActivity(containerId: string, query?: InventoryPaths['/groups/{groupId}/containers/{containerId}/activity']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/activity', { params: { path: { groupId, containerId }, query } }))
+        },
         async confirmation(containerId: string) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/confirmation', { params: { path: { groupId, containerId } } }))
         },

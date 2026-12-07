@@ -140,6 +140,20 @@ class InventoryReader:
         ).order_by(InventoryActivity.occurred_at_ms.desc(), InventoryActivity.id.desc())
         return self._page(statement, page, page_size)
 
+    def container_activity(self, container_id: UUID, *, page: int = 1,
+                           page_size: int = 50) -> Page[InventoryActivity] | None:
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if self.container(container_id) is None:
+            return None
+        statement = select(InventoryActivity).where(
+            InventoryActivity.group_id == self._group,
+            InventoryActivity.subject_type == "container",
+            InventoryActivity.subject_id == container_id,
+            InventoryActivity.kind.in_(("created", "metadata_changed", "move", "physical_confirm")),
+        ).order_by(InventoryActivity.occurred_at_ms.desc(), InventoryActivity.id.desc())
+        return self._page(statement, page, page_size)
+
     def container_confirmation(self, container_id: UUID) -> InventoryActivity | None:
         """Latest explicit sighting, only if no later location transition occurred.
 

@@ -163,6 +163,9 @@ function fixture() {
       const result: LocalInventory['SearchMatch'] = { item: items[0], placement, container: currentBox, effectiveLocationId: room.id }
       return json(page(url.searchParams.get('q') === 'yellow' ? [] : [result], url))
     }
+    if (path === base + '/containers/' + box.id + '/activity') {
+      return json(page([{ kind: 'physical_confirm', occurredAt: '2026-12-07T12:00:00Z' }, { kind: 'move', occurredAt: '2026-12-06T12:00:00Z' }], url))
+    }
     if (path === base + '/containers/' + box.id + '/confirmation') {
       if (failConfirmation) return json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, 503)
       if (request.method === 'POST') {
@@ -528,6 +531,30 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('loads real box activity only when requested and returns to details', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    const path = base + '/containers/' + box.id + '/activity'
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === path)).toBe(false)
+    await wrapper.findAll('.local-detail-tabs button').find(button => button.text() === 'Activity')!.trigger('click')
+    await flushPromises()
+    const timeline = wrapper.get('[aria-label="Box activity"]')
+    expect(timeline.text()).toContain('Location confirmed')
+    expect(timeline.text()).toContain('Box moved')
+    expect(timeline.get('time').attributes('datetime')).toBe('2026-12-07T12:00:00Z')
+    expect(wrapper.find('.detail-meta').exists()).toBe(false)
+    await wrapper.findAll('.local-detail-tabs button')[0].trigger('click')
+    expect(wrapper.find('[aria-label="Box activity"]').exists()).toBe(false)
+    expect(wrapper.find('.detail-meta').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows the dashboard reference layout without fabricated recents and remembers real box visits', async () => {
     const f = fixture()
     f.signIn()

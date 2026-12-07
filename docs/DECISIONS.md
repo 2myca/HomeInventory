@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Minimized local box activity (review)
+
+Expose existing box lifecycle history only as bounded kind/time projection under live local owner access. No raw details, actor IDs, placement history, scan/view telemetry or hosted route. No synthetic legacy events. Contextual Activity panel; broader history and retention review remain separate.
+
 ## 2026-12-07 — Persistent personal recents (review)
 
 Use separate bounded recent-view references, three per kind/account/household, with server order and live record projection. Local owner lock serializes writes and checks membership; no view in ordinary mutation history and no browser storage. Additive shared schema with forced PostgreSQL household RLS; local routes only. Count-based retention, no expiry timer; account removal/reset and user clearing remain release review items. CI pending.
