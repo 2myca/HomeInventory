@@ -6,8 +6,8 @@ import type { LocalInventory } from '../localApi'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
-const props = defineProps<{ preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
-const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: [] }>()
+const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
+const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: [] }>()
 const visible = computed(() => workspaces.filter(workspace => workspace.id === 'storage' || (props.preferences !== null && !props.preferences.disabledWorkspaces.includes(workspace.id) && (workspace.available || props.preferences.showUpcoming))))
 </script>
 <template>
@@ -28,7 +28,13 @@ const visible = computed(() => workspaces.filter(workspace => workspace.id === '
     <div class="find-continuations">
       <article class="find-continuation">
         <div class="find-card-art packing-art"><LocalIcon name="box" /></div>
-        <div><h3>{{ boxes.length ? 'Last opened box' : 'Packing' }}</h3><p>{{ boxes[0] ? 'Box ' + boxes[0].number + ' · ' + (boxes[0].label || 'Untitled box') : 'Choose a box to start packing.' }}</p><button type="button" @click="boxes[0] ? emit('box', boxes[0].id) : emit('pack')">{{ boxes.length ? 'Open box' : 'Start packing' }} →</button></div>
+        <div><h3>{{ packing?.box ? 'Packing in progress' : 'Packing' }}</h3>
+          <p v-if="packingBusy">Loading packing status…</p>
+          <p v-else-if="packingError" role="alert">{{ packingError }}</p>
+          <p v-else>{{ packing?.box ? 'Box ' + packing.box.number + ' · ' + (packing.box.label || 'Untitled box') : 'Choose a box to start packing.' }}</p>
+          <button v-if="packingError" type="button" @click="emit('retryPacking')">Refresh status</button>
+          <button v-else type="button" :disabled="packingBusy || !packing" @click="packing?.box ? emit('resumePacking') : emit('pack')">{{ packing?.box ? 'Resume packing' : 'Start packing' }} →</button>
+        </div>
       </article>
       <article class="find-continuation">
         <div class="find-card-art item-art"><LocalIcon name="items" /></div>
