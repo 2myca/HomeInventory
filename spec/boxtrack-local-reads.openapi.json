@@ -4822,10 +4822,35 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/LocationGallery"
+            "$ref": "#/components/schemas/LocationGalleryState"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "LocationGalleryState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "version"
+        ],
+        "properties": {
+          "imageId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomGalleryImageId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
           }
         }
       }
