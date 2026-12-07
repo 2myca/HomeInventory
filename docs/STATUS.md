@@ -10,7 +10,9 @@ passed on head `0253c86ba21f7ab3e7360a79ecf0ecc05924c36b`, including
 [Vue](https://github.com/2myca/HomeInventory/actions/runs/47919395140),
 [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47919395343)
 and [shared persistence](https://github.com/2myca/HomeInventory/actions/runs/47919395536).
-No open PR at verification. Candidate `local-box-activity` CI pending.
+No open PR at verification. Candidate `local-box-activity`: initial head passed eight of nine workflows;
+local HTTP run 47921089738 failed with login rate-limit 429 in recents.
+Reset disposable login budget between independent tests; new CI pending.
 
 **Current implementation:** candidate local draft.9/auth draft.1,
 shared Alembic 0009/auth 0003, hosted draft.8 unchanged. Persistent
