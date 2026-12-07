@@ -45,6 +45,7 @@ function fixture() {
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
+  const gallerySelections = new Map<string, LocalInventory['RoomGalleryImageId'] | null>()
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
   let loseReferenceCreate = false
@@ -146,6 +147,18 @@ function fixture() {
       const result = { ...original, ...body, version: original.version + 1 }
       items = items.map(value => value.id === id ? result : value)
       return json({ data: result, meta: { requestId: 'fixture' } })
+    }
+    if (path.startsWith(base + '/locations/') && path.endsWith('/gallery')) {
+      const id = path.split('/').at(-2)!
+      const original = rooms.find(value => value.id === id)!
+      if (!original) return json({ code: 'NOT_FOUND' }, 404)
+      if (request.method === 'PATCH') {
+        if (request.headers.get('If-Match') !== '"' + original.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['LocationGallery']
+        gallerySelections.set(id, body.imageId)
+        original.version++
+      }
+      return json({ data: { imageId: gallerySelections.get(id) ?? null, version: original.version }, meta: { requestId: 'fixture' } })
     }
     if (request.method === 'PATCH' && path.startsWith(base + '/locations/')) {
       const id = path.split('/').at(-1)
@@ -729,6 +742,8 @@ describe('first Mac feedback', () => {
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Garage shelf')
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Preview QR label')
     await flushPromises()
+    expect(wrapper.get('[aria-label="Room image"]').text()).toContain('No room image selected.')
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/locations/' + room.id + '/gallery')).toBe(true)
     const expected = wrapper.get('[aria-label="Expected boxes"]')
     expect(expected.text()).toContain('Camping tote')
     expect(expected.text()).toContain('Not physically confirmed at this location')
