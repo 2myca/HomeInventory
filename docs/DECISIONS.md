@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Photographic Find, focused modal and persistent recents requirement (review)
+
+Owner rejected SVG hero; bundle generated photograph locally. Keep box browse/create in Pack and QR search in a native modal from Find. Registry describes workspace implementation availability, not permissions; enabled preferences remain next. Persistent account/household-scoped recents and packing resume are required, not session-only lists. Generated reusable room gallery plus custom location images requires separate media contract. No new API or schema in this visual slice.
+
 ## 2026-12-07 — Direct expected boxes and universal QR search (review)
 
 Local draft.7 adds paginated direct-location boxes and minimized current physical confirmation using existing scoped reads. No descendant/loose stock aggregation or raw history. Owner clarified Find QR must be an icon inside the universal search bar, not removed; explicit activation opens shared scanner and resolves authorized box/location directly. Labels and placement remain contextual. CI pending.
