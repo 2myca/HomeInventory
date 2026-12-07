@@ -146,3 +146,37 @@ Settings, real recents/resume data, photographic assets and full visual
 fidelity remain future work. The interim Find box list remains available;
 this is not acceptance of the final dashboard design. The new reference
 is a user attachment, not a committed image asset.
+
+
+## Complete visual boards resupplied — 2026-12-07
+
+Owner explicitly asked to remember both complete boards:
+- **BoxTrack_ Scan, Place, Find(1).png**: left phone Move a Box (selected box,
+  two-step progress, framed camera, destination breadcrumb, manual choice,
+  explicit confirmation); middle phone Place Boxes Here (persistent
+  destination, camera, keep scanning, recent results, Undo last, Done);
+  right phone Shelf 3 (real shelf image, breadcrumb, expected boxes and
+  per-box status, distinct last physically confirmed/last viewed,
+  Place boxes here and Audit shelf); tablet Locations (expandable tree,
+  selected node, box detail tabs Details/Contents/Activity/Location,
+  chronological event distinctions); separate Niimbot label preview
+  panel (box/shelf QR, size, horizontal/vertical, print).
+- **BoxTrack Inventory App Showcase(2).png**: desktop Find (light sidebar,
+  photo hero, search shortcut, workspace pills, continuation cards and
+  three recent columns); phone Workspaces (individual preference
+  switches); phone Packing Box 42 (persistent active box, camera/UPC/photo,
+  quick name entry, recent additions, Undo, Keep Scanning); tablet item
+  information (gallery, capability chips, quantity/location/expiry/lot,
+  contextual action cards, history/details/linked/images tabs); phone
+  Print Label (printer selection/status, size chips, orientation, actual
+  label preview and print action).
+
+These are the authoritative visual references, including layout and
+workflow context, not just palette suggestions. They are concept boards,
+not evidence that offline, direct printer connectivity, UPC lookup,
+undo, audit, media or history are implemented. Never fabricate those
+states. Preserve distinctions between physical confirmation, viewing,
+scanning and moving; implement reviewed safe operations behind the
+design. The complete PNG attachments are in the owner chat; this file
+records the screen inventory for future sessions. Reopen the original
+boards for visual acceptance. No images have been committed to GitHub.
