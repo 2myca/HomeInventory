@@ -123,3 +123,13 @@ Candidate `modern-dev.sh` builds `dist-local` and serves it with the
 actual local API over verified loopback HTTPS. See [MODERN-MAC.md](MODERN-MAC.md)
 for prerequisites, smoke gate and operator acceptance. No change to the
 older disposable Vite/API workflow. No actual Mac or HA verification yet.
+
+## First Mac interface feedback
+
+See [UI-DESIGN.md](UI-DESIGN.md) for the owner's concept-board target.
+The modern UI omits QR status from general create/edit, keeps navigation
+visible and marks active destination, clarifies add/move/edit, and opens
+versioned catalogue edit directly from box contents/search results. First
+visual pass uses warm ivory, forest green and lime, original cube/line
+icons and a compact search banner; no fake photos, activity or workspace
+claims. Actual visual feedback pending revised build.

@@ -170,3 +170,11 @@ Unexpected owner-creation failures report a separate sanitized stage.
 Never send your password to a support chat. Do not delete the volume,
 regenerate database credentials or run repair-auth for password input
 errors. A failed owner creation does not require reseeding inventory.
+
+### Confirmed Mac acceptance and first feedback
+
+Owner confirmed startup and browser access at https://127.0.0.1:58443.
+Use the printed exact URL (not localhost). After merging UI changes,
+`git pull` then `bash modern-dev.sh` rebuilds the app without losing test
+inventory. See [UI-DESIGN.md](UI-DESIGN.md) for initial feedback and design
+baseline. No need to repair auth or delete state for a UI update.

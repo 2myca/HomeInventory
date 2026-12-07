@@ -127,7 +127,7 @@ onBeforeUnmount(() => { active = false })
   <section class="detail local-container-form" :aria-label="initial ? 'Edit box' : 'Create box'">
     <div class="eyebrow">{{ initial ? 'BOX ' + initial.number : 'QUICK ADD' }}</div>
     <h2>{{ initial ? 'Edit box details' : 'Add a box' }}</h2>
-    <p class="subtle">A title or short summary is enough to get started. Labels can be generated after creation; no QR label or item list required.</p>
+    <p class="subtle">A title or short summary is enough to get started. Label setup is a separate step; no QR label or item list required.</p>
     <form @submit.prevent="save">
       <fieldset :disabled="locked">
         <label for="box-label">Title (optional)</label>

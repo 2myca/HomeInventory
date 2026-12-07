@@ -36,6 +36,7 @@ const manager = ref<'locations' | 'catalogue' | null>(null)
 const managerEditing = ref(false)
 const editingItem = shallowRef<CatalogueItem | null>(null)
 const returnBoxId = ref<string | null>(null)
+const returnSearch = ref<string | null>(null)
 const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
 let lookupGeneration = 0
 let active = true
@@ -132,6 +133,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   if (form.value || movement.value || managerEditing.value) return
   ++viewGeneration
   returnBoxId.value = item ? selected.value?.id ?? null : null
+  returnSearch.value = item && view.value === 'search' ? submitted.value : null
   closeBox()
   loading.value = false
   editingItem.value = item
@@ -143,18 +145,22 @@ function editItem(id: string) {
 }
 function closeManager(restore = true) {
   const id = returnBoxId.value
+  const term = returnSearch.value
   manager.value = null
   editingItem.value = null
   managerEditing.value = false
   returnBoxId.value = null
+  returnSearch.value = null
   void loadLookups()
   if (restore) {
-    void browse()
+    if (term) void search(1, 1, term)
+    else void browse()
     if (id) void openBox(id)
   }
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue') {
   if (form.value || movement.value || managerEditing.value) return
+  if (manager.value === destination) return
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
   else if (destination === 'boxes') void browse()

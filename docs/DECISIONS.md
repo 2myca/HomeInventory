@@ -226,3 +226,12 @@ Keep password policy and no-echo terminal guard; distinguish expected
 input validation from account creation and other failures. Three prompt
 attempts only, never retry owner writes. Fixed messages only, no secrets.
 Mac acceptance still required before next feature/HA work.
+
+## 2026-12-07 — First Mac UI feedback
+
+Owner confirmed password length and exact 127.0.0.1 URL resolved startup.
+Defer physical QR status from general metadata forms; keep navigation
+visible and highlight active section; distinguish add, move, shared item
+edit. Make exact URL prominent. Adopt concept-board forest/ivory/lime
+visual system, documented in UI-DESIGN.md. First styling pass, not full
+mockup reproduction. Preserve existing state and no false feature claims.

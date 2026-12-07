@@ -5,34 +5,36 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 ## Current continuation checkpoint
 
 **Verified base:** PR #60 squash-merged to main at
-`0b0dd832870306aec89cc7bc2f2233e2a59f66b0`. [Runtime smoke amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47753549604)
-and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47753549626)
-passed. Mac acceptance progressed from DB authentication rejection to
-interactive owner bootstrap ValueError after password entry. Most likely
-input validation (15–128 chars or confirmation mismatch); actual input
-not known and must not be requested. Candidate branch
-`modern-mac-password-feedback` distinguishes validated input from owner
-creation, reports safe actionable errors, allows three prompt attempts,
-tests rejected inputs in actual runtime smoke. CI pending.
+`0b0dd832870306aec89cc7bc2f2233e2a59f66b0`. PR #61 initial password
+feedback candidate passed all four checks (runtime amd64/arm64, Python,
+local identity and inventory HTTP). Owner confirmed password minimum
+caused rejection and successfully opened the modern Mac app using
+https://127.0.0.1:58443. First hands-on feedback received; extend open
+PR #61 in distinct commits for these related Mac acceptance fixes.
+Revised candidate CI pending.
 
 **Current implementation:** modern synthetic Mac runtime, full ordinary
 inventory UI/API, local draft.4/auth draft.1, shared Alembic 0008/auth
-0003, hosted unchanged. Explicit auth DB account provisioning/recovery
-from PR #60. No credential or volume reset required for rejected password
-entry; existing synthetic inventory retained. Password policy unchanged.
-Never print secrets or arbitrary exception messages.
+0003, hosted unchanged. Candidate improves password-entry errors,
+prominent exact URL, persistent navigation, QR status deferred from
+general forms, add/move/edit terminology and contextual shared item
+edit. First visual styling pass based on owner's attached mockups:
+forest/ivory/lime, cube icons, compact responsive navigation and search.
+See [UI-DESIGN.md](UI-DESIGN.md) for visual target and remaining gaps.
+No fake recents, unavailable workspaces, label generation, correction
+or offline functionality. Existing data and API unchanged.
 
-**Next concrete slice:** verify candidate CI and actual Mac acceptance.
-Owner can retry existing startup with a matching 15–128 character
-passphrase; updated prompt provides explicit validation feedback and
-retry without rebuilding between input mistakes. If still failing, use
-new stage/error output, never request passwords. Read
-`tools/modern_mac/provision.py`,
-`services/boxtrack_local_auth/provision.py`,
-`tests/test_modern_mac_password.py`, [MODERN-MAC.md](MODERN-MAC.md).
-Verify actual browser login before advancing to HA preview or additional
-features. Preserve existing synthetic volume/state, no HA data access,
-production deployment or GroundCore changes.
+**Next concrete slice:** verify revised PR #61 frontend/runtime and
+other CI; owner squash-merges and reruns `bash modern-dev.sh` (no reset).
+Gather browser visual and workflow feedback; continue mockup fidelity
+and prioritize working label/scan, location tree and history workflows
+with real data as appropriate. HA preview packaging and verified
+Ingress remain outstanding; do not replace existing HA or migrate
+real inventory. Read [UI-DESIGN.md](UI-DESIGN.md), [MODERN-MAC.md](MODERN-MAC.md),
+[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
+`apps/web/src/components/LocalInventoryView.vue`,
+`apps/web/src/localStyle.css` and `apps/web/src/LocalApp.test.ts`.
+No production deployment, GroundCore changes or real HA data access.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
