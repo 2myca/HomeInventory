@@ -39,6 +39,7 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let currentBox = { ...box }
+  const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
@@ -73,6 +74,22 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
+    if (path === base + '/recent-views') {
+      if (request.method === 'POST') {
+        const body = await request.clone().json() as LocalInventory['RecentViewInput']
+        if (body.kind === 'container') {
+          const row = created?.id === body.resourceId ? created : currentBox
+          recents.boxes = [row, ...recents.boxes.filter(x => x.id !== row.id)].slice(0, 3)
+        } else if (body.kind === 'location') {
+          const row = rooms.find(x => x.id === body.resourceId)
+          if (row) recents.locations = [row, ...recents.locations.filter(x => x.id !== row.id)].slice(0, 3)
+        } else {
+          const row = items.find(x => x.id === body.resourceId)
+          if (row) recents.items = [row, ...recents.items.filter(x => x.id !== row.id)].slice(0, 3)
+        }
+      }
+      return json({ data: recents, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/labels/resolve') {
       const code = url.searchParams.get('code')
       const data = code === labelCode('container', currentBox)
@@ -518,7 +535,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const dashboard = () => wrapper.get('[aria-label="Find dashboard"]')
     expect(dashboard().text()).toContain('Continue where you left off')
-    expect(dashboard().text()).toContain('No boxes opened this session')
+    expect(dashboard().text()).toContain('No boxes opened yet')
     expect(dashboard().text()).not.toContain('Camping tote')
     expect(dashboard().findAll('.find-recents section')).toHaveLength(3)
     expect(wrapper.find('[aria-label="Inventory boxes"]').exists()).toBe(false)
@@ -532,7 +549,7 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')
     await flushPromises()
     expect(dashboard().text()).toContain('Camping tote')
-    expect(dashboard().text()).not.toContain('No boxes opened this session')
+    expect(dashboard().text()).not.toContain('No boxes opened yet')
     wrapper.unmount()
   })
 
@@ -548,8 +565,25 @@ describe('first Mac feedback', () => {
       await wrapper.get('dialog').trigger('cancel')
       expect(wrapper.find('dialog').exists()).toBe(false)
       expect(document.activeElement).toBe(trigger.element)
-      expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+      expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' || new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
     } finally { wrapper.unmount() }
+  })
+
+  it('restores recent views in a fresh authenticated app instance', async () => {
+    const f = fixture()
+    f.signIn()
+    const first = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await first.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+    await flushPromises()
+    await first.get('.box-card').trigger('click')
+    await flushPromises()
+    expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' && new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+    first.unmount()
+    const second = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(second.get('[aria-label="Find dashboard"]').text()).toContain('Camping tote')
+    second.unmount()
   })
 
   it('opens a scoped QR search directly from the Find search bar', async () => {
@@ -563,7 +597,7 @@ describe('first Mac feedback', () => {
     wrapper.getComponent(LocalCameraScanner).vm.$emit('code', labelCode('container', box))
     await flushPromises()
     expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
-    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' || new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
     wrapper.unmount()
   })
   it('opens a location from Find QR with manual fallback', async () => {
@@ -680,7 +714,7 @@ describe('explicit physical location confirmation', () => {
     const status = () => wrapper.get('[aria-label="Physical location confirmation"]')
     expect(status().text()).toContain('Not confirmed at the current location')
     const posts = () => f.fetcher.mock.calls.map(([request]) => request as Request)
-      .filter(request => request.method === 'POST')
+      .filter(request => request.method === 'POST' && new URL(request.url).pathname !== base + '/recent-views')
     expect(posts()).toHaveLength(0)
     await status().get('button').trigger('click')
     expect(wrapper.text()).toContain('Confirm only if you can physically see Box 42')

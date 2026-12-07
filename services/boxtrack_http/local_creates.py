@@ -74,7 +74,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None):
+                                 stock: StockTransferService | None = None, recent_views=None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -156,6 +156,23 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         except ValueError:
             raise LocalValidation("body", "Invalid movement request.") from None
         return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
+
+    if recent_views is not None:
+        @blueprint.post("/groups/<group_id>/recent-views", provide_automatic_options=False)
+        def record_recent_view(group_id):
+            if request.args or "If-Match" in request.headers or "Idempotency-Key" in request.headers:
+                raise LocalValidation("request", "Unsupported query or header.")
+            group = _path_id(group_id, "groupId", protocol)
+            body = _body()
+            if set(body) != {"kind", "resourceId"} or not isinstance(body["kind"], str) or not isinstance(body["resourceId"], str):
+                raise LocalValidation("body", "Expected kind and resourceId.")
+            resource = _path_id(body["resourceId"], "resourceId", protocol)
+            try:
+                result = recent_views.record(body["kind"], resource,
+                                             account_id=g.boxtrack_account_id, group_id=group)
+            except ValueError:
+                raise LocalValidation("body", "Invalid recent view.") from None
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
     if stock is not None:
         @blueprint.post("/groups/<group_id>/containers/<container_id>/placements",

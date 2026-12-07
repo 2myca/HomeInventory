@@ -92,6 +92,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
     forSession(session: LocalSession) {
       const groupId = session.groupId
       return {
+        async recentViews() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/recent-views', { params: { path: { groupId } } }))
+        },
+        async recordRecentView(body: LocalInventory['RecentViewInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/recent-views', { params: { path: { groupId }, header: csrf }, body }))
+        },
         async resolveLabel(code: string) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/labels/resolve', { params: { path: { groupId }, query: { code } } }))
         },

@@ -54,7 +54,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -157,6 +157,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def location_containers(group_id, location_id):
             return list_response(service.location_containers(
                 _path_id(location_id, "locationId", protocol), **list_args(group_id)))
+
+    if recent_views is not None:
+        @blueprint.get("/groups/<group_id>/recent-views", provide_automatic_options=False)
+        def get_recent_views(group_id):
+            _query(protocol, paging=False)
+            return jsonify(protocol.detail_body(recent_views.get(**scope(group_id)), g.boxtrack_request_id))
 
     if local_labels:
         from services.boxtrack_application.label_codes import parse_label_code

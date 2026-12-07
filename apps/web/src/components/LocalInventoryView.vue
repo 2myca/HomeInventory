@@ -24,8 +24,32 @@ const emit = defineEmits<{ expired: [] }>()
 const recentBoxes = shallowRef<Container[]>([])
 const recentLocations = shallowRef<Location[]>([])
 const recentItems = shallowRef<CatalogueItem[]>([])
-function remember<T extends { id: string }>(list: T[], record: T): T[] {
-  return [record, ...list.filter(row => row.id !== record.id)].slice(0, 3)
+const recentUnavailable = ref(false)
+const recentLoading = ref(true)
+let recentQueue: Promise<void> = Promise.resolve()
+function applyRecents(data: LocalInventory['RecentViews']) {
+  recentBoxes.value = data.boxes
+  recentLocations.value = data.locations
+  recentItems.value = data.items
+  recentUnavailable.value = false
+}
+function queueRecent(body?: LocalInventory['RecentViewInput']) {
+  recentQueue = recentQueue.then(async () => {
+    if (!active) return
+    try {
+      const result = body ? await props.inventory.recordRecentView(body) : await props.inventory.recentViews()
+      if (active) applyRecents(result.data)
+    } catch (cause) {
+      if (!active) return
+      if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
+      else recentUnavailable.value = true
+    } finally {
+      if (active) recentLoading.value = false
+    }
+  })
+}
+function rememberLocation(record: Location) {
+  queueRecent({ kind: 'location', resourceId: record.id })
 }
 const query = ref('')
 const searchScanner = ref(false)
@@ -173,8 +197,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   returnSearch.value = item && view.value === 'search' ? submitted.value : null
   closeBox()
   loading.value = false
-  if (item) recentItems.value = remember(recentItems.value, item)
-  if (location) recentLocations.value = remember(recentLocations.value, location)
+  if (location) rememberLocation(location)
   editingItem.value = item
   initialLocation.value = location
   manager.value = kind
@@ -350,7 +373,7 @@ async function openBox(id: string, page = 1) {
     ])
     if (active && request === detailGeneration) {
       selected.value = box.data
-      recentBoxes.value = remember(recentBoxes.value, box.data)
+      if (page === 1) queueRecent({ kind: 'container', resourceId: box.data.id })
       placements.value = contents
     }
   } catch (cause) {
@@ -360,7 +383,7 @@ async function openBox(id: string, page = 1) {
   }
 }
 
-onMounted(() => { void loadLookups(); window.addEventListener('keydown', focusSearch) })
+onMounted(() => { queueRecent(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
 onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); active = false; ++viewGeneration; ++detailGeneration })
 </script>
 
@@ -398,7 +421,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-location="initialLocation" @location-viewed="recentLocations = remember(recentLocations, $event)" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-location="initialLocation" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -433,7 +456,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
-        :boxes="recentBoxes" :locations="recentLocations" :items="recentItems"
+        :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
       <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">

@@ -178,6 +178,60 @@ class LocalInventoryHttpTests(unittest.TestCase):
         manage_owner_sessions(self.auth, enabled=False, environ=MODE)
         self.validate(get("/locations"), "/locations", 401)
 
+    def test_recent_views_persist_and_do_not_mutate_inventory(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        path = "/recent-views"
+        def read(client=browser, status=200):
+            return self.validate(client.get(BASE + path, base_url=ORIGIN), path, status)
+        def record(kind, resource, status=200, headers=HEADERS, group=GROUP):
+            return self.validate(browser.post(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN, headers=headers, json={"kind": kind, "resourceId": str(resource)}),
+                path, status, method="post")
+        read(status=401)
+        record("container", BOX, 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read()["data"], {"boxes": [], "locations": [], "items": []})
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            before = session.scalar(select(func.count()).select_from(InventoryActivity).where(InventoryActivity.group_id == GROUP))
+            version = session.get(Container, (GROUP, BOX)).version
+            for n in range(920, 924):
+                session.add(Location(group_id=GROUP, id=identifier(n), name=f"Recent fixture {n}"))
+        self.assertEqual(record("container", BOX)["data"]["boxes"][0]["id"], str(BOX))
+        record("catalogue", ITEM)
+        for n in range(920, 924):
+            record("location", identifier(n))
+        self.assertEqual([v["id"] for v in read()["data"]["locations"]],
+                         [str(identifier(n)) for n in (923, 922, 921)])
+        record("location", identifier(921))
+        self.assertEqual([v["id"] for v in read()["data"]["locations"]],
+                         [str(identifier(n)) for n in (921, 923, 922)])
+        record("unknown", BOX, 400)
+        record("container", identifier(9999), 404)
+        record("container", BOX, 404, group=OTHER)
+        self.assertEqual(browser.post(BASE + path, base_url=ORIGIN, headers={"Origin": ORIGIN},
+            json={"kind": "container", "resourceId": str(BOX)}).status_code, 403)
+        self.assertEqual(browser.post(AUTH + "/logout", base_url=ORIGIN, headers=HEADERS,
+            json={}).status_code, 204)
+        read(status=401)
+        second = self.app.test_client()
+        self.assertEqual(second.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.assertEqual(read(second)["data"]["boxes"][0]["id"], str(BOX))
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            from services.boxtrack_persistence.models import RecentView
+            self.assertEqual(session.scalar(select(func.count()).select_from(RecentView).where(
+                RecentView.group_id == GROUP, RecentView.account_id == self.owner.account_id)), 5)
+            self.assertEqual(session.get(Container, (GROUP, BOX)).version, version)
+            self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == GROUP)), before)
+            # Remove disposable fixture records so other tests retain original counts.
+            from sqlalchemy import delete
+            session.execute(delete(RecentView).where(RecentView.group_id == GROUP))
+            session.execute(delete(Location).where(Location.group_id == GROUP,
+                Location.id.in_([identifier(n) for n in range(920, 924)])))
+
     def test_wrong_mode_or_inventory_database_refused(self):
         with self.assertRaises(RuntimeError):
             create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})

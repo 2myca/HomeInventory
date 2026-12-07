@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Persistent personal recents (review)
+
+Use separate bounded recent-view references, three per kind/account/household, with server order and live record projection. Local owner lock serializes writes and checks membership; no view in ordinary mutation history and no browser storage. Additive shared schema with forced PostgreSQL household RLS; local routes only. Count-based retention, no expiry timer; account removal/reset and user clearing remain release review items. CI pending.
+
 ## 2026-12-07 — Photographic Find, focused modal and persistent recents requirement (review)
 
 Owner rejected SVG hero; bundle generated photograph locally. Keep box browse/create in Pack and QR search in a native modal from Find. Registry describes workspace implementation availability, not permissions; enabled preferences remain next. Persistent account/household-scoped recents and packing resume are required, not session-only lists. Generated reusable room gallery plus custom location images requires separate media contract. No new API or schema in this visual slice.
