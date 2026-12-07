@@ -126,3 +126,15 @@ stop capture; late permission or decode results are discarded. Manual
 and keyboard entry remain available. Camera permission and actual
 Safari/iOS/Android/desktop hardware acceptance are still required.
 No new routes, writes, scan history or implicit confirmation.
+
+## Local explicit placement — 2026-12-07
+
+Box-first and location-first use the same authenticated typed lookup and
+existing relocation form. Manual location selection and paginated box
+search are available. Preview source and destination breadcrumb before
+explicit Move box. Location-first retains destination after a successful
+move; each box requires its own confirmation and receipt. Same-location
+selection is not a move or sighting. The existing movement form retains
+its exact version/key for uncertain retry; conflict/review exits to fresh
+inventory. No automatic physical confirmation, scan events, bulk atomic
+move, offline queue or new API. Physical device acceptance pending.
