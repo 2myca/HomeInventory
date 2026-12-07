@@ -62,6 +62,27 @@ describe('label previews and manual lookup', () => {
       wrapper.unmount()
     }
   })
+  it('prints only the selected label with physical page dimensions and safe text', async () => {
+    const wrapper = mount(LocalLabelPreview, { props: { kind: 'location', record: shelf, heading: '<script>Garage</script>', description: 'Shelf' } })
+    const doc = document.implementation.createHTMLDocument()
+    const print = vi.fn()
+    const popup = { document: doc, focus: vi.fn(), print, close: vi.fn(), opener: window }
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+    try {
+      await wrapper.get('button').trigger('click')
+      await wrapper.findAll('button')[1].trigger('click')
+      expect(print).toHaveBeenCalledOnce()
+      expect(doc.head.querySelector('style')?.textContent).toContain('size: 50mm 30mm')
+      expect(doc.body.children).toHaveLength(1)
+      expect(doc.body.querySelector('svg path')?.getAttribute('d')).toBe(wrapper.get('svg path').attributes('d'))
+      expect(doc.body.textContent).toContain('<script>Garage</script>')
+      expect(doc.body.querySelector('script, button, input')).toBeNull()
+      expect(popup.opener).toBeNull()
+    } finally {
+      open.mockRestore()
+      wrapper.unmount()
+    }
+  })
   it('resolves a box with a scoped GET and emits open only on explicit action', async () => {
     const { fetcher, wrapper } = fixture()
     await wrapper.get('button').trigger('click')
