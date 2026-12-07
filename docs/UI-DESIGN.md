@@ -204,3 +204,41 @@ unavailable. Recents reflect actual opens in the current signed-in session,
 not seeded examples or persistent history. Retain working box browse
 below the dashboard. Settings and offline/sync status are not fabricated.
 Browser visual comparison and remaining photographic fidelity outstanding.
+
+
+## Owner dashboard and interaction corrections — 2026-12-07
+
+- The owner rejected SVG hero imagery. Use a locally bundled generated
+  photographic storage scene, not an SVG drawing or screenshot of UI.
+  The initial compressed WebP is generated artwork (600x273) and is
+  decorative; browser comparison and higher-resolution review remain.
+- Find contains the hero/search controls, registry-driven workspace
+  pills, continuation and recent panels. Remove the old All boxes grid
+  and Add a box from Find; browse/create in Pack, find through search
+  and access expected boxes through Locations.
+- Workspace availability comes from a central registry, never an
+  authorization decision. Future account preferences control enabled
+  workspaces and their display order. As implementations become
+  available, render from the registry, not manually authored chips.
+- Recent activity and continuation must persist across sessions, scoped
+  to the authenticated account and household, with live authorization on
+  read and write. Do not store sensitive inventory in unscoped browser
+  storage. Distinguish actual viewing, packing progress, modifications,
+  scans and physical confirmations. Current session-only recents are
+  interim and must be replaced by the persistent read/write slice.
+- Generate a reusable local room image gallery: living room, primary
+  bedroom, bedroom variants 1/2/3, kids' room variants 1/2/3, bathroom,
+  ensuite, kitchen, pantry, storage room, basement, garage, office and
+  laundry room. Images are decorative representations, never evidence
+  of actual inventory. Choose a gallery image, upload a real custom
+  image, or leave a location without an image; never infer a choice
+  solely from a custom location name. Review media upload authorization,
+  size limits, content validation, retention and migration before shipping.
+- Modal standard: short focused interactions returning to the existing
+  context (QR lookup, quick add, image picker, simple metadata, print
+  setup, confirmation) use accessible dialogs where suitable. Long or
+  multi-step tasks, rich details, hierarchy, packing and settings use
+  pages or full-screen workflows. Avoid modal stacking. Native dialog
+  semantics provide background inertness, Escape cancellation and focus
+  restoration; close/unmount releases camera and ignores late results.
+  Mobile sizing and hardware behavior require browser verification.
