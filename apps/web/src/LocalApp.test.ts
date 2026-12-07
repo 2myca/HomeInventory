@@ -36,6 +36,11 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
     pageSize: Number(url.searchParams.get('pageSize') ?? 50), totalCount } }
 }
 function fixture() {
+  let currentBox = { ...box }
+  let loseCreate = false
+  let staleEdit = false
+  let expireWrite = false
+  let created: LocalInventory['Container'] | null = null
   let signedIn = false
   let logoutFails = false
   let sessionFails = false
@@ -62,23 +67,44 @@ function fixture() {
     if (path === base + '/locations') return json(page([room], url))
     if (path === base + '/catalogue-items') return json(page([item], url))
     if (path === base + '/containers') {
+      if (request.method === 'POST') {
+        if (expireWrite) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
+        const body = await request.clone().json() as LocalInventory['CreateContainer']
+        created ??= { ...box, ...body, id: '018f0000-0000-7000-8000-000000000007', number: 43, version: 1 }
+        if (loseCreate) { loseCreate = false; throw new TypeError('connection lost after commit') }
+        return json({ data: created, meta: { requestId: 'fixture' } }, 201)
+      }
       if (url.searchParams.has('q')) {
         if (delayed) return delayed
         return json(page([box], url))
       }
-      return json(page([box], url, 25))
+      return json(page(created ? [currentBox, created] : [currentBox], url, 25))
     }
     if (path === base + '/search') {
       if (expireSearch) { signedIn = false; return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401) }
       const result: LocalInventory['SearchMatch'] = { item, placement, container: box, effectiveLocationId: room.id }
       return json(page(url.searchParams.get('q') === 'yellow' ? [] : [result], url))
     }
-    if (path === base + '/containers/' + box.id) return json({ data: box, meta: { requestId: 'fixture' } })
+    if (path === base + '/containers/' + box.id) {
+      if (request.method === 'PATCH') {
+        if (staleEdit) {
+          staleEdit = false
+          currentBox = { ...currentBox, version: 2, label: 'Updated elsewhere' }
+          return json({ code: 'VERSION_MISMATCH', message: 'Stale' }, 412)
+        }
+        const body = await request.clone().json() as LocalInventory['UpdateContainerDetails']
+        currentBox = { ...currentBox, ...body, version: currentBox.version + 1 }
+      }
+      return json({ data: currentBox, meta: { requestId: 'fixture' } })
+    }
+    if (created && path === base + '/containers/' + created.id) return json({ data: created, meta: { requestId: 'fixture' } })
+    if (created && path === base + '/containers/' + created.id + '/placements') return json(page([], url))
     if (path === base + '/containers/' + box.id + '/placements') return json(page([], url))
     throw new Error('Unexpected request ' + path)
   })
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
+    loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
     expireSearch: () => { expireSearch = true }, delayBoxes: (promise: Promise<Response>) => { delayed = promise },
   }
@@ -185,5 +211,102 @@ describe('modern authenticated Vue entry', () => {
     expect(unavailable.fetcher).toHaveBeenCalledTimes(1)
     expect(next.find('#local-password').exists()).toBe(false)
     next.unmount()
+  })
+})
+
+
+describe('authenticated container forms', () => {
+  it('creates an unlabelled descriptive box and retries an uncertain create with identical body and key', async () => {
+    const f = fixture()
+    f.signIn()
+    f.loseCreate()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('button.local-primary').trigger('click')
+    await wrapper.get('#box-label').setValue('Inherited kitchen supplies')
+    await wrapper.get('#box-location').setValue(room.id)
+    await wrapper.get('.local-container-form button.text-button').trigger('click')
+    await wrapper.get('#box-body-color').setValue('black')
+    await wrapper.get('#box-lid-color').setValue('yellow')
+    await wrapper.get('#box-qr-status').setValue('unlabelled')
+    await wrapper.get('#box-contents-status').setValue('unknown')
+    await wrapper.get('.local-container-form form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Creation could not be confirmed')
+    expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.local-container-form button[type="submit"]').text()).toBe('Retry same request')
+    await wrapper.get('.local-container-form form').trigger('submit')
+    await flushPromises()
+    const posts = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'POST' && new URL(request.url).pathname === base + '/containers')
+    expect(posts).toHaveLength(2)
+    expect(posts[0].headers.get('Idempotency-Key')).toBeTruthy()
+    expect(posts[1].headers.get('Idempotency-Key')).toBe(posts[0].headers.get('Idempotency-Key'))
+    const first = await posts[0].json()
+    expect(await posts[1].json()).toEqual(first)
+    expect(first).toMatchObject({ label: 'Inherited kitchen supplies', locationId: room.id,
+      bodyColor: 'black', lidColor: 'yellow', qrStatus: 'unlabelled', contentsStatus: 'unknown' })
+    expect(first).not.toHaveProperty('number')
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Inherited kitchen supplies')
+    wrapper.unmount()
+  })
+
+  it('sends only changed metadata, including explicit null clearing, with the displayed version', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    await wrapper.get('[aria-label="Selected box details"] button.small-action').trigger('click')
+    expect(wrapper.find('#box-location').exists()).toBe(false)
+    await wrapper.get('#box-lid-color').setValue('')
+    await wrapper.get('#box-label').setValue('Renamed tote')
+    await wrapper.get('.local-container-form form').trigger('submit')
+    await flushPromises()
+    const patches = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    expect(patches[0].headers.get('If-Match')).toBe('"1"')
+    expect(patches[0].headers.get('Idempotency-Key')).toBeNull()
+    expect(await patches[0].json()).toEqual({ label: 'Renamed tote', lidColor: null })
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Renamed tote')
+    wrapper.unmount()
+  })
+
+  it('blocks stale edits until explicit review; does not retry with a newer version', async () => {
+    const f = fixture()
+    f.signIn()
+    f.staleEdit()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    await wrapper.get('[aria-label="Selected box details"] button.small-action').trigger('click')
+    await wrapper.get('#box-label').setValue('Conflicting name')
+    await wrapper.get('.local-container-form form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('This box changed since you opened it')
+    expect(wrapper.find('.local-container-form button[type="submit"]').exists()).toBe(false)
+    await wrapper.get('.local-container-form button.small-action').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Updated elsewhere')
+    expect(f.fetcher.mock.calls.filter(([request]) => (request as Request).method === 'PATCH')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('clears the form and returns to sign-in on an unauthorized save', async () => {
+    const f = fixture()
+    f.signIn()
+    f.expireWrite()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('button.local-primary').trigger('click')
+    await wrapper.get('#box-label').setValue('Private draft')
+    await wrapper.get('.local-container-form form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Your session ended')
+    expect(wrapper.find('#box-label').exists()).toBe(false)
+    expect(wrapper.find('#local-password').exists()).toBe(true)
+    wrapper.unmount()
   })
 })

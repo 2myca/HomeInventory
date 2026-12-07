@@ -2,6 +2,7 @@
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import LocalPageNav from './LocalPageNav.vue'
+import LocalContainerForm from './LocalContainerForm.vue'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -25,6 +26,8 @@ const loading = ref(false)
 const detailLoading = ref(false)
 const error = ref('')
 const lookupError = ref('')
+const form = shallowRef<{ container: Container | null } | null>(null)
+const lookupLoading = ref(true)
 let active = true
 let viewGeneration = 0
 let detailGeneration = 0
@@ -34,6 +37,7 @@ function failed(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
     // Invalidate every outstanding request, not just the failed request.
     active = false
+    form.value = null
     boxes.value = null
     matches.value = null
     described.value = null
@@ -93,6 +97,8 @@ async function loadLookups() {
     if (!active) return
     if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
     else lookupError.value = 'Some location or item names could not be loaded. Refresh the page to retry.'
+  } finally {
+    if (active) lookupLoading.value = false
   }
 }
 
@@ -104,6 +110,35 @@ function itemResultsPage(page: number) {
 }
 function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
+}
+
+function startForm(container: Container | null) {
+  ++viewGeneration
+  ++detailGeneration
+  loading.value = false
+  detailLoading.value = false
+  error.value = ''
+  form.value = { container }
+}
+
+async function saved(box: Container) {
+  if (!active) return
+  form.value = null
+  // Refresh browse data and then display the authoritative record.
+  const refreshing = browse()
+  const request = viewGeneration
+  const detail = detailGeneration
+  await refreshing
+  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await openBox(box.id)
+}
+function cancelForm() {
+  form.value = null
+  if (!selected.value && !boxes.value && !matches.value) void browse()
+}
+async function review(id: string | null) {
+  form.value = null
+  if (id) await openBox(id)
+  else await browse()
 }
 
 function closeBox() {
@@ -189,14 +224,14 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
   <div class="app-layout">
     <aside class="sidebar">
       <span class="sidebar-label">WORKSPACE</span>
-      <nav aria-label="Main navigation" class="nav">
+      <nav v-if="!form" aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: view === 'search' }" type="button"
           @click="search()"><span class="nav-icon" aria-hidden="true">⌕</span> Find inventory</button>
         <button class="nav-link" :class="{ active: view === 'boxes' }" type="button"
           @click="browse()"><span class="nav-icon" aria-hidden="true">▢</span> My boxes</button>
       </nav>
       <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
-        <strong>Authenticated local API</strong><span>Read-only interface preview</span></div>
+        <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
     <main class="main">
       <div class="welcome">
@@ -204,6 +239,8 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         <h1>Find what you own.</h1>
         <p>Find a particular item or describe the box you are looking for.</p>
       </div>
+      <template v-if="!form">
+      <div class="local-form-actions"><button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button></div>
       <form class="search-form" role="search" @submit.prevent="search()">
         <label for="modern-search" class="sr-only">Search your inventory</label>
         <span class="search-glyph" aria-hidden="true">⌕</span>
@@ -215,7 +252,8 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
       <p v-if="lookupError || lookupLimited" class="subtle" role="status">{{ lookupError || 'Some names are beyond the current lookup limit.' }}</p>
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
       <section v-else-if="selected && placements" class="detail" aria-label="Selected box details">
-        <button type="button" class="text-button back" @click="closeBox">← Back to results</button>
+        <div class="local-form-actions"><button type="button" class="text-button back" @click="closeBox">← Back to results</button>
+          <button type="button" class="small-action" @click="startForm(selected)">Edit details</button></div>
         <div class="detail-heading">
           <div class="box-number-large" aria-label="Box number">{{ selected.number }}</div>
           <div><div class="eyebrow">BOX {{ selected.number }}</div>
@@ -288,7 +326,12 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
           <LocalPageNav :meta="boxes.meta" label="All boxes" @page="browse($event)" />
         </section>
       </template>
-      <footer class="page-foot">BoxTrack · Authenticated local preview · Read-only interface</footer>
+      </template>
+      <LocalContainerForm v-else :container="form.container" :inventory="inventory"
+        :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
+        @saved="saved" @cancel="cancelForm" @review="review"
+        @expired="failed(new LocalApiError(401, undefined, null))" />
+      <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
   </div>
 </template>

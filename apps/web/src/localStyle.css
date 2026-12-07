@@ -22,3 +22,16 @@
   .local-auth-main { min-height: calc(100vh - 65px); padding: 18px; }
   .local-pages { justify-content: center; }
 }
+
+.local-container-form { margin-top: 26px; max-width: 850px; }
+.local-container-form h2 { margin: 6px 0 12px; font-size: 28px; letter-spacing: -.8px; }
+.local-container-form fieldset { border: 0; padding: 0; margin: 20px 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.local-container-form label { font-weight: 650; font-size: 14px; }
+.local-container-form input, .local-container-form textarea, .local-container-form select { font: inherit; color: inherit; width: 100%; min-width: 0; padding: 12px; background: #fff; border: 1px solid #c8d8d2; border-radius: 8px; }
+.local-container-form textarea { resize: vertical; }
+.local-container-form select:focus-visible, .local-container-form textarea:focus-visible { outline: 3px solid #9cc7bd; outline-offset: 3px; }
+.local-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.local-form-grid > div { display: flex; flex-direction: column; gap: 7px; }
+.local-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+.local-container-form fieldset:disabled { opacity: .75; }
+@media (max-width: 600px) { .local-form-grid { grid-template-columns: 1fr; } }

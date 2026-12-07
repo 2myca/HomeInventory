@@ -82,3 +82,15 @@ per lookup with an explicit warning on truncation. No fake empty-box
 inference, no credential persistence, no write forms yet. Component tests
 use the generated client against mocked HTTP responses. Real browser,
 responsive device and HA ingress verification remain outstanding.
+
+## Modern container creation/edit forms
+
+Quick add supports optional title/summary/location with expandable physical
+and custody details, QR status and contents knowledge. Metadata edits send
+changed fields only and original If-Match; relocation remains separate.
+Unconfirmed creates keep a frozen request/key in memory, retry explicitly
+within a conservative 23h client window, and require review after conflict
+or expiry. Unconfirmed/stale metadata edit requires review, not replay.
+Leaving/signing out/reloading loses the draft; reconcile existing boxes
+before repeating an uncertain action. No persistent offline queue yet.
+Tests use mocked HTTP via the generated client. No deployed HA preview.
