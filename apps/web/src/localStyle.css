@@ -166,3 +166,49 @@
 .local-shell .search-form .search-qr, .local-shell .search-form .search-shortcut { background: transparent; padding: 8px; color: var(--forest); flex: none; }
 .local-shell .search-form .search-qr svg { display: block; width: 22px; height: 22px; }
 @media (max-width: 600px) { .local-shell .search-form .search-shortcut { display: none; } }
+
+
+/* Find dashboard: light navigation and compact reference-board composition. */
+.local-shell { --ivory: #f8f6f2; --paper: #fdfbf8; --ink: #17241b; --line: #e9e5de; }
+.local-shell .sidebar { background: #f5f2ed; color: var(--ink); border-right: 1px solid var(--line); }
+.local-shell .nav-link { color: var(--ink); border-radius: 14px; font-weight: 600; }
+.local-shell .nav-link:hover { background: #ecece2; }
+.local-shell .nav-link.active { background: #e1e9ca; color: #163e26; }
+.local-shell .sidebar-foot { border-color: var(--line); }
+.local-shell .sidebar-label, .local-shell .sidebar-foot > span:last-child, .local-shell .local-nav-note { color: var(--muted); }
+.local-shell .topbar { border: 0; background: var(--ivory); }
+.local-shell .logo-icon { background: transparent; color: #225335; }
+.local-shell .main { padding: clamp(16px, 2vw, 30px); }
+.local-shell .local-search-banner { background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.svg') center / cover; padding: clamp(24px,3.2vw,44px); }
+.local-shell .local-search-banner h1 { font-size: clamp(25px,3vw,38px); }
+.local-shell .local-search-banner p { font-size: 15px; }
+.local-shell .search-form { max-width: 1000px; gap: 5px; padding: 5px 9px; }
+.local-shell .search-form .search-submit { flex: none; padding: 9px; color: var(--forest); background: transparent; }
+.local-shell .search-form .search-submit svg { display: block; }
+.local-shell .search-form input { min-width: 0; }
+.find-workspaces { display: flex; gap: 8px; overflow-x: auto; padding: 20px 0 9px; }
+.find-workspace { display: inline-flex; flex: none; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; border: 1px solid var(--line); background: var(--paper); border-radius: 24px; padding: 10px 15px; white-space: nowrap; }
+.find-workspace.active { background: var(--forest); color: white; }
+.find-workspace svg { width: 18px; height: 18px; }
+.find-workspace.unavailable { color: #73766b; border-style: dashed; }
+.find-section-heading { margin: 22px 0 12px; }
+.find-section-heading h2 { font-size: 21px; margin: 0; }
+.find-continuations, .find-recents { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+.find-continuation { display: grid; grid-template-columns: 36% minmax(0,1fr); border: 1px solid var(--line); background: var(--paper); border-radius: 14px; overflow: hidden; min-height: 128px; }
+.find-continuation > div:last-child { padding: 14px; min-width: 0; }
+.find-card-art { display: grid; place-items: center; color: #245135; background: #e2ddc7; }
+.find-card-art svg { width: 42px; height: 42px; }
+.find-card-art.item-art { background: #e9dcc4; }
+.find-card-art.location-art { background: #dbe4ce; }
+.find-continuation h3, .find-recents h3 { margin: 0 0 8px; font-size: 15px; }
+.find-continuation p, .find-recents p { font-size: 13px; color: var(--muted); margin: 0 0 10px; overflow-wrap: anywhere; }
+.find-continuation button, .find-recents button { border: 0; background: transparent; color: var(--forest); font: inherit; font-size: 13px; text-align: left; padding: 5px 0; cursor: pointer; }
+.find-continuation button { font-weight: 700; }
+.find-recents { margin-top: 16px; }
+.find-recents section { border: 1px solid var(--line); background: #f4f1ec; padding: 13px; border-radius: 12px; min-width: 0; }
+.find-recents h3 { display: flex; align-items: center; gap: 8px; }
+.find-recents h3 svg { width: 19px; height: 19px; color: var(--forest); }
+.find-recents button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
+.find-session-note { font-size: 12px; color: var(--muted); margin-top: 10px; }
+@media (max-width: 1100px) { .find-continuation { grid-template-columns: 1fr; } .find-card-art { min-height: 64px; } }
+@media (max-width: 700px) { .local-shell .nav { grid-template-columns: repeat(5,minmax(0,1fr)); } .find-continuations, .find-recents { grid-template-columns: 1fr; } .find-continuation { grid-template-columns: 90px minmax(0,1fr); } .local-shell .search-form { padding: 3px; } }
