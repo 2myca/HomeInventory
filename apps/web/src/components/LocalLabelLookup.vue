@@ -5,9 +5,9 @@ import { isLabelCode } from '../labelCode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean }>()
-const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; selected: [LocalInventory['LabelResolution']] }>()
-const expanded = ref(!!props.selectionKind)
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean }>()
+const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; close: []; selected: [LocalInventory['LabelResolution']] }>()
+const expanded = ref(!!props.selectionKind || !!props.searchMode)
 const input = ref('')
 const result = shallowRef<LocalInventory['LabelResolution'] | null>(null)
 const resultPath = computed(() => {
@@ -17,6 +17,7 @@ const resultPath = computed(() => {
   return locationPath(location.id, [...props.locations.filter(row => row.id !== location.id), location])
 })
 const busy = ref(false)
+const autoCamera = ref(!!props.searchMode)
 const error = ref('')
 let generation = 0
 function clear() {
@@ -36,6 +37,7 @@ function scanned(code: string) {
 }
 async function lookup() {
   clear()
+  autoCamera.value = false
   const code = input.value.trim()
   if (!isLabelCode(code)) {
     error.value = 'Enter a BoxTrack QR code. Legacy URLs, UPCs and other labels are not supported here yet.'
@@ -48,7 +50,7 @@ async function lookup() {
     if (request === generation) {
       if (props.selectionKind && response.data.kind !== props.selectionKind) {
         error.value = props.selectionKind === 'container' ? 'Scan a box label.' : 'Scan a location label.'
-      } else if (props.selectionKind) emit('selected', response.data)
+      } else if (props.selectionKind || props.searchMode) emit('selected', response.data)
       else result.value = response.data
     }
   } catch (cause) {
@@ -64,14 +66,15 @@ onBeforeUnmount(() => { ++generation })
 </script>
 <template>
   <section class="local-label-lookup" aria-label="Find by QR code">
-    <button type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
+    <button v-if="searchMode" type="button" class="small-action" @click="emit('close')">Close scanner</button>
+    <button v-else type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
     <template v-if="expanded">
       <form class="local-form-actions" @submit.prevent="lookup">
         <label for="local-qr-code">Paste or scan a BoxTrack label code</label>
         <input id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
         <button type="submit" class="small-action" :disabled="busy">Find label</button>
       </form>
-      <LocalCameraScanner v-if="!busy" @code="scanned" />
+      <LocalCameraScanner v-if="!busy" :auto-start="autoCamera" @code="scanned" />
       <p class="subtle">Camera, manual entry or keyboard scanner. Lookup never moves or confirms anything.</p>
       <p v-if="busy" role="status">Finding label…</p>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
