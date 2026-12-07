@@ -4,36 +4,33 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #69 squash-merged to main at
-`892111ebefe7023cb8ecef2c698dbc0ff343cec9` (head
-`9d96ec883866428aad419070f5cf0bee6b560876`). Connector returned no
-workflow runs/check-runs for that head, so independent CI verification
-is outstanding. No open PR at verification. Candidate
-`find-photo-modal` awaits CI and review.
+**Verified base:** PR #70 squash-merged to main at
+`19c3a120eb1d7f97fee69338bd48b1ecb0f9133a`. Actual head
+`f180c15f1213bede6edccaf9720998df4db5800a` passed both workflows:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47916443324)
+and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47916443305).
+No open PR at verification. Candidate `local-persistent-recents` CI pending.
 
-**Current implementation:** local draft.7/auth draft.1, shared Alembic
-0008/auth 0003, hosted draft.8 unchanged. Candidate replaces rejected
-SVG with locally bundled generated photographic hero (compressed
-600x273 WebP, verified Git blob checksum), removes All boxes and Add a
-box from Find (Pack retains both), puts QR search inside reusable native
-modal with Escape/focus restoration, introduces workspace availability
-registry. Current recents remain session-only; no persistent preferences
-or gallery/upload yet. Owner explicitly requires persistence across
-sessions and generated common-room gallery with custom image choice.
-See UI-DESIGN.md. Physical browser/device visual acceptance outstanding.
+**Current implementation:** candidate local draft.8/auth draft.1,
+shared additive Alembic 0009/auth 0003, hosted draft.8 unchanged.
+Personal recent digital views persisted across sessions: up to three
+distinct records per kind/account/household, live authorization and
+current record projection. No inventory version/activity changes,
+physical sighting or scan telemetry. Local owner row lock serializes
+writes; no unscoped browser storage. Dashboard restores server data
+and distinguishes unavailable from empty. Retention is count-based,
+not a full history; account deletion/reset cleanup and user clear
+controls require review before release. Candidate CI pending.
 
-**Next concrete slice:** persistent account/household-scoped recent views
-and scoped activity/history privacy review. Read INVENTORY-ACTIVITY.md,
-INVENTORY-HTTP.md, UI-DESIGN.md, SCANNING-LABELS.md, local draft.7,
-local identity/session boundaries and activity models. Define minimized
-read/write contracts and retention spec-first; distinguish views, scans,
-movement and physical confirmation, live authorization on every read
-and write. No unscoped browser persistence. Then workspace preferences
-and real continuation/packing state, generated reusable room gallery and
-custom image attachment with media authorization/validation, item
-information per owner reference. Full visual/HA ingress acceptance
-outstanding. No production migration/cutover, hosted activation or
-GroundCore changes.
+**Next concrete slice:** minimized scoped inventory activity/history
+and privacy review; read INVENTORY-ACTIVITY.md, INVENTORY-HTTP.md,
+UI-DESIGN.md, current local draft.8, inventory reader/service, existing
+activity models and tests. Separate view, scan, move, physical sighting;
+do not expose actor IDs or raw details. Then workspace preferences and
+real packing continuation, generated common-room gallery/custom image
+attachment with media validation, item information per owner mockups.
+Browser visual/physical hardware/HA ingress acceptance outstanding.
+No production migration/cutover, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
