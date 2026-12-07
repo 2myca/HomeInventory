@@ -523,6 +523,7 @@ describe('first Mac feedback', () => {
     expect(dashboard().findAll('.find-recents section')).toHaveLength(3)
     expect(wrapper.find('[aria-label="Inventory boxes"]').exists()).toBe(false)
     expect(wrapper.find('.local-workspace-bar').exists()).toBe(false)
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/containers')).toBe(false)
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
     await flushPromises()
     await wrapper.get('.box-card').trigger('click')
@@ -533,6 +534,22 @@ describe('first Mac feedback', () => {
     expect(dashboard().text()).toContain('Camping tote')
     expect(dashboard().text()).not.toContain('No boxes opened this session')
     wrapper.unmount()
+  })
+
+  it('dismisses the QR dialog on cancel and restores focus to the trigger', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    try {
+      await flushPromises()
+      const trigger = wrapper.get('[aria-label="Scan QR to search"]')
+      await trigger.trigger('click')
+      expect(wrapper.find('dialog[open]').exists()).toBe(true)
+      await wrapper.get('dialog').trigger('cancel')
+      expect(wrapper.find('dialog').exists()).toBe(false)
+      expect(document.activeElement).toBe(trigger.element)
+      expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    } finally { wrapper.unmount() }
   })
 
   it('opens a scoped QR search directly from the Find search bar', async () => {
