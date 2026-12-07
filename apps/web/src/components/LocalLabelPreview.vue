@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { labelMedia, labelLayout, type LabelMedia, type LabelOrientation } from '../labelMedia'
 import { labelCode, qrGeometry } from '../labelCode'
 import type { LocalInventory } from '../localApi'
 
@@ -10,6 +11,48 @@ const props = defineProps<{
   description?: string | null
 }>()
 const expanded = ref(false)
+const media = ref<LabelMedia>('50x30')
+const orientation = ref<LabelOrientation>('landscape')
+const paper = ref<HTMLElement | null>(null)
+const printError = ref('')
+const layout = computed(() => labelLayout(media.value, orientation.value, geometry.value?.size ?? 49))
+const paperStyle = computed(() => ({
+  width: layout.value.width + 'mm', height: layout.value.height + 'mm',
+  padding: layout.value.padding + 'mm', gap: layout.value.gap + 'mm',
+  flexDirection: layout.value.horizontal ? 'row' as const : 'column' as const,
+}))
+function printLabel() {
+  printError.value = ''
+  if (!paper.value) return
+  // A separate same-origin blank document prints only this label. No HTML
+  // interpolation of inventory text and no remote printer or network calls.
+  const target = window.open('', '_blank', 'popup,width=480,height=360')
+  if (!target) {
+    printError.value = 'Allow pop-ups to open the label print window, then try again.'
+    return
+  }
+  try {
+    const doc = target.document
+    doc.title = 'BoxTrack label'
+    const style = doc.createElement('style')
+    style.textContent = `@page { size: ${layout.value.width}mm ${layout.value.height}mm; margin: 0; }
+      html, body { margin: 0; padding: 0; background: white; color: black; }
+      .local-label-paper { display: flex; box-sizing: border-box; align-items: center; overflow: hidden; }
+      .local-label-paper svg { flex: none; display: block; }
+      .label-text { flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow-wrap: anywhere; font-family: Arial, sans-serif; line-height: 1.15; }
+      .label-text strong { display: block; font-size: 9pt; }
+      .label-text p { font-size: 7pt; margin: 1mm 0 0; }
+      @media screen { body { padding: 10px; } }`
+    doc.head.append(style)
+    doc.body.replaceChildren(doc.importNode(paper.value, true))
+    target.opener = null
+    target.focus()
+    target.print()
+  } catch {
+    target.close()
+    printError.value = 'Unable to open system printing. Try again.'
+  }
+}
 const code = computed(() => labelCode(props.kind, props.record))
 const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
 </script>
@@ -19,17 +62,32 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
       {{ expanded ? 'Hide label preview' : 'Preview QR label' }}
     </button>
     <section v-if="geometry" aria-label="QR label preview">
-      <div class="local-label-paper">
-        <svg :viewBox="'0 0 ' + geometry.size + ' ' + geometry.size" role="img" aria-label="BoxTrack QR code" shape-rendering="crispEdges">
+      <div class="label-options">
+        <label>Label size
+          <select v-model="media">
+            <option v-for="(_, key) in labelMedia" :key="key" :value="key">{{ key.replace('x', ' × ') }} mm</option>
+          </select>
+        </label>
+        <label>Orientation
+          <select v-model="orientation">
+            <option value="landscape">Landscape</option>
+            <option value="portrait">Portrait</option>
+          </select>
+        </label>
+      </div>
+      <div ref="paper" class="local-label-paper" :style="paperStyle">
+        <svg :viewBox="'0 0 ' + geometry.size + ' ' + geometry.size" role="img" :style="{ width: layout.qr + 'mm', height: layout.qr + 'mm' }" aria-label="BoxTrack QR code" shape-rendering="crispEdges">
           <rect :width="geometry.size" :height="geometry.size" fill="white"/>
           <path :d="geometry.path" fill="black"/>
         </svg>
-        <div><strong>{{ heading }}</strong><p v-if="description">{{ description }}</p></div>
+        <div class="label-text"><strong>{{ heading }}</strong><p v-if="description">{{ description }}</p></div>
       </div>
       <label class="subtle">Label code
         <input :value="code" readonly @focus="($event.target as HTMLInputElement).select()" />
       </label>
-      <p class="subtle">Preview only. Generating a QR does not print, attach or confirm a physical label.</p>
+      <button type="button" class="small-action" @click="printLabel">Print label</button>
+      <p v-if="printError" role="alert">{{ printError }}</p>
+      <p class="subtle">Generating a QR does not print, attach or confirm a physical label. In system printing, select matching media, actual size (100%), no margins or headers. Long text may be clipped; scan the QR for live details. Printer calibration is not verified.</p>
     </section>
   </div>
 </template>
