@@ -34,3 +34,8 @@ The separate authenticated build now exists in the candidate PR. It is
 not an installable add-on: its API requires a dedicated HTTPS origin
 and the HA ingress path/provider has not yet been implemented. Keep the
 preview synthetic and opt-in; the next UI slice adds create/edit forms.
+
+Container create/edit UI is the current candidate. Location/catalogue
+management and packing/movement follow. A synthetic read/write preview
+still needs an isolated runtime and verified HA Ingress; no installable
+add-on or version bump in this change.

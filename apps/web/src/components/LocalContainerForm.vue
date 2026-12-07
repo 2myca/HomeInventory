@@ -54,7 +54,10 @@ function changes(): Details {
   // legacy nulls, and never send a location or number in a metadata PATCH.
   const result: Details = {}
   for (const key of Object.keys(values) as (keyof Details)[]) {
-    if (values[key] !== (initial[key] ?? null)) Object.assign(result, { [key]: values[key] })
+    const original = initial[key]
+    if (values[key] !== (typeof original === 'string' ? clean(original) : original ?? null)) {
+      Object.assign(result, { [key]: values[key] })
+    }
   }
   return result
 }

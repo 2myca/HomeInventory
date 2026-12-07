@@ -4,39 +4,37 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #54 squash-merged to main at
-`274a21b45af78362b68b9d39c680ed0d41691736`. All four triggered workflows
-passed, including [Vue generation/typecheck/tests/build](https://github.com/2myca/HomeInventory/actions/runs/47702234605).
-No open PR at verification. Candidate branch `ha-local-vue-read-shell`
-adds modern authenticated Vue entry and read screens; CI pending.
+**Verified base:** PR #55 squash-merged to main at
+`a5fff72a5bdec9b50a70b3fb9d0022b85e471976`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47718116808)
+passed (generation, typecheck, tests, both builds). No open PR at
+verification. Candidate branch `ha-local-container-forms` adds quick
+create and conditional metadata edit forms; CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
-Alembic 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged.
-Isolated HTTPS local app has 15 inventory and four auth operations,
-local inventory draft.4/auth draft.1. Separate Vue build
-`npm run build:local` produces `dist-local/modern.html` and assets;
-session restoration/login/logout, paginated boxes, item and descriptive
-box search, detail and recorded contents use the generated local client.
-No disposable API fallback or credential storage. No real deployment,
-write forms, QR or physical confirmation UI. Legacy preview unchanged.
-See [HA-PREVIEW.md](HA-PREVIEW.md).
+0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged. Local
+inventory draft.4/auth draft.1, 15 inventory/four auth operations.
+Separate modern authenticated Vue entry supports session, item and
+descriptive box search, paginated lists/detail and recorded contents.
+Quick-add form optional title/summary/location/appearance/custody/QR/
+contents knowledge; edit only changed metadata with original version.
+Uncertain create freezes original payload/key for an explicit bounded
+retry; stale or uncertain edit requires review. Draft/retry state is
+in-memory only; no offline persistence. No location/catalogue management
+or packing UI yet, no deployed preview or real data migration.
 
-**Next concrete slice:** authenticated create/edit container forms and
-location/catalogue selection, then packing/transfer/relocation UI.
-Read `apps/web/src/{LocalApp.vue,localApi.ts,LocalApp.test.ts}`,
-`apps/web/src/components/LocalInventoryView.vue`,
-`apps/web/src/components/LocalPageNav.vue`, local contracts and
-[DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md),
-[INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md).
-Use generated request types, preserve optional/null states, version
-conflict handling, stable logical-action keys and uncertain-response
-reconciliation; no automatic unkeyed retries or stale UI results.
-Then prepare safe opt-in synthetic HA preview in parallel with UI
-increment sequence; do not wait for full feature parity. Read
-[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
-HA add-on build/config and isolated local composition. Actual HTTPS/
-Ingress trust, provider choice, packaging, resource limits and real
-browser verification remain gates. No live migration/cutover.
+**Next concrete slice:** location and catalogue creation/selection and
+packing/transfer/relocation UI. Read `apps/web/src/components/{LocalContainerForm,LocalInventoryView}.vue`,
+`apps/web/src/LocalApp.test.ts`, `apps/web/src/localApi.ts`,
+[PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md)
+and local draft.4. Reuse generated body types and distinct acquisition
+vs transfer semantics; explicit quantity, selected destination, stable
+action key/version and reconciliation. Preserve no inferred emptiness,
+no implicit location/quantity changes. Test actual single envelopes,
+401, 412, uncertain outcomes and UI refresh. Prioritize opt-in synthetic
+HA preview alongside UI work; [HA-PREVIEW.md](HA-PREVIEW.md) and
+[HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md) govern the separate add-on,
+Ingress trust, explicit identity, resource bounds and deployment gates.
+Do not wait for full feature parity. No production migration or cutover.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

@@ -59,3 +59,12 @@ that source field and map to the new cataloguing assessment only after
 review; don't infer QR presence or complete contents from a legacy row.
 Legacy number allocation/export rules unchanged. No production migration,
 HA change or deployed routes in this slice.
+
+## Modern Vue checkpoint
+
+The separate local interface now implements quick-add and metadata edit
+with optional expanded physical/custody/assessment fields, separate body
+and lid colours, and optional QR. Initial location selection is available
+on create; edits cannot change location/number. Explicit null clears a
+field; unchanged fields omitted. No label printing, reusable presets or
+photos yet. See VUE-DEV.md for retry/reconciliation rules.

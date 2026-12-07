@@ -125,8 +125,15 @@ async function saved(box: Container) {
   if (!active) return
   form.value = null
   // Refresh browse data and then display the authoritative record.
-  await browse()
-  if (active && !form.value) await openBox(box.id)
+  const refreshing = browse()
+  const request = viewGeneration
+  const detail = detailGeneration
+  await refreshing
+  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await openBox(box.id)
+}
+function cancelForm() {
+  form.value = null
+  if (!selected.value && !boxes.value && !matches.value) void browse()
 }
 async function review(id: string | null) {
   form.value = null
@@ -322,7 +329,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
       </template>
       <LocalContainerForm v-else :container="form.container" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-        @saved="saved" @cancel="form = null" @review="review"
+        @saved="saved" @cancel="cancelForm" @review="review"
         @expired="failed(new LocalApiError(401, undefined, null))" />
       <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>

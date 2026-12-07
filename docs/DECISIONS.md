@@ -162,3 +162,11 @@ and descriptive-container searches independently; effective location
 and explicit contents/QR states, never infer physical emptiness. Clear
 workspace on session expiry; uncertain logout hides workspace until
 session recheck. No deployed mount or write forms in this increment.
+
+## 2026-12-07 — Modern descriptive container forms
+
+Quick-add minimum optional fields, expandable physical detail, no QR or
+itemization requirement. Conditional edit sends changed metadata only.
+Explicit uncertain create retry uses same immutable request/key within
+23h client window; stale/uncertain PATCH requires review. Memory-only
+state, no offline queue; do not repeat unresolved actions after leaving.
