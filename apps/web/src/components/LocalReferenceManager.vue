@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
+import { locationTree } from '../locationTree'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 
@@ -17,8 +18,17 @@ const props = defineProps<{
   locations: Location[]
   locationWarning: boolean
   initialItem?: Item | null
+  initialLocation?: Location | null
 }>()
 const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean] }>()
+const selectedLocationId = ref(props.initialLocation?.id ?? '')
+const hierarchy = computed(() => {
+  const records = new Map(props.locations.map(row => [row.id, row]))
+  if (props.initialLocation && !records.has(props.initialLocation.id)) records.set(props.initialLocation.id, props.initialLocation)
+  if (props.kind === 'locations') for (const row of page.value?.data ?? []) if ('parentId' in row) records.set(row.id, row)
+  return locationTree([...records.values()])
+})
+const selectedLocation = computed(() => hierarchy.value.find(row => row.location.id === selectedLocationId.value)?.location)
 const page = shallowRef<LocalInventory['LocationPage'] | LocalInventory['CatalogueItemPage'] | null>(null)
 const editor = shallowRef<Editor | null>(null)
 const name = ref('')
@@ -195,9 +205,38 @@ onBeforeUnmount(() => { active = false; ++generation })
       </div>
       <div class="section-heading"><h2>{{ title }}</h2><span v-if="page" class="subtle">{{ page.meta.totalCount }} records</span></div>
       <p class="subtle">{{ kind === 'locations' ? 'Create rooms, shelves and nested storage locations.' : 'Define items once, then record quantities when packing. Creating a definition does not add stock.' }}</p>
+      <slot v-if="kind === 'locations'" name="location-actions" />
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="error" class="alert" role="alert">{{ error }} <button type="button" class="text-button" @click="load()">Retry list</button></p>
       <p v-if="loading" class="loading-card" role="status">Loading records…</p>
+      <template v-else-if="kind === 'locations' && page">
+        <p v-if="locationWarning" role="status">Location hierarchy may be incomplete. Missing parent paths are not assumed to be top-level locations.</p>
+        <div class="local-location-layout">
+          <div>
+            <h3>Location hierarchy</h3>
+            <p v-if="!hierarchy.length" class="empty-note">No locations recorded.</p>
+            <ul v-else class="results-list local-location-tree">
+              <li v-for="row in hierarchy" :key="row.location.id" :style="{ paddingInlineStart: Math.min(row.depth, 8) * 16 + 'px' }">
+                <div class="result-info"><strong>{{ row.location.name }}</strong><span>{{ row.incomplete ? 'Parent path unavailable' : recordContext(row.location) }}</span></div>
+                <button type="button" class="small-action" @click="begin(row.location)">Edit</button>
+                <button type="button" class="small-action" :aria-pressed="selectedLocationId === row.location.id" @click="selectedLocationId = row.location.id">Details</button>
+              </li>
+            </ul>
+            <LocalPageNav v-if="locationWarning" :meta="page.meta" :label="title" :busy="busy" @page="load" />
+          </div>
+          <section v-if="selectedLocation" class="detail" aria-label="Location details">
+            <h3>{{ selectedLocation.name }}</h3>
+            <p>{{ locationPath(selectedLocation.id, hierarchy.map(row => row.location)) }}</p>
+            <h4>Child locations</h4>
+            <button v-for="child in hierarchy.filter(row => row.location.parentId === selectedLocation?.id)" :key="child.location.id" type="button" class="small-action" @click="selectedLocationId = child.location.id">{{ child.location.name }}</button>
+            <p v-if="!hierarchy.some(row => row.location.parentId === selectedLocation?.id)" class="subtle">{{ locationWarning ? 'Child locations may be unavailable.' : 'No recorded child locations.' }}</p>
+            <LocalLabelPreview :key="selectedLocation.id" kind="location" :record="selectedLocation" :heading="selectedLocation.name"
+              :description="selectedLocation.parentId ? locationPath(selectedLocation.parentId, hierarchy.map(row => row.location)) : null" />
+            <p class="subtle">Expected boxes and physical confirmations require a location-scoped inventory read and are not shown here yet.</p>
+          </section>
+          <p v-else class="empty-note">Select a location to view its details.</p>
+        </div>
+      </template>
       <template v-else-if="page">
         <p v-if="!page.data.length" class="empty-note">No records on this page.</p>
         <ul v-else class="results-list">
