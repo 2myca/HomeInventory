@@ -3904,7 +3904,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LocationEnvelope"
+                  "$ref": "#/components/schemas/LocationGalleryEnvelope"
                 }
               }
             }
