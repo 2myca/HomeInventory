@@ -471,12 +471,27 @@ class LocalInventoryHttpTests(unittest.TestCase):
             return self.validate(browser.post(BASE + path, base_url=ORIGIN,
                                  headers=supplied, json=payload), template, status, media, method="post")
 
+        location_template = "/locations/{locationId}/containers"
+        def boxes_at(location, status=200, query="", group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}/locations/{location}/containers" + query,
+                                 base_url=ORIGIN), location_template, status)
+
+        boxes_at(first, 401)
         read(401)
         confirm(status=401)
         with patch("services.boxtrack_local_auth.throttle.time", return_value=5_000_000_000):
             self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
                 json={"username": "owner", "password": PASSWORD}).status_code, 200)
         self.assertEqual(read()["data"], {"confirmation": None})
+        initial = boxes_at(first, query="?pageSize=1")
+        self.assertEqual(initial["meta"]["totalCount"], 1)
+        self.assertEqual(initial["data"][0]["container"]["id"], str(box))
+        self.assertIsNone(initial["data"][0]["confirmation"])
+        self.assertEqual(boxes_at(first, query="?page=2&pageSize=1")["data"], [])
+        self.assertEqual(boxes_at(second)["meta"]["totalCount"], 0)
+        boxes_at(identifier(9999), 404)
+        boxes_at(ROOM, 404, group=OTHER)
+        boxes_at(first, 400, "?page=1&page=2")
         self.validate(browser.get(BASE + path + "?actorId=spoof", base_url=ORIGIN), template, 400)
         confirm(status=403, headers={"Origin": ORIGIN}, media="application/json")
         confirm(status=428, version=None)
@@ -501,6 +516,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(result["container"]["version"], 2)
         self.assertEqual(result["container"]["locationId"], str(first))
         self.assertEqual(read()["data"]["confirmation"], summary)
+        self.assertEqual(boxes_at(first)["data"][0]["confirmation"], summary)
         self.assertEqual(confirm()["data"], result)
         confirm(status=412, key="different-sighting")
         confirm({"locationId": str(second)}, 409)
@@ -516,6 +532,9 @@ class LocalInventoryHttpTests(unittest.TestCase):
                           json={"locationId": str(destination)}),
                           "/containers/{containerId}/relocate", method="post")
             self.assertIsNone(read()["data"]["confirmation"])
+            self.assertEqual(boxes_at(destination)["data"][0]["container"]["id"], str(box))
+            self.assertIsNone(boxes_at(destination)["data"][0]["confirmation"])
+            self.assertEqual(boxes_at(second if destination == first else first)["data"], [])
         # Receipt is the original historical result, not a fresh confirmation.
         self.assertEqual(confirm()["data"], result)
         self.assertIsNone(read()["data"]["confirmation"])
