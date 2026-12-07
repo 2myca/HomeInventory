@@ -338,14 +338,14 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
           :aria-current="!manager && task === 'find' ? 'page' : undefined"
           :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('search')">
           <LocalIcon name="search" /> Find</button>
-        <button class="nav-link" :class="{ active: !manager && task === 'pack' }"
-          :aria-current="!manager && task === 'pack' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('boxes')">
-          <LocalIcon name="box" /> Pack</button>
         <button class="nav-link" :class="{ active: manager === 'locations' }"
           :aria-current="manager === 'locations' ? 'page' : undefined"
           :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('locations')">
           <LocalIcon name="location" /> Locations</button>
+        <button class="nav-link" :class="{ active: !manager && task === 'pack' }"
+          :aria-current="!manager && task === 'pack' ? 'page' : undefined"
+          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('boxes')">
+          <LocalIcon name="box" /> Pack</button>
         <button class="nav-link" :class="{ active: !manager && task === 'labels' }"
           :aria-current="!manager && task === 'labels' ? 'page' : undefined"
           :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('labels')">
