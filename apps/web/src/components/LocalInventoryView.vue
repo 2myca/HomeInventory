@@ -376,7 +376,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
       <section v-else-if="task === 'labels'" aria-label="Labels">
         <h2>Labels</h2>
         <p>Find an existing QR label to open its box or location. Preview and print labels from the corresponding record.</p>
-        <LocalLabelLookup :inventory="inventory" :locations="locations" @box="openLabelBox"
+        <LocalLabelLookup :inventory="inventory" :locations="locations" open-locations @box="openLabelBox"
           @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       </section>
       <template v-else>
