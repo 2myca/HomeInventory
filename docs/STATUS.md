@@ -10,7 +10,10 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 and all three jobs: [Vue](https://github.com/2myca/HomeInventory/actions/runs/47881552747)
 and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47881552574).
 No open PR at verification. Candidate `local-location-navigation`
-awaits review; CI pending.
+awaits review. Initial head f24da124 failed all three jobs at vue-tsc
+TS2345 (optional parentId); corrected map type and added omitted-parent
+regression. New CI pending. Owner resupplied both complete visual boards;
+see UI-DESIGN.md screen inventory.
 
 **Current implementation:** local draft.6/auth draft.1, shared Alembic
 0008/auth 0003, hosted draft.8 unchanged. Stable QR, camera, label
