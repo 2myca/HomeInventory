@@ -317,6 +317,6 @@ strong If-Match, exact Origin/CSRF; no URL input or custom upload.
 Image choice is explicit, independent of location name, and not proof
 of actual room contents. Manifest has 16 room IDs; locally bundled
 WebP assets are expected in apps/web/src/assets/rooms/. Missing assets
-are shown as unavailable and cannot be newly selected. Generated artwork
-is cropped outside the repository; binary transfer remains a blocker.
+are shown as unavailable and cannot be newly selected. All sixteen generated WebP assets are now committed by the owner.
+Selection/restore/clear regression added; corrected CI pending.
 No production migration. CI and browser acceptance pending.
