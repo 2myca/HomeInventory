@@ -115,6 +115,9 @@ function fixture() {
       rooms = rooms.map(value => value.id === id ? result : value)
       return json({ data: result, meta: { requestId: 'fixture' } })
     }
+    if (path === base + '/locations/' + room.id + '/containers') {
+      return json(page([{ container: currentBox, confirmation: sighting }], url))
+    }
     if (path === base + '/containers') {
       if (request.method === 'POST') {
         if (expireWrite) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
@@ -503,6 +506,11 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Garage shelf')
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Preview QR label')
+    await flushPromises()
+    const expected = wrapper.get('[aria-label="Expected boxes"]')
+    expect(expected.text()).toContain('Camping tote')
+    expect(expected.text()).toContain('Not physically confirmed at this location')
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/locations/' + room.id + '/containers')).toBe(true)
     wrapper.unmount()
   })
 
