@@ -131,3 +131,17 @@ LabelResolution union in the standard envelope. Live household access,
 no-store, 400 malformed or unsupported, 404 inaccessible or absent.
 No authorization by QR, legacy redirects, scan log or writes. Hosted
 spec/routes unchanged; see SCANNING-LABELS.md.
+
+## Local direct location boxes — draft.7
+
+GET groups/{groupId}/locations/{locationId}/containers returns a bounded
+page of directly assigned containers and their current minimized explicit
+physical confirmation (nullable). Same live local auth, UUIDv7 path and
+paging validation, no-store and 404 for inaccessible/missing location.
+No descendant aggregation, loose stock, actor IDs or raw activity. Current
+confirmation uses the existing version-ordered sighting semantics; moves
+invalidate sightings even after returning. Read only; no new schema or
+hosted route. The initial implementation reads at most 200 confirmations
+per page in the same scoped transaction; query optimization remains a
+future performance review. Vue displays direct expected boxes, count,
+server-recorded sighting times and distinct unavailable/empty states.
