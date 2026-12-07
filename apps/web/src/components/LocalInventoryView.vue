@@ -4,6 +4,7 @@ import { LocalApiError, type createLocalApi, type LocalInventory } from '../loca
 import LocalPageNav from './LocalPageNav.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import LocalReferenceManager from './LocalReferenceManager.vue'
+import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
@@ -31,6 +32,7 @@ const lookupError = ref('')
 const form = shallowRef<{ container: Container | null } | null>(null)
 const lookupLoading = ref(true)
 const manager = ref<'locations' | 'catalogue' | null>(null)
+const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
 let lookupGeneration = 0
 let active = true
 let viewGeneration = 0
@@ -43,6 +45,7 @@ function failed(cause: unknown) {
     active = false
     form.value = null
     manager.value = null
+    movement.value = null
     boxes.value = null
     matches.value = null
     described.value = null
@@ -132,6 +135,33 @@ function closeManager() {
   void browse()
   void loadLookups()
 }
+
+function startMovement(action: NonNullable<typeof movement.value>) {
+  ++viewGeneration
+  ++detailGeneration
+  loading.value = false
+  detailLoading.value = false
+  error.value = ''
+  movement.value = action
+}
+async function refreshMovement() {
+  const current = movement.value
+  const detailId = selected.value?.id
+  const term = submitted.value
+  const wasSearch = view.value === 'search'
+  movement.value = null
+  if (!active || !current) return
+  // Replay snapshots are historical, not necessarily the current state.
+  // Read current records instead of treating mutation response as a list.
+  const refresh = wasSearch ? search(1, 1, term) : browse()
+  const request = viewGeneration
+  const detail = detailGeneration
+  await refresh
+  if (active && !movement.value && !manager.value && !form.value && request === viewGeneration && detail === detailGeneration && detailId) {
+    await openBox(detailId)
+  }
+}
+function cancelMovement() { movement.value = null }
 
 function startForm(container: Container | null) {
   ++viewGeneration
@@ -245,7 +275,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
   <div class="app-layout">
     <aside class="sidebar">
       <span class="sidebar-label">WORKSPACE</span>
-      <nav v-if="!form && !manager" aria-label="Main navigation" class="nav">
+      <nav v-if="!form && !manager && !movement" aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: view === 'search' }" type="button"
           @click="search()"><span class="nav-icon" aria-hidden="true">⌕</span> Find inventory</button>
         <button class="nav-link" :class="{ active: view === 'boxes' }" type="button"
@@ -266,7 +296,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         <h1>Find what you own.</h1>
         <p>Find a particular item or describe the box you are looking for.</p>
       </div>
-      <template v-if="!form">
+      <template v-if="!form && !movement">
       <div class="local-form-actions"><button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button></div>
       <form class="search-form" role="search" @submit.prevent="search()">
         <label for="modern-search" class="sr-only">Search your inventory</label>
@@ -280,7 +310,9 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
       <section v-else-if="selected && placements" class="detail" aria-label="Selected box details">
         <div class="local-form-actions"><button type="button" class="text-button back" @click="closeBox">← Back to results</button>
-          <button type="button" class="small-action" @click="startForm(selected)">Edit details</button></div>
+          <button type="button" class="small-action" @click="startForm(selected)">Edit details</button>
+          <button type="button" class="small-action" @click="selected && startMovement({ kind: 'relocate', box: selected })">Move whole box</button>
+          <button type="button" class="small-action" @click="selected && startMovement({ kind: 'pack', box: selected })">Add newly counted items</button></div>
         <div class="detail-heading">
           <div class="box-number-large" aria-label="Box number">{{ selected.number }}</div>
           <div><div class="eyebrow">BOX {{ selected.number }}</div>
@@ -301,6 +333,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
             <span class="item-mark" aria-hidden="true">◈</span>
             <div class="item-info"><strong>{{ itemName(placement.itemId) }}</strong><span v-if="placement.notes">{{ placement.notes }}</span></div>
             <span class="quantity">× {{ placement.quantity }}</span>
+            <button v-if="placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
           </li>
         </ul>
         <LocalPageNav :meta="placements.meta" label="Contents" @page="contentsPage" />
@@ -319,6 +352,7 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
                 </div>
                 <span class="quantity">× {{ match.placement.quantity }}</span>
                 <button v-if="match.container" type="button" class="small-action" @click="match.container && openBox(match.container.id)">Open box</button>
+                <button v-if="match.placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement: match.placement, itemName: match.item.name })">Move items</button>
               </li>
             </ul>
             <LocalPageNav :meta="matches.meta" label="Item results" @page="itemResultsPage" />
@@ -354,7 +388,11 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
         </section>
       </template>
       </template>
-      <LocalContainerForm v-else :container="form.container" :inventory="inventory"
+      <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
+        :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
+        @saved="refreshMovement" @review="refreshMovement" @cancel="cancelMovement"
+        @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalContainerForm v-else-if="form" :container="form.container" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         @saved="saved" @cancel="cancelForm" @review="review"
         @expired="failed(new LocalApiError(401, undefined, null))" />

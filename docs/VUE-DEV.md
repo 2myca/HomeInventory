@@ -105,3 +105,14 @@ labels show missing parents and guard cycles. After save/review, refresh
 reference lookups and authoritative lists. Same in-memory 23h keyed create
 retry and conditional edit review policy as boxes; no deletion, reparenting,
 stock movement or offline queue. No HA deployment yet.
+
+## Movement forms
+
+The modern interface separates recording new counted stock from transfer
+of existing placements and moving whole containers. Select a catalogue
+item, positive whole quantity, or exactly one destination; box choices
+are paginated and searchable by description. Original source version and
+stable action key retained on uncertain retry; stale/conflicting actions
+require review. After success/review re-read authoritative data, not the
+historical receipt response. No offline queue. Next: real modern Mac
+Docker test runtime before HA preview.
