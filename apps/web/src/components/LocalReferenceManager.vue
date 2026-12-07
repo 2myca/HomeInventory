@@ -21,7 +21,7 @@ const props = defineProps<{
   initialItem?: Item | null
   initialLocation?: Location | null
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location] }>()
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
 const hierarchy = computed(() => {
   const records = new Map(props.locations.map(row => [row.id, row]))
@@ -187,6 +187,7 @@ function recordContext(record: Location | Item) {
   return [item.category, item.upc ? 'UPC ' + item.upc : null].filter(Boolean).join(' · ') || 'No category or UPC'
 }
 
+watch(selectedLocation, value => { if (value) emit('locationViewed', value) })
 watch(() => !!editor.value || busy.value, value => emit('editing', value), { flush: 'sync' })
 onMounted(() => {
   void load(1)
