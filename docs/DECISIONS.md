@@ -218,3 +218,11 @@ with the saved preview credential; no owner password, inventory account,
 volume or table reset. Existing startup does not rotate credentials.
 Exact original failure cause not established; test mismatched credentials
 and persistence before Mac retry.
+
+## 2026-12-07 — Operator password entry feedback
+
+Mac progressed beyond DB connection to owner bootstrap ValueError.
+Keep password policy and no-echo terminal guard; distinguish expected
+input validation from account creation and other failures. Three prompt
+attempts only, never retry owner writes. Fixed messages only, no secrets.
+Mac acceptance still required before next feature/HA work.

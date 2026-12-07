@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy.engine import make_url
 
 from services.boxtrack_local_auth.administration import owner_status, reset_owner_password
-from services.boxtrack_local_auth.provision import _prompt_password, main
+from services.boxtrack_local_auth.provision import PasswordInputError, _prompt_password, main
 
 MODE = {"BOXTRACK_DEPLOYMENT": "home-assistant",
         "BOXTRACK_GROUNDCORE_AUTHENTICATION_DISABLED": "true",
@@ -71,3 +71,16 @@ class RecoveryBoundaryTests(unittest.TestCase):
             self.assertNotIn(PASSWORD, stdout.getvalue() + stderr.getvalue())
             self.assertNotIn(URL, stdout.getvalue() + stderr.getvalue())
         self.assertEqual(engine.dispose.call_count, 2)
+
+
+    def test_prompt_validates_length_and_preserves_whitespace(self):
+        for password in ("short", "x" * 129, "x" * 20 + "\x00", "\ud800" * 20):
+            with self.subTest(length=len(password)), \
+                    patch("services.boxtrack_local_auth.provision.sys.stdin.isatty", return_value=True), \
+                    patch("services.boxtrack_local_auth.provision.getpass", side_effect=[password, password]):
+                with self.assertRaisesRegex(PasswordInputError, "15 to 128 characters"):
+                    _prompt_password()
+        valid = "  long fixture passphrase  "
+        with patch("services.boxtrack_local_auth.provision.sys.stdin.isatty", return_value=True), \
+                patch("services.boxtrack_local_auth.provision.getpass", side_effect=[valid, valid]):
+            self.assertEqual(_prompt_password(), valid)

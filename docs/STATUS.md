@@ -4,41 +4,35 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #59 squash-merged to main at
-`aa4b43812a56e85a440edc14cdae98e84e8622ca`. [Runtime smoke amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47746857295)
-and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47746857231)
-passed. Owner's actual Mac acceptance failed after image build and
-healthy MariaDB, during provisioning with generic OperationalError.
-Owner then supplied MariaDB log: access denied for boxtrack_local@127.0.0.1
-(using password YES) after fresh database initialization. Connection
-works; exact missing-account/password/host cause remains unverified.
-Candidate branch
-`modern-mac-startup-diagnostics` adds sanitized stage/code diagnostics,
-read-only probes, bounded transient connection retry and explicit
-first-start auth account provisioning independent of entrypoint script
-permissions. Explicit repair-auth reuses saved credential for loopback
-account; no inventory or owner changes. CI pending.
+**Verified base:** PR #60 squash-merged to main at
+`0b0dd832870306aec89cc7bc2f2233e2a59f66b0`. [Runtime smoke amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47753549604)
+and [Python tests](https://github.com/2myca/HomeInventory/actions/runs/47753549626)
+passed. Mac acceptance progressed from DB authentication rejection to
+interactive owner bootstrap ValueError after password entry. Most likely
+input validation (15–128 chars or confirmation mismatch); actual input
+not known and must not be requested. Candidate branch
+`modern-mac-password-feedback` distinguishes validated input from owner
+creation, reports safe actionable errors, allows three prompt attempts,
+tests rejected inputs in actual runtime smoke. CI pending.
 
-**Current implementation:** modern synthetic Mac runtime and full ordinary
-inventory UI/API in main; local inventory draft.4/auth draft.1, shared
-Alembic 0008/auth 0003, hosted unchanged. Existing legacy preview and HA
-unchanged. Owner's isolated project and secrets must be preserved.
-No automatic password rotation, destructive reset or migration retry.
-First-start creates missing auth schema/account only; explicit operator
-repair can align loopback authentication DB credential. Diagnose uses actual app credentials without printing them.
+**Current implementation:** modern synthetic Mac runtime, full ordinary
+inventory UI/API, local draft.4/auth draft.1, shared Alembic 0008/auth
+0003, hosted unchanged. Explicit auth DB account provisioning/recovery
+from PR #60. No credential or volume reset required for rejected password
+entry; existing synthetic inventory retained. Password policy unchanged.
+Never print secrets or arbitrary exception messages.
 
-**Next concrete slice:** verify revised PR #60 CI; owner squash-merges,
-updates checkout, runs modern-dev.sh; if 1045 persists, explicitly run
-modern-dev.sh repair-auth and retry. If still failing, collect sanitized
-diagnose output and full initialization stage (no credentials).
-Read `tools/modern_mac/{provision,diagnostics,runtime}.py`,
-`modern-dev.sh`, `deploy/modern-mac/compose.yml`,
-`tests/test_modern_mac_diagnostics.py`, `tests/smoke_modern_mac.py`
-and [MODERN-MAC.md](MODERN-MAC.md). Fix the established cause, preserve
-the existing synthetic volume and state; verify actual Mac startup and
-browser login before advancing to HA preview. Do not guess that green
-Linux runtime checks prove Docker Desktop compatibility. No additional
-feature PR or production data access until Mac acceptance is resolved.
+**Next concrete slice:** verify candidate CI and actual Mac acceptance.
+Owner can retry existing startup with a matching 15–128 character
+passphrase; updated prompt provides explicit validation feedback and
+retry without rebuilding between input mistakes. If still failing, use
+new stage/error output, never request passwords. Read
+`tools/modern_mac/provision.py`,
+`services/boxtrack_local_auth/provision.py`,
+`tests/test_modern_mac_password.py`, [MODERN-MAC.md](MODERN-MAC.md).
+Verify actual browser login before advancing to HA preview or additional
+features. Preserve existing synthetic volume/state, no HA data access,
+production deployment or GroundCore changes.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
