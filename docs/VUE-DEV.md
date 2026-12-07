@@ -94,3 +94,14 @@ or expiry. Unconfirmed/stale metadata edit requires review, not replay.
 Leaving/signing out/reloading loses the draft; reconcile existing boxes
 before repeating an uncertain action. No persistent offline queue yet.
 Tests use mocked HTTP via the generated client. No deployed HA preview.
+
+## Modern location and catalogue management
+
+Separate paginated management screens support location creation with an
+optional parent and versioned renaming, plus catalogue item creation and
+versioned metadata edits. UPC stays text, category/UPC can be cleared,
+and item definition creation does not create stock. Hierarchical location
+labels show missing parents and guard cycles. After save/review, refresh
+reference lookups and authoritative lists. Same in-memory 23h keyed create
+retry and conditional edit review policy as boxes; no deletion, reparenting,
+stock movement or offline queue. No HA deployment yet.

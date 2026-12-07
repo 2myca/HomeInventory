@@ -139,12 +139,13 @@ async function save() {
           pending.value = { started: Date.now(), send: () => props.inventory.createCatalogueItem(body, key) }
         }
       }
-      await pending.value.send()
+      if (pending.value) await pending.value.send()
+      else throw new Error('Missing create action')
     }
     if (!active) return
     editor.value = null
     pending.value = null
-    notice.value = 'Saved. The list has been refreshed from BoxTrack.'
+    notice.value = 'Saved to BoxTrack.'
     emit('changed')
     await load(current.original ? lastPage : 1)
   } catch (cause) {

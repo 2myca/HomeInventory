@@ -4,37 +4,38 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #55 squash-merged to main at
-`a5fff72a5bdec9b50a70b3fb9d0022b85e471976`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47718116808)
-passed (generation, typecheck, tests, both builds). No open PR at
-verification. Candidate branch `ha-local-container-forms` adds quick
-create and conditional metadata edit forms; CI pending.
+**Verified base:** PR #56 squash-merged to main at
+`574413662abea454d614c56768bac393893ce6ba`. [Vue frontend CI](https://github.com/2myca/HomeInventory/actions/runs/47724371495)
+passed. No open PR at verification. Candidate branch
+`ha-local-reference-management` adds authenticated location and
+catalogue management; CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged. Local
 inventory draft.4/auth draft.1, 15 inventory/four auth operations.
-Separate modern authenticated Vue entry supports session, item and
-descriptive box search, paginated lists/detail and recorded contents.
-Quick-add form optional title/summary/location/appearance/custody/QR/
-contents knowledge; edit only changed metadata with original version.
-Uncertain create freezes original payload/key for an explicit bounded
-retry; stale or uncertain edit requires review. Draft/retry state is
-in-memory only; no offline persistence. No location/catalogue management
-or packing UI yet, no deployed preview or real data migration.
+Separate modern Vue entry supports local sessions, search, box browsing,
+detail, quick create and conditional metadata edit. Location and item
+definition lists/creation/editing, nested location paths, UPC text and
+nullable metadata; no stock is added by creating an item definition.
+Keyed creates retry original payload within 23h; stale/uncertain PATCH
+requires review. In-memory drafts only. No packing/movement UI or
+deployed preview, real data migration or GroundCore activation.
 
-**Next concrete slice:** location and catalogue creation/selection and
-packing/transfer/relocation UI. Read `apps/web/src/components/{LocalContainerForm,LocalInventoryView}.vue`,
-`apps/web/src/LocalApp.test.ts`, `apps/web/src/localApi.ts`,
-[PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md)
-and local draft.4. Reuse generated body types and distinct acquisition
-vs transfer semantics; explicit quantity, selected destination, stable
-action key/version and reconciliation. Preserve no inferred emptiness,
-no implicit location/quantity changes. Test actual single envelopes,
-401, 412, uncertain outcomes and UI refresh. Prioritize opt-in synthetic
-HA preview alongside UI work; [HA-PREVIEW.md](HA-PREVIEW.md) and
-[HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md) govern the separate add-on,
-Ingress trust, explicit identity, resource bounds and deployment gates.
-Do not wait for full feature parity. No production migration or cutover.
+**Next concrete slice:** packing, transfer and relocation interface.
+Read `apps/web/src/components/{LocalContainerForm,LocalReferenceManager,LocalInventoryView}.vue`,
+`apps/web/src/locationPath.ts`, `apps/web/src/LocalApp.test.ts`,
+`apps/web/src/localApi.ts`, [PACKING.md](PACKING.md),
+[CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md) and local draft.4.
+Select an existing catalogue item and positive quantity for acquisition;
+use existing placement ID/version for transfer, exactly one destination;
+relocate whole box separately. Keep original action key, payload and
+version for uncertain replay, no inferred empty contents or implicit
+quantity changes. Test stale/replay/401 and authoritative refresh.
+Prepare opt-in synthetic HA preview promptly after movement slice:
+[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
+isolated local API, HA config/build, Ingress trust, separate synthetic
+database, provider and resource gates. No existing HA data changes.
+No production migration or cutover.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
