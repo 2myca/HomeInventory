@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
+import LocalCameraScanner from './LocalCameraScanner.vue'
 import { createLocalApi, type LocalInventory, type LocalSession } from '../localApi'
 import { labelCode } from '../labelCode'
 
@@ -82,6 +83,21 @@ describe('label previews and manual lookup', () => {
       open.mockRestore()
       wrapper.unmount()
     }
+  })
+  it('routes a camera result through the same GET without opening or moving the box', async () => {
+    const { fetcher, wrapper } = fixture()
+    await wrapper.get('button').trigger('click')
+    const code = labelCode('container', box)
+    fetcher.mockResolvedValueOnce(json({ data: { kind: 'container', container: box }, meta: { requestId: 'fixture' } }))
+    wrapper.getComponent(LocalCameraScanner).vm.$emit('code', code)
+    await flushPromises()
+    const request = fetcher.mock.calls[0][0] as Request
+    expect(request.method).toBe('GET')
+    expect(new URL(request.url).searchParams.get('code')).toBe(code)
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('box')).toBeUndefined()
+    expect(wrapper.text()).toContain('Open box')
+    wrapper.unmount()
   })
   it('resolves a box with a scoped GET and emits open only on explicit action', async () => {
     const { fetcher, wrapper } = fixture()

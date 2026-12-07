@@ -4,37 +4,36 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #63 squash-merged to main at
-`b941dbc23bb7a3cd48a2c04f886dada075164a6b`. All nine PR head workflows
-passed (head `6191469c524fecda7f8bf4a2319b5b17f770f984`), including
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47864034578),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47864034822)
-and [local MariaDB HTTP](https://github.com/2myca/HomeInventory/actions/runs/47864034595).
-No open PR at verification. Candidate `local-label-browser-print`
+**Verified base:** PR #64 squash-merged to main at
+`0207fa75cb61e5b40f0b7f6d1484e8652e062f5b`. Both actual head workflows
+passed (head `ea1a2e115dffe96ffbedc6138225e5c79bec1c24`):
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47867183800)
+and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47867183820).
+No open PR at verification. Candidate `local-camera-qr-lookup`
 awaits review; CI pending.
 
 **Current implementation:** local draft.6/auth draft.1, shared Alembic
-0008/auth 0003, hosted draft.8 unchanged. Stable scoped QR pointers and
-authenticated read-only resolution. Candidate adds eight physical media
-sizes, portrait/landscape, bounded label text and isolated browser/system
-print window; no printer success, attachment state mutation, direct
-Bluetooth adapter or saved preferences. QR code, legacy printed numbers,
-database and routes unchanged. Unit/component tests added; actual
-browser custom page size, B1 roll/orientation and scanning require
-physical acceptance.
+0008/auth 0003, hosted draft.8 unchanged. Stable scoped QR pointers,
+authenticated lookup, physical media preview and system printing.
+Candidate adds explicit one-shot camera lookup using pinned jsQR 1.4.0,
+local frames only, HTTPS, cancellation and lifecycle cleanup, manual
+fallback. No movement, sighting, telemetry, new routes or migrations.
+Actual camera hardware, mobile HTTPS, browser print and B1 calibration
+remain unverified.
 
-**Next concrete slice:** camera scanning with manual fallback, then
-explicit box-first/location-first placement. Read SCANNING-LABELS.md,
-LEGACY-BOX-RESOLUTION.md, UI-DESIGN.md, local draft.6,
-`apps/web/src/labelCode.ts`, `apps/web/src/labelMedia.ts`,
-`apps/web/src/components/LocalLabelLookup.vue` and corresponding tests.
-Review camera permission, mobile HTTPS and lifecycle cleanup; no scan
-as mutation or confirmation, no legacy URL redirects/UPC association.
-Location tree, location detail and scoped history/privacy review remain
-upcoming. Item information must follow owner reference in UI-DESIGN,
-distinguishing definition from stock/lot/placement. HA synthetic preview
-and ingress verification outstanding. No real migration/cutover,
-hosted activation or GroundCore changes.
+**Next concrete slice:** explicit box-first/location-first placement.
+Read SCANNING-LABELS.md, CONTAINER-RELOCATION.md, INVENTORY-ACTIVITY.md,
+INVENTORY-HTTP.md, local draft.6, UI-DESIGN.md,
+`apps/web/src/cameraScanner.ts`, `apps/web/src/components/LocalCameraScanner.vue`,
+`apps/web/src/components/LocalLabelLookup.vue`, existing relocation
+UI/client and tests. Use existing versioned relocation and receipt
+rules, manual selection fallback, preview destination and explicit
+confirmation. Do not equate scan with physical sighting; no legacy URL
+redirects or UPC association. Location tree, detail and scoped history
+remain upcoming. Item information must follow owner reference in
+UI-DESIGN, distinguishing definition from stock/lot/placement.
+HA synthetic preview and ingress verification outstanding. No real
+migration/cutover, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
