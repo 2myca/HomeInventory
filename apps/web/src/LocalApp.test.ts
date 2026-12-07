@@ -38,6 +38,8 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 function fixture() {
   let currentBox = { ...box }
   let showContents = false
+  let sighting: LocalInventory['LocationConfirmation'] | null = null
+  let failConfirmation = false
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
   let loseReferenceCreate = false
@@ -132,6 +134,19 @@ function fixture() {
       const result: LocalInventory['SearchMatch'] = { item: items[0], placement, container: currentBox, effectiveLocationId: room.id }
       return json(page(url.searchParams.get('q') === 'yellow' ? [] : [result], url))
     }
+    if (path === base + '/containers/' + box.id + '/confirmation') {
+      if (failConfirmation) return json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, 503)
+      if (request.method === 'POST') {
+        const body = await request.clone().json() as LocalInventory['ConfirmContainerLocation']
+        currentBox = { ...currentBox, version: currentBox.version + 1 }
+        sighting = { locationId: body.locationId, version: currentBox.version, recordedAt: '2026-12-07T12:00:00Z' }
+        return json({ data: { container: currentBox, confirmation: sighting }, meta: { requestId: 'fixture' } })
+      }
+      return json({ data: { confirmation: sighting }, meta: { requestId: 'fixture' } })
+    }
+    if (created && path === base + '/containers/' + created.id + '/confirmation') {
+      return json({ data: { confirmation: null }, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/containers/' + box.id) {
       if (request.method === 'PATCH') {
         if (staleEdit) {
@@ -152,6 +167,7 @@ function fixture() {
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
     showContents: () => { showContents = true },
+    failConfirmation: () => { failConfirmation = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
@@ -524,6 +540,54 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('LED lantern')
     expect(wrapper.get('.content-list').text()).toContain('× 2')
+    wrapper.unmount()
+  })
+})
+
+
+describe('explicit physical location confirmation', () => {
+  it('reads confirmation without mutation and records a sighting only after explicit submit', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    const status = () => wrapper.get('[aria-label="Physical location confirmation"]')
+    expect(status().text()).toContain('Not confirmed at the current location')
+    const posts = () => f.fetcher.mock.calls.map(([request]) => request as Request)
+      .filter(request => request.method === 'POST')
+    expect(posts()).toHaveLength(0)
+    await status().get('button').trigger('click')
+    expect(wrapper.text()).toContain('Confirm only if you can physically see Box 42')
+    expect(wrapper.find('#movement-quantity').exists()).toBe(false)
+    expect(posts()).toHaveLength(0)
+    await wrapper.get('.local-movement-form form').trigger('submit')
+    await flushPromises()
+    expect(posts()).toHaveLength(1)
+    const request = posts()[0]
+    expect(new URL(request.url).pathname).toBe(base + '/containers/' + box.id + '/confirmation')
+    expect(request.headers.get('If-Match')).toBe('"1"')
+    expect(request.headers.get('Idempotency-Key')).toBeTruthy()
+    expect(await request.json()).toEqual({ locationId: room.id })
+    expect(status().get('time').attributes('datetime')).toBe('2026-12-07T12:00:00Z')
+    expect(status().text()).toContain('time recorded by BoxTrack')
+    wrapper.unmount()
+  })
+
+  it('distinguishes unavailable confirmation data from no sighting', async () => {
+    const f = fixture()
+    f.signIn()
+    f.failConfirmation()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    const status = wrapper.get('[aria-label="Physical location confirmation"]')
+    expect(status.text()).toContain('Confirmation status unavailable')
+    expect(status.text()).not.toContain('Not confirmed at the current location')
+    expect(status.get('button').text()).toBe('Retry status')
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
     wrapper.unmount()
   })
 })

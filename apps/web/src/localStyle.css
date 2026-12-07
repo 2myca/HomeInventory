@@ -135,3 +135,7 @@
   .local-shell .search-form { margin-top: 16px; }
   .local-shell .search-form button { padding: 11px 12px; }
 }
+
+.local-confirmation { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; margin: 16px 0 24px; border: 1px solid var(--line); border-radius: 10px; background: #f1f2e7; }
+.local-confirmation p { margin: 5px 0; }
+.local-confirmation .local-form-actions { margin: 0; }
