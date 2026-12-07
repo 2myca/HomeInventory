@@ -71,7 +71,7 @@ class InventoryUpdateService:
         self._authorize(account_id, group_id, location_id, expected_version)
         fields = {"gallery_image_id": normalize_gallery_image(payload)}
         return self._update(Location, location_id, group_id, expected_version,
-                            fields, location_record, account_id, "location")
+                            fields, lambda row: {"imageId": row.gallery_image_id, "version": row.version}, account_id, "location")
 
     def update_catalogue_item(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
                               group_id: UUID, expected_version: int | None = None) -> dict:
