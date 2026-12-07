@@ -4,50 +4,37 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #62 squash-merged to main at
-`ca4a7e1c14fb7833150d1f00e5c057d58d461979`. All seven triggered
-workflows passed, including [Vue](https://github.com/2myca/HomeInventory/actions/runs/47858863497),
-[Mac runtime amd64/arm64](https://github.com/2myca/HomeInventory/actions/runs/47858863470),
-[local MariaDB HTTP](https://github.com/2myca/HomeInventory/actions/runs/47858863454),
-[hosted HTTP](https://github.com/2myca/HomeInventory/actions/runs/47858863631)
-and [Python](https://github.com/2myca/HomeInventory/actions/runs/47858863515).
-No open PR at verification. Candidate `local-qr-label-foundation`
-adds QR pointers, local authenticated lookup and label previews.
-CI pending. Owner reiterated item-information mockup requirement;
-recorded in [UI-DESIGN.md](UI-DESIGN.md); current styling is interim.
+**Verified base:** PR #63 squash-merged to main at
+`b941dbc23bb7a3cd48a2c04f886dada075164a6b`. All nine PR head workflows
+passed (head `6191469c524fecda7f8bf4a2319b5b17f770f984`), including
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47864034578),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47864034822)
+and [local MariaDB HTTP](https://github.com/2myca/HomeInventory/actions/runs/47864034595).
+No open PR at verification. Candidate `local-label-browser-print`
+awaits review; CI pending.
 
-**Current implementation:** modern synthetic Mac runtime, ordinary
-inventory UI/API, confirmation read/write. Local draft.6/auth draft.1,
-shared Alembic 0008/auth 0003, hosted draft.8 unchanged. Stable
-`boxtrack:v1:<group UUIDv7>:<container|location>:<resource UUIDv7>`
-payload, exact scoped authenticated GET resolution and read-only
-manual/keyboard entry; no redirects, implicit movement or sighting,
-scan telemetry or raw actor history. Vue actual QR SVG preview using
-pinned qrcode 1.5.4 / @types/qrcode 1.5.5, 4-module quiet zone; no
-printer/dimensions/orientation or camera yet, no attachment state
-change. Existing printed box numbers and legacy resolution untouched.
-No new schema, hosted or legacy activation.
+**Current implementation:** local draft.6/auth draft.1, shared Alembic
+0008/auth 0003, hosted draft.8 unchanged. Stable scoped QR pointers and
+authenticated read-only resolution. Candidate adds eight physical media
+sizes, portrait/landscape, bounded label text and isolated browser/system
+print window; no printer success, attachment state mutation, direct
+Bluetooth adapter or saved preferences. QR code, legacy printed numbers,
+database and routes unchanged. Unit/component tests added; actual
+browser custom page size, B1 roll/orientation and scanning require
+physical acceptance.
 
-**Next concrete slice:** label template sizing/orientation and
-browser/system printing, followed by camera scanner and explicit
-box-first/location-first placement. Read [SCANNING-LABELS.md](SCANNING-LABELS.md),
-[LEGACY-BOX-RESOLUTION.md](LEGACY-BOX-RESOLUTION.md),
-[UI-DESIGN.md](UI-DESIGN.md), local draft.6,
-`apps/web/src/labelCode.ts`,
-`apps/web/src/components/{LocalLabelPreview,LocalLabelLookup}.vue`,
-`services/boxtrack_application/label_codes.py` and tests.
-Use actual label preview and physical media dimensions; validate quiet
-zone, fit and test B1 roll orientation before claiming direct printing.
-Keep physical attachment distinct. No old URL redirect/UPCs/external
-label association without reviewed mapping. Camera permission and
-mobile HTTPS testing required; allow manual fallback. Explicit versioned
-movement and confirmation, not scan-as-confirmation. Location tree,
-location detail and scoped history/privacy review remain upcoming.
-Item information page must follow owner reference (see UI-DESIGN),
-not catalogue edit form; distinguish item definition from specific
-stock/lot/placement, do not fake capability fields/actions/media.
-HA synthetic preview and Ingress verification remain outstanding.
-No real migration/cutover, hosted activation or GroundCore changes.
+**Next concrete slice:** camera scanning with manual fallback, then
+explicit box-first/location-first placement. Read SCANNING-LABELS.md,
+LEGACY-BOX-RESOLUTION.md, UI-DESIGN.md, local draft.6,
+`apps/web/src/labelCode.ts`, `apps/web/src/labelMedia.ts`,
+`apps/web/src/components/LocalLabelLookup.vue` and corresponding tests.
+Review camera permission, mobile HTTPS and lifecycle cleanup; no scan
+as mutation or confirmation, no legacy URL redirects/UPC association.
+Location tree, location detail and scoped history/privacy review remain
+upcoming. Item information must follow owner reference in UI-DESIGN,
+distinguishing definition from stock/lot/placement. HA synthetic preview
+and ingress verification outstanding. No real migration/cutover,
+hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
