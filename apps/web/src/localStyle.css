@@ -154,3 +154,6 @@
 .local-label-lookup input { flex: 1 1 200px; }
 .local-label-lookup { margin-bottom: 18px; }
 .local-label-result { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+
+.local-camera-scanner { margin: 10px 0; }
+.local-camera-scanner video { display: block; width: 100%; max-width: 480px; max-height: 320px; object-fit: contain; background: #111; border-radius: 8px; margin: 8px 0; }
