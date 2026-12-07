@@ -93,17 +93,19 @@ async function beginPacking(box: Container) {
     return
   }
   if (packing.value.box?.id !== box.id && !await changePacking(box.id)) return
-  if (active) startMovement({ kind: 'pack', box })
+  if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box })
 }
 const packingSwitch = shallowRef<Container | null>(null)
 async function switchPacking() {
   const target = packingSwitch.value
   packingSwitch.value = null
-  if (target && await changePacking(target.id) && active) startMovement({ kind: 'pack', box: target })
+  if (target && await changePacking(target.id) && active && selected.value?.id === target.id) startMovement({ kind: 'pack', box: target })
 }
 async function resumePacking() {
+  if (packingBusy.value) return
+  await loadPacking()
   const box = packing.value?.box
-  if (!box || packingBusy.value) return
+  if (!box || packingError.value || !active || task.value !== 'find') return
   task.value = 'pack'
   await openBox(box.id)
   if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box: selected.value })
@@ -285,7 +287,7 @@ function boxResultsPage(page: number) {
 }
 
 function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null) {
-  if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
+  if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item ? selected.value?.id ?? null : null
   returnSearch.value = item && view.value === 'search' ? submitted.value : null
@@ -402,6 +404,7 @@ async function review(id: string | null) {
 }
 
 function closeBox() {
+  packingSwitch.value = null
   activityOpen.value = false
   ++detailGeneration
   selected.value = null
