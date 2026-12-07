@@ -368,7 +368,10 @@ class LocalInventoryHttpTests(unittest.TestCase):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         browser = self.app.test_client()
         template = "/locations/{locationId}/gallery"
-        path = f"/locations/{ROOM}/gallery"
+        subject = identifier(980)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Location(group_id=GROUP, id=subject, name="Gallery fixture"))
+        path = f"/locations/{subject}/gallery"
         def read(status=200, group=GROUP):
             return self.validate(browser.get(f"{PREFIX}/groups/{group}" + path,
                 base_url=ORIGIN), template, status)
@@ -392,8 +395,11 @@ class LocalInventoryHttpTests(unittest.TestCase):
         cleared = save(None, version + 1)["data"]
         self.assertEqual(cleared, {"imageId": None, "version": version + 2})
         with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
-            self.assertIsNone(session.get(Location, (GROUP, ROOM)).gallery_image_id)
+            self.assertIsNone(session.get(Location, (GROUP, subject)).gallery_image_id)
             self.assertEqual(session.get(Container, (GROUP, BOX)).location_id, ROOM)
+            from sqlalchemy import delete
+            session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
+            session.execute(delete(Location).where(Location.group_id == GROUP, Location.id == subject))
 
     def test_wrong_mode_or_inventory_database_refused(self):
         with self.assertRaises(RuntimeError):
