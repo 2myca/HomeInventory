@@ -179,7 +179,7 @@
 .local-shell .topbar { border: 0; background: var(--ivory); }
 .local-shell .logo-icon { background: transparent; color: #225335; }
 .local-shell .main { padding: clamp(16px, 2vw, 30px); }
-.local-shell .local-search-banner { background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.svg') center / cover; padding: clamp(24px,3.2vw,44px); }
+.local-shell .local-search-banner { background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.webp') center / cover; padding: clamp(24px,3.2vw,44px); }
 .local-shell .local-search-banner h1 { font-size: clamp(25px,3vw,38px); }
 .local-shell .local-search-banner p { font-size: 15px; }
 .local-shell .search-form { max-width: 1000px; gap: 5px; padding: 5px 9px; }
