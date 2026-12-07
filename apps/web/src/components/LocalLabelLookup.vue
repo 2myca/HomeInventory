@@ -5,8 +5,8 @@ import { isLabelCode } from '../labelCode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location' }>()
-const emit = defineEmits<{ box: [string]; expired: []; selected: [LocalInventory['LabelResolution']] }>()
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean }>()
+const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; selected: [LocalInventory['LabelResolution']] }>()
 const expanded = ref(!!props.selectionKind)
 const input = ref('')
 const result = shallowRef<LocalInventory['LabelResolution'] | null>(null)
@@ -83,6 +83,7 @@ onBeforeUnmount(() => { ++generation })
         <template v-else>
           <strong>{{ result.location.name }}</strong>
           <p class="subtle">{{ resultPath }}</p>
+          <button v-if="!selectionKind && openLocations" type="button" class="small-action" @click="result && result.kind === 'location' && emit('location', result.location)">Open location</button>
         </template>
       </div>
     </template>
