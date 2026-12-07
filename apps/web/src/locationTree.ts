@@ -2,7 +2,7 @@ import type { LocalInventory } from './localApi'
 type Location = LocalInventory['Location']
 export function locationTree(locations: Location[]) {
   const unique = new Map(locations.map(row => [row.id, row]))
-  const children = new Map<string | null, Location[]>()
+  const children = new Map<string | null | undefined, Location[]>()
   for (const row of unique.values()) {
     const siblings = children.get(row.parentId) ?? []
     siblings.push(row)
