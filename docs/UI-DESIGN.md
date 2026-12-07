@@ -131,3 +131,18 @@ not committed as a repository asset.
 The owner wants functional development to continue now. This specific
 page layout must guide the item-information implementation rather than
 being deferred into generic recolouring.
+
+## Dashboard navigation correction — 2026-12-07
+
+Owner supplied a fresh dashboard mockup crop and rejected the standalone
+Find by QR button. Find is a search-first entry, with photographic hero,
+workspace chips, continuation cards and three recent columns (locations,
+boxes, items). Do not add a dashboard shortcut for each newly implemented
+workflow. Desktop navigation order: Find, Locations, Pack, Labels, Items,
+then Settings. Keep task actions contextual: QR lookup in Labels, placement
+in Locations, packing/acquisition in Pack and box detail. Label previews
+may remain in box/location details. Only working destinations are shown;
+Settings, real recents/resume data, photographic assets and full visual
+fidelity remain future work. The interim Find box list remains available;
+this is not acceptance of the final dashboard design. The new reference
+is a user attachment, not a committed image asset.
