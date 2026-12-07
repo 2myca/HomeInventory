@@ -39,6 +39,7 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let currentBox = { ...box }
+  let packing: LocalInventory['PackingContinuation'] = { box: null, sessionId: null }
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let showContents = false
@@ -75,6 +76,14 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
+    if (path === base + '/packing-continuation') {
+      if (request.method === 'POST') {
+        const body = await request.clone().json() as LocalInventory['PackingContinuationInput']
+        if (body.expectedSessionId !== packing.sessionId) return json({ code: 'CONFLICT' }, 409)
+        packing = body.containerId === null ? { box: null, sessionId: null } : { box: currentBox, sessionId: '018f0000-0000-7000-8000-000000000099' }
+      }
+      return json({ data: packing, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/workspace-preferences') {
       if (request.method === 'POST') preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
       return json({ data: preferences, meta: { requestId: 'fixture' } })
@@ -536,6 +545,37 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('resumes explicit packing after reopening the app and finishes without changing stock', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Packing in progress')
+    await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#movement-item').exists()).toBe(true)
+    await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    wrapper.unmount()
+    const second = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(second.get('[aria-label="Find dashboard"]').text()).toContain('Packing in progress')
+    await second.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')
+    await flushPromises()
+    expect(second.find('#movement-item').exists()).toBe(true)
+    await second.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    await second.findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
+    await flushPromises()
+    await second.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')
+    await flushPromises()
+    expect(second.get('[aria-label="Find dashboard"]').text()).not.toContain('Packing in progress')
+    expect(f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST' && new URL(request.url).pathname.endsWith('/placements'))).toHaveLength(0)
+    second.unmount()
+  })
+
   it('saves individual workspace visibility and restores it in a new app', async () => {
     const f = fixture()
     f.signIn()
