@@ -82,6 +82,17 @@ class LocalInventoryHttpTests(unittest.TestCase):
         ])
         cls.spec_uri = local_path.as_uri()
 
+    def setUp(self):
+        # Each test is an independent browser scenario. The disposable
+        # installation shares a real persistent login budget; reset only
+        # between tests, never within a scenario or in application code.
+        from sqlalchemy.orm import Session
+        from services.boxtrack_local_auth.models import LoginBudget
+        with Session(self.auth) as session, session.begin():
+            budget = session.get(LoginBudget, 1)
+            if budget is not None:
+                budget.attempts = 0
+
     def validate(self, response, path, status=200, media=None, method='get'):
         self.assertEqual(response.status_code, status, response.get_data(as_text=True))
         media = media or ("application/json" if status in (200, 201) else "application/problem+json")
