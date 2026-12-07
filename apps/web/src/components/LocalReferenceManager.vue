@@ -5,6 +5,7 @@ import { locationPath } from '../locationPath'
 import { locationTree } from '../locationTree'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
+import LocalLocationContents from './LocalLocationContents.vue'
 
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
@@ -20,7 +21,7 @@ const props = defineProps<{
   initialItem?: Item | null
   initialLocation?: Location | null
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string] }>()
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
 const hierarchy = computed(() => {
   const records = new Map(props.locations.map(row => [row.id, row]))
@@ -232,7 +233,7 @@ onBeforeUnmount(() => { active = false; ++generation })
             <p v-if="!hierarchy.some(row => row.location.parentId === selectedLocation?.id)" class="subtle">{{ locationWarning ? 'Child locations may be unavailable.' : 'No recorded child locations.' }}</p>
             <LocalLabelPreview :key="selectedLocation.id" kind="location" :record="selectedLocation" :heading="selectedLocation.name"
               :description="selectedLocation.parentId ? locationPath(selectedLocation.parentId, hierarchy.map(row => row.location)) : null" />
-            <p class="subtle">Expected boxes and physical confirmations require a location-scoped inventory read and are not shown here yet.</p>
+            <LocalLocationContents :key="selectedLocation.id" :location-id="selectedLocation.id" :inventory="inventory" @box="emit('box', $event)" @expired="emit('expired')" />
           </section>
           <p v-else class="empty-note">Select a location to view its details.</p>
         </div>
