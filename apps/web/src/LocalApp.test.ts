@@ -558,6 +558,42 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('chooses and clears a bundled room photograph and restores the choice after reopening', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    const openRoom = async () => {
+      await wrapper.findAll('.nav-link').find(button => button.text() === 'Locations')!.trigger('click')
+      await flushPromises()
+      await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
+      await flushPromises()
+    }
+    await openRoom()
+    const panel = () => wrapper.get('[aria-label="Room image"]')
+    const openPicker = async () => {
+      await panel().findAll('button').find(button => button.text() === 'Choose room image')!.trigger('click')
+      await flushPromises()
+    }
+    await openPicker()
+    expect(panel().findAll('.room-gallery-grid img')).toHaveLength(16)
+    await panel().get('input[value="kitchen"]').setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
+    await flushPromises()
+    expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Representative Kitchen')
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')
+    await flushPromises()
+    await openRoom()
+    expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Representative Kitchen')
+    await openPicker()
+    await panel().findAll('.room-gallery-grid input')[0].setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
+    await flushPromises()
+    expect(panel().text()).toContain('No room image selected.')
+    expect(panel().find('img.room-gallery-hero').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('resumes explicit packing after reopening the app and finishes without changing stock', async () => {
     const f = fixture()
     f.signIn()
