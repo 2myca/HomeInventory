@@ -255,3 +255,16 @@ are not permissions. Last successful replacement wins; no local browser
 storage, display-order editing or new module activation. New registry
 entries appear by default unless hidden by upcoming preference.
 CI and visual acceptance pending.
+
+## 2026-12-07 — Representative location gallery (draft)
+
+Local draft.12 adds separate versioned gallery GET/PATCH so existing
+location wire contracts remain unchanged. Nullable stable image ID in
+additive 0012, live ordinary inventory access and update permission,
+strong If-Match, exact Origin/CSRF; no URL input or custom upload.
+Image choice is explicit, independent of location name, and not proof
+of actual room contents. Manifest has 16 room IDs; locally bundled
+WebP assets are expected in apps/web/src/assets/rooms/. Missing assets
+are shown as unavailable and cannot be newly selected. Generated artwork
+is cropped outside the repository; binary transfer remains a blocker.
+No production migration. CI and browser acceptance pending.
