@@ -197,7 +197,6 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   returnSearch.value = item && view.value === 'search' ? submitted.value : null
   closeBox()
   loading.value = false
-  if (item) queueRecent({ kind: 'catalogue', resourceId: item.id })
   if (location) rememberLocation(location)
   editingItem.value = item
   initialLocation.value = location
@@ -422,7 +421,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-location="initialLocation" @location-viewed="rememberLocation" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-location="initialLocation" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
