@@ -4,36 +4,34 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #64 squash-merged to main at
-`0207fa75cb61e5b40f0b7f6d1484e8652e062f5b`. Both actual head workflows
-passed (head `ea1a2e115dffe96ffbedc6138225e5c79bec1c24`):
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47867183800)
-and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47867183820).
-No open PR at verification. Candidate `local-camera-qr-lookup`
-awaits review; CI pending.
+**Verified base:** PR #65 squash-merged to main at
+`9a20ad57ad612bfce167479a38f2b714242f25e3`. Both actual head workflows
+passed (head `e24b5821baf183971d1f896b8d9cd17b78f4ebec`):
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47873155501)
+and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47873155667).
+No open PR at verification. Candidate `local-scan-placement` awaits
+review; CI pending.
 
 **Current implementation:** local draft.6/auth draft.1, shared Alembic
-0008/auth 0003, hosted draft.8 unchanged. Stable scoped QR pointers,
-authenticated lookup, physical media preview and system printing.
-Candidate adds explicit one-shot camera lookup using pinned jsQR 1.4.0,
-local frames only, HTTPS, cancellation and lifecycle cleanup, manual
-fallback. No movement, sighting, telemetry, new routes or migrations.
-Actual camera hardware, mobile HTTPS, browser print and B1 calibration
-remain unverified.
+0008/auth 0003, hosted draft.8 unchanged. Stable QR, authenticated lookup,
+media preview/system print and one-shot camera lookup. Candidate adds
+box-first and location-first placement with manual selection, destination
+preview, explicit versioned relocation and existing receipt/review rules.
+Location-first retains destination between individual moves. No implicit
+sighting, scan events, new API or migrations. Actual mobile camera,
+HTTPS ingress and physical B1 calibration remain unverified.
 
-**Next concrete slice:** explicit box-first/location-first placement.
-Read SCANNING-LABELS.md, CONTAINER-RELOCATION.md, INVENTORY-ACTIVITY.md,
-INVENTORY-HTTP.md, local draft.6, UI-DESIGN.md,
-`apps/web/src/cameraScanner.ts`, `apps/web/src/components/LocalCameraScanner.vue`,
-`apps/web/src/components/LocalLabelLookup.vue`, existing relocation
-UI/client and tests. Use existing versioned relocation and receipt
-rules, manual selection fallback, preview destination and explicit
-confirmation. Do not equate scan with physical sighting; no legacy URL
-redirects or UPC association. Location tree, detail and scoped history
-remain upcoming. Item information must follow owner reference in
-UI-DESIGN, distinguishing definition from stock/lot/placement.
-HA synthetic preview and ingress verification outstanding. No real
-migration/cutover, hosted activation or GroundCore changes.
+**Next concrete slice:** location hierarchy and location detail. Read
+DESIGN.md, UX.md, SCANNING-LABELS.md, INVENTORY-HTTP.md, UI-DESIGN.md,
+local draft.6, existing LocalReferenceManager, locationPath and
+LocalInventoryView, local API and tests. Review whether existing
+read contracts support expected contents and last physical confirmations
+without unbounded client joins; use spec-first if new reads are needed.
+Scoped history/privacy review follows. Item information must follow
+owner reference in UI-DESIGN, distinguishing definition from
+stock/lot/placement. HA synthetic preview and ingress verification
+outstanding. No real migration/cutover, hosted activation or GroundCore
+changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
