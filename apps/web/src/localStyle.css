@@ -38,3 +38,9 @@
 
 .local-reference-manager .section-heading { margin-top: 24px; }
 @media (max-width: 700px) { .local-shell .nav { flex-wrap: wrap; } .local-shell .nav-link { flex: 1 1 42%; } }
+
+.local-destination-option { padding: 10px 0; border-bottom: 1px solid #dce7e3; }
+.local-destination-option label { display: flex; align-items: center; gap: 10px; }
+.local-destination-option input[type=radio] { width: auto; flex: none; }
+.local-movement-form .local-form-actions input { flex: 1 1 160px; }
+.local-shell .content-list li, .local-shell .results-list li { flex-wrap: wrap; }
