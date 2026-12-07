@@ -70,3 +70,25 @@ Both database CI jobs exercise history ordering/paging, scope isolation,
 no fake legacy events, no events for reads, receipt replay, rollback,
 stock/metadata changes, physical confirmation and competing moves.
 No deployed routes, production data changes or GroundCore changes.
+
+## Local HTTP and Vue checkpoint (draft.5, 2026-12-07)
+
+Local-only GET/POST /groups/{groupId}/containers/{containerId}/confirmation
+exposes the existing explicit sighting use case to the single-owner
+authenticated app. GET returns data.confirmation null or a closed
+locationId/version/recordedAt projection; POST returns the updated
+container and the same minimized confirmation. No actor IDs, event IDs,
+raw details, group history or device observation timestamp exposed.
+This is an ordinary local inventory read, and a live update-permission
+write with existing exact Origin/X-CSRF, quoted If-Match and optional
+online replay key. No shared-area hosted history exposure. No new schema.
+A replay is historical and may no longer be current; UI always re-reads.
+View opening and move never create confirmation; no expected location
+means no confirmation action. Distinguish unavailable read from absent
+sighting. UI checks summary version/location against displayed box,
+shows server-recorded time in browser-local time, and asks for explicit
+physical sighting before submitting. Retry retains exact original key
+and version; no auto confirmation, contents audit or offline telemetry.
+MariaDB HTTP tests and runtime smoke cover isolation, rollback, stale
+version, replay, invalidation after move-away/back and persistence.
+General activity and actor visibility/retention remain future review.

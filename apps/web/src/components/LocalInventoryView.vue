@@ -6,6 +6,7 @@ import LocalIcon from './LocalIcon.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import LocalReferenceManager from './LocalReferenceManager.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
+import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
 import { locationPath } from '../locationPath'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
@@ -37,7 +38,7 @@ const managerEditing = ref(false)
 const editingItem = shallowRef<CatalogueItem | null>(null)
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
-const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
+const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
 let lookupGeneration = 0
 let active = true
 let viewGeneration = 0
@@ -387,6 +388,9 @@ onBeforeUnmount(() => { active = false; ++viewGeneration; ++detailGeneration })
           <div><span class="meta-label">Contents knowledge</span><strong>{{ contentsDescription(selected) }}</strong></div>
           <div><span class="meta-label">Recorded placements</span><strong>{{ placements.meta.totalCount }}</strong></div>
         </div>
+        <LocalConfirmationStatus :key="selected.id + ':' + selected.version" :box="selected" :locations="locations" :inventory="inventory"
+          @confirm="selected && startMovement({ kind: 'confirm', box: selected })"
+          @refresh="selected && openBox(selected.id)" @expired="failed(new LocalApiError(401, undefined, null))" />
         <div class="local-contents-heading"><h3>Contents</h3><button type="button" class="text-button" @click="navigate('search')">Find existing items to move</button></div>
         <p class="subtle">Add items not yet recorded, move items between locations, or edit shared item details.</p>
         <p v-if="!placements.data.length" class="empty-note">No recorded contents on this page. This does not establish that the box is empty.</p>

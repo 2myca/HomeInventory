@@ -53,7 +53,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
-                       protocol) -> Blueprint:
+                       protocol, local_confirmation: bool = False) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -134,5 +134,20 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         identity = scope(group_id)
         page, query = _query(protocol, paging=True, search=True)
         return list_response(service.search(query, **identity, page=page.page, page_size=page.page_size))
+
+    # The hosted contract intentionally retains its original six routes.
+    # Only the explicit local composition opts into this minimized view.
+    if local_confirmation:
+        from .confirmation import confirmation_summary
+
+        @blueprint.get("/groups/<group_id>/containers/<container_id>/confirmation",
+                       provide_automatic_options=False)
+        def container_confirmation(group_id, container_id):
+            identity = scope(group_id)
+            _query(protocol, paging=False)
+            event = service.container_confirmation(
+                _path_id(container_id, "containerId", protocol), **identity)
+            return jsonify(protocol.detail_body(
+                {"confirmation": confirmation_summary(event)}, g.boxtrack_request_id))
 
     return blueprint

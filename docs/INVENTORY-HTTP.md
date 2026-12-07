@@ -112,3 +112,13 @@ Idempotency-Key (required offline); authorized retries return the original
 snapshot within 24h. Movement state/quantity conflict 409, stale 412,
 missing version 428, inaccessible 404. No implicit stock merging, disposal,
 physical confirmation or scan-triggered mutation. Isolated composition only.
+
+## Local physical confirmation transport — draft.5
+
+GET and POST containers/{containerId}/confirmation share the ordinary
+local auth/read/write boundary. GET data.confirmation is null or a closed
+locationId/version/recordedAt summary. POST requires matching current
+locationId and quoted If-Match; optional Idempotency-Key with existing
+24h semantics. Returns updated container and same minimized confirmation.
+No raw history/actor IDs or change to hosted routes; errors use existing
+local Problem and boundary formats. See INVENTORY-ACTIVITY.md.

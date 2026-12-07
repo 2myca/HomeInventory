@@ -116,6 +116,13 @@ def main():
     move(transfer_path, transfer_body, 1, "smoke-unpack-new", 412)
     relocated = move(box_path + "/relocate", {"locationId": parent["id"]}, 2, "smoke-move")["data"]
     assert relocated["locationId"] == parent["id"] and relocated["version"] == 3
+    assert read(box_path + "/confirmation") == {"confirmation": None}
+    sighting = move(box_path + "/confirmation", {"locationId": parent["id"]}, 3, "smoke-confirm")["data"]
+    assert sighting["container"]["version"] == 4
+    assert set(sighting["confirmation"]) == {"locationId", "version", "recordedAt"}
+    assert read(box_path + "/confirmation") == {"confirmation": sighting["confirmation"]}
+    assert move(box_path + "/confirmation", {"locationId": parent["id"]}, 3, "smoke-confirm")["data"] == sighting
+    relocated = sighting["container"]
     assert read(box_path + "/placements")[0]["quantity"] == 3
     matches = read("/search?q=CI%20counted%20item")
     assert sum(match["placement"]["quantity"] for match in matches) == 5
@@ -166,6 +173,7 @@ def main():
     assert resumed["accountId"] == session["accountId"] and resumed["groupId"] == group
     assert read(box_path) == relocated
     assert read(box_path + "/placements")[0]["quantity"] == 3
+    assert read(box_path + "/confirmation") == {"confirmation": sighting["confirmation"]}
     assert len(read("/containers")) == 4
     next_box = create("/containers", {"label": "After restart"}, "smoke-next")
     assert next_box["number"] == 46

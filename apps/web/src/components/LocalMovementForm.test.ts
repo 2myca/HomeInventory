@@ -133,3 +133,34 @@ describe('local movement forms with generated transport', () => {
     wrapper.unmount()
   })
 })
+
+
+describe('physical sighting action', () => {
+  it('retries a lost response with the exact location, version and key', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalMovementForm, { props: { ...f.props, action: { kind: 'confirm', box } } })
+    expect(wrapper.text()).toContain('Confirm only if you can physically see Box 10')
+    expect(wrapper.find('#movement-location').exists()).toBe(false)
+    expect(wrapper.find('#movement-quantity').exists()).toBe(false)
+    expect(f.fetcher).not.toHaveBeenCalled()
+    f.fetcher.mockRejectedValueOnce(new TypeError('response lost'))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('outcome could not be confirmed')
+    const result = { container: { ...box, version: 4 }, confirmation: {
+      locationId: garage.id, version: 4, recordedAt: '2026-12-07T12:00:00Z' } }
+    f.fetcher.mockResolvedValueOnce(json(envelope(result)))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const [first, second] = f.requests()
+    expect(f.requests()).toHaveLength(2)
+    expect(first.headers.get('If-Match')).toBe('"3"')
+    expect(second.headers.get('If-Match')).toBe('"3"')
+    expect(first.headers.get('Idempotency-Key')).toBeTruthy()
+    expect(second.headers.get('Idempotency-Key')).toBe(first.headers.get('Idempotency-Key'))
+    expect(await first.json()).toEqual({ locationId: garage.id })
+    expect(await second.json()).toEqual({ locationId: garage.id })
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})

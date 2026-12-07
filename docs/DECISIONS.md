@@ -235,3 +235,13 @@ visible and highlight active section; distinguish add, move, shared item
 edit. Make exact URL prominent. Adopt concept-board forest/ivory/lime
 visual system, documented in UI-DESIGN.md. First styling pass, not full
 mockup reproduction. Preserve existing state and no false feature claims.
+
+## 2026-12-07 — Defer visual redesign; local confirmation wire view
+
+Owner confirms the mockup fidelity remains insufficient but approves
+continuing functional development now. Preserve original boards' intent
+in UI-DESIGN.md, not a final CSS approval. Mac observed gotchas recorded
+in MODERN-MAC.md, indexed in RESUME.md. Local physical confirmation
+exposes only location/version/server time via live authorized GET/POST,
+no generic activity/actor IDs, no implicit confirmation or hosted change.
+Next stable typed labels and scan resolution. No production data changes.

@@ -32,6 +32,10 @@ guess private repository state.
    **Current continuation checkpoint** at the top. Read [PLAYBOOK.md](PLAYBOOK.md)
    and relevant entries in [DECISIONS.md](DECISIONS.md). Historical sections
    are evidence of earlier checkpoints, not current instructions.
+   Read [MODERN-MAC.md](MODERN-MAC.md) for observed Mac failures and
+   operator recovery, and [UI-DESIGN.md](UI-DESIGN.md) for the original
+   mockups and deferred visual work. The current styling is interim, not
+   owner acceptance of the mockup fidelity.
 2. Verify the main HEAD, open PRs, most recent relevant merged PR and
    workflow results for its actual head SHA. Read any open PR body, changed
    files, review comments and failed job logs. If a PR awaits owner merge,
@@ -68,7 +72,8 @@ guess private repository state.
 | Local auth and security | [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md), `services/boxtrack_local_auth/`, `tests/integration_local_identity.py`, `tests/test_local_identity.py`, `.github/workflows/local-identity.yml` |
 | Shared inventory | [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md), [INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md), [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md), `services/boxtrack_application/`, `services/boxtrack_persistence/`, `tests/integration_shared_persistence.py` |
 | HTTP and API contracts | [INVENTORY-HTTP.md](INVENTORY-HTTP.md), [API-VERSIONING.md](API-VERSIONING.md), `services/boxtrack_http/`, `spec/gen_boxtrack.py`, `spec/boxtrack-cloud-openapi.yaml`, `spec/test_cloud_spec.py`, `tests/integration_inventory_http.py` |
-| Vue and disposable Mac development | [LOCAL-START.md](LOCAL-START.md), [VUE-DEV.md](VUE-DEV.md), [MAC-DEV.md](MAC-DEV.md), `apps/web/`, `dev.sh` |
+| Modern Mac testing and UI design | [MODERN-MAC.md](MODERN-MAC.md), [UI-DESIGN.md](UI-DESIGN.md), [VUE-DEV.md](VUE-DEV.md), `apps/web/`, `modern-dev.sh` |
+| Legacy/disposable Mac development | [LOCAL-START.md](LOCAL-START.md), [MAC-DEV.md](MAC-DEV.md), `dev.sh` |
 | Migration and labels | [MIGRATION-RUNBOOK.md](MIGRATION-RUNBOOK.md), [DATA-MIGRATION.md](DATA-MIGRATION.md), [HA-COMPLETE-EXPORT.md](HA-COMPLETE-EXPORT.md), [CONTAINER-NUMBERS.md](CONTAINER-NUMBERS.md), [LEGACY-BOX-RESOLUTION.md](LEGACY-BOX-RESOLUTION.md), [SCANNING-LABELS.md](SCANNING-LABELS.md) |
 | Hosted platform (deferred) | [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md), especially 2026-12-06 scheduling section; [CLOUD-SERVICE.md](CLOUD-SERVICE.md); tagged GroundCore APPS.md in the integration guide |
 

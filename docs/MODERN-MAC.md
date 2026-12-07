@@ -178,3 +178,25 @@ Use the printed exact URL (not localhost). After merging UI changes,
 `git pull` then `bash modern-dev.sh` rebuilds the app without losing test
 inventory. See [UI-DESIGN.md](UI-DESIGN.md) for initial feedback and design
 baseline. No need to repair auth or delete state for a UI update.
+
+## Confirmed Mac acceptance gotchas (PRs #59–61)
+
+The owner successfully opened the modern application after two startup
+issues. Do not treat green Linux ARM64/AMD64 CI as proof of Docker Desktop
+behavior or actual browser fidelity.
+
+| Observed issue | Resolution / guard |
+| --- | --- |
+| Image built and DB healthy, generic OperationalError | MariaDB log showed access denied for boxtrack_local@127.0.0.1. PR #60 explicitly provisions loopback auth account after readiness, adds sanitized diagnose and opt-in repair-auth. Exact original account mismatch cause not proven. |
+| Owner bootstrap ValueError after password | Confirmed password below 15-character minimum. PR #61 gives fixed validation message and three prompt attempts. Do not request or log passwords. |
+| HTTPS origin required at localhost:58443 | Use exactly https://127.0.0.1:58443/ (certificate IP SAN and configured origin); no localhost alias or forwarded-header/TLS bypass. Trust only this installation's generated public CA. |
+| Gunicorn SSL HTTP_REQUEST / certificate unknown | HTTP sent to TLS port or client rejects cert. Check exact HTTPS URL and CA trust, not a database reset. |
+| TypeScript TS2339 in LocalApp.test.ts | Vue Test Utils ID selector yields generic Element; narrow to HTMLInputElement before reading .value. Same frontend build failure blocks both Docker smoke jobs; do not remove typecheck/tests. |
+
+Update after owner squash merge: `git pull`, then `bash modern-dev.sh`.
+Existing owner, synthetic inventory, test volume and CA retained; no
+reset or new password unless deliberately recovering. No real HA DB
+connection. State directory and volume are a matched pair. Use diagnose
+before repair; only run repair-auth for an actual auth DB account failure.
+PR #61 revised frontend and both runtime checks green. Current design
+still does not match mockups; owner deferred design pass, not approval.

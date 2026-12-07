@@ -16,6 +16,7 @@ from services.boxtrack_application.stock_transfers import StockTransferService, 
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from .local_protocol import LocalReadProtocol, LocalValidation
+from .confirmation import confirmation_result
 from .read_routes import PREFIX, _is_uuidv7, _path_id
 
 
@@ -138,7 +139,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def container(group_id):
         return create(group_id, service.create_container)
 
-    def move(group_id, resource_id, field, operation):
+    def move(group_id, resource_id, field, operation, *, project=lambda result: result):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         resource_id = _path_id(resource_id, field, protocol)
@@ -154,7 +155,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             raise
         except ValueError:
             raise LocalValidation("body", "Invalid movement request.") from None
-        return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+        return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
 
     if stock is not None:
         @blueprint.post("/groups/<group_id>/containers/<container_id>/placements",
@@ -173,6 +174,12 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                         provide_automatic_options=False)
         def relocate_container(group_id, container_id):
             return move(group_id, container_id, "containerId", updates.relocate_container)
+
+        @blueprint.post("/groups/<group_id>/containers/<container_id>/confirmation",
+                        provide_automatic_options=False)
+        def confirm_container(group_id, container_id):
+            return move(group_id, container_id, "containerId", updates.confirm_container_location,
+                        project=confirmation_result)
 
         def update(group_id, resource_id, field, operation):
             scope = {"account_id": g.boxtrack_account_id,

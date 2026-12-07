@@ -51,3 +51,12 @@ Internal physical confirmation and activity are now implemented; see
 [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md). A confirmation is a distinct
 versioned sighting, not a contents audit. Scans, digital opens, QR resolution,
 public confirmation endpoints and offline observation time remain future work.
+
+## Local explicit confirmation checkpoint (draft.5)
+
+The modern local app now supports manual sighting confirmation and last
+physically confirmed status, including unlabelled boxes. No QR or camera
+required. Relocation is separate; viewing or scanning alone is not a
+sighting. Next define typed stable QR payload and authenticated lookup,
+then real label rendering and two-order scan workflows. No printing or
+external label association implemented by confirmation.

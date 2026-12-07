@@ -13,6 +13,8 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [PLAYBOOK.md](PLAYBOOK.md) | GroundCore-style, test-first implementation sequence and checkpoints |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and nonfunctional requirements |
 | [UX.md](UX.md) | Task-first responsive UI and adaptive item presentation |
+| [UI-DESIGN.md](UI-DESIGN.md) | Original mockup direction, owner feedback, deferred visual redesign |
+| [MODERN-MAC.md](MODERN-MAC.md) | Actual modern Mac testing, observed startup gotchas and safe recovery |
 | [SCANNING-LABELS.md](SCANNING-LABELS.md) | UPC/QR workflows, Niimbot B1, shelf labels and audits |
 | [OFFLINE.md](OFFLINE.md) | Offline-first native/mobile sync and conflict rules |
 | [INTEGRATIONS.md](INTEGRATIONS.md) | MealPlanner, Square, workspaces and transformations |

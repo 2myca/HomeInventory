@@ -7,7 +7,7 @@ import LocalPageNav from './LocalPageNav.vue'
 type Container = LocalInventory['Container']
 type Placement = LocalInventory['Placement']
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
-type Action = { kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string }
+type Action = { kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string }
 const props = defineProps<{
   action: Action
   inventory: InventoryClient
@@ -34,7 +34,7 @@ const blocked = ref(false)
 const error = ref('')
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number } | null>(null)
 const locked = computed(() => busy.value || !!pending.value || blocked.value)
-const title = computed(() => action.kind === 'pack' ? 'Add items to box' : action.kind === 'relocate' ? 'Move box' : 'Move items')
+const title = computed(() => action.kind === 'pack' ? 'Add items to box' : action.kind === 'relocate' ? 'Move box' : action.kind === 'confirm' ? 'Confirm location' : 'Move items')
 const maxQuantity = action.kind === 'transfer' ? action.placement.quantity : 2147483647
 const matchingItems = computed(() => {
   const term = itemFilter.value.trim().toLowerCase()
@@ -84,6 +84,14 @@ function destinationChanged() {
 }
 function makeAction() {
   const key = newActionKey()
+  if (action.kind === 'confirm') {
+    const { id, version, locationId } = action.box
+    if (!locationId || !props.locations.some(location => location.id === locationId)) {
+      throw new Error('A known expected location is required to confirm this box.')
+    }
+    const body: LocalInventory['ConfirmContainerLocation'] = { locationId }
+    return () => props.inventory.confirmLocation(id, body, version, key)
+  }
   if (action.kind === 'relocate') {
     if (!locations.value.some(location => location.id === locationId.value)) throw new Error('Choose a different destination location.')
     const body: LocalInventory['RelocateContainer'] = { locationId: locationId.value }
@@ -164,10 +172,15 @@ onBeforeUnmount(() => { active = false; ++generation })
 
 <template>
   <section class="detail local-container-form local-movement-form" :aria-label="title">
-    <div class="eyebrow">INVENTORY MOVEMENT</div>
+    <div class="eyebrow">{{ action.kind === 'confirm' ? 'PHYSICAL SIGHTING' : 'INVENTORY MOVEMENT' }}</div>
     <h2>{{ title }}</h2>
     <p v-if="action.kind === 'pack'">Box {{ action.box.number }} · Add items that are not yet recorded in your inventory. To transfer items already recorded elsewhere, use Move items from the item’s current location.</p>
     <p v-else-if="action.kind === 'relocate'">Box {{ action.box.number }} · All recorded contents follow the box. No quantities change.</p>
+    <template v-else-if="action.kind === 'confirm'">
+      <p>Confirm only if you can physically see Box {{ action.box.number }} at its expected location:</p>
+      <p><strong>{{ action.box.locationId ? locationPath(action.box.locationId, props.locations) : 'No location assigned' }}</strong></p>
+      <p class="subtle">This records a sighting. It does not move the box or verify its contents.</p>
+    </template>
     <p v-else>{{ action.itemName }} · {{ action.placement.quantity }} units available. Choose where to move some or all of these items. The total quantity stays the same.</p>
     <p v-if="lookupWarning" class="subtle" role="status">Some location or catalogue choices may be unavailable.</p>
     <form @submit.prevent="save">
@@ -182,7 +195,7 @@ onBeforeUnmount(() => { active = false; ++generation })
           </select>
           <p v-if="!matchingItems.length" class="subtle">No matching definitions. Add one in Item catalogue first.</p>
         </template>
-        <template v-if="action.kind !== 'relocate'">
+        <template v-if="action.kind === 'pack' || action.kind === 'transfer'">
           <label for="movement-quantity">Quantity {{ action.kind === 'transfer' ? 'to move' : 'to add' }}</label>
           <input id="movement-quantity" v-model="quantity" inputmode="numeric" pattern="[0-9]+" maxlength="10" required />
         </template>

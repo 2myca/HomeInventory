@@ -62,3 +62,12 @@ single-command startup are the current candidate; [MODERN-MAC.md](MODERN-MAC.md)
 contains the exact proposed steps and readiness gate. Require real-stack
 CI on both container architectures before requesting owner testing. Mac
 feedback precedes further HA packaging. No real-data or HA connection.
+
+## 2026-12-07 Mac feedback milestone achieved
+
+Owner successfully ran the modern Mac app. See MODERN-MAC.md for
+observed issues and recovery, UI-DESIGN.md for remaining design gap.
+Functional progression approved despite interim styling. Continue local
+confirmation and scan/label workflow; HA opt-in synthetic preview still
+requires separate packaging and Ingress trust/identity review. No actual
+HA preview or migration completed.
