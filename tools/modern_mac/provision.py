@@ -1,0 +1,71 @@
+"""Offline operator steps for the synthetic Mac project; no web bootstrap."""
+import argparse
+import sys
+
+from services.boxtrack_local_auth.administration import OwnerNotFound, owner_status, reset_owner_password
+from services.boxtrack_local_auth.identity import bootstrap_owner
+from services.boxtrack_local_auth.provision import _prompt_password, upgrade_local_auth
+from services.boxtrack_persistence.migrate import upgrade
+
+from .fixture import GROUP, seed_once
+from .runtime import check_ready, engines
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["prepare", "bootstrap", "status", "reset-password"])
+    parser.add_argument("--existing", action="store_true", help="Require persisted installation")
+    args = parser.parse_args()
+    auth = inventory = None
+    try:
+        auth, inventory = engines()
+        if args.command == "prepare":
+            upgrade_local_auth(auth)
+            upgrade(inventory)
+            try:
+                owner = owner_status(auth)
+            except OwnerNotFound:
+                owner = None
+            if owner is None and args.existing:
+                raise RuntimeError("Existing installation owner missing")
+            if owner is not None and owner.principal.group_id != GROUP:
+                raise RuntimeError("Not the synthetic household")
+            seed_once(inventory, allow_new=owner is None and not args.existing)
+            if owner is None:
+                print("Synthetic fixture prepared; explicit owner provisioning required.")
+                return 3
+            check_ready(auth, inventory)
+            print("Existing synthetic inventory and owner verified.")
+        elif args.command == "bootstrap":
+            try:
+                owner_status(auth)
+            except OwnerNotFound:
+                seed_once(inventory, allow_new=False)
+                principal = bootstrap_owner(auth, group_id=GROUP, username="owner",
+                                            password=_prompt_password())
+                print(f"Local preview owner created: {principal.username}")
+            else:
+                raise RuntimeError("Owner already exists; use reset-password")
+        elif args.command == "status":
+            owner = check_ready(auth, inventory)
+            print(f"Username: {owner.principal.username}; enabled: {owner.enabled}")
+        else:
+            owner = check_ready(auth, inventory)
+            reset_owner_password(auth, account_id=owner.principal.account_id,
+                                 password=_prompt_password())
+            print("Preview password changed; all preview sessions revoked.")
+        return 0
+    except Exception as error:
+        # No exception messages/URLs/credentials from database drivers.
+        print(f"Modern Mac provisioning failed ({type(error).__name__}). "
+              "Check the isolated project; no automatic reset.", file=sys.stderr)
+        return 1
+    finally:
+        if auth is not None:
+            auth.dispose()
+        if inventory is not None:
+            inventory.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
