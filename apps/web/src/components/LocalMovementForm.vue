@@ -14,6 +14,7 @@ const props = defineProps<{
   locations: LocalInventory['Location'][]
   catalogue: LocalInventory['CatalogueItem'][]
   lookupWarning: boolean
+  initialLocationId?: string
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 const action = props.action
@@ -22,7 +23,7 @@ const itemFilter = ref('')
 const quantity = ref('1')
 const notes = ref('')
 const targetKind = ref<'location' | 'container'>('location')
-const locationId = ref('')
+const locationId = ref(props.initialLocationId ?? '')
 const containerId = ref('')
 const selectedBox = shallowRef<Container | null>(null)
 const boxQuery = ref('')
@@ -212,7 +213,7 @@ onBeforeUnmount(() => { active = false; ++generation })
         </template>
         <template v-if="action.kind === 'relocate' || action.kind === 'transfer' && targetKind === 'location'">
           <label for="movement-location">Destination location</label>
-          <select id="movement-location" v-model="locationId" required>
+          <select id="movement-location" v-model="locationId" :disabled="!!initialLocationId" required>
             <option value="">Choose a location</option>
             <option v-for="location in locations" :key="location.id" :value="location.id">{{ locationPath(location.id, props.locations) }}</option>
           </select>

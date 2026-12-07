@@ -5,9 +5,9 @@ import { isLabelCode } from '../labelCode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][] }>()
-const emit = defineEmits<{ box: [string]; expired: [] }>()
-const expanded = ref(false)
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location' }>()
+const emit = defineEmits<{ box: [string]; expired: []; selected: [LocalInventory['LabelResolution']] }>()
+const expanded = ref(!!props.selectionKind)
 const input = ref('')
 const result = shallowRef<LocalInventory['LabelResolution'] | null>(null)
 const resultPath = computed(() => {
@@ -45,7 +45,12 @@ async function lookup() {
   busy.value = true
   try {
     const response = await props.inventory.resolveLabel(code)
-    if (request === generation) result.value = response.data
+    if (request === generation) {
+      if (props.selectionKind && response.data.kind !== props.selectionKind) {
+        error.value = props.selectionKind === 'container' ? 'Scan a box label.' : 'Scan a location label.'
+      } else if (props.selectionKind) emit('selected', response.data)
+      else result.value = response.data
+    }
   } catch (cause) {
     if (request !== generation) return
     if (cause instanceof LocalApiError && cause.status === 401) emit('expired')

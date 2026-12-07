@@ -1,5 +1,9 @@
 # BoxTrack — Decisions
 
+## 2026-12-07 — Two-order placement (review)
+
+Compose typed QR lookup and existing versioned relocation form. Manual search/selection fallback; location-first retains destination for successive explicit moves. Same location is not a move or sighting. Conflict review exits to fresh inventory; no implicit retry, scan event or new API.
+
 ## 2026-12-07 — One-shot local camera lookup (review)
 
 Use pinned jsQR 1.4.0 for cross-browser local decoding rather than relying on native BarcodeDetector support. Explicit camera start, canonical codes only, one result then stop, manual fallback. No audio, upload, telemetry, automatic movement or sighting. Physical device acceptance remains outstanding.
