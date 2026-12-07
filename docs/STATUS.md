@@ -9,21 +9,21 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 passed on head `7300a4598dd870cba30651ebff24b5d28fbe32db`,
 including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47931717580)
 and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47931717593).
-Candidate `local-room-gallery` is incomplete until binary artwork is committed.
+Candidate `local-room-gallery` / PR #76 includes all 16 owner-pushed WebP assets.
 
 **Current implementation:** candidate local draft.12/auth draft.1,
 shared additive Alembic 0012/auth 0003, hosted draft.8 unchanged.
 Versioned location gallery selection, nullable stable ID, scoped local
 GET/PATCH, modal picker and 16-entry manifest. Existing location wire
 contract unchanged. Missing artwork is explicitly unavailable, never
-silently replaced. Generated photo contact sheet cropped into sixteen
-384x256 WebP files outside GitHub; connector cannot directly transfer
-container binaries. Draft PR until the files are committed under
-apps/web/src/assets/rooms/ and visual/CI checks are complete.
+silently replaced. All sixteen 384x256 WebP assets verified in the Git tree under
+apps/web/src/assets/rooms/. Initial CI exposed a PATCH response schema
+mismatch and cascading fixture cleanup failure; corrected contract and
+finally cleanup, added full Vue selection/restore/clear regression.
+Corrective CI and browser acceptance pending.
 Existing locations remain without assigned imagery.
 
-**Next concrete slice:** finish artwork transfer and gallery UI
-selection regression, then add separately authorized custom location
+**Next concrete slice:** after corrected CI and owner merge, add separately authorized custom location
 image attachment with media validation and retention. Barcode issue
 already tracked separately; QR-only scanner does not decode UPC/EAN.
 Then item information and fast packing. No production migration,
