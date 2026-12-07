@@ -66,3 +66,19 @@ session persistence. UI still uses the disposable preview adapter; the
 next slice connects modern sign-in and find/list/detail. See HA-PREVIEW.md
 for the proposed early HA feedback milestone. Existing preview remains
 loopback-only and must not be exposed on HA.
+
+## Authenticated Vue read shell
+
+`npm run build:local` generates types, type-checks and builds a separate
+`dist-local/modern.html` entry. Existing `npm run build` / `bash dev.sh`
+retain the disposable preview. Serve the modern output only on an
+explicitly provisioned same-origin HTTPS local API (root API paths);
+this PR does not provide a deployed server or HA ingress path adapter.
+The shell checks session before inventory, signs in/out, clears sensitive
+view state on 401 and hides inventory after uncertain sign-out. Item
+and descriptive box results are paginated separately; locations and
+catalogue display names are fetched in pages of 200, capped at 100 pages
+per lookup with an explicit warning on truncation. No fake empty-box
+inference, no credential persistence, no write forms yet. Component tests
+use the generated client against mocked HTTP responses. Real browser,
+responsive device and HA ingress verification remain outstanding.

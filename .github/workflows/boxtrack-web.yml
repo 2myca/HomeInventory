@@ -42,3 +42,5 @@ jobs:
         run: npm run test
       - name: Build production assets
         run: npm run build
+      - name: Build authenticated local interface separately
+        run: npm run build:local

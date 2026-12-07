@@ -153,3 +153,12 @@ storage, cross-origin base or implicit retry. Bind group selection to
 verified session and preserve pagination and original action keys/versions.
 Propose opt-in synthetic HA preview with isolated data and trusted Ingress
 before full cutover; see HA-PREVIEW.md. No deployment in this increment.
+
+## 2026-12-06 — Separate authenticated Vue entry
+
+Retain existing disposable preview entry, add modern dedicated-origin
+build and local session shell using generated contracts. Paginate item
+and descriptive-container searches independently; effective location
+and explicit contents/QR states, never infer physical emptiness. Clear
+workspace on session expiry; uncertain logout hides workspace until
+session recheck. No deployed mount or write forms in this increment.

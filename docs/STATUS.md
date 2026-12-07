@@ -4,37 +4,39 @@ Updated 2026-12-06. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #53 squash-merged to main at
-`c4002477da9370ad86e44138698237979cb0f486`. All five triggered workflows passed,
-including [local inventory HTTP](https://github.com/2myca/HomeInventory/actions/runs/47699656888)
-and [hosted HTTP contract](https://github.com/2myca/HomeInventory/actions/runs/47699656908).
-No open PR at verification. Candidate branch `ha-local-typed-client`
-adds generated local inventory/auth types and typed frontend client; CI pending.
+**Verified base:** PR #54 squash-merged to main at
+`274a21b45af78362b68b9d39c680ed0d41691736`. All four triggered workflows
+passed, including [Vue generation/typecheck/tests/build](https://github.com/2myca/HomeInventory/actions/runs/47702234605).
+No open PR at verification. Candidate branch `ha-local-vue-read-shell`
+adds modern authenticated Vue entry and read screens; CI pending.
 
 **Current implementation:** shared inventory Alembic 0008, local auth
 Alembic 0003; hosted draft.8/spec-v0.7.0/Python test 0.7.3 unchanged.
-Isolated local HTTPS app has 15 inventory operations, four auth routes.
-Local inventory draft.4 and auth draft.1; typed local frontend transport
-uses pinned existing openapi-typescript/openapi-fetch, same-origin cookies,
-single data/meta envelope, explicit action keys and quoted versions.
-Legacy disposable Vue preview remains unchanged; no modern UI mount,
-HA deployment, real data migration or hosted activation.
-Owner wants early HA UI feedback; see [HA-PREVIEW.md](HA-PREVIEW.md).
+Isolated HTTPS local app has 15 inventory and four auth operations,
+local inventory draft.4/auth draft.1. Separate Vue build
+`npm run build:local` produces `dist-local/modern.html` and assets;
+session restoration/login/logout, paginated boxes, item and descriptive
+box search, detail and recorded contents use the generated local client.
+No disposable API fallback or credential storage. No real deployment,
+write forms, QR or physical confirmation UI. Legacy preview unchanged.
+See [HA-PREVIEW.md](HA-PREVIEW.md).
 
-**Next concrete slice:** modern Vue sign-in/session shell and read-only
-find/list/detail integration. Read `apps/web/src/{localApi,api}.ts`, `apps/web/src/localApi.test.ts`,
-`apps/web/src/App.vue`, `apps/web/src/components/BoxDetail.vue`,
-`apps/web/src/App.test.ts`, `apps/web/package.json`, `apps/web/vite.config.ts`,
-[HA-PREVIEW.md](HA-PREVIEW.md), [VUE-DEV.md](VUE-DEV.md),
-[HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md) and both local OpenAPI files.
-Separate explicit modern entry/mode from disposable preview; no fallback.
-On 401 clear sensitive view state, preserve logout failure, never store
-tokens/passwords, retain pagination, use effectiveLocationId and
-descriptive container fields. Test actual envelopes, stale requests,
-sign-in/logout/error/loading/empty and responsive layouts. Then forms,
-safe opt-in HA synthetic preview packaging/Ingress and real-device
-feedback; don't wait for GroundCore or all future inventory modes.
-No production migration/cutover; actual HA trust/backup/restore gates.
+**Next concrete slice:** authenticated create/edit container forms and
+location/catalogue selection, then packing/transfer/relocation UI.
+Read `apps/web/src/{LocalApp.vue,localApi.ts,LocalApp.test.ts}`,
+`apps/web/src/components/LocalInventoryView.vue`,
+`apps/web/src/components/LocalPageNav.vue`, local contracts and
+[DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md),
+[INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md).
+Use generated request types, preserve optional/null states, version
+conflict handling, stable logical-action keys and uncertain-response
+reconciliation; no automatic unkeyed retries or stale UI results.
+Then prepare safe opt-in synthetic HA preview in parallel with UI
+increment sequence; do not wait for full feature parity. Read
+[HA-PREVIEW.md](HA-PREVIEW.md), [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md),
+HA add-on build/config and isolated local composition. Actual HTTPS/
+Ingress trust, provider choice, packaging, resource limits and real
+browser verification remain gates. No live migration/cutover.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
