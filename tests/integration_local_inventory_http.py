@@ -364,6 +364,37 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
                 InventoryActivity.group_id == GROUP)), before)
 
+    def test_location_gallery_selection_is_versioned_and_scoped(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        template = "/locations/{locationId}/gallery"
+        path = f"/locations/{ROOM}/gallery"
+        def read(status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN), template, status)
+        def save(image, version, status=200, group=GROUP):
+            return self.validate(browser.patch(f"{PREFIX}/groups/{group}" + path,
+                base_url=ORIGIN, headers={**HEADERS, "If-Match": f'"{version}"'},
+                json={"imageId": image}), template, status, method="patch")
+        read(401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        initial = read()["data"]
+        self.assertIsNone(initial["imageId"])
+        version = initial["version"]
+        save("https://example.test/room.jpg", version, 400)
+        read(404, OTHER)
+        save("garage", version, 404, OTHER)
+        selected = save("garage", version)["data"]
+        self.assertEqual(selected, {"imageId": "garage", "version": version + 1})
+        self.assertEqual(read()["data"], selected)
+        save("kitchen", version, 412)
+        cleared = save(None, version + 1)["data"]
+        self.assertEqual(cleared, {"imageId": None, "version": version + 2})
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            self.assertIsNone(session.get(Location, (GROUP, ROOM)).gallery_image_id)
+            self.assertEqual(session.get(Container, (GROUP, BOX)).location_id, ROOM)
+
     def test_wrong_mode_or_inventory_database_refused(self):
         with self.assertRaises(RuntimeError):
             create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ={})
