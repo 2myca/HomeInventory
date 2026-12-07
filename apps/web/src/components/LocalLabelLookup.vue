@@ -5,7 +5,7 @@ import { isLabelCode } from '../labelCode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean }>()
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean }>()
 const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; close: []; selected: [LocalInventory['LabelResolution']] }>()
 const expanded = ref(!!props.selectionKind || !!props.searchMode)
 const input = ref('')
@@ -66,8 +66,8 @@ onBeforeUnmount(() => { ++generation })
 </script>
 <template>
   <section class="local-label-lookup" aria-label="Find by QR code">
-    <button v-if="searchMode" type="button" class="small-action" @click="emit('close')">Close scanner</button>
-    <button v-else type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
+    <button v-if="searchMode && !hideClose" type="button" class="small-action" @click="emit('close')">Close scanner</button>
+    <button v-else-if="!searchMode" type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
     <template v-if="expanded">
       <form class="local-form-actions" @submit.prevent="lookup">
         <label for="local-qr-code">Paste or scan a BoxTrack label code</label>
