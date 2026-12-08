@@ -364,6 +364,10 @@ function startMovement(action: NonNullable<typeof movement.value>) {
   error.value = ''
   movement.value = action
 }
+async function reviewPacking() {
+  await loadPacking()
+  await refreshMovement()
+}
 async function refreshMovement() {
   const current = movement.value
   const detailId = selected.value?.id
@@ -691,7 +695,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
       </template>
       </template>
       <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :session-id="packing?.sessionId ?? null" :inventory="inventory" :locations="locations"
-        :finishing="packingBusy" :packing-error="packingError" @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="refreshMovement" @finish="finishPacking"
+        :finishing="packingBusy" :packing-error="packingError" @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking"
         @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
         :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
