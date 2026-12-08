@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 const props = defineProps<{
@@ -14,6 +14,7 @@ const serial = ref('')
 const model = ref('')
 const busy = ref(false)
 const blocked = ref(false)
+const closeBlocked = computed(() => busy.value || blocked.value || (state.value !== null && state.value.quantity !== 1))
 const error = ref('')
 let active = true
 
@@ -74,7 +75,7 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
-  <LocalModal :title="'Individual asset — ' + itemName" :close-blocked="busy || blocked || (state !== null &amp;&amp; state.quantity !== 1)" @close="emit('cancel')">
+  <LocalModal :title="'Individual asset — ' + itemName" :close-blocked="closeBlocked" @close="emit('cancel')">
   <section class="detail local-container-form">
     <h2>Individual asset — {{ itemName }}</h2>
     <p class="subtle">Track this particular physical unit, not every item in the catalogue. No quantity or location change. Ordinary household information only.</p>

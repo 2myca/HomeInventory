@@ -41,7 +41,13 @@ Quick Pack and scanner-led box placement remain dedicated workflows.
 Print label opens preview; explicit print uses isolated existing system
 print document. No hardware verification. Vue regressions for guard,
 focus, underlying detail/URL, print isolation and popup denial;
-CI pending, no physical browser/device execution.
+Initial PR #92 head `11d974a4522019f367b9b850c4e9f20855025776` failed
+[Vue type-check](https://github.com/2myca/HomeInventory/actions/runs/48103487951)
+and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48103488145)
+with the same TS1005/TS1003 template parse error in LocalIndividualAsset.vue.
+Move the escaped logical expression into a typed computed close guard;
+retain the exact busy, unresolved and non-single-unit conditions.
+Corrected-head CI pending; no physical browser/device execution.
 
 **Next concrete slice:** extend navigation to safe functional/task
 entry links for existing functions (including selected-box packing,
