@@ -159,6 +159,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
                 _path_id(container_id, "containerId", protocol), **list_args(group_id)))
 
     if local_item_information:
+        @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/photos", provide_automatic_options=False)
+        def item_photos(group_id, item_id):
+            _query(protocol, paging=False)
+            result = service.item_photos(_path_id(item_id, "itemId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
         @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>", provide_automatic_options=False)
         def item_information(group_id, item_id):
             _query(protocol, paging=False)

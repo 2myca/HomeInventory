@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import LocalModal from './LocalModal.vue'
 import { roomGallery } from '../roomGallery'
+import { validPhoto, encodePhoto } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 type ImageId = LocalInventory['RoomGalleryImageId']
@@ -71,7 +72,7 @@ function chooseFile(event: Event) {
   upload.value = null
   uploadError.value = ''
   if (!file) return
-  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size < 1 || file.size > 1024 * 1024) {
+  if (!validPhoto(file)) {
     uploadError.value = 'Choose a JPEG or PNG no larger than 1 MB.'
     return
   }
@@ -83,13 +84,9 @@ async function saveCustom() {
   uploadError.value = ''
   try {
     const file = upload.value
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    let binary = ''
-    for (let offset = 0; offset < bytes.length; offset += 8192) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
-    }
+    const image = await encodePhoto(file)
     if (!active) return
-    const result = await props.inventory.setCustomLocationImage(props.locationId, { image: btoa(binary) }, state.value.version)
+    const result = await props.inventory.setCustomLocationImage(props.locationId, { image }, state.value.version)
     if (!active) return
     custom.value = result.data.image
     state.value = { imageId: null, version: result.data.version }

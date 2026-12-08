@@ -16,6 +16,7 @@ from .records import location_record, container_record, catalogue_record, placem
 from .activity import activity_record
 from .label_codes import parse_label_code
 from .custom_images import custom_image_state
+from .item_photos import photo_gallery_state
 
 
 class InventoryNotFound(LookupError):
@@ -114,6 +115,14 @@ class InventoryReadService:
                         page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.catalogue_items(page=page, page_size=page_size), catalogue_record)
+
+    def item_photos(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(item_id, "item ID")
+            result = reader.item_photo_gallery(item_id)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return photo_gallery_state(*result)
 
     def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

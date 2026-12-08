@@ -169,3 +169,19 @@ class PackingContinuation(Base):
                              [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"],
                              ondelete="CASCADE"),
     )
+
+
+class ItemPhoto(Base):
+    """Four bounded, independently replaceable private catalogue photo slots."""
+    __tablename__ = "item_photos"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True)
+    image: Mapped[bytes] = mapped_column(
+        LargeBinary().with_variant(MEDIUMBLOB(), "mysql", "mariadb"))
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "item_id"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"],
+            ondelete="CASCADE"),
+        CheckConstraint("slot >= 1 AND slot <= 4", name="ck_item_photo_slot"),
+    )

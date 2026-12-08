@@ -134,6 +134,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async containers(query?: InventoryPaths['/groups/{groupId}/containers']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/containers', { params: { path: { groupId }, query } }))
         },
+        async itemPhotos(itemId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/photos', { params: { path: { groupId, itemId } } }))
+        },
+        async setItemPhoto(itemId: string, slot: number, body: LocalInventory['CustomLocationImage'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/catalogue-items/{itemId}/photos/{slot}', { params: { path: { groupId, itemId, slot }, header: editHeaders(version) }, body }))
+        },
         async itemInformation(itemId: string) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}', { params: { path: { groupId, itemId } } }))
         },

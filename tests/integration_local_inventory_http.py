@@ -115,15 +115,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -423,6 +423,70 @@ class LocalInventoryHttpTests(unittest.TestCase):
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(Location).where(Location.group_id == GROUP, Location.id == subject))
+
+    def test_item_photos_are_private_versioned_and_independently_replaceable(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from sqlalchemy import delete
+        from services.boxtrack_persistence.models import ItemPhoto
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        subject = identifier(989)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=subject, name="Photo fixture"))
+        path = f"/catalogue-items/{subject}/photos"
+        template = "/catalogue-items/{itemId}/photos"
+        def read(status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}" + path, base_url=ORIGIN),
+                                 template, status)
+        def save(slot, image, version, status=200, group=GROUP):
+            return self.validate(browser.patch(f"{PREFIX}/groups/{group}" + path + f"/{slot}",
+                base_url=ORIGIN, headers={**HEADERS, "If-Match": f'"{version}"'},
+                json={"image": image}), template + "/{slot}", status, method="patch")
+        def fixture_image(color):
+            stream = BytesIO()
+            Image.new("RGB", (1400, 900), color).save(stream, format="PNG")
+            return base64.b64encode(stream.getvalue()).decode("ascii")
+        try:
+            read(401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            initial = read()["data"]
+            self.assertEqual(initial, {"version": 1, "photos": []})
+            red, blue = fixture_image("red"), fixture_image("blue")
+            save(5, red, 1, 400)
+            save(1, "not an image", 1, 400)
+            save(1, red, 1, 404, OTHER)
+            read(404, OTHER)
+            self.assertEqual(browser.patch(BASE + path + "/1", base_url=ORIGIN,
+                headers={"Origin": ORIGIN, "If-Match": '"1"'}, json={"image": red}).status_code, 403)
+            first = save(1, red, 1)["data"]
+            self.assertEqual(first["version"], 2)
+            with Image.open(BytesIO(base64.b64decode(first["photos"][0]["image"]))) as normalized:
+                self.assertEqual(normalized.format, "JPEG")
+                self.assertEqual(max(normalized.size), 1280)
+                self.assertFalse(normalized.getexif())
+            second = save(4, blue, 2)["data"]
+            self.assertEqual([row["slot"] for row in second["photos"]], [1, 4])
+            self.assertEqual(second["photos"][0], first["photos"][0])
+            save(1, None, 2, 412)
+            replaced = save(1, blue, 3)["data"]
+            self.assertEqual(replaced["photos"][1], second["photos"][1])
+            self.assertEqual(replaced["photos"][0]["image"], replaced["photos"][1]["image"])
+            cleared = save(1, None, 4)["data"]
+            self.assertEqual(cleared["photos"], [second["photos"][1]])
+            self.assertEqual(read()["data"], cleared)
+            info = self.validate(browser.get(BASE + f"/catalogue-items/{subject}", base_url=ORIGIN),
+                                 "/catalogue-items/{itemId}")["data"]
+            self.assertEqual(info["recordedQuantity"], 0)
+            self.assertEqual(info["item"]["version"], 5)
+            self.assertNotIn("photos", info["item"])
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(ItemPhoto).where(ItemPhoto.group_id == GROUP, ItemPhoto.item_id == subject))
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
     def test_item_information_exact_identity_totals_and_scoping(self):
         from sqlalchemy import delete

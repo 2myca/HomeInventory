@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef, computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
+import LocalItemPhotos from './LocalItemPhotos.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
@@ -75,6 +76,14 @@ function cancelMove() {
   moving.value = null
   emit('editing', false)
 }
+function photoChanged(before: number, after: number) {
+  if (information.value?.item.version === before) {
+    information.value = { ...information.value, item: { ...information.value.item, version: after } }
+  } else {
+    void load()
+  }
+  emit('changed')
+}
 function moved() {
   cancelMove()
   emit('changed')
@@ -97,7 +106,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
       <template v-if="item && information">
         <div class="item-overview">
-          <div class="item-media-empty"><LocalIcon name="items" /><span>No item photo available</span></div>
+          <LocalItemPhotos :item-id="item.id" :inventory="inventory" @expired="emit('expired')" @changed="photoChanged" />
           <div class="item-overview-details">
             <h1>{{ item.name }} <span class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span></h1>
             <div v-if="hasLocations" class="item-capabilities"><span><LocalIcon name="location" /> Locatable</span></div>
@@ -131,7 +140,7 @@ onBeforeUnmount(() => { active = false; ++generation })
         </section>
         <section v-else aria-label="Item definition details">
           <h2>Catalogue definition</h2>
-          <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch, linked items and item photos are not available in this version.</p>
+          <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version.</p>
           <button type="button" class="small-action" @click="emit('edit', item)">Edit catalogue definition</button>
         </section>
       </template>
