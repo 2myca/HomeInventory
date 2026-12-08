@@ -131,6 +131,75 @@ class PersistenceTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.engine.dispose()
 
+    def test_individual_asset_identity_moves_and_guards_undo(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_history import list_additions
+        from services.boxtrack_persistence.models import IndividualAsset, PackingContinuation
+        group, other, owner, item, box, room, token = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": owner}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: g in (group, other, A)
+        permission = lambda a, g, p: p in permissions
+        reads = InventoryReadService(self.engine, check_access=access)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=permission)
+        self.assertIsNone(reads.placement_asset(identifier(13), account_id=owner, group_id=A)["asset"])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Asset fixture"),
+                             Container(group_id=group, id=box, number=1),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add(PackingContinuation(group_id=group, account_id=owner, session_id=token, container_id=box))
+        def pack(quantity, key):
+            return stock.create_packed_placement(box, {"itemId": str(item), "quantity": quantity,
+                "packingSessionId": str(token)}, **scope, idempotency_key=key)
+        multi = pack(10, "multi")
+        one = pack(1, "one")
+        pid = UUID(one["id"])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            addition = list_additions(session, **scope, session_id=token, page=1, page_size=20).items[0]
+        payload = {"serialNumber": "  S-01  ", "modelNumber": None}
+        with self.assertRaises(ValueError):
+            writes.set_placement_asset(UUID(multi["id"]), payload, **scope, expected_version=1)
+        with self.assertRaises(InventoryNotFound):
+            reads.placement_asset(pid, account_id=owner, group_id=other)
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        permissions.add("boxtrack.inventory.update")
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        self.assertIsNone(reads.placement_asset(pid, **scope)["asset"])
+        saved = writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        aid = UUID(saved["asset"]["id"])
+        self.assertEqual((saved["version"], saved["quantity"], saved["asset"]["serialNumber"]), (2, 1, "S-01"))
+        self.assertEqual(pack(1, "one"), one)  # historical receipt unchanged
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        with self.assertRaises(StockConflict):
+            stock.undo_packing_addition(UUID(addition["id"]), {"packingSessionId": str(token)},
+                                        **scope, idempotency_key="reject-associated")
+        moved = stock.transfer_placement(pid, {"quantity": 1, "locationId": str(room)},
+                                         **scope, expected_version=2)
+        self.assertEqual(moved["destination"]["id"], str(pid))
+        edited = writes.set_placement_asset(pid, {"serialNumber": None, "modelNumber": "Model"},
+                                            **scope, expected_version=3)
+        self.assertEqual(edited["asset"], {"id": str(aid), "serialNumber": None, "modelNumber": "Model"})
+        self.assertEqual(reads.placement_asset(pid, **scope), edited)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 11)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(IndividualAsset).where(
+                IndividualAsset.group_id == group)), 1)
+            self.assertEqual(session.get(Placement, (group, pid)).location_id, room)
+        # No duplicate association or quantity greater than one can be persisted.
+        with self.assertRaises(IntegrityError):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.get(Placement, (group, pid)).quantity = 2
+        with self.assertRaises(IntegrityError):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.add(Placement(group_id=group, id=uuid7(), item_id=item, quantity=1, asset_id=aid))
+
     def test_catalogue_text_upgrade_scope_versions_and_receipts(self):
         from uuid6 import uuid7
         group, other, account = (uuid7() for _ in range(3))
