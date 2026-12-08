@@ -161,7 +161,8 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
     if shared_media is not None:
         @blueprint.get("/groups/<group_id>/media", provide_automatic_options=False)
         def media_library(group_id):
-            return list_response(shared_media.list(**list_args(group_id)))
+            page, query = _query(protocol, paging=True, optional_search=True)
+            return list_response(shared_media.list(**scope(group_id), page=page.page, page_size=page.page_size, query=query))
 
         @blueprint.get("/groups/<group_id>/media/<media_id>", provide_automatic_options=False)
         def media_image(group_id, media_id):
