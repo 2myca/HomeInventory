@@ -4,36 +4,34 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #106 squash-merged at
-`af1955b608c183e86584e2d1551cfc556010d6b5`.
-All nine replacement workflows passed on
-`39ced4b2cfabbea1ff24f82cd6fa73bb58aabf55` (including Vue,
-MariaDB/PostgreSQL, local HTTP and both runtime architectures).
-No open PR at start. Owner visual/device acceptance remains outstanding.
+**Verified base:** PR #107 squash-merged at
+`f6f4ea7ee9564bf89cf641b3d9beac8eae9e13d4`.
+All nine workflows passed on `26acd5250fe66107ce61bf857e29b36ae66e63da`
+including both persistence engines, local HTTP, Vue and runtime.
+No open PRs at start. Issue #105 implementation merged; keep open
+pending owner visual/device acceptance.
 
-**Current candidate:** `identify-one-physical-unit`.
-Local draft.27 optional explicit identifyOne:true on existing asset
-PATCH partitions a grouped placement without changing total/location,
-keeps source identity/version and returns newly identified unit.
-New identity, partition and two minimized metadata events commit
-atomically; scope, optimistic version and packing undo guards retained.
-Vue uses existing shareable /asset action with before/remaining counts,
-serial/model and explicit save; opens the new unit's exact stock URL.
-No silent split, repeat on uncertain write, stock acquisition or move.
-No schema/dependency/hosted change: shared 0020/auth 0003, auth draft.1,
-hosted draft.8. Both-engine, HTTP and Vue cases authored; full CI
-pending, no independent full-stack/browser run.
+**Current candidate:** `named-warranty-policy-domain`.
+Internal named household definitions in additive 0021 migration.
+Shared fixed/double and explicit total/additional cap validation,
+scoped paged/exact reads, versioned edits, create receipts and
+minimized transactional activity. No deletion, automatic applicability,
+purchase association or changed coverage. No HTTP/UI, hosted or auth
+contract changes: local draft.27/auth draft.1, hosted draft.8,
+shared 0021/auth 0003. Unit and real-engine tests authored; CI
+pending, no independently executed full stack or browser run.
 
-**Next concrete slice:** after CI/merge and owner UX acceptance of #105,
-return to named reusable household warranty policies. Read
-ASSET-STOCK-METADATA.md, warranty.py/test_warranty_extension.py,
-legacy routes/metadata.py, local draft.27, existing purchase services
-and persistence. Owner review remains required before locking policy
-snapshot vs retroactive edits, separate actual start/expiry override
-and legacy cap mapping. Recommend immutable purchase-time terms and
-explicit correction, both cap bases. Plan scoped versioned association,
-addressable settings and both-engine/HTTP/Vue regressions. Shared
-receipts/default currency, lots/expiry and reversible allocation follow.
+**Next concrete slice:** local versioned warranty policy management
+API and addressable Settings UI (create, list, exact read, edit),
+reusing existing scoped create/update/read services. Read
+ASSET-STOCK-METADATA.md, warranty_policy.py, warranty.py,
+test_warranty_policy.py, 0021_warranty_policies.py, local draft.27,
+local HTTP adapters, routes, settings and generated-client patterns.
+Purchase association remains separate: recommend immutable
+purchase-time snapshot and explicit correction, both cap bases;
+owner review required before locking snapshot/retroactivity, actual
+start/expiry override and legacy mapping. Shared receipts/default
+currency, lots/expiry and reversible allocation subsequent.
 No legacy promotion, deployment or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven

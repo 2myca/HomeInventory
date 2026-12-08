@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase, WarrantyPolicy
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
@@ -18,6 +18,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 
 from .activity import append_activity, activity_record, optional_id
 from .asset_purchase import normalize_asset_purchase
+from .warranty_policy import POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record
 from .room_gallery import normalize_gallery_image
 from .custom_images import normalize_custom_image
 from .shared_media import GLOBAL, TARGETS, target_filter, create_asset, add_link, legacy_state
@@ -61,6 +62,14 @@ class InventoryUpdateService:
                         UPDATE_PERMISSION)
         _require_uuidv7(record_id, "resource ID")
         require_expected_version(expected_version)
+
+    def update_warranty_policy(self, policy_id: UUID, payload: Mapping, *, account_id: UUID,
+                               group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, policy_id, expected_version)
+        normalized = normalize_warranty_policy(payload)
+        fields = {attr: normalized[wire] for wire, attr in POLICY_FIELDS.items()}
+        return self._update(WarrantyPolicy, policy_id, group_id, expected_version, fields,
+                            warranty_policy_record, account_id, "warrantyPolicy")
 
     def update_location(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
                         group_id: UUID, expected_version: int | None = None) -> dict:

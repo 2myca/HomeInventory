@@ -63,6 +63,22 @@ class InventoryReadService:
         with inventory_session(self._engine, authorized_group_id=group_id) as session:
             yield InventoryReader(session)
 
+    def warranty_policies(self, *, account_id: UUID, group_id: UUID,
+                          page: int = 1, page_size: int = 50) -> Page[dict]:
+        from .warranty_policy import warranty_policy_record
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            return _mapped_page(reader.warranty_policies(page=page, page_size=page_size),
+                                warranty_policy_record)
+
+    def warranty_policy(self, policy_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        from .warranty_policy import warranty_policy_record
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(policy_id, "policy ID")
+            row = reader.warranty_policy(policy_id)
+            if row is None:
+                raise InventoryNotFound("Inventory not found")
+            return warranty_policy_record(row)
+
     def locations(self, *, account_id: UUID, group_id: UUID,
                   page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

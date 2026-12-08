@@ -235,3 +235,28 @@ is immediately available. Quantity zero is ineligible. Existing
 quantity-one edits, read and purchase operations unchanged.
 Both-engine, HTTP and Vue regression tests authored; CI pending.
 No independent full-stack or browser run. Owner acceptance outstanding.
+
+## 2026-12-08 — Named warranty policy definitions (internal, 0021)
+
+Named reusable household extension definitions are now independent of
+purchase facts. An additive warranty_policies table uses compound
+household/id identity and an optimistic version, explicit fixed or
+double terms and optional explicit total or additional cap. Calendar
+bounds and paired terms are validated through the shared calculator
+types; portable CHECK constraints prevent incomplete terms. PostgreSQL
+forced RLS and explicit household predicates on both engines. Create
+uses existing scoped add permission and optional transactional receipt;
+edit uses update permission and expected version. Reads use live
+access, bounded paging and exact ID. Activity records field names and
+versions only, not names or raw values. Duplicate display names are
+not identity; no deletion/archive operation yet. Name is a label, not
+payment credentials. No seeded policies or legacy conversion.
+This is an internal service slice, not an exposed HTTP/UI contract.
+No purchase links, snapshot/retroactive choice, eligibility, coverage,
+actual-date override, stock, or historical warranty changes. Existing
+local draft.27, auth draft.1 and hosted draft.8 unchanged.
+Both-engine and unit tests authored; full CI pending. No deployment.
+Next: define local versioned policy management endpoints and
+addressable Settings UI; review snapshot semantics and association
+separately before locking those contracts. Owner visual acceptance
+of issue #105 remains outstanding.

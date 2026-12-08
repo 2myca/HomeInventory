@@ -8,7 +8,7 @@ from uuid6 import uuid7
 
 from services.boxtrack_persistence.creation_receipts import create_once
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, WarrantyPolicy
 from services.boxtrack_persistence.container_numbers import allocate_number, NumberSequenceUnavailable
 from .inventory_reads import InventoryAccessUnavailable
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
@@ -16,6 +16,7 @@ from .records import catalogue_record, location_record, container_record, contai
 from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden, normalize_idempotency_key, normalize_container_details
 
 from .activity import append_activity, optional_id
+from .warranty_policy import POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record
 
 ADD_PERMISSION = "boxtrack.inventory.add"
 
@@ -46,6 +47,24 @@ class InventoryCreateService:
     def _authorize(self, account_id, group_id):
         authorize_write(self._check_access, self._check_permission, account_id, group_id,
                         ADD_PERMISSION)
+
+    def create_warranty_policy(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
+                               idempotency_key: str | None = None) -> dict:
+        self._authorize(account_id, group_id)
+        normalized = normalize_warranty_policy(payload)
+        key = normalize_idempotency_key(idempotency_key)
+        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            def create():
+                record = WarrantyPolicy(group_id=group_id, id=uuid7(),
+                    **{attr: normalized[wire] for wire, attr in POLICY_FIELDS.items()})
+                session.add(record)
+                session.flush()
+                append_activity(session, account_id=account_id, kind="created",
+                                subject_type="warrantyPolicy", subject_id=record.id,
+                                details={"version": record.version})
+                return warranty_policy_record(record)
+            return create_once(session, account_id=account_id, operation="createWarrantyPolicy",
+                               key=key, payload=normalized, create=create)
 
     def create_location(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
                         idempotency_key: str | None = None) -> dict:
