@@ -52,6 +52,54 @@ class AcceptanceReportTests(unittest.TestCase):
             self.assertFalse(result["cutover_approved"])
             self.assertFalse(result["hosted_import_verified"])
 
+    def test_asset_review_counts_attachment_scope_and_preserves_exact_values(self):
+        from datetime import date
+        from decimal import Decimal
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            data = sample()
+            tables = data["tables"]
+            # One catalogue record, one multi-unit box placement, one
+            # single-unit room placement, and a zero-quantity placement.
+            tables["box_items"].append({"id": 41, "box_id": 4, "item_id": 3, "quantity": 0})
+            tables["item_metadata"][0].update({
+                "purchase_price": Decimal("12345678.90"), "purchase_date": date(2025, 2, 3),
+                "credit_card_id": 10, "warranty_value": 2, "warranty_unit": "years",
+                "notes": "private-reference-sentinel",
+            })
+            tables["item_metadata"].extend([
+                {"id": 81, "item_id": 3, "model_number": "private-model-sentinel"},
+                {"id": 82, "placement_type": "room_item", "placement_id": 6, "serial_number": "private-serial-sentinel"},
+                {"id": 83, "placement_type": "box_item", "placement_id": 41, "notes": "private-zero-sentinel"},
+            ])
+            (root / "test.png").write_bytes(b"synthetic-image")
+            archive, target = root / "archive.zip", root / "target.sqlite"
+            save_archive(data, root, archive)
+            convert(archive, target, source="synthetic-only", household="offline-only")
+            result = build_report(archive, target)
+            summary = result["asset_metadata_review"]
+            self.assertEqual(summary["attachment_scope"], {
+                "catalogue": 1, "single_unit_placement": 1,
+                "multi_unit_placement": 1, "zero_quantity_placement": 1,
+            })
+            self.assertEqual(summary["source_rows"], 4)
+            self.assertEqual(summary["rows_with_warranty_policy"], 1)
+            self.assertEqual(summary["rows_with_serial"], 2)
+            self.assertEqual(summary["rows_with_purchase_price"], 1)
+            self.assertEqual(summary["rows_requiring_mapping_review"], 4)
+            self.assertFalse(summary["live_mapping_approved"])
+            with sqlite3.connect(target) as db:
+                original = json.loads(db.execute(
+                    "SELECT private_json FROM item_attribute WHERE serial_number='AA-123'"
+                ).fetchone()[0])
+                self.assertEqual(original["purchase_price"], {"$legacy_type": "decimal", "value": "12345678.90"})
+                self.assertEqual(original["purchase_date"], {"$legacy_type": "date", "value": "2025-02-03"})
+            rendered = render_markdown(result) + json.dumps(result)
+            self.assertIn("Asset metadata mapping review", rendered)
+            for value in ("private-reference-sentinel", "private-model-sentinel", "private-serial-sentinel",
+                          "private-zero-sentinel", "12345678.90", "2025-02-03"):
+                self.assertNotIn(value, rendered)
+
     def test_report_does_not_expose_original_values(self):
         with TemporaryDirectory() as folder:
             archive, target = self.fixture(folder)
@@ -85,6 +133,8 @@ class AcceptanceReportTests(unittest.TestCase):
             self.assertEqual(result["target_domain_counts"]["placements"], 1)
             self.assertEqual(result["placement_summary"]["room_quantity"], 0)
             self.assertEqual(result["status"], "offline-readback-verified")
+            self.assertEqual(result["asset_metadata_review"]["source_rows"], 0)
+            self.assertEqual(sum(result["asset_metadata_review"]["attachment_scope"].values()), 0)
 
     def test_reject_unexpected_source_provenance_table(self):
         with TemporaryDirectory() as folder:

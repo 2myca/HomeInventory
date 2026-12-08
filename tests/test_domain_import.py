@@ -126,6 +126,45 @@ class TargetImportTests(unittest.TestCase):
                 self.assertEqual(location_id,
                                  db.execute("SELECT id FROM location").fetchone()[0])
 
+    def test_metadata_readback_rejects_wrong_link_even_if_staging_agrees(self):
+        import json
+        from snapshot import verify_archive
+        from transform import transform
+        with TemporaryDirectory() as folder:
+            data = sample()
+            data["tables"]["item_metadata"][0]["credit_card_id"] = 10
+            data["tables"]["credit_cards"].append({"id": 20, "name": "Another policy"})
+            archive = self.create_source(folder, data)
+            target = Path(folder) / "target.sqlite"
+            convert(archive, target, source="test-install", household="test-household")
+            snapshot, manifest = verify_archive(archive)
+            staged = transform(snapshot, "test-install", "test-household")
+            lookup = {(e["source"]["table"], e["source"]["id"]): e for e in staged["entities"]}
+            attribute = lookup[("item_metadata", 8)]
+            wrong = lookup[("room_items", 6)]["id"]
+            wrong_policy = lookup[("credit_cards", 20)]["id"]
+            # A consistent but incorrect mapping must not be accepted merely
+            # because the staged graph and the projected database agree.
+            for field, column, wrong_id in (
+                ("attached_to", "attached_to_id", wrong),
+                ("credit_card_id", "warranty_policy_id", wrong_policy),
+            ):
+                old = attribute["links"][field]
+                attribute["links"][field] = wrong_id
+                with sqlite3.connect(target) as db:
+                    db.execute("UPDATE source_record SET links_json=? WHERE id=?",
+                               (json.dumps(attribute["links"], sort_keys=True), attribute["id"]))
+                    db.execute("UPDATE item_attribute SET " + column + "=? WHERE id=?",
+                               (wrong_id, attribute["id"]))
+                with self.assertRaisesRegex(MigrationError, "item_attribute read-back mismatch"):
+                    verify_target(target, snapshot, staged, manifest)
+                attribute["links"][field] = old
+                with sqlite3.connect(target) as db:
+                    db.execute("UPDATE source_record SET links_json=? WHERE id=?",
+                               (json.dumps(attribute["links"], sort_keys=True), attribute["id"]))
+                    db.execute("UPDATE item_attribute SET " + column + "=? WHERE id=?",
+                               (old, attribute["id"]))
+
     def test_private_projection_tampering_is_detected(self):
         with TemporaryDirectory() as folder:
             archive = self.create_source(folder)
