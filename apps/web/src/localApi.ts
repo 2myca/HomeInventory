@@ -92,6 +92,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
     forSession(session: LocalSession) {
       const groupId = session.groupId
       return {
+        async undoPackingAddition(additionId: string, body: LocalInventory['PackingUndoInput'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-additions/{additionId}/undo', { params: { path: { groupId, additionId }, header: createHeaders(key) }, body }))
+        },
         async packingAdditions(sessionId: string, query?: InventoryPaths['/groups/{groupId}/packing-continuation/{sessionId}/additions']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/packing-continuation/{sessionId}/additions', { params: { path: { groupId, sessionId }, query } }))
         },

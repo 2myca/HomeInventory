@@ -48,12 +48,17 @@ function fixture() {
   const packedStock: LocalInventory['Placement'][] = []
   const stockReceipts = new Map<string, unknown>()
   const packingHistory = new Map<string, LocalInventory['PackingAddition'][]>()
+  const packingDestinations = new Map<string, string>()
   let nextPackingSession = 99
-  const recordPacking = (sessionId: string | undefined, itemId: string, quantity: number, kind: 'acquire' | 'transfer') => {
+  let loseUndo = false
+  let nextPacked = 2000
+  const recordPacking = (sessionId: string | undefined, itemId: string, quantity: number, kind: 'acquire' | 'transfer', destinationId: string) => {
     if (!sessionId) return
     const rows = packingHistory.get(sessionId) ?? []
-    rows.unshift({ id: '018f0000-0000-7000-8000-' + String(3000 + rows.length).padStart(12, '0'), kind, itemId,
-      itemName: items.find(row => row.id === itemId)?.name ?? 'Unknown item', quantity, occurredAt: '2026-12-08T06:50:00Z' })
+    const id = '018f0000-0000-7000-8000-' + String(3000 + rows.length).padStart(12, '0')
+    packingDestinations.set(id, destinationId)
+    rows.unshift({ id, kind, itemId,
+      itemName: items.find(row => row.id === itemId)?.name ?? 'Unknown item', quantity, occurredAt: '2026-12-08T06:50:00Z', undoneAt: null })
     packingHistory.set(sessionId, rows)
   }
   let losePack = false
@@ -115,6 +120,25 @@ function fixture() {
       const rows = packingHistory.get(token) ?? []
       const result = page(rows, url)
       return json({ ...result, data: rows.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize) })
+    }
+    if (path.startsWith(base + '/packing-additions/') && path.endsWith('/undo')) {
+      const key = request.headers.get('Idempotency-Key')!
+      if (stockReceipts.has(key)) return json(stockReceipts.get(key))
+      const body = await request.clone().json() as LocalInventory['PackingUndoInput']
+      const id = path.split('/').at(-2)!
+      const row = packingHistory.get(body.packingSessionId)?.find(value => value.id === id)
+      const index = packedStock.findIndex(value => value.id === packingDestinations.get(id))
+      if (body.packingSessionId !== packing.sessionId || !row || row.undoneAt || index < 0) return json({ code: 'CONFLICT' }, 409)
+      if (row.kind === 'transfer') {
+        if (!looseStock) return json({ code: 'CONFLICT' }, 409)
+        looseStock = { ...looseStock, quantity: looseStock.quantity + row.quantity, version: looseStock.version + 1 }
+      }
+      packedStock.splice(index, 1)
+      row.undoneAt = '2026-12-08T07:00:00Z'
+      const receipt = { data: { additionId: id, undoneAt: row.undoneAt }, meta: { requestId: 'fixture' } }
+      stockReceipts.set(key, receipt)
+      if (loseUndo) { loseUndo = false; throw new TypeError('lost undo response') }
+      return json(receipt)
     }
     if (path === base + '/workspace-preferences') {
       if (request.method === 'POST') preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
@@ -346,9 +370,9 @@ function fixture() {
         if (stockReceipts.has(key)) return json(stockReceipts.get(key), 201)
         const body = await request.clone().json() as LocalInventory['CreatePackedPlacement']
         if (body.packingSessionId && body.packingSessionId !== packing.sessionId) return json({ code: 'CONFLICT' }, 409)
-        const record: LocalInventory['Placement'] = { ...placement, itemId: body.itemId, quantity: body.quantity, notes: body.notes ?? null, id: '018f0000-0000-7000-8000-' + String(2000 + packedStock.length).padStart(12, '0') }
+        const record: LocalInventory['Placement'] = { ...placement, itemId: body.itemId, quantity: body.quantity, notes: body.notes ?? null, id: '018f0000-0000-7000-8000-' + String(nextPacked++).padStart(12, '0') }
         packedStock.push(record)
-        recordPacking(body.packingSessionId, record.itemId, record.quantity, 'acquire')
+        recordPacking(body.packingSessionId, record.itemId, record.quantity, 'acquire', record.id)
         const receipt = { data: record, meta: { requestId: 'fixture' } }
         stockReceipts.set(key, receipt)
         if (losePack) { losePack = false; throw new TypeError('lost response') }
@@ -365,7 +389,7 @@ function fixture() {
       const destination = { ...looseStock, id: '018f0000-0000-7000-8000-000000002999', containerId: box.id, locationId: null, quantity: body.quantity, version: 1 }
       looseStock = { ...looseStock, quantity: looseStock.quantity - body.quantity, version: looseStock.version + 1 }
       packedStock.push(destination)
-      recordPacking('packingSessionId' in body ? body.packingSessionId : undefined, destination.itemId, destination.quantity, 'transfer')
+      recordPacking('packingSessionId' in body ? body.packingSessionId : undefined, destination.itemId, destination.quantity, 'transfer', destination.id)
       const receipt = { data: { remaining: looseStock, destination }, meta: { requestId: 'fixture' } }
       stockReceipts.set(key, receipt)
       return json(receipt)
@@ -377,6 +401,7 @@ function fixture() {
     showContents: () => { showContents = true },
     addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
     losePack: () => { losePack = true },
+    loseUndo: () => { loseUndo = true },
     failConfirmation: () => { failConfirmation = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
@@ -999,6 +1024,27 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(reopened.get('[aria-label="Packing additions"]').findAll('li')).toHaveLength(2)
     expect(reopened.get('[aria-label="Packing additions"]').text()).toContain('Lantern × 3')
+    f.loseUndo()
+    const additions = () => reopened.get('[aria-label="Packing additions"]')
+    await additions().get('[aria-label="Undo Lantern × 2"]').trigger('click')
+    expect(reopened.text()).toContain('Undo 2 × Lantern?')
+    await reopened.findAll('button').find(button => button.text() === 'Keep action')!.trigger('click')
+    expect(additions().find('[aria-label="Undo Lantern × 2"]').exists()).toBe(true)
+    await additions().get('[aria-label="Undo Lantern × 2"]').trigger('click')
+    await reopened.findAll('button').find(button => button.text() === 'Confirm undo')!.trigger('click')
+    await flushPromises()
+    expect(reopened.text()).toContain('outcome could not be confirmed')
+    await reopened.findAll('button').find(button => button.text() === 'Retry same request')!.trigger('click')
+    await flushPromises()
+    expect(reopened.text()).toContain('Undid 2 × Lantern.')
+    expect(additions().text()).toContain('Undone')
+    expect(additions().find('[aria-label="Undo Lantern × 2"]').exists()).toBe(false)
+    const undos = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'POST' && new URL(request.url).pathname.endsWith('/undo'))
+    expect(undos).toHaveLength(2)
+    expect(undos[0].headers.get('Idempotency-Key')).toBeTruthy()
+    expect(undos[1].headers.get('Idempotency-Key')).toBe(undos[0].headers.get('Idempotency-Key'))
+    expect(await undos[1].json()).toEqual(await undos[0].json())
     await reopened.findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
     await flushPromises()
     expect(reopened.find('[aria-label="Quick packing"]').exists()).toBe(false)

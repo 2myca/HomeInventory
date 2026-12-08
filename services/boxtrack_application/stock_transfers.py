@@ -1,6 +1,7 @@
 """Counted-stock acquisition and transfers, independent of HTTP and deployment."""
 from collections.abc import Mapping
 from uuid import UUID
+from time import time_ns
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -9,7 +10,7 @@ from uuid6 import uuid7
 
 from services.boxtrack_persistence.creation_receipts import create_once
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement, PackingAddition
 from .inventory_creates import ADD_PERMISSION
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .inventory_updates import (UPDATE_PERMISSION, MAX_VERSION, InventoryVersionMismatch,
@@ -19,7 +20,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid)
 
 from .activity import append_activity, optional_id
-from .packing_history import lock_active_packing, record_addition
+from .packing_history import lock_active_packing, record_addition, scope_history, timestamp
 
 MAX_QUANTITY = 2_147_483_647
 
@@ -200,3 +201,88 @@ class StockTransferService:
                                    key=key, payload=normalized, create=transfer)
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
+
+
+    def undo_packing_addition(self, addition_id: UUID, payload: Mapping, *, account_id: UUID,
+                              group_id: UUID, idempotency_key: str | None = None) -> dict:
+        """Compensate one unchanged, confirmed action; never delete arbitrary stock."""
+        authorize_write(self._check_access, self._check_permission, account_id, group_id,
+                        UPDATE_PERMISSION)
+        _require_uuidv7(addition_id, "addition ID")
+        if not isinstance(payload, Mapping) or set(payload) != {"packingSessionId"}:
+            raise ValueError("Packing session required")
+        session_id = parse_body_uuid(payload["packingSessionId"], "packingSessionId")
+        key = normalize_idempotency_key(idempotency_key)
+        if key is None:
+            raise ValueError("Receipt key required")
+        normalized = {"additionId": str(addition_id), "packingSessionId": str(session_id)}
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                def undo():
+                    active = lock_active_packing(session, group_id, account_id)
+                    scope_history(session, account_id)
+                    row = session.scalar(select(PackingAddition).where(
+                        PackingAddition.group_id == group_id, PackingAddition.id == addition_id,
+                        PackingAddition.account_id == account_id,
+                        PackingAddition.session_id == session_id).with_for_update())
+                    if row is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if (active is None or active.session_id != session_id
+                            or active.container_id != row.container_id or row.undone_at_ms is not None):
+                        raise StockConflict("Packing action cannot be reversed")
+                    destination = row.result if row.kind == "acquire" else row.result["destination"]
+                    remaining = None if row.kind == "acquire" else row.result["remaining"]
+                    snapshots = [destination] + ([remaining] if remaining is not None else [])
+                    # Lock in deterministic ID order and compare complete recorded
+                    # state, including versions, notes and redundant legacy location.
+                    current = {}
+                    for snapshot in sorted(snapshots, key=lambda value: value["id"]):
+                        placement = session.scalar(select(Placement).where(
+                            Placement.group_id == group_id,
+                            Placement.id == UUID(snapshot["id"])).with_for_update())
+                        if placement is None or placement_record(placement) != snapshot:
+                            raise StockConflict("Stock changed since packing")
+                        current[snapshot["id"]] = placement
+                    target = current[destination["id"]]
+                    if target.container_id != row.container_id or target.item_id != row.item_id or target.quantity != row.quantity:
+                        raise StockConflict("Packing receipt does not match stock")
+                    subject_id = target.id
+                    if row.kind == "acquire":
+                        # Only the unchanged row created by this particular
+                        # acquisition is removed. Catalogue and media survive.
+                        session.delete(target)
+                    else:
+                        before = row.source_before
+                        source = current[remaining["id"]] if remaining is not None else target
+                        if before is None or before["id"] != str(source.id) or before["itemId"] != str(row.item_id):
+                            raise StockConflict("Invalid transfer receipt")
+                        if source.version == MAX_VERSION:
+                            raise OverflowError("Inventory version exhausted")
+                        if before["containerId"] is not None:
+                            _require_record(session, Container, group_id, UUID(before["containerId"]))
+                        if before["locationId"] is not None:
+                            _require_record(session, Location, group_id, UUID(before["locationId"]))
+                        if remaining is not None:
+                            if source.quantity + target.quantity != before["quantity"]:
+                                raise StockConflict("Transfer quantity changed")
+                            session.delete(target)
+                        elif source.quantity != before["quantity"]:
+                            raise StockConflict("Transfer quantity changed")
+                        source.quantity = before["quantity"]
+                        source.container_id = UUID(before["containerId"]) if before["containerId"] else None
+                        source.location_id = UUID(before["locationId"]) if before["locationId"] else None
+                        source.location_note = before["locationNote"]
+                        source.notes = before["notes"]
+                        source.version += 1
+                        subject_id = source.id
+                    row.undone_at_ms = time_ns() // 1_000_000
+                    session.flush()
+                    append_activity(session, account_id=account_id, kind="contents_changed",
+                                    subject_type="placement", subject_id=subject_id,
+                                    details={"operation": "undo_" + row.kind, "itemId": str(row.item_id),
+                                             "containerId": str(row.container_id), "quantity": row.quantity})
+                    return {"additionId": str(addition_id), "undoneAt": timestamp(row.undone_at_ms)}
+                return create_once(session, account_id=account_id, operation="undoPackingAddition",
+                                   key=key, payload=normalized, create=undo)
+        except StaleDataError:
+            raise StockConflict("Stock changed since packing") from None

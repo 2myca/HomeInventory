@@ -4,44 +4,40 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #82 squash-merged at
-`da947dd755ac5d58ce6af5fc79e57887b1207709`. Both applicable
-workflows passed on head `c961f79e6e61378e30a65df586115131587a2d4b`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48005183341)
-and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48005183402).
-PR #81 previously passed all nine workflows. Candidate
-`local-packing-history` awaits CI and review.
+**Verified base:** PR #83 squash-merged at
+`9caaacc5aa1f61c79c4165796f446033d46302e6`. All nine workflows
+passed on head `85e9d816a7a4c1cc06261ccdae6f47aafc4862b5`:
+[both-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48007052418),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48007052422),
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48007052367),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48007052304).
+Candidate `local-packing-undo` awaits CI and review.
 
-**Current implementation:** local draft.18/auth draft.1, additive shared
-Alembic 0016/auth 0003, hosted draft.8 unchanged. Personal current-session
-packing history, optional explicit session token on local box-directed
-stock writes, required receipt key for session-bound actions. Fresh
-mutations lock active account/household/session/box; stock, receipt and
-one immutable addition commit atomically. Earlier receipt fingerprints
-unchanged when token absent. Authorized replay after finish returns old
-receipt, not a second addition. Historical before/after placement
-snapshots private; minimal paginated UI history with account-scoped
-forced PostgreSQL RLS and explicit MariaDB predicates. Restore on resume;
-finish/switch hides prior history, retained pending retention policy.
-Both-engine, local HTTP and Vue regressions added. Initial CI passed
-local HTTP, Vue, identity, Python, isolated HTTP and cloud spec; both
-persistence engines failed because the new history fixture reused an
-existing household ID. Corrected with unique UUIDv7 fixture identities
-in commit `61abc53`; corrective CI pending. No undo,
-current-stock inference, production migration or device acceptance.
+**Current implementation:** local draft.19/auth draft.1, additive shared
+Alembic 0017/auth 0003, hosted draft.8 unchanged. Explicit confirmed
+packing undo requires current personal session, live update permission,
+mandatory new receipt key, exact current placement snapshots and versions.
+Acquisition removes only unchanged newly created placement; split/full
+transfer restores original source, conserves quantity and advances
+version, removes exact split row when appropriate. Durable undone marker,
+ordinary compensation activity and receipt commit with stock. Exact
+authorized replay after finish is read-only; different key cannot undo
+again. Prior snapshot remains intact; no generic delete, catalogue/media
+deletion or permission expansion. UI confirmation, durable undone status,
+same-key retry/review. Strict comparison intentionally rejects changed
+versions even if values later match. Both-engine, local HTTP and Vue
+regressions added; CI pending, no local/device acceptance.
 
-**Next concrete slice:** safe explicit undo of confirmed packing actions,
-using current session, live permission, immutable snapshots and exact
-placement versions; reject later conflicting stock changes, preserve
-quantity for transfers, transactionally record compensating action and
-receipt. Read PACKING.md, packing_history.py, stock_transfers.py,
-creation_receipts.py, packing_continuation.py, LocalQuickPack.vue and
-both-engine/HTTP tests. Design acquisition reversal authorization and
-history retention before enabling; do not blindly reverse receipts.
-Native photo capture/preprocessing/HEIC deferred, UPC/EAN camera issue
-backlogged. System-admin media and restricted gift/personal ACLs remain
-separate gates. Original visual reference files still need durable copies.
-No production migration, hosted activation or GroundCore changes.
+**Next concrete slice:** native phone photo capture and preprocessing
+for larger phone photographs; inspect imageUpload.ts, LocalMediaGallery.vue,
+LocalLocationGallery.vue, custom_images.py, MEDIA-LIBRARY.md and Vue/HTTP
+tests. Keep shared visibility and normalization protections; no invented
+HEIC support or new media silos. Then extended item metadata and activity
+history. Packing retention and broader undo policy remain explicit gates.
+UPC/EAN camera issue backlogged. System-admin media and restricted
+gift/personal ACLs remain separate gates. Original visual reference files
+still need durable copies. No production migration, hosted activation
+or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)

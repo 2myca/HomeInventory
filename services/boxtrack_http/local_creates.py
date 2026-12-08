@@ -110,7 +110,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def too_large(_error):
         return protocol.problem(413, "VALIDATION_FAILED", "Request body is too large.")
 
-    def create(group_id, operation, *resource_ids):
+    def create(group_id, operation, *resource_ids, success_status=201):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         if request.args:
@@ -125,7 +125,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         except ValueError:
             # Domain validation messages can contain user input; do not reflect them.
             raise LocalValidation("body", "Invalid creation request.") from None
-        return jsonify(protocol.detail_body(result, g.boxtrack_request_id)), 201
+        return jsonify(protocol.detail_body(result, g.boxtrack_request_id)), success_status
 
     @blueprint.post("/groups/<group_id>/locations", provide_automatic_options=False)
     def location(group_id):
@@ -206,6 +206,12 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
     if stock is not None:
+        @blueprint.post("/groups/<group_id>/packing-additions/<addition_id>/undo",
+                        provide_automatic_options=False)
+        def undo_packing_addition(group_id, addition_id):
+            return create(group_id, stock.undo_packing_addition,
+                          _path_id(addition_id, "additionId", protocol), success_status=200)
+
         @blueprint.post("/groups/<group_id>/containers/<container_id>/placements",
                         provide_automatic_options=False)
         def packed_placement(group_id, container_id):

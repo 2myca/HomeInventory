@@ -638,6 +638,78 @@ class PersistenceTests(unittest.TestCase):
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(InventoryReader(session).containers().total_count, 5)
 
+    def test_packing_undo_requires_exact_snapshots_and_conserves_transferred_stock(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_history import list_additions
+        from services.boxtrack_persistence.models import PackingContinuation
+        group, owner, peer, item, box, room, token, source_id = (uuid7() for _ in range(8))
+        scope = {"group_id": group, "account_id": owner}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        service = StockTransferService(self.engine, check_access=lambda *_: True,
+                                       check_permission=lambda a, g, p: p in permissions)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Undo fixture"),
+                             Container(group_id=group, id=box, number=1),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add_all([PackingContinuation(group_id=group, account_id=owner, session_id=token, container_id=box),
+                             Placement(group_id=group, id=source_id, item_id=item, location_id=room,
+                                       quantity=5, notes="Keep", location_note="Original shelf")])
+        def history():
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                return list_additions(session, **scope, session_id=token, page=1, page_size=20).items
+        def undo(entry, key):
+            return service.undo_packing_addition(UUID(entry["id"]), {"packingSessionId": str(token)},
+                                                  **scope, idempotency_key=key)
+        packed = service.create_packed_placement(box,
+            {"itemId": str(item), "quantity": 2, "packingSessionId": str(token)}, **scope, idempotency_key="acquire")
+        acquire = history()[0]
+        with self.assertRaises(InventoryNotFound):
+            service.undo_packing_addition(UUID(acquire["id"]), {"packingSessionId": str(token)},
+                                          account_id=peer, group_id=group, idempotency_key="peer")
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            undo(acquire, "denied")
+        permissions.add("boxtrack.inventory.update")
+        result = undo(acquire, "reverse-acquire")
+        self.assertEqual(undo(acquire, "reverse-acquire"), result)
+        with self.assertRaises(StockConflict):
+            undo(acquire, "different-key")
+        self.assertIsNotNone(history()[0]["undoneAt"])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertIsNone(session.get(Placement, (group, UUID(packed["id"]))))
+        split = service.transfer_placement(source_id, {"quantity": 2, "containerId": str(box),
+            "packingSessionId": str(token)}, **scope, expected_version=1, idempotency_key="split")
+        entry = history()[0]
+        undo(entry, "reverse-split")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            restored = session.get(Placement, (group, source_id))
+            self.assertEqual((restored.quantity, restored.version, restored.location_id,
+                              restored.location_note, restored.notes), (5, 3, room, "Original shelf", "Keep"))
+            self.assertIsNone(session.get(Placement, (group, UUID(split["destination"]["id"]))))
+        service.transfer_placement(source_id, {"quantity": 5, "containerId": str(box),
+            "packingSessionId": str(token)}, **scope, expected_version=3, idempotency_key="full")
+        full = history()[0]
+        undo(full, "reverse-full")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            restored = session.get(Placement, (group, source_id))
+            self.assertEqual((restored.quantity, restored.version, restored.location_id,
+                              restored.location_note), (5, 5, room, "Original shelf"))
+        changed = service.create_packed_placement(box,
+            {"itemId": str(item), "quantity": 1, "packingSessionId": str(token)}, **scope, idempotency_key="changed")
+        entry = history()[0]
+        service.transfer_placement(UUID(changed["id"]), {"quantity": 1, "locationId": str(room)},
+                                   **scope, expected_version=1)
+        with self.assertRaises(StockConflict):
+            undo(entry, "reject-stale")
+        self.assertIsNone(history()[0]["undoneAt"])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(sum(row.placement.quantity for row in InventoryReader(session).search("Undo fixture").items), 6)
+            session.delete(session.get(PackingContinuation, (group, owner)))
+        with self.assertRaises(StockConflict):
+            undo(entry, "finished")
+        self.assertEqual(undo(acquire, "reverse-acquire"), result)
+
     def test_packing_history_account_scope_and_atomic_replay(self):
         from services.boxtrack_application.packing_history import list_additions, scope_history
         from services.boxtrack_persistence.models import PackingAddition, PackingContinuation

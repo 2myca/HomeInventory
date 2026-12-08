@@ -257,6 +257,7 @@ class PackingAddition(HouseholdRecord, Base):
     occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
     source_before: Mapped[dict | None] = mapped_column(JSON)
     result: Mapped[dict] = mapped_column(JSON)
+    undone_at_ms: Mapped[int | None] = mapped_column(BigInteger)
     __table_args__ = (
         CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
         CheckConstraint("quantity > 0", name="ck_packing_addition_quantity"),
