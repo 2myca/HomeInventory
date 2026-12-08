@@ -934,6 +934,49 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('renders item detail in ordinary DOM, not an inert HTML template, on navigation and direct entry', async () => {
+    const f = fixture()
+    f.signIn()
+    const link = '#/groups/' + session.groupId + '/items/' + item.id
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.item-name-link').trigger('click')
+    await flushPromises()
+    const assertRendered = (view: typeof wrapper) => {
+      const detail = view.get('[aria-label="Item information"]')
+      // jsdom may expose programmatically inserted children of an HTML
+      // template to selectors/text checks even though browsers do not paint
+      // them. Verify the actual rendered DOM structure as well.
+      expect(detail.element.querySelector('template')).toBeNull()
+      const heading = detail.get('h1')
+      expect(heading.element.closest('template')).toBeNull()
+      expect(heading.element.isConnected).toBe(true)
+      expect(heading.isVisible()).toBe(true)
+      expect(heading.text()).toContain('Lantern')
+      expect(heading.text()).toContain('2 recorded')
+      expect(detail.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+      expect(detail.get('.item-stock-row').isVisible()).toBe(true)
+    }
+    assertRendered(wrapper)
+    expect(window.location.hash).toBe(link)
+    const detail = wrapper.get('[aria-label="Item information"]')
+    await detail.findAll('button').find(button => button.text() === 'Edit description & notes')!.trigger('click')
+    expect(wrapper.get('dialog[open]').isVisible()).toBe(true)
+    expect(detail.element.querySelector('template')).toBeNull()
+    expect(detail.get('h1').element.closest('template')).toBeNull()
+    await wrapper.get('dialog[open]').trigger('cancel')
+    await flushPromises()
+    assertRendered(wrapper)
+    expect(window.location.hash).toBe(link)
+    wrapper.unmount()
+    const reload = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    assertRendered(reload)
+    reload.unmount()
+  })
+
   it('opens item information by identity with real stock context and explicit metadata edit', async () => {
     const f = fixture()
     f.signIn()
