@@ -16,6 +16,18 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
     }
   })
+  it('round trips scoped warranty policy list, create, detail and edit routes', () => {
+    for (const route of [
+      { kind: 'warranty-policy', groupId },
+      { kind: 'warranty-policy', groupId, operation: 'new' },
+      { kind: 'warranty-policy', groupId, policyId: id },
+      { kind: 'warranty-policy', groupId, policyId: id, operation: 'edit' },
+    ] as const) expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    const parent = '#/groups/' + groupId + '/settings/warranty-policies'
+    expect(parseLocalRoute(parent + '/' + id + '/delete')).toBeNull()
+    expect(parseLocalRoute(parent + '/new/edit')).toBeNull()
+    expect(parseLocalRoute(parent + '/' + id + '?save=true')).toBeNull()
+  })
   it('round trips only allowlisted workflow entry routes with household scope', () => {
     const packing = { kind: 'task', action: 'pack-box', groupId, id } as const
     expect(localRouteHash(packing)).toBe('#/groups/' + groupId + '/boxes/' + id + '/pack')

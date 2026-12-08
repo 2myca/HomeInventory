@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { workspaces } from '../workspaces'
 import type { LocalInventory } from '../localApi'
 const props = defineProps<{ preferences: LocalInventory['WorkspacePreferences'] | null; loading: boolean; saving: boolean; error: string }>()
-const emit = defineEmits<{ save: [LocalInventory['WorkspacePreferences']]; retry: [] }>()
+const emit = defineEmits<{ save: [LocalInventory['WorkspacePreferences']]; retry: []; warranty: [] }>()
 const upcoming = ref(true)
 const disabled = ref<string[]>([])
 watch(() => props.preferences, value => {
@@ -20,6 +20,11 @@ function save() {
 <template>
   <section class="local-settings" aria-label="Settings">
     <h1>Settings</h1>
+    <section class="detail" aria-label="Household settings">
+      <h2>Household</h2>
+      <button type="button" class="small-action" :disabled="saving" @click="emit('warranty')">Warranty policies</button>
+      <p class="subtle">Manage reusable warranty extension definitions shared by your household.</p>
+    </section>
     <h2>Workspaces</h2>
     <p class="subtle">Choose which workspaces appear on your Find dashboard. Availability depends on the features installed; these preferences never grant access.</p>
     <p v-if="loading" role="status">Loading preferences…</p>

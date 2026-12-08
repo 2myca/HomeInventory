@@ -182,6 +182,18 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async itemPlacements(itemId: string, query?: InventoryPaths['/groups/{groupId}/catalogue-items/{itemId}/placements']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/placements', { params: { path: { groupId, itemId }, query } }))
         },
+        async warrantyPolicies(query?: InventoryPaths['/groups/{groupId}/warranty-policies']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/warranty-policies', { params: { path: { groupId }, query } }))
+        },
+        async warrantyPolicy(policyId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/warranty-policies/{policyId}', { params: { path: { groupId, policyId } } }))
+        },
+        async createWarrantyPolicy(body: LocalInventory['SetWarrantyPolicy'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/warranty-policies', { params: { path: { groupId }, header: createHeaders(key) }, body }))
+        },
+        async updateWarrantyPolicy(policyId: string, body: LocalInventory['SetWarrantyPolicy'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/warranty-policies/{policyId}', { params: { path: { groupId, policyId }, header: editHeaders(version) }, body }))
+        },
         async catalogue(query?: InventoryPaths['/groups/{groupId}/catalogue-items']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items', { params: { path: { groupId }, query } }))
         },
