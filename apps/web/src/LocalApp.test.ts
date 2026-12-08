@@ -45,6 +45,7 @@ function fixture() {
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
+  const gallerySelections = new Map<string, LocalInventory['RoomGalleryImageId'] | null>()
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
   let loseReferenceCreate = false
@@ -146,6 +147,18 @@ function fixture() {
       const result = { ...original, ...body, version: original.version + 1 }
       items = items.map(value => value.id === id ? result : value)
       return json({ data: result, meta: { requestId: 'fixture' } })
+    }
+    if (path.startsWith(base + '/locations/') && path.endsWith('/gallery')) {
+      const id = path.split('/').at(-2)!
+      const original = rooms.find(value => value.id === id)!
+      if (!original) return json({ code: 'NOT_FOUND' }, 404)
+      if (request.method === 'PATCH') {
+        if (request.headers.get('If-Match') !== '"' + original.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['LocationGallery']
+        gallerySelections.set(id, body.imageId)
+        original.version++
+      }
+      return json({ data: { imageId: gallerySelections.get(id) ?? null, version: original.version }, meta: { requestId: 'fixture' } })
     }
     if (request.method === 'PATCH' && path.startsWith(base + '/locations/')) {
       const id = path.split('/').at(-1)
@@ -545,6 +558,42 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('chooses and clears a bundled room photograph and restores the choice after reopening', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    const openRoom = async () => {
+      await wrapper.findAll('.nav-link').find(button => button.text() === 'Locations')!.trigger('click')
+      await flushPromises()
+      await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
+      await flushPromises()
+    }
+    await openRoom()
+    const panel = () => wrapper.get('[aria-label="Room image"]')
+    const openPicker = async () => {
+      await panel().findAll('button').find(button => button.text() === 'Choose room image')!.trigger('click')
+      await flushPromises()
+    }
+    await openPicker()
+    expect(panel().findAll('.room-gallery-grid img')).toHaveLength(16)
+    await panel().get('input[value="kitchen"]').setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
+    await flushPromises()
+    expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Representative Kitchen')
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')
+    await flushPromises()
+    await openRoom()
+    expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Representative Kitchen')
+    await openPicker()
+    await panel().findAll('.room-gallery-grid input')[0].setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
+    await flushPromises()
+    expect(panel().text()).toContain('No room image selected.')
+    expect(panel().find('img.room-gallery-hero').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('resumes explicit packing after reopening the app and finishes without changing stock', async () => {
     const f = fixture()
     f.signIn()
@@ -729,6 +778,8 @@ describe('first Mac feedback', () => {
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Garage shelf')
     expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Preview QR label')
     await flushPromises()
+    expect(wrapper.get('[aria-label="Room image"]').text()).toContain('No room image selected.')
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/locations/' + room.id + '/gallery')).toBe(true)
     const expected = wrapper.get('[aria-label="Expected boxes"]')
     expect(expected.text()).toContain('Camping tote')
     expect(expected.text()).toContain('Not physically confirmed at this location')

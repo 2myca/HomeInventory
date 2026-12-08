@@ -27,6 +27,7 @@ class Location(HouseholdRecord, Base):
     __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(Text)
     parent_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    gallery_image_id: Mapped[str | None] = mapped_column(String(32))
     __table_args__ = (
         ForeignKeyConstraint(["group_id", "parent_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),
         CheckConstraint("version > 0", name="ck_locations_version"),

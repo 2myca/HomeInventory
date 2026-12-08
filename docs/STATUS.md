@@ -4,30 +4,29 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #73 squash-merged at
-`77c616a7b9286ef1b0f994c8b785f804ea26c5b5`. All nine workflows
-passed on corrected head `0c200aa99ee3c3b4bf649ce2cfc97593b7c2a535`,
-including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47930161278)
-and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47930161267).
-Candidate `local-packing-continuation` awaits CI and review.
+**Verified base:** PR #74 squash-merged at
+`a440445e01a6b8595c96a6e8b8a354950cc87a18`. All nine workflows
+passed on head `7300a4598dd870cba30651ebff24b5d28fbe32db`,
+including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47931717580)
+and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47931717593).
+Candidate `local-room-gallery` / PR #76 includes all 16 owner-pushed WebP assets.
 
-**Current implementation:** candidate local draft.11/auth draft.1,
-shared additive Alembic 0011/auth 0003, hosted draft.8 unchanged.
-Explicit one-per-account/household active packing box with compare-and-
-replace session token, current authorized box projection, dashboard
-resume and explicit finish/switch. Existing stock operations unchanged.
-No saved unsent drafts, retry keys, per-session additions or undo.
-Candidate CI and browser acceptance pending.
+**Current implementation:** candidate local draft.12/auth draft.1,
+shared additive Alembic 0012/auth 0003, hosted draft.8 unchanged.
+Versioned location gallery selection, nullable stable ID, scoped local
+GET/PATCH, modal picker and 16-entry manifest. Existing location wire
+contract unchanged. Missing artwork is explicitly unavailable, never
+silently replaced. All sixteen 384x256 WebP assets verified in the Git tree under
+apps/web/src/assets/rooms/. Initial CI exposed a PATCH response schema
+mismatch and cascading fixture cleanup failure; corrected contract and
+finally cleanup, added full Vue selection/restore/clear regression.
+Corrective CI and browser acceptance pending.
+Existing locations remain without assigned imagery.
 
-**Next concrete slice:** generated reusable common-room gallery.
-Read UI-DESIGN.md, DESIGN.md, current location model/records, label
-assets, LocalReferenceManager and local draft.11. Generate photographic
-room variants (owner requirements in UI-DESIGN.md); define explicit
-gallery selection, stable asset IDs and fallback before custom uploads.
-Then custom location image attachment with media authorization/validation,
-item information per owner mockup, and remaining fast packing features.
-Broader history/privacy, workspace ordering, physical hardware and HA
-ingress acceptance remain separate. No production migration/cutover,
+**Next concrete slice:** after corrected CI and owner merge, add separately authorized custom location
+image attachment with media validation and retention. Barcode issue
+already tracked separately; QR-only scanner does not decode UPC/EAN.
+Then item information and fast packing. No production migration,
 hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records

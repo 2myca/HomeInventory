@@ -247,6 +247,10 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                 raise LocalValidation("body", "Invalid metadata update.") from None
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
+        @blueprint.patch("/groups/<group_id>/locations/<location_id>/gallery", provide_automatic_options=False)
+        def set_location_gallery(group_id, location_id):
+            return update(group_id, location_id, "locationId", updates.set_location_gallery)
+
         @blueprint.patch("/groups/<group_id>/locations/<location_id>", provide_automatic_options=False)
         def update_location(group_id, location_id):
             return update(group_id, location_id, "locationId", updates.update_location)

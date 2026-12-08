@@ -16,6 +16,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid, normalize_container_details)
 
 from .activity import append_activity, activity_record, optional_id
+from .room_gallery import normalize_gallery_image
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -64,6 +65,13 @@ class InventoryUpdateService:
             raise ValueError("Location update requires only name")
         fields = {"name": normalize_text(payload["name"], "name", 200)}
         return self._update(Location, location_id, group_id, expected_version, fields, location_record, account_id, "location")
+
+    def set_location_gallery(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
+                             group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, location_id, expected_version)
+        fields = {"gallery_image_id": normalize_gallery_image(payload)}
+        return self._update(Location, location_id, group_id, expected_version,
+                            fields, lambda row: {"imageId": row.gallery_image_id, "version": row.version}, account_id, "location")
 
     def update_catalogue_item(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
                               group_id: UUID, expected_version: int | None = None) -> dict:

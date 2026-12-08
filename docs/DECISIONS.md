@@ -307,3 +307,16 @@ compare-and-replace UUIDv7 token. No stock or box-version changes from
 continuation itself; dashboard reads current authorized box. Unsaved
 form data and stock retry keys are not persisted. Fast packing, recent
 additions and undo are separate. Additive 0011 and local draft.11.
+
+## 2026-12-07 — Representative location gallery (draft)
+
+Local draft.12 adds separate versioned gallery GET/PATCH so existing
+location wire contracts remain unchanged. Nullable stable image ID in
+additive 0012, live ordinary inventory access and update permission,
+strong If-Match, exact Origin/CSRF; no URL input or custom upload.
+Image choice is explicit, independent of location name, and not proof
+of actual room contents. Manifest has 16 room IDs; locally bundled
+WebP assets are expected in apps/web/src/assets/rooms/. Missing assets
+are shown as unavailable and cannot be newly selected. All sixteen generated WebP assets are now committed by the owner.
+Selection/restore/clear regression added; corrected CI pending.
+No production migration. CI and browser acceptance pending.
