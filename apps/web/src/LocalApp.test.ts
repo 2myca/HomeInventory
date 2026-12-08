@@ -547,7 +547,7 @@ describe('location and catalogue management', () => {
     expect(create.headers.get('Idempotency-Key')).toBeTruthy()
     const row = wrapper.findAll('.local-reference-manager li').find(value => value.text().includes('Spare cable'))!
     expect(row.text()).toContain('UPC 000123')
-    await row.get('button').trigger('click')
+    await row.findAll('button').find(button => button.text() === 'Edit')!.trigger('click')
     await wrapper.get('#reference-category').setValue('')
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
@@ -566,7 +566,7 @@ describe('location and catalogue management', () => {
     await flushPromises()
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
     await flushPromises()
-    await wrapper.get('.local-reference-manager li button').trigger('click')
+    await wrapper.findAll('.local-reference-manager li button').find(button => button.text() === 'Edit')!.trigger('click')
     await wrapper.get('#reference-name').setValue('Conflicting name')
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
