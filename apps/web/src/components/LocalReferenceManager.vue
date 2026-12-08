@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vu
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
 import { locationTree } from '../locationTree'
+import { labelCode } from '../labelCode'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalModal from './LocalModal.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
@@ -10,6 +11,7 @@ import LocalLocationGallery from './LocalLocationGallery.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemInformation from './LocalItemInformation.vue'
 import LocalLocationContents from './LocalLocationContents.vue'
+import type { ReferenceAction } from '../localRoutes'
 
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
@@ -27,15 +29,20 @@ const props = defineProps<{
   initialItemId?: string
   initialLocation?: Location | null
   editorOnly?: boolean
+  initialAction?: ReferenceAction
+  groupId?: string
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; routeAction: [Kind, string, ReferenceAction]; actionClosed: [] }>()
 const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
+const locationPrintOpen = ref(props.kind === 'locations' && props.initialAction === 'print-label')
+const exactLocation = shallowRef(props.initialLocation ?? null)
 const hierarchy = computed(() => {
   const records = new Map(props.locations.map(row => [row.id, row]))
-  if (props.initialLocation && !records.has(props.initialLocation.id)) records.set(props.initialLocation.id, props.initialLocation)
   if (props.kind === 'locations') for (const row of page.value?.data ?? []) if ('parentId' in row) records.set(row.id, row)
+  const exact = exactLocation.value
+  if (exact && (records.get(exact.id)?.version ?? 0) <= exact.version) records.set(exact.id, exact)
   return locationTree([...records.values()])
 })
 const selectedLocation = computed(() => hierarchy.value.find(row => row.location.id === selectedLocationId.value)?.location)
@@ -102,24 +109,58 @@ function begin(record: Location | Item | null) {
   blocked.value = false
   error.value = ''
   notice.value = ''
+  if (record) emit('routeAction', props.kind, record.id, 'edit')
+}
+
+function locationPrintChanged(open: boolean) {
+  locationPrintOpen.value = open
+  if (open && selectedLocation.value) emit('routeAction', 'locations', selectedLocation.value.id, 'print-label')
+  else if (!open) emit('actionClosed')
+}
+function itemTextChanged(open: boolean) {
+  if (open && selectedItemId.value) emit('routeAction', 'catalogue', selectedItemId.value, 'edit-text')
+  else if (!open) emit('actionClosed')
 }
 
 function cancel() {
   if (locked.value) return
+  const wasEdit = !!editor.value?.original
   editor.value = null
   error.value = ''
+  if (wasEdit) emit('actionClosed')
   if (props.editorOnly) emit('close')
+}
+
+async function refreshExactLocation(original: Location) {
+  if (exactLocation.value?.id !== original.id) return
+  try {
+    const result = await props.inventory.resolveLabel(labelCode('location', original))
+    if (!active) return
+    if (result.data.kind !== 'location' || result.data.location.id !== original.id ||
+        result.data.location.groupId !== original.groupId) throw new Error('Unexpected location')
+    exactLocation.value = result.data.location
+  } catch (cause) {
+    if (!active || unauthorized(cause)) return
+    exactLocation.value = null
+    notice.value = 'The linked location could not be refreshed. Review current records before editing again.'
+  }
 }
 
 async function review() {
   if (busy.value) return
+  const current = editor.value
+  const wasEdit = !!current?.original
   editor.value = null
+  if (wasEdit) emit('actionClosed')
   pending.value = null
   blocked.value = false
   notice.value = 'Review the current records before repeating an unconfirmed action.'
   ++refreshKey.value
   emit('changed')
-  if (!props.editorOnly) await load()
+  if (!props.editorOnly) {
+    if (current?.kind === 'locations' && current.original) await refreshExactLocation(current.original)
+    if (active) await load()
+  }
 }
 
 async function save() {
@@ -140,7 +181,8 @@ async function save() {
     if (current.original) {
       if (current.kind === 'locations') {
         if (trimmed === current.original.name.trim()) { error.value = 'No changes to save.'; return }
-        await props.inventory.updateLocation(current.original.id, { name: trimmed }, current.original.version)
+        const result = await props.inventory.updateLocation(current.original.id, { name: trimmed }, current.original.version)
+        if (active && exactLocation.value?.id === current.original.id) exactLocation.value = result.data
       } else {
         const original = current.original
         const body: LocalInventory['UpdateCatalogueItem'] = {}
@@ -169,6 +211,7 @@ async function save() {
     }
     if (!active) return
     editor.value = null
+    if (current.original) emit('actionClosed')
     pending.value = null
     notice.value = 'Saved to BoxTrack.'
     ++refreshKey.value
@@ -209,6 +252,7 @@ watch(() => !!editor.value || busy.value, value => emit('editing', value), { flu
 onMounted(() => {
   if (!props.editorOnly) void load(1)
   if (props.kind === 'catalogue' && props.initialItem && !props.initialItemDetails) begin(props.initialItem)
+  if (props.kind === 'locations' && props.initialLocation && props.initialAction === 'edit') begin(props.initialLocation)
 })
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
@@ -216,9 +260,9 @@ onBeforeUnmount(() => { active = false; ++generation })
 <template>
   <section class="local-reference-manager" :aria-label="title">
     <LocalItemInformation v-if="!editorOnly && kind === 'catalogue' && selectedItemId"
-      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
+      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
       @back="selectedItemId = ''; load()" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
-      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" />
+      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" />
     <template v-else-if="!editorOnly">
       <div class="local-form-actions">
         <button type="button" class="text-button" :disabled="busy" @click="emit('close')">← Back to inventory</button>
@@ -232,7 +276,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="error && !editor" class="alert" role="alert">{{ error }} <button type="button" class="text-button" @click="load()">Retry list</button></p>
       <p v-if="loading" class="loading-card" role="status">Loading records…</p>
-      <template v-else-if="kind === 'locations' && page">
+      <template v-else-if="kind === 'locations' && (page || exactLocation)">
         <p v-if="locationWarning" role="status">Location hierarchy may be incomplete. Missing parent paths are not assumed to be top-level locations.</p>
         <div class="local-location-layout">
           <div>
@@ -245,7 +289,7 @@ onBeforeUnmount(() => { active = false; ++generation })
                 <button type="button" class="small-action" :aria-pressed="selectedLocationId === row.location.id" @click="selectedLocationId = row.location.id">Details</button>
               </li>
             </ul>
-            <LocalPageNav v-if="locationWarning" :meta="page.meta" :label="title" :busy="busy" @page="load" />
+            <LocalPageNav v-if="locationWarning && page" :meta="page.meta" :label="title" :busy="busy" @page="load" />
           </div>
           <section v-if="selectedLocation" class="detail" aria-label="Location details">
             <h3>{{ selectedLocation.name }}</h3>
@@ -261,6 +305,7 @@ onBeforeUnmount(() => { active = false; ++generation })
             <button v-for="child in hierarchy.filter(row => row.location.parentId === selectedLocation?.id)" :key="child.location.id" type="button" class="small-action" @click="selectedLocationId = child.location.id">{{ child.location.name }}</button>
             <p v-if="!hierarchy.some(row => row.location.parentId === selectedLocation?.id)" class="subtle">{{ locationWarning ? 'Child locations may be unavailable.' : 'No recorded child locations.' }}</p>
             <LocalLabelPreview :key="selectedLocation.id" kind="location" :record="selectedLocation" :heading="selectedLocation.name"
+              :route-controlled="true" :route-open="locationPrintOpen" @open-change="locationPrintChanged"
               :description="selectedLocation.parentId ? locationPath(selectedLocation.parentId, hierarchy.map(row => row.location)) : null" />
             <LocalLocationContents :key="selectedLocation.id" :location-id="selectedLocation.id" :inventory="inventory" @box="emit('box', $event)" @expired="emit('expired')" />
           </section>

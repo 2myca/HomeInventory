@@ -9,13 +9,14 @@ import LocalAssetPurchase from './LocalAssetPurchase.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
+import type { ItemAction } from '../localRoutes'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number }>()
-const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean] }>()
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
 const loading = ref(false)
@@ -31,6 +32,7 @@ const item = computed(() => information.value?.item)
 const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
 let active = true
 let generation = 0
+let pendingInitialAction = props.initialAction
 
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -64,12 +66,21 @@ async function load(recordView = false) {
   try {
     const result = await props.inventory.itemInformation(props.itemId)
     if (!active) return
+    if (result.data.item.id !== props.itemId || (props.groupId && result.data.item.groupId !== props.groupId)) {
+      throw new Error('Unexpected item')
+    }
     information.value = result.data
     if (recordView) emit('viewed', result.data.item)
     await loadPage()
   } catch (cause) {
     if (active && !expired(cause)) error.value = 'Item information could not be loaded.'
   } finally { if (active) loading.value = false }
+  if (active && information.value && pendingInitialAction) {
+    const action = pendingInitialAction
+    pendingInitialAction = undefined
+    if (action === 'edit') emit('edit', information.value.item)
+    else beginText()
+  }
 }
 function placeName(row: Match) {
   const path = row.effectiveLocationId ? locationPath(row.effectiveLocationId, props.locations) : 'No recorded location'
@@ -94,14 +105,17 @@ function photoChanged(before: number, after: number) {
 function beginText() {
   if (loading.value || !information.value) return
   textOriginal.value = information.value
+  emit('textOpen', true)
   emit('editing', true)
 }
 function cancelText() {
   textOriginal.value = null
+  emit('textOpen', false)
   emit('editing', false)
 }
 async function reloadText() {
   textOriginal.value = null
+  emit('textOpen', false)
   await load()
   if (active) {
     emit('changed')

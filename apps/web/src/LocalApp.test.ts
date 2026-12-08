@@ -778,6 +778,7 @@ describe('location and catalogue management', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Locations')!.trigger('click')
     await flushPromises()
     await wrapper.get('.local-reference-manager li button').trigger('click')
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/locations/' + room.id + '/edit')
     expect(wrapper.find('#reference-parent').exists()).toBe(false)
     await wrapper.get('#reference-name').setValue('Garage rack')
     await wrapper.get('.local-reference-manager form').trigger('submit')
@@ -785,6 +786,7 @@ describe('location and catalogue management', () => {
     const patch = f.fetcher.mock.calls.map(([request]) => request as Request).find(request => request.method === 'PATCH')!
     expect(patch.headers.get('If-Match')).toBe('"1"')
     expect(await patch.json()).toEqual({ name: 'Garage rack' })
+    expect(window.location.hash).toBe('#/locations')
     expect(wrapper.get('.local-reference-manager').text()).toContain('Garage rack')
     wrapper.unmount()
   })
@@ -1348,11 +1350,14 @@ describe('first Mac feedback', () => {
     }
     const form = () => detail().get('form[aria-label="Edit description and notes"]')
     await edit()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    expect(window.location.hash).toBe(parent + '/edit-text')
     await form().get('#item-description').setValue('  Camp lantern  ')
     await form().get('#item-notes').setValue('Shared instructions')
     await form().trigger('submit')
     await flushPromises()
     expect(detail().text()).toContain('Camp lantern')
+    expect(window.location.hash).toBe(parent)
     expect(detail().text()).toContain('2 recorded')
     await detail().findAll('button').find(button => button.text() === 'Notes & history')!.trigger('click')
     await flushPromises()
@@ -1649,6 +1654,71 @@ describe('first Mac feedback', () => {
     }
   })
 
+  it('restores location and catalogue action links after login without writing or printing', async () => {
+    const f = fixture()
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null)
+    const prefix = '#/groups/' + session.groupId
+    const cases = [
+      { parent: prefix + '/locations/' + room.id, operation: 'edit', detail: 'Location details', title: 'Edit location' },
+      { parent: prefix + '/locations/' + room.id, operation: 'print-label', detail: 'Location details', title: 'Print QR label' },
+      { parent: prefix + '/items/' + item.id, operation: 'edit', detail: 'Item information', title: 'Edit catalogue item' },
+      { parent: prefix + '/items/' + item.id, operation: 'edit-text', detail: 'Item information', title: 'Edit description & notes' },
+    ]
+    for (const [index, test] of cases.entries()) {
+      const link = test.parent + '/' + test.operation
+      window.history.replaceState(null, '', link)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      if (index === 0) {
+        expect(wrapper.find('dialog[open]').exists()).toBe(false)
+        await wrapper.get('#local-username').setValue('owner')
+        await wrapper.get('#local-password').setValue('fixture password')
+        await wrapper.get('.local-login').trigger('submit')
+        await flushPromises()
+      }
+      expect(wrapper.find('[aria-label="' + test.detail + '"]').exists()).toBe(true)
+      expect(wrapper.get('dialog[open]').text()).toContain(test.title)
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('dialog[open]').trigger('cancel')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(window.location.hash).toBe(test.parent)
+      if (test.operation === 'edit-text') {
+        await wrapper.get('[aria-label="Item information"] .text-button').trigger('click')
+        await flushPromises()
+        await wrapper.get('.item-name-link').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('dialog[open]').exists()).toBe(false)
+        expect(window.location.hash).toBe(test.parent)
+      }
+      wrapper.unmount()
+    }
+    expect(popup).not.toHaveBeenCalled()
+    expect(f.fetcher.mock.calls.every(([request]) => {
+      const url = new URL((request as Request).url)
+      return (request as Request).method === 'GET' || !url.pathname.startsWith(base) ||
+        url.pathname === base + '/recent-views'
+    })).toBe(true)
+    popup.mockRestore()
+  })
+
+  it('rejects foreign and missing reference action records without opening an editor', async () => {
+    const f = fixture()
+    f.signIn()
+    for (const [group, kind, id, message] of [
+      [box.id, 'items', item.id, 'different household'],
+      [session.groupId, 'items', room.id, 'Item information could not be loaded'],
+      [session.groupId, 'locations', item.id, 'Location could not be opened'],
+    ]) {
+      window.history.replaceState(null, '', '#/groups/' + group + '/' + kind + '/' + id + '/edit')
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect(wrapper.text()).toContain(message)
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
   it('opens item and location links by identity and follows browser navigation', async () => {
     const f = fixture()
     f.signIn()
@@ -1825,6 +1895,7 @@ describe('first Mac feedback', () => {
     await detail.findAll('button').find(button => button.text() === 'Edit item details')!.trigger('click')
     await flushPromises()
     expect((wrapper.get('#reference-name').element as HTMLInputElement).value).toBe('Lantern')
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/edit')
     expect(wrapper.text()).toContain('Changes to this item definition apply wherever the item is recorded.')
     await wrapper.get('#reference-name').setValue('LED lantern')
     await wrapper.get('.local-reference-manager form').trigger('submit')
@@ -1835,6 +1906,7 @@ describe('first Mac feedback', () => {
     expect(await request.json()).toEqual({ name: 'LED lantern' })
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('LED lantern')
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/boxes/' + box.id)
     expect(wrapper.get('.content-list').text()).toContain('× 2')
     wrapper.unmount()
   })

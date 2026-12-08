@@ -4,13 +4,13 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #93 squash-merged at
-`7fb5328acb982b0d0b8bb5f26a03b26aaedad38d`. Both workflows passed
-on head `b7dfa5d35e473eeecf0ad4cdd27f7f40fa0cc7c1`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48113896625),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48113896540).
+**Verified base:** PR #94 squash-merged at
+`4542b37423d4d30101a05e6113a94b1a2919d2d7`. Both workflows passed
+on head `e7dfbc7225623fb60c39a69d5769d3488607750a`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48119693245),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48119693306).
 No open PR at start. Owner testing Mac preview while development
-continues. Candidate `local-shareable-box-actions` awaits CI.
+continues. Candidate `local-shareable-reference-actions` awaits CI.
 
 **Owner UX priorities:** all meaningful functions addressable, not just
 inventory records; common typed/category/capability-driven backend
@@ -21,39 +21,35 @@ calculations for UX. See DESIGN.md, UX.md and UI-DESIGN.md.
 
 **Current candidate:** local draft.23/auth draft.1, shared Alembic
 0020/auth 0003, hosted draft.8 unchanged. Existing workspace, resource,
-packing and scan placement links remain. Box detail contextual routes
-`#/groups/{groupId}/boxes/{boxId}/{operation}` allow only edit, move,
-print-label and confirm-location. Exact authorized record and
-contents read before opening edit/move/print preview. Ordinary UI
-invocation sets the corresponding action URL; closing/cancelling,
-successful save or explicit stale review returns to parent box.
-Confirmation link opens the box and instructs the recipient to check
-current confirmation status; only existing fresh-status eligibility
-and explicit Confirm location opens the physical-sighting form.
-No printing, mutation, confirmation, draft restoration or session
-change on navigation. Existing recents as before. Print preview
-controlled by route on box only; location and standalone preview
-behavior unchanged. Back/Forward cannot abandon a live edit/move
-form; a read-only print preview or confirmation entry can navigate
-away. No new API/schema/dependencies. Test-first parser and Vue
-integration coverage; CI pending, no local/device execution.
+packing, scan placement and box action URLs remain. Location actions
+`#/groups/{groupId}/locations/{locationId}/edit` and `/print-label`;
+catalogue actions `#/groups/{groupId}/items/{itemId}/edit` and
+`/edit-text`. Exact authorized location via label lookup and item
+via itemInformation, verify identity before editor opens. Normal
+list/detail/box-origin edits publish action URL and restore originating
+context on cancel/save/review; direct links restore canonical parent.
+Opening print preview never prints. One-time entry intent cleared on
+close/selection. Exact linked location retained outside bounded pages,
+updated after successful save and re-read after stale review. Existing
+permission/version/retry and Back guards remain. No new backend API,
+schema, dependency or production change. Test-first Vue regression
+coverage authored; CI pending; no local/browser/device execution.
 
-**Next concrete slice:** address location and catalogue contextual
-actions, then selected-stock/asset/purchase views using exact scoped
-identity. Read localRoutes.ts/tests, LocalReferenceManager.vue,
-LocalItemInformation.vue, LocalInventoryView.vue, LocalLabelPreview.vue,
-LocalModal.vue, LocalApp.test.ts and related component tests.
-Location edit/print and catalogue edit/text actions should restore
-parent context without bypassing current permissions or stale guards.
-Selected stock links must identify the actual placement, not an
-ambiguous catalogue match or a bounded page. Preserve parent detail,
-close/back behavior and retry state. No auto-submit/print/confirm;
-no session IDs, draft values or mutation keys in URLs. Consider
-create/search/settings subviews and reports as functions too.
-Then catalogue versus selected-instance item and box visual redesign
-toward supplied tomato-sauce mockup, with actual photos, real fields
-and supported actions only. Record owner feedback and meaningful
-design questions. All-function coverage is not complete.
+**Next concrete slice:** exact selected-stock/asset/purchase and move
+action routes. Read localRoutes.ts/tests, LocalItemInformation.vue,
+LocalReferenceManager.vue, LocalInventoryView.vue, localApi.ts,
+LocalIndividualAsset.vue, LocalAssetPurchase.vue, LocalMovementForm.vue,
+local read contract, persistence reads, HTTP tests and LocalApp.test.ts.
+Stock link must identify an actual placement and its catalogue context,
+not a bounded first page or ambiguous name. Review whether an existing
+exact scoped read suffices; if not, spec-first local API addition with
+both-engine scope, authorization and HTTP/Vue tests. No auto-movement,
+quantity or asset change, session/draft values or replay keys in URL.
+Retain contextual modals, close/back and explicit stale-review guards.
+Then remaining create/search/settings and other functional entries as
+appropriate; catalogue versus selected-instance and box visual redesign
+toward supplied tomato sauce mockup, real photos/fields/actions only.
+Ask owner meaningful design questions; all-function coverage incomplete.
 
 **Deferred after UX:** warranty expiry and reusable extension
 policies, shared receipt/default currency questions in

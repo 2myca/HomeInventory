@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseLocalRoute, localRouteHash } from './localRoutes'
 
 const groupId = '018f0000-0000-7000-8000-000000000001'
-const id = '018f0000-0000-7000-8000-000000000002'
+const id = '018f0000-0000-7000-8000-00000000000a'
 
 describe('local shareable routes', () => {
   it('round trips workspace and exact scoped resource routes', () => {
@@ -42,6 +42,23 @@ describe('local shareable routes', () => {
     for (const suffix of ['edit/save', 'move?locationId=' + id, 'confirm-location/submit',
       'print-label?print=true', 'Edit', 'delete']) {
       expect(parseLocalRoute('#/groups/' + groupId + '/boxes/' + id + '/' + suffix)).toBeNull()
+    }
+  })
+  it('round trips only the allowed location and catalogue operations', () => {
+    for (const operation of ['edit', 'print-label'] as const) {
+      const route = { kind: 'task', action: 'location-action', groupId, id, operation } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/locations/' + id + '/' + operation)
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const operation of ['edit', 'edit-text'] as const) {
+      const route = { kind: 'task', action: 'item-action', groupId, id, operation } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/items/' + id + '/' + operation)
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const suffix of ['/locations/' + id + '/edit-text', '/items/' + id + '/print-label',
+      '/items/' + id + '/edit?name=private', '/locations/' + id + '/move',
+      '/items/' + id + '/edit-text/save']) {
+      expect(parseLocalRoute('#/groups/' + groupId + suffix)).toBeNull()
     }
   })
   it('rejects malformed and unscoped links, arbitrary URLs and secrets', () => {
