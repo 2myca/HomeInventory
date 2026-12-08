@@ -906,3 +906,23 @@ zero/multi-unit eligibility, mismatched identity and return context.
 CI pending; real-browser acceptance outstanding. Remaining
 create/search/settings and functional entry contexts still need
 review; shared workspace architecture unchanged.
+
+## 2026-12-08 — Shareable standalone creation forms
+
+Canonical household-scoped /boxes/new, /locations/new and /items/new
+open the existing blank standalone forms over their parent workspace.
+Direct entry after sign-in and refresh creates a fresh form, not
+a restored draft. No names, parent IDs, UPCs, submit commands,
+credentials or replay keys in links. Ordinary Add buttons publish
+the same route. Explicit submit only; all prior validation, live
+authorization and uncertain-create retry guards remain. Cancel or
+explicit review returns to the originating workspace. Successful
+box creation opens the new authoritative box; location and item
+creation refresh their lists. Item definition creation never creates
+stock. Quick Pack inline definition creation is a distinct contextual
+workflow and unchanged. Delayed box browse cannot reopen a form
+after navigation. No schema/API/dependency change. Regression tests
+cover grammar, authentication, blank reload, draft exclusion,
+guarded navigation, no writes on entry and exact retry keys.
+CI pending, real-browser acceptance outstanding. Search terms
+remain absent from URLs pending owner's privacy decision.

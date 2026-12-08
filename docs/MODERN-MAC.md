@@ -304,3 +304,14 @@ edit must not abandon the draft. Multi-unit asset/purchase link
 and zero-quantity move link must show eligibility error, missing
 ID must not substitute another record. Purchase still requires
 explicit individual asset tracking. No reset or real HA change.
+
+## Standalone creation link acceptance
+
+After merge, git pull and bash modern-dev.sh. Open Add a box in
+Pack, Add location in Locations, and Add catalogue item in Items.
+Copy each action URL to another tab; verify a blank form and no
+creation until explicit submission. Type a draft, try Back (guarded),
+cancel to parent, and reopen the copied link (blank). After successful
+box creation expect new box address; after location/item creation
+expect refreshed list. In an uncertain creation, retry preserves
+original action key and body. No reset or real HA deployment.

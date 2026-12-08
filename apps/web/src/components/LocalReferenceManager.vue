@@ -32,9 +32,10 @@ const props = defineProps<{
   initialLocation?: Location | null
   editorOnly?: boolean
   initialAction?: ReferenceAction
+  initialCreate?: boolean
   groupId?: string
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; stockAction: [string, string, StockAction]; routeAction: [Kind, string, ReferenceAction]; actionClosed: [] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; stockAction: [string, string, StockAction]; routeAction: [Kind, string, ReferenceAction]; routeCreate: [Kind]; actionClosed: [] }>()
 const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
@@ -112,6 +113,7 @@ function begin(record: Location | Item | null) {
   error.value = ''
   notice.value = ''
   if (record) emit('routeAction', props.kind, record.id, 'edit')
+  else emit('routeCreate', props.kind)
 }
 
 function locationPrintChanged(open: boolean) {
@@ -126,10 +128,10 @@ function itemTextChanged(open: boolean) {
 
 function cancel() {
   if (locked.value) return
-  const wasEdit = !!editor.value?.original
+  const hadEditor = !!editor.value
   editor.value = null
   error.value = ''
-  if (wasEdit) emit('actionClosed')
+  if (hadEditor) emit('actionClosed')
   if (props.editorOnly) emit('close')
 }
 
@@ -151,9 +153,8 @@ async function refreshExactLocation(original: Location) {
 async function review() {
   if (busy.value) return
   const current = editor.value
-  const wasEdit = !!current?.original
   editor.value = null
-  if (wasEdit) emit('actionClosed')
+  if (current) emit('actionClosed')
   pending.value = null
   blocked.value = false
   notice.value = 'Review the current records before repeating an unconfirmed action.'
@@ -213,7 +214,7 @@ async function save() {
     }
     if (!active) return
     editor.value = null
-    if (current.original) emit('actionClosed')
+    emit('actionClosed')
     pending.value = null
     notice.value = 'Saved to BoxTrack.'
     ++refreshKey.value
@@ -255,6 +256,7 @@ onMounted(() => {
   if (!props.editorOnly) void load(1)
   if (props.kind === 'catalogue' && props.initialItem && !props.initialItemDetails) begin(props.initialItem)
   if (props.kind === 'locations' && props.initialLocation && props.initialAction === 'edit') begin(props.initialLocation)
+  if (props.initialCreate && !props.editorOnly) begin(null)
 })
 onBeforeUnmount(() => { active = false; ++generation })
 </script>

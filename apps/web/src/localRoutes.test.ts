@@ -78,6 +78,18 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute(invalid)).toBeNull()
     }
   })
+  it('round trips scoped creation entries without accepting prefilled values or submission', () => {
+    for (const resource of ['boxes', 'locations', 'items'] as const) {
+      const route = { kind: 'create', groupId, resource } as const
+      const hash = '#/groups/' + groupId + '/' + resource + '/new'
+      expect(localRouteHash(route)).toBe(hash)
+      expect(parseLocalRoute(hash)).toEqual(route)
+      for (const invalid of [hash + '/submit', hash + '?name=private', hash + '?parentId=' + id]) {
+        expect(parseLocalRoute(invalid)).toBeNull()
+      }
+    }
+    expect(parseLocalRoute('#/items/new')).toBeNull()
+  })
   it('rejects malformed and unscoped links, arbitrary URLs and secrets', () => {
     for (const hash of ['#/boxes/' + id, '#/groups/' + groupId + '/boxes/42',
       '#/groups/' + groupId + '/boxes/' + id + '?token=secret', '#/find\n',

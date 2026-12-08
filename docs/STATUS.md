@@ -4,64 +4,57 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #97 squash-merged at
-`6c0c4da997cf8f8eaf154b93dc3f8a38077b5772`. All nine workflows
-passed on head `3e3e6b1536a76558b4df799c0d42afb3ba6fbda0`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48152482849),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48152482876),
-[both-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48152482914),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48152482802).
+**Verified base:** PR #98 squash-merged at
+`f01e18ffa16bbe9d641f948473d1bfb32e7f08c7`. Both workflows passed
+on head `bebefaa745afbb34b2b415c1e51ba30ec3f1cd55`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48156905879),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48156905899).
 No open PR at start. Owner said continue; #96 real-browser blank-page
-retest and #97 device acceptance still unreported. Do not infer
-acceptance from green CI or merge.
+retest and later device acceptance remain unreported.
 
-**Current candidate:** `local-shareable-stock-actions`. Canonical
-`#/groups/{groupId}/items/{itemId}/stock/{placementId}/{operation}`
-allows move, asset and purchase only. Direct entry uses existing
-exact scoped draft.24 placement read (independent of list page),
-checks group/item/placement/box identity and current quantity,
-opens corresponding existing modal once. Move requires positive
-recorded quantity; asset/purchase require one recorded unit.
-Purchase retains the existing tracked-asset requirement before
-saving. Missing, mismatched or ineligible link returns to stock
-detail with error, never substitutes another placement. No automatic
-mutation, session/draft/replay key or form data in URL. Existing
-asset and purchase reads also verify placement ID. Normal catalogue/
-stock actions set canonical URL and restore originating route on
-cancel/save/review. Box and Find transfer modals use same URL and
-return to original context; direct entry returns selected stock.
-Existing version/retry/permission/close guards retained. Existing
-modal entry from a rendered row uses that row's version (backend
-rejects stale writes); direct URL reads current exact stock first.
-No API, schema, dependency or hosted change. Local draft.24/auth
-draft.1, shared Alembic 0020/auth 0003, hosted draft.8 unchanged.
-New route and Vue regression tests authored; CI pending; no local
-application or real-device execution claimed.
+**Current candidate:** `local-shareable-create-entry`. Canonical
+`#/groups/{groupId}/boxes/new`, `/locations/new` and `/items/new`
+(same household prefix) open existing blank creation forms in the
+Pack, Locations and Items workspaces. Strict UUIDv7 and allowlisted
+resource grammar; no prefilled name, parent, UPC, draft, session,
+retry key or submit parameters. Normal standalone creation buttons
+publish the same URL. Direct-entry box waits for parent browse and
+guards against delayed reopening after navigation or another action.
+Cancel/explicit review restore originating workspace; successful
+box creation opens authoritative new box; location/item creation
+returns to refreshed list. Existing uncertain-create retry body/key,
+busy/blocked close, Back guard and explicit submit retained. No
+automatic creation, stock count, placement or user session change.
+Inline Quick Pack definition creation remains context-specific,
+not a standalone creation route. Existing workspace/record/stock
+routes compatible. No API, schema or dependency changes; local
+draft.24/auth draft.1, shared Alembic 0020/auth 0003, hosted draft.8.
+Test-first Vue parser/component regression coverage authored; CI
+pending, no local application/browser/device execution claimed.
 
-**Owner UX priorities:** every meaningful function addressable;
-common typed/category/capability-driven backend across RV,
+**Owner UX priorities:** all meaningful functions addressable;
+shared typed/category/capability-driven backend across RV,
 Inventory, Belongings and other workspaces where semantics match.
 No cloned inventory or authorization by category. Preserve modal
-parent and transaction safeguards. Pause warranty calculation
-until UX improvements. Existing workspace, resource, packing,
-placement and box/location/catalogue actions remain.
+context and transaction guards. Pause warranty calculation for UX.
+Search text privacy decision remains unanswered: proposed
+shareable query links expose terms in copied URLs/browser history.
+Do not infer consent from "continue"; leave private search terms
+out of URLs until settled. No new search serialization in this PR.
 
-**Next concrete slice:** remaining functional entry routes,
-particularly create-box, create-location, create-catalogue,
-search state and settings/tab contexts. Review localRoutes.ts,
-LocalInventoryView.vue, LocalReferenceManager.vue,
-LocalItemInformation.vue, LocalWorkspaceSettings.vue,
-LocalContainerForm.vue, LocalApp.test.ts and UI-DESIGN.md. Use
-small reviewable increments, scoped allowlisted entry only,
-never serialize private searches/drafts without explicit design
-review or perform writes automatically. Decide safe search link
-semantics (potentially private search text) before locking them;
-owner welcomes meaningful questions. Then catalogue/selected
-instance and box visual redesign toward tomato sauce mockup:
-actual photo/field/actions only, avoid fake expiry/lot/consumption.
-Real-browser visibility checks remain important; consider
-browser-level smoke coverage for redesign. Not complete
-all-function routing or owner acceptance.
+**Next concrete slice:** addressable read-only detail tabs and safe
+settings/Find/Pack scanner entry contexts as appropriate. Read
+localRoutes.ts/tests, LocalInventoryView.vue, LocalReferenceManager.vue,
+LocalItemInformation.vue, LocalWorkspaceSettings.vue, LocalLabelLookup.vue,
+LocalApp.test.ts and UI-DESIGN.md. Settings already has its workspace
+route; avoid duplicate aliases without a distinct function. Do not
+auto-activate camera or share a scan/draft/session. Prefer small
+reviewable increments, clear direct entry and return navigation.
+Then catalogue/selected-instance and box visual redesign toward
+tomato sauce mockup, actual fields/photos/supported actions only.
+Consider real-browser smoke for redesign, not only jsdom visibility.
+Search term URL semantics await owner decision; continue independent
+work. All-function coverage and actual browser acceptance incomplete.
 
 **Deferred after UX:** warranty expiry/reusable extension policy,
 shared receipt/default currency questions in ASSET-STOCK-METADATA.md,
@@ -72,9 +65,9 @@ HEIC, capability-driven workspaces, HA-local release readiness.
 No hosted activation or unapproved legacy mapping.
 
 **Mac/HA boundaries:** after merge git pull and bash modern-dev.sh
-preserve existing disposable data and CA. Legacy HA 3.6.9 and
-real data unchanged. Verify backup/restore, migration and old
-QR/printed numbers before approved cutover. No GroundCore changes,
+preserve existing disposable data and CA. Legacy HA 3.6.9 and real
+data unchanged. Verify backup/restore, migration and old QR/printed
+numbers before approved cutover. No GroundCore changes,
 deployment or production migration.
 
 **Historical log below:** earlier sections preserve evidence and may contain

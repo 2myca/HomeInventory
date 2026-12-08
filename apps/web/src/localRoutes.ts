@@ -18,11 +18,13 @@ export type LocalTaskRoute =
 export type LocalRoute =
   | { kind: 'workspace'; page: Workspace }
   | { kind: 'resource'; resource: Resource; groupId: string; id: string }
+  | { kind: 'create'; resource: Resource; groupId: string }
   | { kind: 'stock'; groupId: string; itemId: string; placementId: string; operation?: StockAction }
   | LocalTaskRoute
 
 const uuid7 = '[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const resourcePattern = new RegExp('^#/groups/(' + uuid7 + ')/(boxes|locations|items)/(' + uuid7 + ')$')
+const createPattern = new RegExp('^#/groups/(' + uuid7 + ')/(boxes|locations|items)/new$')
 const stockPattern = new RegExp('^#/groups/(' + uuid7 + ')/items/(' + uuid7 + ')/stock/(' + uuid7 + ')(?:/(move|asset|purchase))?$')
 const packingPattern = new RegExp('^#/groups/(' + uuid7 + ')/boxes/(' + uuid7 + ')/pack$')
 const boxActionPattern = new RegExp('^#/groups/(' + uuid7 + ')/boxes/(' + uuid7 + ')/(edit|move|confirm-location|print-label)$')
@@ -35,6 +37,8 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (/\s/.test(hash)) return null
   const workspace = /^#\/(find|pack|locations|items|labels|settings)$/.exec(hash)
   if (workspace) return { kind: 'workspace', page: workspace[1] as Workspace }
+  const create = createPattern.exec(hash)
+  if (create) return { kind: 'create', groupId: create[1]!, resource: create[2] as Resource }
   const stock = stockPattern.exec(hash)
   if (stock) return { kind: 'stock', groupId: stock[1]!, itemId: stock[2]!, placementId: stock[3]!,
     ...(stock[4] ? { operation: stock[4] as StockAction } : {}) }
@@ -56,6 +60,7 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
 export function localRouteHash(route: LocalRoute): string {
   if (route.kind === 'workspace') return '#/' + route.page
   const prefix = '#/groups/' + route.groupId
+  if (route.kind === 'create') return prefix + '/' + route.resource + '/new'
   if (route.kind === 'resource') return prefix + '/' + route.resource + '/' + route.id
   if (route.kind === 'stock') return prefix + '/items/' + route.itemId + '/stock/' + route.placementId +
     (route.operation ? '/' + route.operation : '')
