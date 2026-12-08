@@ -322,7 +322,7 @@ function fixture() {
         const key = request.headers.get('Idempotency-Key')!
         if (stockReceipts.has(key)) return json(stockReceipts.get(key), 201)
         const body = await request.clone().json() as LocalInventory['CreatePackedPlacement']
-        const record = { ...placement, ...body, id: '018f0000-0000-7000-8000-' + String(2000 + packedStock.length).padStart(12, '0') }
+        const record: LocalInventory['Placement'] = { ...placement, ...body, notes: body.notes ?? null, id: '018f0000-0000-7000-8000-' + String(2000 + packedStock.length).padStart(12, '0') }
         packedStock.push(record)
         const receipt = { data: record, meta: { requestId: 'fixture' } }
         stockReceipts.set(key, receipt)
