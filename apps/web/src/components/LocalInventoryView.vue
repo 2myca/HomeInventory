@@ -90,7 +90,8 @@ async function changePacking(target: string | null) {
   } finally { if (active) packingBusy.value = false }
 }
 async function beginPacking(box: Container) {
-  if (packingBusy.value || !packing.value) return
+  if (packingBusy.value || !packing.value || selected.value?.id !== box.id) return
+  packingRoute(box.id)
   if (packing.value.box && packing.value.box.id !== box.id) {
     // A different active target requires an explicit switch, not a silent replacement.
     packingSwitch.value = box
@@ -112,7 +113,10 @@ async function resumePacking() {
   if (!box || packingError.value || !active || task.value !== 'find') return
   task.value = 'pack'
   await openBox(box.id)
-  if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box: selected.value })
+  if (active && selected.value?.id === box.id) {
+    packingRoute(box.id)
+    startMovement({ kind: 'pack', box: selected.value })
+  }
 }
 async function finishPacking() {
   if (await changePacking(null) && movement.value?.kind === 'pack') await refreshMovement()
@@ -205,6 +209,7 @@ const managerEditing = ref(false)
 const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
+const packingEntry = ref(false)
 const editingItem = shallowRef<CatalogueItem | null>(null)
 const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
@@ -231,16 +236,37 @@ function setRoute(route: LocalRoute, replace = false) {
   routeNotice.value = ''
 }
 function workspace(page: Workspace) {
+  packingEntry.value = false
   ++routeGeneration
   routeError.value = ''
   routeLoading.value = false
   setRoute({ kind: 'workspace', page })
 }
 function resource(kind: Resource, id: string) {
+  packingEntry.value = false
   ++routeGeneration
   routeError.value = ''
   routeLoading.value = false
   setRoute({ kind: 'resource', groupId: props.groupId, resource: kind, id })
+}
+function packingLink(id: string) {
+  return localRouteHash({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
+}
+function packingRoute(id: string) {
+  ++routeGeneration
+  routeError.value = ''
+  routeLoading.value = false
+  packingEntry.value = true
+  task.value = 'pack'
+  setRoute({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
+}
+function startPlacement(order: 'box' | 'location', syncRoute = true) {
+  if (blockedNavigation()) return
+  if (syncRoute) {
+    ++routeGeneration
+    setRoute({ kind: 'task', action: order === 'box' ? 'place-box-first' : 'place-location-first', groupId: props.groupId })
+  }
+  scanPlacement.value = order
 }
 function managerRoute(id: string) {
   if (manager.value === 'catalogue') {
@@ -267,6 +293,7 @@ async function restoreRoute(force = false) {
   routeError.value = ''
   routeNotice.value = ''
   routeLoading.value = false
+  packingEntry.value = false
   searchScanner.value = false
   ++viewGeneration
   loading.value = false
@@ -294,6 +321,17 @@ async function restoreRoute(force = false) {
   }
   if (route.groupId !== props.groupId) {
     routeError.value = 'This link belongs to a different household.'
+    return
+  }
+  if (route.kind === 'task') {
+    if (route.action === 'pack-box') {
+      task.value = 'pack'
+      packingEntry.value = true
+      void openBox(route.id, 1, false)
+    } else {
+      openManager('locations', null, null, false, false)
+      startPlacement(route.action === 'place-box-first' ? 'box' : 'location', false)
+    }
     return
   }
   if (route.resource === 'boxes') { void openBox(route.id, 1, false); return }
@@ -503,7 +541,12 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
 
 function openLocationBox(id: string) { closeManager(false); openLabelBox(id) }
 function openLabelBox(id: string) { task.value = 'find'; void openBox(id) }
-function finishPlacement() { scanPlacement.value = null; void loadLookups() }
+function finishPlacement() {
+  scanPlacement.value = null
+  closeManager(false, false)
+  openManager('locations')
+  void loadLookups()
+}
 function startMovement(action: NonNullable<typeof movement.value>) {
   ++viewGeneration
   ++detailGeneration
@@ -523,6 +566,7 @@ async function refreshMovement() {
   const wasSearch = view.value === 'search'
   movement.value = null
   if (!active || !current) return
+  if (current.kind === 'pack' && detailId) resource('boxes', detailId)
   // Replay snapshots are historical, not necessarily the current state.
   // Read current records instead of treating mutation response as a list.
   const refresh = wasSearch ? search(1, 1, term) : browse()
@@ -629,7 +673,7 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
 }
 
 async function openBox(id: string, page = 1, syncRoute = true) {
-  if (syncRoute) resource('boxes', id)
+  if (syncRoute && !(packingEntry.value && selected.value?.id === id)) resource('boxes', id)
   const request = ++detailGeneration
   selected.value = null
   placements.value = null
@@ -723,8 +767,8 @@ onBeforeUnmount(() => {
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
-            <button type="button" class="small-action" @click="scanPlacement = 'box'">Place box — box first</button>
-            <button type="button" class="small-action" @click="scanPlacement = 'location'">Place boxes — location first</button>
+            <button type="button" class="small-action" @click="startPlacement('box')">Place box — box first</button>
+            <button type="button" class="small-action" @click="startPlacement('location')">Place boxes — location first</button>
           </div>
         </template>
       </LocalReferenceManager>
@@ -769,7 +813,12 @@ onBeforeUnmount(() => {
         <div class="local-form-actions"><button type="button" class="text-button back" @click="backToResults">← Back to results</button>
           <button type="button" class="small-action" @click="startForm(selected)">Edit details</button>
           <button type="button" class="small-action" @click="selected && startMovement({ kind: 'relocate', box: selected })">Move box</button>
-          <button type="button" class="small-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)">Add items to box</button></div>
+          <button type="button" class="small-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)">Add items to box</button>
+          <a v-if="!packingEntry" class="text-button" :href="packingLink(selected.id)" aria-label="Open packing link">Packing link</a></div>
+        <section v-if="packingEntry" aria-label="Packing entry" class="local-packing-status">
+          <strong>Pack this box</strong>
+          <p class="subtle">This link selects a box only. Choose Add items to box to start or resume packing with your own account.</p>
+        </section>
         <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="loadPacking">Refresh packing status</button></p>
         <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="finishPacking">Finish packing</button></div>
         <LocalModal v-if="packingSwitch" title="Switch packing box?" :close-blocked="packingBusy" @close="packingSwitch = null">

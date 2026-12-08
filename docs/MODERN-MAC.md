@@ -235,3 +235,14 @@ browser tabs; unresolved action must not silently dismiss. Quick Pack
 still a page. Try narrow browser window and system label preview;
 actual print calibration requires device testing. No reset or real HA
 connection. Owner's local acceptance results pending.
+
+## Shareable packing and placement workflow acceptance
+
+Open a box, copy its Packing link without starting a session, paste
+into a second tab and refresh. Verify selected box is shown and no
+session changes until Add items to box is explicitly chosen. Start
+packing, copy task URL, try Back (guarded) then Cancel (returns to
+parent box; saved stock and personal continuation remain). In Locations
+open both placement orders, copy and reload each URL, verify no
+selection or move until explicit action, Done returns to Locations.
+No device acceptance yet; no real HA access or reset required.

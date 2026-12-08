@@ -4,105 +4,71 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #91 squash-merged at
-`7799f69f3bf8045d7a3891fa070165ff59229bb9`. Both applicable workflows
-passed on head `8fc3912abde1139e43371e4fd7b1feaa119ee7a2`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48099529380),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48099529404).
-No other open PR at start. Owner is testing the current main on Mac
-while development continues. Candidate `local-contextual-modals` awaits
-CI and owner review.
+**Verified base:** PR #92 squash-merged at
+`8d5fde62447362fb3097a822e57111a92e0fd9c9`. Both workflows passed on
+corrected head `206a0e79a7945ca21b412241ed1ea5557ee179f5`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48109684949),
+[Mac runtime AMD64/ARM64](https://github.com/2myca/HomeInventory/actions/runs/48109684962).
+Previous parser, VTU type and legacy selector errors resolved.
+No open PR at start. Owner testing Mac preview while development
+continues. Candidate `local-shareable-packing-workflows` awaits CI.
 
-**Owner UX priorities:** pause warranty calculations for UX corrections.
-Shared links now required for **all functions**, not only inventory
-resources: functional entry views and safe action intent should be
-addressable across every workspace, with recipient's own session and
-permissions, no token/draft/replay key or auto-executed write. Existing
-six workspace and resource routes from #91 remain; full function route
-coverage still pending. Owner also confirmed RV, Inventory, Belongings
-and other workspaces should reuse common backend and content wherever
-semantics match, with type/category/capability-driven behavior rather
-than cloned records or databases. Keep distinct domain relationships
-and gift privacy when necessary. See DESIGN.md and UI-DESIGN.md.
-Original tomato sauce mockup is a visual target, not implemented
-capabilities. Catalogue versus selected-instance and box detail
-redesign remain pending.
+**Owner UX priorities:** all meaningful functions addressable, not just
+inventory records; shared typed/category/capability-driven backend
+across RV, Belongings, Inventory and other workspaces where semantics
+match. No duplicated stock or authorization by category. Preserve
+parent detail during short modals and all retry/version guards. Pause
+warranty calculation for UX. See DESIGN.md, UX.md and UI-DESIGN.md.
 
 **Current candidate:** local draft.23/auth draft.1, shared Alembic
-0020/auth 0003, hosted draft.8 unchanged. Contextual dialogs for box
-create/edit, move box/items and confirm location, catalogue/location
-create/edit (including item edit invoked from a box), description/
-notes, individual asset, purchase/warranty, and QR print preview.
-Keep underlying view mounted and resource URL unchanged for these
-short actions; native modal focus/backdrop and close/Escape guard
-while busy, pending replay or blocked for review. Same form validation,
-versions, retry keys and explicit review, no changed backend contracts.
-Quick Pack and scanner-led box placement remain dedicated workflows.
-Print label opens preview; explicit print uses isolated existing system
-print document. No hardware verification. Vue regressions for guard,
-focus, underlying detail/URL, print isolation and popup denial;
-Initial PR #92 head `11d974a4522019f367b9b850c4e9f20855025776` failed
-[Vue type-check](https://github.com/2myca/HomeInventory/actions/runs/48103487951)
-and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48103488145)
-with the same TS1005/TS1003 template parse error in LocalIndividualAsset.vue.
-Move the escaped logical expression into a typed computed close guard;
-retain the exact busy, unresolved and non-single-unit conditions.
-Second head `16778e0dd66c1c76871b30d4c02bd390fb393fe9` passed the
-previous template parse stage but failed
-[Vue type-check](https://github.com/2myca/HomeInventory/actions/runs/48107942320)
-and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48107942544)
-with TS2339 on two new test assertions: Vue Test Utils get() deliberately
-omits exists(). Use find().exists() for the QR preview and underlying
-physical confirmation presence checks; preserve both assertions.
-Third head `ef646dfb6ce6818f31b2e8426c484f61d791b5b9` passed type-check
-and [both runtime architectures](https://github.com/2myca/HomeInventory/actions/runs/48109002828).
-[Vue component tests](https://github.com/2myca/HomeInventory/actions/runs/48109002717)
-reported 90 passed, four failed (15/17 files passed). Three legacy QR
-preview tests still used the old inline toggle or positional button
-index, and one stale move test clicked the newly added disabled Close
-dialog button rather than Review current inventory. Correct selectors to
-target the actual dialog close and print/review actions, preserving QR
-content, dimensions, popup failure, print isolation and stale-version
-assertions; add no-auto-print and blocked Escape checks. No runtime,
-schema or security change. Corrected-head CI pending; no local or
-physical browser/device execution.
+0020/auth 0003, hosted draft.8 unchanged. Existing resource and
+workspace routes remain. First functional route increment:
+`#/groups/{groupId}/boxes/{boxId}/pack` selects an authorized box
+and presents explicit Add items to box action without starting or
+switching a personal packing session. Box detail has a copyable
+Packing link; ordinary start/resume retains the task URL during
+Quick Pack, cancel/finish returns to parent resource. Both scan
+placement orders have scoped links
+`#/groups/{groupId}/locations/place-box-first` and
+`#/groups/{groupId}/locations/place-location-first`; no selection or
+mutation on entry; Done returns to Locations list. Existing
+authentication, exact record lookup, explicit confirmations, replay
+and history guards; no serialized session/draft/retry data.
+Existing view recents remain, not a stock action. No backend, schema,
+API or hosted change. Test-first parser and Vue integration
+regressions; CI pending; no local/device run claimed.
 
-**Next concrete slice:** extend navigation to safe functional/task
-entry links for existing functions (including selected-box packing,
-box/location placement workflow, selected-stock actions and print
-preview as appropriate), before catalogue/instance and box visual
-redesign. Read localRoutes.ts/tests, LocalInventoryView.vue,
-LocalReferenceManager.vue, LocalItemInformation.vue, LocalModal.vue,
-LocalQuickPack.vue, LocalScanPlacement.vue, LocalLabelPreview.vue,
-LocalApp.test.ts, UI-DESIGN.md, UX.md and DESIGN.md. Design a canonical
-route registry and allowlisted action intent; link opens the authorized
-context/confirmation only, never changes packing continuation,
-stock, labels or sighting by navigation. No session/draft serialization.
-Keep modal parent view mounted; Back/Forward/close and focus must
-not lose unresolved write state. Ask owner about material workflow
-choices, continue independent approved work. Then redesign catalogue/
-selected instance and box using actual supported fields, photos,
-compact details, action tiles and tabs. No fabricated quantity units,
-lot, expiry, sale/consumption or allocation until implemented.
-Owner testing is not yet acceptance; record feedback before release.
+**Next concrete slice:** extend task routes to contextual box/location/
+catalogue edit, move, print preview, physical confirmation and selected
+stock/asset/purchase views in small reviewable increments. Read
+localRoutes.ts/tests, LocalInventoryView.vue, LocalReferenceManager.vue,
+LocalItemInformation.vue, LocalModal.vue, LocalLabelPreview.vue,
+LocalConfirmationStatus.vue, LocalApp.test.ts and component tests.
+Do not auto-confirm actions, bypass live permission, expose session/
+private draft/retry data or discard unresolved writes. Direct entry
+should use exact authorized resource data, not paginated lookup
+cache. Keep parent view and close/back behavior clear. This PR does
+not complete all-function routing. Then catalogue versus selected
+instance item and box detail visual redesign matching owner's tomato
+sauce concept, with real fields, photos and supported actions only.
+Record meaningful design questions and local feedback.
 
-**Deferred after UX:** manufacturer expiry and reusable warranty
-policy, shared receipts/default currency questions remain in
-ASSET-STOCK-METADATA.md. Then lots/batch/expiry and reversible purpose
-allocation: ten jars for sale -> nine sale + one pantry, ten total
-same lot, no duplicate identity. Type/category/workspace not a separate
-store or access boundary. Asset unlink/archive, retention, broader
-undo, system media, gift/private ACLs, UPC/EAN camera, HEIC and HA-local
-release readiness outstanding. No hosted activation.
+**Deferred after UX:** warranty expiry and reusable warranty extension
+policies, shared receipt/default currency questions in
+ASSET-STOCK-METADATA.md; then lots, expiry and reversible allocation
+(ten jars for sale -> nine sale + one pantry, ten total same lot).
+Asset unlink/archive, broader undo, history retention, system media,
+private gift ACLs, UPC/EAN camera, HEIC and capability-driven
+workspaces remain outstanding. No fabricated units/lot/expiry/sales/
+consumption fields before implementation. HA-local release readiness
+and actual owner/device acceptance remain separate; no hosted activation.
 
 **Mac/HA boundaries:** MODERN-MAC.md and UI-DESIGN.md remain operator
-and visual handoffs. `git pull` and `bash modern-dev.sh` after owner
-merge rebuilds the existing disposable preview without resetting
-its volume/CA. Legacy HA 3.6.9 and real data unchanged. Synthetic
-Docker rehearsal only; verify source backup/restore, migration and old
-QR/printed-number mapping before approved cutover. GroundCore owned
-by Claude Code, deferred according to GROUNDCORE-INTEGRATION.md.
-No production deployment or migration.
+and visual handoffs. After merge git pull and bash modern-dev.sh
+preserve the existing disposable data and CA. Legacy HA 3.6.9 and real
+data unchanged. Verify backup/restore, migration and old QR/printed
+numbers before approved cutover. No GroundCore changes, deployment or
+production migration.
 
 **Historical log below:** earlier sections preserve evidence and may contain
 superseded next steps, package versions or proposed behavior. The current

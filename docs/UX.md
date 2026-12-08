@@ -189,3 +189,39 @@ viewport scrolling; actual Mac/Safari/mobile accessibility and print
 calibration not verified. No backend, schema, API or production change.
 Vue regressions authored for guarded dismissal, background/URL/focus,
 print document isolation and popup denial; CI pending.
+
+## 2026-12-08 — First shareable workflow routes
+
+The canonical local fragment route parser now distinguishes workspace,
+resource and allowlisted task entry routes. All three new routes
+require the current household's canonical UUIDv7; packing additionally
+requires a box UUIDv7. Unknown actions, parameters and extra segments
+are rejected. Existing links remain compatible.
+
+- `#/groups/{groupId}/boxes/{boxId}/pack`: direct entry loads the exact
+  authorized box and displays Pack this box with explicit Add items
+  to box action. A Packing link on ordinary box details can be copied
+  before starting. Entering the URL after sign-in or refresh does not
+  create/switch/resume a personal session, even if there is an existing
+  continuation. Explicit Add items to box uses existing checks and
+  switch confirmation; the URL stays on the packing task during Quick
+  Pack. Explicit Resume from home uses the same task URL. Exit by
+  Cancel/Finish returns to the parent box; cancellation does not
+  discard previously saved stock or end the continuation.
+- `#/groups/{groupId}/locations/place-box-first` and
+  `#/groups/{groupId}/locations/place-location-first`: direct entry
+  opens the corresponding scan/manual selection workflow, with no
+  preselected box or destination and no stock write. Done returns to
+  Locations list. Existing unresolved write/replay protection remains;
+  browser Back during an active workflow is blocked until exit.
+
+No draft, session ID, retry key, label code or private values in URLs.
+A link selects a safe context; it is not an assignment, permission or
+write instruction. Ordinary recents may be recorded on authorized
+resource views as previously. Same reachable origin required; Mac
+loopback preview is local only. This is the first task-route increment;
+modal and selected-stock action intents, reports and future workspace
+functions still need addressable entry points. No backend, API,
+migration or new dependencies. Tests cover grammar, login/reload,
+explicit start, no write on navigation, task URL, guarded history,
+scan order and cross-household rejection; CI pending.
