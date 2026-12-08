@@ -421,3 +421,32 @@ source/destination versions and complete stock state before compensating;
 partial transfer restoration, rollback, idempotency and conflict tests
 required. Never reverse a historical receipt blindly. No production
 migration or hosted contract changes. CI and browser acceptance pending.
+
+
+## 2026-12-08 — Guarded packing undo (local draft.19)
+
+Undo is an explicit confirmed correction of a single recorded action in
+the current personal packing session. Requires live inventory update
+permission and its own idempotency key. Within the inventory transaction,
+lock the continuation and addition, then lock placement IDs in stable
+order and compare complete current placement snapshots with the original
+receipt, including version, quantity, destination and notes. Reject any
+missing/changed placement, stale session or previously undone action.
+Acquisition reversal removes only the exact unchanged placement created
+by that acquisition; it does not delete the item definition or media.
+Full transfer restores the original source placement/location/notes and
+advances its version. Split transfer restores the exact remaining source
+quantity and removes the unchanged split destination. Quantity conserved
+for transfers. Original snapshots remain immutable; additive 0017 adds a
+nullable reversal timestamp. Reversal, stock, domain activity and new
+receipt commit together. Replay with the same key returns the original
+response, including after finish; a different key cannot reverse twice.
+No arbitrary stock deletion route or permission expansion. No physical
+movement is inferred; user confirms physical reconciliation. UI shows
+persisted undone status; uncertain writes reuse exact key or review
+current inventory, and conflicts block until review. Strict comparison
+may reject an earlier action even after a later action was undone
+(versions never roll back); do not weaken this for convenience.
+History retention remains a separate policy. Both-engine, HTTP and Vue
+regressions added; CI and actual device acceptance pending. No hosted
+activation, production migration or GroundCore changes.
