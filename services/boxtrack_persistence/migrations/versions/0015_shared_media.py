@@ -95,7 +95,7 @@ def upgrade():
             copy(group, resource, title, image, "location", "location_id", 1)
         offset += len(batch)
     query = sa.select(photos.c.group_id, photos.c.item_id, items.c.name, photos.c.image,
-                      photos.c.slot).join(items, sa.and_(items.c.group_id == photos.c.group_id,
+                      photos.c.slot).select_from(photos).join(items, sa.and_(items.c.group_id == photos.c.group_id,
                                                         items.c.id == photos.c.item_id))
     offset = 0
     while True:
