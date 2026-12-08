@@ -246,3 +246,14 @@ parent box; saved stock and personal continuation remain). In Locations
 open both placement orders, copy and reload each URL, verify no
 selection or move until explicit action, Done returns to Locations.
 No device acceptance yet; no real HA access or reset required.
+
+## Contextual box action link acceptance
+
+Open a box, invoke Edit details, Move box or Print QR label and copy
+the URL. Open in a second tab; the same current box and modal should
+appear without writing or printing. Cancel/Escape returns to the
+parent box address. During an edit, Back must not abandon the draft.
+For confirmation link, reopen and check the live status before
+explicitly opening and submitting physical sighting; no sighting
+from navigation. Foreign/invalid IDs fail. Existing test data/CA
+remain; no real HA reset or device acceptance claimed.
