@@ -27,12 +27,13 @@ const props = defineProps<{
   initialItem?: Item | null
   initialItemDetails?: boolean
   initialItemId?: string
+  initialStockId?: string
   initialLocation?: Location | null
   editorOnly?: boolean
   initialAction?: ReferenceAction
   groupId?: string
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; routeAction: [Kind, string, ReferenceAction]; actionClosed: [] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; routeAction: [Kind, string, ReferenceAction]; actionClosed: [] }>()
 const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
@@ -260,9 +261,9 @@ onBeforeUnmount(() => { active = false; ++generation })
 <template>
   <section class="local-reference-manager" :aria-label="title">
     <LocalItemInformation v-if="!editorOnly && kind === 'catalogue' && selectedItemId"
-      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
+      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-stock-id="initialStockId" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
       @back="selectedItemId = ''; load()" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
-      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" />
+      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" @stock-selection="emit('stockSelection', selectedItemId, $event)" />
     <template v-else-if="!editorOnly">
       <div class="local-form-actions">
         <button type="button" class="text-button" :disabled="busy" @click="emit('close')">← Back to inventory</button>

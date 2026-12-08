@@ -17,10 +17,12 @@ export type LocalTaskRoute =
 export type LocalRoute =
   | { kind: 'workspace'; page: Workspace }
   | { kind: 'resource'; resource: Resource; groupId: string; id: string }
+  | { kind: 'stock'; groupId: string; itemId: string; placementId: string }
   | LocalTaskRoute
 
 const uuid7 = '[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const resourcePattern = new RegExp('^#/groups/(' + uuid7 + ')/(boxes|locations|items)/(' + uuid7 + ')$')
+const stockPattern = new RegExp('^#/groups/(' + uuid7 + ')/items/(' + uuid7 + ')/stock/(' + uuid7 + ')$')
 const packingPattern = new RegExp('^#/groups/(' + uuid7 + ')/boxes/(' + uuid7 + ')/pack$')
 const boxActionPattern = new RegExp('^#/groups/(' + uuid7 + ')/boxes/(' + uuid7 + ')/(edit|move|confirm-location|print-label)$')
 const locationActionPattern = new RegExp('^#/groups/(' + uuid7 + ')/locations/(' + uuid7 + ')/(edit|print-label)$')
@@ -32,6 +34,8 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (/\s/.test(hash)) return null
   const workspace = /^#\/(find|pack|locations|items|labels|settings)$/.exec(hash)
   if (workspace) return { kind: 'workspace', page: workspace[1] as Workspace }
+  const stock = stockPattern.exec(hash)
+  if (stock) return { kind: 'stock', groupId: stock[1]!, itemId: stock[2]!, placementId: stock[3]! }
   const packing = packingPattern.exec(hash)
   if (packing) return { kind: 'task', action: 'pack-box', groupId: packing[1]!, id: packing[2]! }
   const boxAction = boxActionPattern.exec(hash)
@@ -51,6 +55,7 @@ export function localRouteHash(route: LocalRoute): string {
   if (route.kind === 'workspace') return '#/' + route.page
   const prefix = '#/groups/' + route.groupId
   if (route.kind === 'resource') return prefix + '/' + route.resource + '/' + route.id
+  if (route.kind === 'stock') return prefix + '/items/' + route.itemId + '/stock/' + route.placementId
   if (route.action === 'box-action') return prefix + '/boxes/' + route.id + '/' + route.operation
   if (route.action === 'location-action') return prefix + '/locations/' + route.id + '/' + route.operation
   if (route.action === 'item-action') return prefix + '/items/' + route.id + '/' + route.operation
