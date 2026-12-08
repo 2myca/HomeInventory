@@ -24,7 +24,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <dialog ref="dialog" class="local-modal" aria-modal="true" :aria-labelledby="titleId" @cancel.prevent="requestClose">
+  <dialog ref="dialog" class="local-modal" aria-modal="true" :aria-labelledby="titleId" :data-close-blocked="closeBlocked ? 'true' : undefined" @cancel.prevent="requestClose">
     <header><h2 :id="titleId">{{ title }}</h2><button type="button" class="small-action" aria-label="Close dialog" :disabled="closeBlocked" autofocus @click="requestClose">×</button></header>
     <p v-if="closeBlocked" class="subtle" role="status">Finish saving, retry, or review the current record before closing.</p>
     <slot />

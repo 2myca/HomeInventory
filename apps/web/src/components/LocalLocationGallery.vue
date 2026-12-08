@@ -163,7 +163,7 @@ onBeforeUnmount(() => { active = false })
     <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load">Refresh</button></p>
     <button v-if="state" type="button" class="small-action" :disabled="busy" @click="open">Choose room image</button>
     <p v-if="state && !installed" class="subtle">Gallery artwork is not installed in this build.</p>
-    <LocalModal v-if="picking" title="Choose room image" @close="!busy && (picking = false)">
+    <LocalModal v-if="picking" title="Choose room image" :close-blocked="busy" @close="!busy && (picking = false)">
       <p class="subtle">Matching names appear first. Choose a system or household photo as the shared room image, or upload a new one.</p>
       <button type="button" class="small-action" :aria-pressed="choiceMade && !choice" :disabled="busy" @click="chooseNone">No image</button>
       <LocalMediaPicker :inventory="inventory" :context-name="locationName" :selected-id="choice?.id" shared-only :disabled="busy" @selected="choosePhoto" @expired="emit('expired')" />

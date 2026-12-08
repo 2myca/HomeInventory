@@ -171,7 +171,7 @@ function openSearchScanner() {
   searchScanner.value = true
 }
 function focusSearch(event: KeyboardEvent) {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value && !document.querySelector('dialog[open]')) {
     event.preventDefault()
     searchInput.value.focus()
   }
@@ -218,7 +218,8 @@ let routeGeneration = 0
 
 function blockedNavigation() {
   return !!form.value || !!movement.value || !!scanPlacement.value || !!boxItemEditor.value || managerEditing.value ||
-    preferencesSaving.value || !!packingSwitch.value || (packingBusy.value && packing.value !== null)
+    preferencesSaving.value || !!packingSwitch.value || (packingBusy.value && packing.value !== null) ||
+    !!document.querySelector('dialog[open][data-close-blocked="true"]')
 }
 function setRoute(route: LocalRoute, replace = false) {
   const hash = localRouteHash(route)
@@ -449,9 +450,11 @@ function editItem(id: string) {
   if (item && !blockedNavigation()) boxItemEditor.value = item
 }
 async function refreshEditedBoxItem() {
+  const id = selected.value?.id
+  const generation = detailGeneration
   boxItemEditor.value = null
   await loadLookups()
-  if (active && selected.value) await openBox(selected.value.id)
+  if (active && id && !boxItemEditor.value && generation === detailGeneration && selected.value?.id === id) await openBox(id)
 }
 function closeManager(restore = true, refresh = true) {
   const id = returnBoxId.value
