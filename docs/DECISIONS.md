@@ -502,3 +502,29 @@ may reject an earlier action even after a later action was undone
 History retention remains a separate policy. Both-engine, HTTP and Vue
 regressions added; CI and actual device acceptance pending. No hosted
 activation, production migration or GroundCore changes.
+
+## 2026-12-08 — Native phone capture and bounded local photo preparation
+
+Ordinary media upload/replace, the shared room hero and quick packing's
+existing media gallery offer separate JPEG/PNG file selection and native
+camera input (`capture="environment"`, a browser hint, not guaranteed
+hardware access). No camera stream or new permission request beyond the
+native file chooser. Explicit Upload/Replace remains necessary; capture
+alone does not write inventory or media. Input accepts at most 25 MiB.
+Use browser decoding with source orientation, check decoded dimensions
+<=60 MP, preserve aspect ratio without upscaling and render a fresh
+white canvas within 1280px. Encode JPEG at bounded quality attempts
+until <=1 MiB, then base64 the prepared still image; do not send original
+file bytes or source metadata. Release the bitmap/object URL and canvas.
+Decoder memory may be allocated before dimension validation. A missing
+or failing decoder/encoder or unsupported format reports a retryable
+local error, not an uncertain write. File choice is retained during
+preparation failure. Existing server limits (1 MiB, 12 MP, single frame)
+and independent JPEG normalization remain authoritative. Existing
+resource versions, permission checks, private/household selection and
+shared-room restriction remain unchanged; no schema or API change.
+No HEIC decoder, animation support, external converter, automatic
+stock action or production data change. Physical iOS/Android camera
+selection, format, EXIF orientation, memory behavior and accessibility
+require real-device acceptance. Vue regressions use mocked browser
+primitives; no real-device test or local CI result claimed.
