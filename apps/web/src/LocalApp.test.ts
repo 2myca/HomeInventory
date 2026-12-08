@@ -45,7 +45,9 @@ function fixture() {
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
-  const itemPhotos = new Map<string, LocalInventory['ItemPhoto'][]>()
+  const media = new Map<string, LocalInventory['MediaEntry'] & { image: string }>()
+  const mediaLinks = new Map<string, string[]>()
+  let nextMedia = 1000
   const customImages = new Map<string, string | null>()
   const gallerySelections = new Map<string, LocalInventory['RoomGalleryImageId'] | null>()
   let rooms: LocalInventory['Location'][] = [{ ...room }]
@@ -137,23 +139,51 @@ function fixture() {
       }
       return json(page(items, url))
     }
-    if (path.startsWith(base + '/catalogue-items/') && path.includes('/photos')) {
-      const parts = path.slice((base + '/catalogue-items/').length).split('/')
-      const id = parts[0]
-      const record = items.find(value => value.id === id)
+    const mediaEntry = (id: string) => {
+      const asset = media.get(id)!
+      return { id: asset.id, title: asset.title, category: asset.category, thumbnail: asset.thumbnail }
+    }
+    const newMedia = (category: LocalInventory['MediaEntry']['category'], title: string, image: string) => {
+      const id = '018f0000-0000-7000-8000-' + String(nextMedia++).padStart(12, '0')
+      media.set(id, { id, category, title, image, thumbnail: image })
+      return id
+    }
+    if (path === base + '/media') return json(page([...media.keys()].reverse().map(mediaEntry), url))
+    if (path.startsWith(base + '/media/')) {
+      const id = path.split('/').at(-1)!
+      const asset = media.get(id)
+      return asset ? json({ data: { id, image: asset.image }, meta: { requestId: 'fixture' } }) : json({ code: 'NOT_FOUND' }, 404)
+    }
+    if (path.startsWith(base + '/media-links/')) {
+      const [kind, id] = path.slice((base + '/media-links/').length).split('/')
+      const record = kind === 'item' ? items.find(x => x.id === id) : kind === 'location' ? rooms.find(x => x.id === id) : currentBox.id === id ? currentBox : created
       if (!record) return json({ code: 'NOT_FOUND' }, 404)
-      let photos = itemPhotos.get(id) ?? []
+      const key = kind + ':' + id
+      let links = mediaLinks.get(key) ?? []
       if (request.method === 'PATCH') {
         if (request.headers.get('If-Match') !== '"' + record.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
-        const body = await request.clone().json() as LocalInventory['CustomLocationImage']
-        const slot = Number(parts[2])
-        photos = photos.filter(row => row.slot !== slot)
-        if (body.image !== null) photos.push({ slot, image: body.image })
-        photos.sort((left, right) => left.slot - right.slot)
-        itemPhotos.set(id, photos)
+        const body = await request.clone().json() as LocalInventory['MediaChange']
+        let mediaId: string
+        if (body.action === 'upload' || body.action === 'replace') {
+          mediaId = newMedia(kind as LocalInventory['MediaEntry']['category'], body.title, body.image)
+          links = body.action === 'replace' ? links.map(value => value === body.mediaId ? mediaId : value) : [...links, mediaId]
+        } else {
+          mediaId = body.mediaId
+          if (!media.has(mediaId)) return json({ code: 'NOT_FOUND' }, 404)
+          if (body.action === 'detach') links = links.filter(value => value !== mediaId)
+          else if (body.action === 'select') {
+            links = [mediaId, ...links.slice(1).filter(value => value !== mediaId)]
+            customImages.set(id, media.get(mediaId)!.image)
+            gallerySelections.set(id, null)
+          } else if (!links.includes(mediaId)) links = [...links, mediaId]
+          else return json({ data: { version: record.version, mediaId }, meta: { requestId: 'fixture' } })
+        }
+        mediaLinks.set(key, links)
         record.version++
+        return json({ data: { version: record.version, mediaId }, meta: { requestId: 'fixture' } })
       }
-      return json({ data: { photos, version: record.version }, meta: { requestId: 'fixture' } })
+      const result = page(links.map(mediaEntry), url)
+      return json({ data: { version: record.version, photos: result.data }, meta: result.meta })
     }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
@@ -185,6 +215,7 @@ function fixture() {
         if (request.headers.get('If-Match') !== '"' + original.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
         const body = await request.clone().json() as LocalInventory['CustomLocationImage']
         customImages.set(id, body.image)
+        mediaLinks.set('location:' + id, body.image === null ? [] : [newMedia('location', original.name, body.image)])
         gallerySelections.set(id, null)
         original.version++
       }
@@ -199,6 +230,7 @@ function fixture() {
         const body = await request.clone().json() as LocalInventory['LocationGallery']
         gallerySelections.set(id, body.imageId)
         customImages.set(id, null)
+        mediaLinks.set('location:' + id, [])
         original.version++
       }
       return json({ data: { imageId: gallerySelections.get(id) ?? null, version: original.version }, meta: { requestId: 'fixture' } })
@@ -601,42 +633,70 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
-  it('uploads independent item photos, selects thumbnails and removes only the selected slot', async () => {
+  it('uploads more than four item photos and reuses one image for a room and box without copying it', async () => {
     const f = fixture()
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
-    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
-    await flushPromises()
+    const nav = async (name: string) => {
+      await wrapper.findAll('.nav-link').find(button => button.text() === name)!.trigger('click')
+      await flushPromises()
+    }
+    await nav('Items')
     await wrapper.get('.item-name-link').trigger('click')
     await flushPromises()
     const panel = () => wrapper.get('[aria-label="Item photos"]')
     expect(panel().text()).toContain('No item photo available')
-    const upload = async (slot: number, bytes: number[]) => {
-      await panel().get('[aria-label="Add photo ' + slot + '"]').trigger('click')
+    const upload = async (number: number) => {
+      await panel().get('[aria-label="Add photo"]').trigger('click')
+      await panel().get('#media-title').setValue('Photo ' + number)
       const file = new File(['fixture'], 'item.jpg', { type: 'image/jpeg' })
-      Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array(bytes).buffer })
-      const input = panel().get('#item-photo-file')
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([255, 216, number, 255, 217]).buffer })
+      const input = panel().get('#media-file')
       Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
       await input.trigger('change')
       await panel().findAll('button').find(button => button.text() === 'Upload photo')!.trigger('click')
       await flushPromises()
     }
-    await upload(1, [255, 216, 1, 255, 217])
+    for (let n = 1; n <= 5; n++) await upload(n)
+    expect(panel().text()).toContain('5 photos')
+    expect(panel().findAll('.media-thumbnail-strip img')).toHaveLength(5)
+    await panel().get('[aria-label="View photo: Photo 1"]').trigger('click')
+    await flushPromises()
     const first = panel().get('.item-photo-main img').attributes('src')
-    await upload(2, [255, 216, 2, 255, 217])
-    expect(panel().text()).toContain('2 / 4 photos')
-    expect(panel().get('.item-photo-main img').attributes('src')).not.toBe(first)
-    await panel().get('[aria-label="View photo 1"]').trigger('click')
-    expect(panel().get('.item-photo-main img').attributes('src')).toBe(first)
     await panel().findAll('button').find(button => button.text() === 'Manage selected photo')!.trigger('click')
     await panel().findAll('button').find(button => button.text() === 'Remove photo')!.trigger('click')
     await flushPromises()
-    expect(panel().text()).toContain('1 / 4 photos')
-    expect(panel().find('[aria-label="Add photo 1"]').exists()).toBe(true)
-    expect(panel().find('[aria-label="View photo 2"]').exists()).toBe(true)
+    expect(panel().text()).toContain('4 photos')
+    expect(panel().find('[aria-label="View photo: Photo 1"]').exists()).toBe(false)
+    await nav('Locations')
+    await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
+    await flushPromises()
+    const roomPanel = () => wrapper.get('[aria-label="Room image"]')
+    await roomPanel().findAll('button').find(button => button.text() === 'Choose room image')!.trigger('click')
+    expect(roomPanel().findAll('.room-gallery-grid label')[1].text()).toContain('Garage')
+    await roomPanel().findAll('button').find(button => button.text() === 'Choose from library')!.trigger('click')
+    await flushPromises()
+    await roomPanel().findAll('.shared-media-grid button').find(button => button.text().includes('Photo 1'))!.trigger('click')
+    await flushPromises()
+    expect(roomPanel().get('img.room-gallery-hero').attributes('src')).toBe(first)
+    await nav('Pack')
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    const boxPanel = () => wrapper.get('[aria-label="Box photos"]')
+    await boxPanel().get('[aria-label="Add photo"]').trigger('click')
+    await boxPanel().findAll('button').find(button => button.text() === 'Choose from library')!.trigger('click')
+    await flushPromises()
+    await boxPanel().findAll('.shared-media-grid button').find(button => button.text().includes('Photo 1'))!.trigger('click')
+    await flushPromises()
+    expect(boxPanel().get('.item-photo-main img').attributes('src')).toBe(first)
     const requests = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH')
-    expect(requests.map(request => request.headers.get('If-Match'))).toEqual(['"1"', '"2"', '"3"'])
+    expect(requests.slice(0, 6).map(request => request.headers.get('If-Match'))).toEqual(['"1"', '"2"', '"3"', '"4"', '"5"', '"6"'])
+    const roomChoice = await requests[6].json()
+    const boxChoice = await requests[7].json()
+    expect(roomChoice.action).toBe('select')
+    expect(boxChoice.action).toBe('attach')
+    expect(roomChoice.mediaId).toBe(boxChoice.mediaId)
     wrapper.unmount()
   })
 
