@@ -4,6 +4,7 @@ import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi }
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
+import LocalModal from './LocalModal.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 
@@ -45,8 +46,9 @@ let historyGeneration = 0
 const creating = ref(false)
 const photosOpen = ref(false)
 const photoEditing = ref(false)
-const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string } | null>(null)
-const locked = computed(() => !props.sessionId || sessionUnavailable.value || busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value)
+const undoChoice = shallowRef<LocalInventory['PackingAddition'] | null>(null)
+const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string; undo?: boolean; attempted?: boolean } | null>(null)
+const locked = computed(() => !props.sessionId || sessionUnavailable.value || busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value || !!undoChoice.value)
 const options = computed(() => {
   const rows = catalogue.value?.data ?? []
   return item.value && !rows.some(row => row.id === item.value?.id) ? [item.value, ...rows] : rows
@@ -227,10 +229,28 @@ function makeAction() {
   const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
   return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
 }
+function confirmUndo(row: LocalInventory['PackingAddition']) {
+  if (locked.value || row.undoneAt || historyLoading.value) return
+  cancelSearchTimer()
+  undoChoice.value = row
+}
+function undoConfirmed() {
+  const row = undoChoice.value
+  const packingSessionId = props.sessionId
+  if (!row || !packingSessionId || pending.value || busy.value || blocked.value || sessionUnavailable.value || props.finishing || props.packingError) return
+  const key = newActionKey()
+  const body = { packingSessionId }
+  pending.value = {
+    send: () => props.inventory.undoPackingAddition(row.id, body, key),
+    started: Date.now(), undo: true, label: 'Undid ' + row.quantity + ' × ' + row.itemName,
+  }
+  undoChoice.value = null
+  void save()
+}
 async function save() {
-  if (!props.sessionId || sessionUnavailable.value || busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value) return
+  if (!props.sessionId || sessionUnavailable.value || busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value || undoChoice.value) return
   error.value = ''
-  const priorUncertain = !!pending.value
+  const priorUncertain = !!pending.value?.attempted
   if (pending.value) {
     const elapsed = Date.now() - pending.value.started
     if (elapsed < 0 || elapsed >= 23 * 60 * 60 * 1000) {
@@ -246,9 +266,10 @@ async function save() {
   try {
     const operation = pending.value
     if (!operation) throw new Error('Missing stock operation')
+    operation.attempted = true
     await operation.send()
     if (!active) return
-    notice.value = operation.label + ' to Box ' + props.box.number + '.'
+    notice.value = operation.undo ? operation.label + '.' : operation.label + ' to Box ' + props.box.number + '.'
     pending.value = null
     query.value = ''
     resetSelection()
@@ -261,7 +282,7 @@ async function save() {
     const status = cause instanceof LocalApiError ? cause.status : undefined
     if (status === 409 || status === 412 || status === 428) {
       blocked.value = true
-      error.value = 'The inventory changed or the request conflicts. Review current inventory before repeating it.'
+      error.value = pending.value?.undo ? 'Undo could not be applied: the inventory or session changed, or the action was already undone. Review current inventory.' : 'The inventory changed or the request conflicts. Review current inventory before repeating it.'
     } else if (priorUncertain || status === undefined || status >= 500) {
       error.value = 'The outcome could not be confirmed. Retry the exact same request or review current inventory.'
     } else {
@@ -348,12 +369,22 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
       <ul v-if="history?.data.length" class="results-list">
         <li v-for="row in history.data" :key="row.id">
           <div class="result-info"><strong>{{ row.itemName }} × {{ row.quantity }}</strong>
-            <span>{{ row.kind === 'acquire' ? 'Added unrecorded stock' : 'Moved existing stock' }}</span></div>
+            <span>{{ row.kind === 'acquire' ? 'Added unrecorded stock' : 'Moved existing stock' }}</span>
+            <span v-if="row.undoneAt" class="subtle">Undone {{ new Date(row.undoneAt).toLocaleString() }}</span></div>
           <time :datetime="row.occurredAt">{{ new Date(row.occurredAt).toLocaleString() }}</time>
+          <button v-if="!row.undoneAt" type="button" class="small-action" :aria-label="'Undo ' + row.itemName + ' × ' + row.quantity" :disabled="locked || historyLoading" @click="confirmUndo(row)">Undo</button>
         </li>
       </ul>
       <LocalPageNav v-if="history" :meta="history.meta" label="Packing history" :busy="historyLoading || busy" @page="loadHistory" />
     </section>
+    <LocalModal v-if="undoChoice" title="Undo packing action" @close="undoChoice = null">
+      <p>Undo {{ undoChoice.quantity }} × {{ undoChoice.itemName }}?</p>
+      <p class="subtle">{{ undoChoice.kind === 'acquire' ? 'This removes the newly recorded quantity, not the catalogue item or its photographs.' : 'This returns the recorded quantity to its original placement without changing total stock.' }} Only unchanged stock can be reversed. Make sure the physical items match the correction.</p>
+      <div class="local-form-actions">
+        <button type="button" class="local-primary" @click="undoConfirmed">Confirm undo</button>
+        <button type="button" class="small-action" @click="undoChoice = null">Keep action</button>
+      </div>
+    </LocalModal>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <div class="local-form-actions" v-if="pending || blocked">
       <button v-if="!blocked" type="button" class="local-primary" :disabled="busy" @click="save">{{ busy ? 'Saving…' : 'Retry same request' }}</button>
@@ -361,8 +392,8 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
     </div>
     <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review inventory before repeating an uncertain action.</p>
     <div v-else class="local-form-actions quick-pack-footer">
-      <button type="button" class="small-action" :disabled="busy || finishing || creating || photosOpen" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen || sessionUnavailable" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || creating || photosOpen || !!undoChoice" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen || sessionUnavailable || !!undoChoice" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
       <span class="subtle">Cancel pauses packing. Saved stock stays in the box.</span>
     </div>
   </section>
