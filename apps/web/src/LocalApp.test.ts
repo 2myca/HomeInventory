@@ -40,6 +40,7 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let individualPlacement = false
+  let purchase: LocalInventory['AssetPurchase'] | null = null
   let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
   let packing: LocalInventory['PackingContinuation'] = { box: null, sessionId: null }
@@ -270,6 +271,15 @@ function fixture() {
       ]
       const result = page(events, url)
       return json({ data: events.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize), meta: result.meta })
+    }
+    if (path === base + '/placements/' + placement.id + '/purchase' && individualPlacement) {
+      if (request.method === 'PATCH') {
+        if (request.headers.get('If-Match') !== '"' + assetState.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['SetAssetPurchase']
+        purchase = { id: purchase?.id ?? '018f0000-0000-7000-8000-000000000998', ...body }
+        assetState = { ...assetState, version: assetState.version + 1 }
+      }
+      return json({ data: { placementId: placement.id, version: assetState.version, assetId: assetState.asset?.id ?? null, purchase }, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/placements/' + placement.id + '/asset' && individualPlacement) {
       if (request.method === 'GET') return json({ data: assetState, meta: { requestId: 'fixture' } })
@@ -1192,6 +1202,46 @@ describe('first Mac feedback', () => {
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
     expect(second.get('.find-workspaces').text()).toContain('Crafts')
     second.unmount()
+  })
+
+  it('records exact purchase facts only after tracking a single unit', async () => {
+    const f = fixture()
+    f.individualPlacement()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.item-name-link').trigger('click')
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Item information"]')
+    const open = async (name: string) => {
+      await detail().findAll('button').find(button => button.text() === name)!.trigger('click')
+      await flushPromises()
+    }
+    await open('Purchase & warranty')
+    expect(detail().text()).toContain('Track this unit as an individual asset first')
+    await open('Cancel')
+    await open('Individual asset')
+    await detail().get('form[aria-label="Individual asset details"]').trigger('submit')
+    await flushPromises()
+    await open('Purchase & warranty')
+    const form = () => detail().get('form[aria-label="Asset purchase and warranty"]')
+    await form().get('#purchase-amount').setValue('12345678.9012')
+    await form().get('#purchase-currency').setValue('CAD')
+    await form().get('#purchase-date').setValue('2024-02-29')
+    await form().get('#warranty-duration').setValue('24')
+    await form().get('#warranty-unit').setValue('months')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(detail().text()).toContain('1 recorded')
+    await open('Purchase & warranty')
+    expect((form().get('#purchase-amount').element as HTMLInputElement).value).toBe('12345678.9012')
+    const requests = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/purchase'))
+    expect(requests).toHaveLength(1)
+    expect(requests[0].headers.get('If-Match')).toBe('"2"')
+    expect(await requests[0].clone().json()).toMatchObject({ amount: '12345678.9012', currency: 'CAD', warrantyDuration: 24, warrantyUnit: 'months' })
+    wrapper.unmount()
   })
 
   it('explicitly tracks a selected individual unit and keeps its recorded quantity', async () => {
