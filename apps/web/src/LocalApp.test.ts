@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
 import { labelCode } from './labelCode'
@@ -735,7 +735,29 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  // jsdom has no image decoder or canvas encoder. Keep the real preparation
+  // and HTTP code, substituting only the browser primitives.
+  function mockPhotoBrowser() {
+    let selected: File
+    const decode = vi.fn(async (file: File) => {
+      selected = file
+      return { width: 4000, height: 3000, close: vi.fn() }
+    })
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(), drawImage: vi.fn(),
+    } as unknown as ReturnType<HTMLCanvasElement['getContext']>)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(callback => {
+      const blob = new Blob(['fixture'], { type: 'image/jpeg' })
+      Object.defineProperty(blob, 'arrayBuffer', { value: () => selected.arrayBuffer() })
+      callback(blob)
+    })
+    return decode
+  }
+
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
   it('uploads more than four item photos and reuses one image for a room and box without copying it', async () => {
+    mockPhotoBrowser()
     const f = fixture()
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
@@ -833,6 +855,7 @@ describe('first Mac feedback', () => {
   })
 
   it('uploads a selected file and clears the custom photograph explicitly', async () => {
+    const decode = mockPhotoBrowser()
     const f = fixture()
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
@@ -849,9 +872,17 @@ describe('first Mac feedback', () => {
     await openPicker()
     const file = new File(['fixture'], 'room.jpg', { type: 'image/jpeg' })
     Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([255, 216, 255, 217]).buffer })
+    expect(panel().get('#location-photo-capture').attributes('capture')).toBe('environment')
     const input = panel().get('#location-photo-upload')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
+    decode.mockRejectedValueOnce(new Error('decode failed'))
+    const writes = () => f.fetcher.mock.calls.filter(([request]) => (request as Request).method === 'PATCH')
+    await panel().findAll('button').find(button => button.text() === 'Upload photo')!.trigger('click')
+    await flushPromises()
+    expect(panel().text()).toContain('Could not prepare photo')
+    expect(writes()).toHaveLength(0)
+    // A local preparation failure is not an uncertain server write.
     await panel().findAll('button').find(button => button.text() === 'Upload photo')!.trigger('click')
     await flushPromises()
     expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Custom location photograph')
@@ -900,6 +931,7 @@ describe('first Mac feedback', () => {
   })
 
   it('creates a definition in packing, retries the same creation, adds a private photo, then explicitly packs stock', async () => {
+    mockPhotoBrowser()
     const f = fixture()
     f.signIn()
     f.loseCatalogueCreate()
@@ -945,16 +977,19 @@ describe('first Mac feedback', () => {
     const photos = () => panel().get('[aria-label="Packing item photographs"]')
     await photos().findAll('button').find(button => button.text() === 'Add photograph')!.trigger('click')
     await photos().get('input[type="checkbox"]').setValue(true)
-    const file = new File(['photo'], 'pegs.jpg', { type: 'image/jpeg' })
+    const file = new File([new Uint8Array(2 * 1024 * 1024)], 'pegs.jpg', { type: 'image/jpeg' })
     Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([255, 216, 255, 217]).buffer })
-    const input = photos().get('#media-file')
+    expect(photos().get('#media-file').attributes('capture')).toBeUndefined()
+    const input = photos().get('#media-capture')
+    expect(input.attributes('capture')).toBe('environment')
     Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
     await input.trigger('change')
+    expect(requests().filter(request => request.method === 'PATCH' && new URL(request.url).pathname.includes('/media-links/'))).toHaveLength(0)
     await photos().findAll('button').find(button => button.text() === 'Upload photo')!.trigger('click')
     await flushPromises()
     expect(photos().text()).toContain('Private')
     const upload = requests().find(request => request.method === 'PATCH' && new URL(request.url).pathname === base + '/media-links/item/' + newId)!
-    expect(await upload.json()).toMatchObject({ action: 'upload', title: 'Tent pegs', visibility: 'private' })
+    expect(await upload.json()).toMatchObject({ action: 'upload', title: 'Tent pegs', visibility: 'private', image: '/9j/2Q==' })
     expect(stockWrites()).toHaveLength(0)
     await photos().findAll('button').find(button => button.text() === 'Back to packing')!.trigger('click')
     await panel().get('#movement-quantity').setValue('4')
