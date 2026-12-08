@@ -638,6 +638,56 @@ class PersistenceTests(unittest.TestCase):
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(InventoryReader(session).containers().total_count, 5)
 
+    def test_packing_history_account_scope_and_atomic_replay(self):
+        from services.boxtrack_application.packing_history import list_additions, scope_history
+        from services.boxtrack_persistence.models import PackingAddition, PackingContinuation
+        group, owner, peer = (identifier(n) for n in (860, 861, 862))
+        item, box, other_box, token, peer_token = (identifier(n) for n in (863, 864, 865, 866, 867))
+        scope = {"group_id": group, "account_id": owner}
+        service = StockTransferService(self.engine, check_access=lambda *_: True,
+                                       check_permission=lambda *_: True)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Packing fixture"),
+                             Container(group_id=group, id=box, number=1),
+                             Container(group_id=group, id=other_box, number=2)])
+            session.flush()
+            session.add_all([PackingContinuation(group_id=group, account_id=owner, session_id=token, container_id=box),
+                             PackingContinuation(group_id=group, account_id=peer, session_id=peer_token, container_id=box)])
+        body = {"itemId": str(item), "quantity": 2, "packingSessionId": str(token)}
+        with self.assertRaises(StockConflict):
+            service.create_packed_placement(other_box, body, **scope, idempotency_key="wrong box")
+        with self.assertRaises(StockConflict):
+            service.create_packed_placement(box, body, group_id=group, account_id=peer, idempotency_key="wrong owner")
+        with self.assertRaises(ValueError):
+            service.create_packed_placement(box, body, **scope)
+        first = service.create_packed_placement(box, body, **scope, idempotency_key="history")
+        self.assertEqual(service.create_packed_placement(box, body, **scope, idempotency_key="history"), first)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            history = list_additions(session, **scope, session_id=token, page=1, page_size=10)
+            self.assertEqual(history.total_count, 1)
+            self.assertEqual(history.items[0]["quantity"], 2)
+            row = session.scalar(select(PackingAddition).where(PackingAddition.group_id == group,
+                                                              PackingAddition.account_id == owner))
+            self.assertEqual(row.result, first)
+            self.assertIsNone(row.source_before)
+            self.assertEqual(list_additions(session, group_id=group, account_id=peer,
+                                            session_id=token, page=1, page_size=10).total_count, 0)
+            if self.postgres:
+                scope_history(session, peer)
+                self.assertEqual(session.scalar(select(func.count()).select_from(PackingAddition).where(
+                    PackingAddition.group_id == group)), 0)
+        # Fresh session-bound work fails after finish; authorized exact replay
+        # still returns the original snapshot without creating another event.
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.delete(session.get(PackingContinuation, (group, owner)))
+        with self.assertRaises(StockConflict):
+            service.create_packed_placement(box, body, **scope, idempotency_key="new action")
+        self.assertEqual(service.create_packed_placement(box, body, **scope, idempotency_key="history"), first)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(list_additions(session, **scope, session_id=token,
+                                            page=1, page_size=10).total_count, 1)
+            self.assertEqual(sum(row.placement.quantity for row in InventoryReader(session).search("Packing fixture").items), 2)
+
     def test_packing_and_unpacking_conserve_stock_and_replay(self):
         group, account = identifier(830), identifier(831)
         item, box, other_box, room = (identifier(n) for n in (832, 833, 834, 835))
