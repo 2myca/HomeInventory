@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
 import { labelCode } from './labelCode'
@@ -168,10 +168,11 @@ function fixture() {
     }
     if (path === base + '/labels/resolve') {
       const code = url.searchParams.get('code')
+      const foundRoom = rooms.find(value => code === labelCode('location', value))
       const data = code === labelCode('container', currentBox)
         ? { kind: 'container', container: currentBox }
-        : { kind: 'location', location: room }
-      return json({ data, meta: { requestId: 'fixture' } })
+        : foundRoom ? { kind: 'location', location: foundRoom } : null
+      return data ? json({ data, meta: { requestId: 'fixture' } }) : json({ code: 'NOT_FOUND' }, 404)
     }
     if (path === base + '/locations') {
       if (request.method === 'POST') {
@@ -814,7 +815,8 @@ describe('first Mac feedback', () => {
     return decode
   }
 
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+  beforeEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', window.location.pathname + window.location.search) })
   it('uploads more than four item photos and reuses one image for a room and box without copying it', async () => {
     mockPhotoBrowser()
     const f = fixture()
@@ -1162,6 +1164,8 @@ describe('first Mac feedback', () => {
     expect(wrapper.find('#movement-item').exists()).toBe(true)
     await wrapper.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
     wrapper.unmount()
+    // Open the home URL explicitly; refresh of a detail now stays there.
+    window.history.replaceState(null, '', '#/find')
     const second = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     expect(second.get('[aria-label="Find dashboard"]').text()).toContain('Packing in progress')
@@ -1438,10 +1442,79 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' && new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
     first.unmount()
+    window.history.replaceState(null, '', '#/find')
     const second = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     expect(second.get('[aria-label="Find dashboard"]').text()).toContain('Camping tote')
     second.unmount()
+  })
+
+  it('opens a shared box URL after sign-in and retains it on reload without starting packing', async () => {
+    const f = fixture()
+    const link = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', link)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Selected box details"]').exists()).toBe(false)
+    await wrapper.get('#local-username').setValue('owner')
+    await wrapper.get('#local-password').setValue('fixture password')
+    await wrapper.get('.local-login').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
+    expect(window.location.hash).toBe(link)
+    wrapper.unmount()
+    const reload = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(reload.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
+    expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' && new URL((request as Request).url).pathname.endsWith('/packing-continuation'))).toBe(false)
+    reload.unmount()
+  })
+
+  it('opens item and location links by identity and follows browser navigation', async () => {
+    const f = fixture()
+    f.signIn()
+    const prefix = '#/groups/' + session.groupId
+    window.history.replaceState(null, '', prefix + '/items/' + item.id)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Item information"]').text()).toContain('Lantern')
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Locations')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(prefix + '/locations/' + room.id)
+    const navigateHistory = async (hash: string) => {
+      window.history.replaceState(null, '', hash)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+    }
+    await navigateHistory(prefix + '/items/' + item.id)
+    expect(wrapper.get('[aria-label="Item information"]').text()).toContain('Lantern')
+    await navigateHistory(prefix + '/locations/' + room.id)
+    expect(wrapper.get('[aria-label="Location details"]').text()).toContain('Garage shelf')
+    await navigateHistory('#/groups/' + box.id + '/boxes/' + box.id)
+    expect(wrapper.text()).toContain('different household')
+    expect(wrapper.find('[aria-label="Selected box details"]').exists()).toBe(false)
+    await navigateHistory(prefix + '/locations/' + item.id)
+    expect(wrapper.text()).toContain('Location could not be opened')
+    wrapper.unmount()
+  })
+
+  it('keeps the current detail and edit draft when browser navigation would abandon an action', async () => {
+    const f = fixture()
+    f.signIn()
+    const link = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', link)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Edit details')!.trigger('click')
+    window.history.replaceState(null, '', '#/find')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(window.location.hash).toBe(link)
+    expect(wrapper.text()).toContain('Finish or cancel')
+    expect(wrapper.find('.local-container-form').exists()).toBe(true)
+    wrapper.unmount()
   })
 
   it('opens a scoped QR search directly from the Find search bar', async () => {
