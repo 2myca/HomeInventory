@@ -160,11 +160,11 @@ async function load(recordView = false) {
     const row = selectedStock.value
     if (information.value && row && row.placement.id === selectedStockId.value) {
       if (operation === 'move' && row.placement.quantity > 0) move(row)
-      else if (operation === 'asset' && row.placement.quantity === 1) openAsset(row)
+      else if (operation === 'asset' && row.placement.quantity > 0) openAsset(row)
       else if (operation === 'purchase' && row.placement.quantity === 1) openPurchase(row)
       else {
         stockActionError.value = operation === 'move' ? 'Moving requires a positive recorded quantity.'
-          : 'This action requires one recorded unit.'
+          : operation === 'asset' ? 'Identifying requires a positive recorded quantity.' : 'This action requires one recorded unit.'
         emit('stockActionClosed')
       }
     } else emit('stockActionClosed')
@@ -220,7 +220,7 @@ async function reloadText() {
   }
 }
 function openAsset(row: Match) {
-  if (row.placement.quantity !== 1) return
+  if (row.placement.quantity <= 0) return
   assetPlacement.value = row
   emit('stockAction', row.placement.id, 'asset')
   emit('editing', true)
@@ -230,9 +230,15 @@ function closeAsset() {
   emit('stockActionClosed')
   emit('editing', false)
 }
-async function reloadAsset() {
+async function reloadAsset(placementId?: string) {
+  const source = assetPlacement.value?.placement.id
   assetPlacement.value = null
   emit('stockActionClosed')
+  if (placementId && placementId !== source) {
+    selectedStockId.value = placementId
+    tab.value = 'stock'
+    emit('stockSelection', placementId)
+  }
   await load()
   if (active) {
     emit('changed')
@@ -276,7 +282,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
       :item-name="purchasePlacement.item.name" :inventory="inventory" @saved="reloadPurchase"
       @review="reloadPurchase" @cancel="closePurchase" @expired="emit('expired')" />
     <LocalIndividualAsset v-else-if="assetPlacement" :placement-id="assetPlacement.placement.id"
-      :item-name="assetPlacement.item.name" :inventory="inventory" @saved="reloadAsset"
+      :item-name="assetPlacement.item.name" :expected-quantity="assetPlacement.placement.quantity" :inventory="inventory" @saved="reloadAsset"
       @review="reloadAsset" @cancel="closeAsset" @expired="emit('expired')" />
     <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
@@ -336,11 +342,11 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
                   <div><span>Estimated manufacturer expiry</span><strong>{{ unitPurchase.purchase?.estimatedManufacturerExpiry || 'Not recorded' }}</strong></div>
                 </div>
               </section>
-              <p v-else class="subtle">{{ selectedStock.placement.quantity > 1 ? 'Multiple units are counted together here. Serial numbers and individual warranties require identifying a single unit; splitting and identifying units is not available yet.' : 'No recorded unit here to attach individual details to.' }}</p>
+              <p v-else class="subtle">{{ selectedStock.placement.quantity > 1 ? 'Multiple units are counted together here. Identify one item to record its serial number or individual warranty without changing the total.' : 'No recorded unit here to attach individual details to.' }}</p>
               <div class="item-stock-actions" aria-label="Stock actions">
                 <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action item-action-card" @click="move(selectedStock)"><LocalIcon name="move" /><span>Move items</span></button>
                 <button v-if="selectedStock.container" type="button" class="small-action item-action-card" @click="emit('box', selectedStock.container.id)"><LocalIcon name="box" /><span>Open box</span></button>
-                <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>Serial &amp; model</span></button>
+                <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>{{ selectedStock.placement.quantity > 1 ? 'Identify one item' : 'Serial & model' }}</span></button>
                 <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
               </div>
               <p v-if="selectedStock.placement.locationNote" class="subtle">{{ selectedStock.placement.locationNote }}</p>
@@ -378,7 +384,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           </div>
           <div class="item-stock-row-actions">
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Serial &amp; model</button>
+            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="openAsset(row)">{{ row.placement.quantity > 1 ? 'Identify one item' : 'Serial & model' }}</button>
             <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
             <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
           </div>
