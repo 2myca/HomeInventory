@@ -5219,7 +5219,7 @@
       },
       "patch": {
         "operationId": "changeMediaGallery",
-        "description": "Upload and attach, attach an existing image from any origin category, or unlink without deleting library bytes. Strong resource version and live update permission.",
+        "description": "Upload and attach, attach existing from any origin, replace one association with a new upload, unlink without deleting library bytes, or select an existing asset as the location hero (location only). Strong version and live update permission.",
         "parameters": [
           {
             "name": "groupId",
@@ -6602,6 +6602,53 @@
             "properties": {
               "action": {
                 "const": "detach",
+                "type": "string"
+              },
+              "mediaId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "title",
+              "image",
+              "mediaId"
+            ],
+            "properties": {
+              "action": {
+                "const": "replace",
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "image": {
+                "type": "string",
+                "maxLength": 1398104
+              },
+              "mediaId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "mediaId"
+            ],
+            "properties": {
+              "action": {
+                "const": "select",
                 "type": "string"
               },
               "mediaId": {
