@@ -309,6 +309,7 @@ function referenceActionRoute(kind: 'locations' | 'catalogue', id: string, opera
   setRoute(route)
 }
 function creationRoute(resource: Resource) {
+  ++routeGeneration
   const route: LocalRoute = { kind: 'create', groupId: props.groupId, resource }
   if (!referenceReturn) {
     const previous = parseLocalRoute(acceptedHash)
@@ -408,7 +409,7 @@ async function restoreRoute(force = false) {
     if (route.resource === 'boxes') {
       task.value = 'pack'
       await browse()
-      if (active && request === routeGeneration) startForm(null)
+      if (active && request === routeGeneration && acceptedHash === hash && !blockedNavigation()) startForm(null)
     } else {
       openManager(route.resource === 'locations' ? 'locations' : 'catalogue',
         null, null, false, false, '', undefined, '', undefined, true)
