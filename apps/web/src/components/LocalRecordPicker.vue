@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useId } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 type Option = { id: string; label: string; detail?: string }
-const props = defineProps<{ id: string; label: string; query: string; selectedId?: string; options: Option[]; loading?: boolean; disabled?: boolean; placeholder?: string }>()
+const props = defineProps<{ id: string; label: string; query: string; selectedId?: string; options: Option[]; loading?: boolean; disabled?: boolean; placeholder?: string; scannable?: boolean }>()
 const emit = defineEmits<{ query: [value: string]; choose: [id: string]; search: []; scan: [] }>()
 const expanded = ref(false)
 const active = ref(-1)
@@ -44,7 +44,7 @@ function lostFocus(event: FocusEvent) {
         :aria-activedescendant="expanded ? activeId : undefined" :value="query" :placeholder="placeholder || 'Search or select…'" :disabled="disabled" maxlength="200"
         @focus="open" @click="open" @input="changed" @keydown="key" />
       <button type="button" class="small-action" aria-label="Show choices" :aria-expanded="expanded" :disabled="disabled" @click="expanded ? close() : focus()">⌄</button>
-      <button v-if="$slots.scan" type="button" class="small-action" aria-label="Scan item or box code" :disabled="disabled" @click="emit('scan')"><LocalIcon name="qr" /></button>
+      <button v-if="scannable" type="button" class="small-action" aria-label="Scan item or box code" :disabled="disabled" @click="emit('scan')"><LocalIcon name="qr" /></button>
     </div>
     <div v-show="expanded && !disabled" class="local-record-options">
       <p v-if="loading" role="status" class="subtle">Finding matches…</p>
@@ -56,6 +56,5 @@ function lostFocus(event: FocusEvent) {
       </ul>
       <slot name="results" />
     </div>
-    <slot name="scan" />
   </div>
 </template>

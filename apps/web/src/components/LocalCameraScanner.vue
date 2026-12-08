@@ -2,12 +2,15 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import jsQR from 'jsqr'
 import { createCameraScanner } from '../cameraScanner'
+import { isLabelCode } from '../labelCode'
+import { decodeProductBarcode, isStoredBarcode, nativeProductDetector } from '../productBarcode'
 
-const props = defineProps<{ autoStart?: boolean }>()
+const props = defineProps<{ autoStart?: boolean; productCodes?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
 const video = ref<HTMLVideoElement | null>(null)
 const active = ref(false)
 const error = ref('')
+const productCameraAvailable = ref(false)
 let scanner: ReturnType<typeof createCameraScanner> | null = null
 let generation = 0
 
@@ -36,7 +39,11 @@ async function start() {
     error.value = 'Camera decoding is unavailable. Enter the label code manually instead.'
     return
   }
+  const detector = props.productCodes ? await nativeProductDetector() : null
+  if (current !== generation || !video.value) return
+  productCameraAvailable.value = detector !== null
   scanner = createCameraScanner(video.value, {
+    acceptCode: value => isLabelCode(value) || (!!detector && isStoredBarcode(value)),
     acquire: () => navigator.mediaDevices.getUserMedia({
       audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
     }),
@@ -47,7 +54,9 @@ async function start() {
       canvas.height = Math.max(1, Math.round(element.videoHeight * scale))
       context.drawImage(element, 0, 0, canvas.width, canvas.height)
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-      return jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })?.data ?? null
+      const qr = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })?.data
+      if (qr && isLabelCode(qr)) return qr
+      return detector ? await decodeProductBarcode(detector, canvas) : null
     },
     schedule: callback => window.setTimeout(callback, 150),
     cancel: id => window.clearTimeout(id),
@@ -82,7 +91,8 @@ onBeforeUnmount(() => {
     <template v-else>
       <button type="button" class="small-action" @click="stop">Stop camera</button>
       <video ref="video" autoplay muted playsinline aria-label="Live QR camera preview" />
-      <p role="status">Point the camera at a BoxTrack QR label. The camera stops after one valid code.</p>
+      <p role="status">{{ productCameraAvailable ? 'Point the camera at a BoxTrack QR or UPC/EAN barcode.' : 'Point the camera at a BoxTrack QR label.' }} The camera stops after one valid code.</p>
+      <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
     </template>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>
   </div>

@@ -1,0 +1,32 @@
+import { describe, expect, it, vi } from 'vitest'
+import { decodeProductBarcode, isCameraBarcode, isStoredBarcode, nativeProductDetector } from './productBarcode'
+
+describe('stored product codes and native camera decoding', () => {
+  it('preserves leading zeros and validates decoded format and checksum', () => {
+    expect(isStoredBarcode('000123')).toBe(true)
+    expect(isStoredBarcode('１２３')).toBe(false)
+    expect(isStoredBarcode('https://example.invalid')).toBe(false)
+    expect(isCameraBarcode('036000291452', 'upc_a')).toBe(true)
+    expect(isCameraBarcode('0036000291452', 'ean_13')).toBe(true)
+    expect(isCameraBarcode('96385074', 'ean_8')).toBe(true)
+    expect(isCameraBarcode('036000291453', 'upc_a')).toBe(false)
+    expect(isCameraBarcode('036000291452', 'qr_code')).toBe(false)
+  })
+  it('requests only supported product formats and ignores ambiguous frames', async () => {
+    const detect = vi.fn().mockResolvedValue([{ format: 'upc_a', rawValue: '036000291452' }])
+    class Detector {
+      static async getSupportedFormats() { return ['qr_code', 'upc_a'] }
+      constructor(options: { formats: string[] }) { expect(options.formats).toEqual(['upc_a']) }
+      detect = detect
+    }
+    const detector = await nativeProductDetector(Detector)
+    const canvas = document.createElement('canvas')
+    expect(await decodeProductBarcode(detector!, canvas)).toBe('036000291452')
+    detect.mockResolvedValue([{ format: 'upc_a', rawValue: '036000291452' }, { format: 'ean_8', rawValue: '96385074' }])
+    expect(await decodeProductBarcode(detector!, canvas)).toBeNull()
+    detect.mockRejectedValue(new Error('frame unavailable'))
+    expect(await decodeProductBarcode(detector!, canvas)).toBeNull()
+    class Unsupported extends Detector { static async getSupportedFormats() { return ['qr_code'] } }
+    expect(await nativeProductDetector(Unsupported)).toBeNull()
+  })
+})

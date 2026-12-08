@@ -10,6 +10,8 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
 import LocalRecordPicker from './LocalRecordPicker.vue'
+import LocalCodePicker from './LocalCodePicker.vue'
+import { isLabelCode } from '../labelCode'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
@@ -24,6 +26,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ cancel: []; review: []; finish: []; expired: []; catalogueChanged: [] }>()
 const query = ref('')
+const barcode = ref('')
+const scopedBox = shallowRef<Box | null>(null)
+const scanning = ref(false)
+const scanBusy = ref(false)
+const scanError = ref('')
+let scanGeneration = 0
 const submitted = ref('')
 const searchInput = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const catalogue = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
@@ -51,7 +59,7 @@ const photosOpen = ref(false)
 const photoEditing = ref(false)
 const undoChoice = shallowRef<LocalInventory['PackingAddition'] | null>(null)
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string; undo?: boolean; attempted?: boolean } | null>(null)
-const locked = computed(() => !props.sessionId || sessionUnavailable.value || busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value || !!undoChoice.value)
+const locked = computed(() => !props.sessionId || sessionUnavailable.value || busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value || scanning.value || !!undoChoice.value)
 const options = computed(() => {
   const rows = catalogue.value?.data ?? []
   return item.value && !rows.some(row => row.id === item.value?.id) ? [item.value, ...rows] : rows
@@ -105,7 +113,7 @@ function resetSelection() {
   notes.value = ''
   error.value = ''
 }
-async function search(page = 1, term = query.value.trim()) {
+async function search(page = 1, term = query.value.trim(), selectUnique = false) {
   cancelSearchTimer()
   if (locked.value) return
   resetSelection()
@@ -115,14 +123,23 @@ async function search(page = 1, term = query.value.trim()) {
   submitted.value = term
   searching.value = true
   try {
-    const response = await props.inventory.catalogue({ page, pageSize: 16, ...(term ? { q: term } : {}) })
-    if (active && request === queryGeneration) catalogue.value = response
+    const response = barcode.value
+      ? await props.inventory.catalogueByBarcode({ q: barcode.value, page, pageSize: 16 })
+      : await props.inventory.catalogue({ page, pageSize: 16, ...(term ? { q: term } : {}) })
+    if (active && request === queryGeneration) {
+      catalogue.value = response
+      if (selectUnique && response.meta.totalCount === 1 && response.data.length === 1) {
+        chooseItem(response.data[0]!.id)
+        searchInput.value?.close()
+      }
+    }
   } catch (cause) {
     if (active && !expired(cause) && request === queryGeneration) searchError.value = 'Item search failed. Try again.'
   } finally { if (active && request === queryGeneration) searching.value = false }
 }
 function queryChanged(value: string) {
   query.value = value
+  barcode.value = ''
   ++queryGeneration
   searching.value = false
   catalogue.value = null
@@ -132,16 +149,25 @@ function queryChanged(value: string) {
 }
 async function loadSources(page = 1) {
   const selected = item.value
-  if (!selected || mode.value !== 'move' || locked.value) return
+  const boxScope = scopedBox.value
+  if ((!selected && !boxScope) || mode.value !== 'move' || locked.value) return
   const request = ++sourceGeneration
+  if (boxScope) item.value = null
   source.value = null
   quantity.value = '1'
   sources.value = null
   sourceLoading.value = true
   sourceError.value = ''
   try {
-    const response = await props.inventory.itemPlacements(selected.id, { page, pageSize: 16 })
-    if (active && request === sourceGeneration) sources.value = response
+    const response = boxScope
+      ? await props.inventory.containerStock(boxScope.id, { page, pageSize: 16 })
+      : await props.inventory.itemPlacements(selected!.id, { page, pageSize: 16 })
+    if (active && request === sourceGeneration) {
+      if (boxScope && response.data.some(row => row.placement.containerId !== boxScope.id ||
+          row.placement.quantity <= 0 || row.item.id !== row.placement.itemId ||
+          row.item.groupId !== props.box.groupId || row.placement.groupId !== props.box.groupId)) throw new Error('Unexpected source stock')
+      sources.value = response
+    }
   } catch (cause) {
     if (active && !expired(cause) && request === sourceGeneration) sourceError.value = 'Recorded stock could not be loaded. Try again.'
   } finally { if (active && request === sourceGeneration) sourceLoading.value = false }
@@ -159,6 +185,7 @@ function created(record: Item) {
   resetSelection()
   catalogue.value = null
   query.value = record.name
+  barcode.value = ''
   submitted.value = record.name
   item.value = record
   searchInput.value?.close()
@@ -168,6 +195,7 @@ function created(record: Item) {
 function reviewCreation(name: string) {
   creating.value = false
   query.value = name
+  barcode.value = ''
   notice.value = 'Review matching definitions before repeating creation.'
   emit('catalogueChanged')
   void search()
@@ -193,6 +221,13 @@ function chooseMode(next: 'add' | 'move') {
   if (locked.value || mode.value === next) return
   ++sourceGeneration
   mode.value = next
+  if (scopedBox.value) {
+    scopedBox.value = null
+    resetSelection()
+    query.value = ''
+    barcode.value = ''
+    void search()
+  }
   source.value = null
   sources.value = null
   sourceLoading.value = false
@@ -205,7 +240,70 @@ function chooseMode(next: 'add' | 'move') {
 function chooseSource(row: Match) {
   if (locked.value || !eligible.value.some(entry => entry.placement.id === row.placement.id)) return
   source.value = row
+  if (scopedBox.value) item.value = row.item
   quantity.value = '1'
+}
+function openScanner() {
+  if (locked.value) return
+  cancelSearchTimer()
+  ++queryGeneration
+  ++sourceGeneration
+  searching.value = false
+  sourceLoading.value = false
+  scanError.value = ''
+  scanning.value = true
+}
+function closeScanner() {
+  if (scanBusy.value) return
+  ++scanGeneration
+  scanning.value = false
+}
+async function scan(code: string) {
+  if (!scanning.value || scanBusy.value) return
+  scanError.value = ''
+  const request = ++scanGeneration
+  if (!isLabelCode(code)) {
+    scopedBox.value = null
+    barcode.value = code
+    query.value = code
+    closeScanner()
+    await search(1, code, true)
+    await nextTick()
+    if (active && !item.value) searchInput.value?.focus()
+    return
+  }
+  scanBusy.value = true
+  try {
+    const result = await props.inventory.resolveLabel(code)
+    if (!active || request !== scanGeneration) return
+    if (mode.value !== 'move' || result.data.kind !== 'container') {
+      scanError.value = 'To select stock from a box QR, choose Move existing stock and scan a box label.'
+      return
+    }
+    const found = result.data.container
+    if (found.groupId !== props.box.groupId || found.id === props.box.id) {
+      scanError.value = 'Choose a different box in this inventory.'
+      return
+    }
+    resetSelection()
+    catalogue.value = null
+    query.value = ''
+    barcode.value = ''
+    scopedBox.value = found
+    scanning.value = false
+    await loadSources()
+  } catch (cause) {
+    if (active && request === scanGeneration && !expired(cause)) scanError.value = 'Box label could not be resolved in this inventory.'
+  } finally {
+    if (active && request === scanGeneration) scanBusy.value = false
+  }
+}
+function clearScope() {
+  if (locked.value) return
+  scopedBox.value = null
+  barcode.value = ''
+  query.value = ''
+  void search()
 }
 function sourceName(row: Match) {
   const path = row.effectiveLocationId ? locationPath(row.effectiveLocationId, props.locations) : 'Location not recorded'
@@ -250,7 +348,7 @@ function undoConfirmed() {
   void save()
 }
 async function save() {
-  if (!props.sessionId || sessionUnavailable.value || busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value || undoChoice.value) return
+  if (!props.sessionId || sessionUnavailable.value || busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value || scanning.value || undoChoice.value) return
   error.value = ''
   const priorUncertain = !!pending.value?.attempted
   if (pending.value) {
@@ -274,9 +372,10 @@ async function save() {
     notice.value = operation.undo ? operation.label + '.' : operation.label + ' to Box ' + props.box.number + '.'
     pending.value = null
     query.value = ''
+    barcode.value = ''
     resetSelection()
     busy.value = false
-    await Promise.all([search(), loadHistory()])
+    await Promise.all([scopedBox.value ? loadSources() : search(), loadHistory()])
     await nextTick()
     if (active && !locked.value) searchInput.value?.focus()
   } catch (cause) {
@@ -294,7 +393,7 @@ async function save() {
   } finally { if (active) busy.value = false }
 }
 onMounted(() => { void search(); void loadHistory(); searchInput.value?.focus() })
-onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration; ++historyGeneration })
+onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration; ++historyGeneration; ++scanGeneration })
 </script>
 
 <template>
@@ -308,25 +407,31 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
     <fieldset :disabled="locked" class="quick-pack-fields">
       <LocalChoiceButtons :model-value="mode" label="Packing action" :options="[{ value: 'add', label: 'Add unrecorded stock' }, { value: 'move', label: 'Move existing stock' }]" @update:model-value="chooseMode" />
       <p class="subtle">{{ mode === 'add' ? 'Adds to inventory totals. Use only for items not already recorded.' : 'Moves recorded quantities into this box without changing the total.' }}</p>
-      <LocalRecordPicker id="movement-item" ref="searchInput" label="Item" :query="query" :selected-id="item?.id" :loading="searching" :disabled="locked"
+      <LocalRecordPicker v-if="!scopedBox" id="movement-item" ref="searchInput" label="Item" :query="query" :selected-id="item?.id" :loading="searching" :disabled="locked"
         :options="options.map(row => ({ id: row.id, label: row.name, detail: [row.upc, row.category].filter(Boolean).join(' · ') }))"
-        placeholder="Search or select by name, UPC or category" @query="queryChanged" @choose="chooseItem" @search="search()">
+        placeholder="Search or select by name, UPC or category" scannable @scan="openScanner" @query="queryChanged" @choose="chooseItem" @search="search()">
         <template #results>
           <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
           <LocalPageNav v-if="catalogue" :meta="catalogue.meta" label="Item matches" :busy="searching" @page="search($event, submitted)" />
+          <p v-if="barcode" class="subtle">Exact barcode: {{ barcode }}</p>
           <p v-if="catalogue && !catalogue.data.length" class="subtle">No matching items.</p>
           <button v-if="mode === 'add' && catalogue && !searching" type="button" class="small-action" @click="openCreation">+ New item{{ query.trim() && !item ? ': ' + query.trim() : '' }}</button>
         </template>
       </LocalRecordPicker>
+      <div v-if="scopedBox" class="local-form-actions" aria-label="Stock box filter">
+        <strong>Stock in Box {{ scopedBox.number }} · {{ scopedBox.label || 'Untitled box' }}</strong>
+        <button type="button" class="small-action" @click="clearScope">Clear box filter</button>
+        <button type="button" class="small-action" aria-label="Scan another code" @click="openScanner"><LocalIcon name="qr" /></button>
+      </div>
       <div v-if="item" class="local-form-actions">
         <button type="button" class="small-action" @click="openPhotos"><LocalIcon name="items" /> Item photos</button>
       </div>
-      <template v-if="item && mode === 'move'">
+      <template v-if="(item || scopedBox) && mode === 'move'">
         <h3>Choose where to move from</h3>
         <p v-if="sourceLoading" role="status">Loading recorded stock…</p>
         <p v-if="sourceError" role="alert">{{ sourceError }} <button type="button" class="small-action" @click="loadSources()">Retry</button></p>
         <div v-for="row in eligible" :key="row.placement.id" class="local-destination-option">
-          <label><input type="radio" name="quick-pack-source" :checked="source?.placement.id === row.placement.id" @change="chooseSource(row)" /> {{ sourceName(row) }} · {{ row.placement.quantity }} available</label>
+          <label><input type="radio" name="quick-pack-source" :checked="source?.placement.id === row.placement.id" @change="chooseSource(row)" /> {{ scopedBox ? row.item.name + ' · ' : '' }}{{ sourceName(row) }} · {{ row.placement.quantity }} available</label>
         </div>
         <p v-if="sources && !eligible.length" class="subtle">No movable stock on this page. Stock already in this box is excluded.</p>
         <LocalPageNav v-if="sources" :meta="sources.meta" label="Stock sources" :busy="sourceLoading" @page="loadSources" />
@@ -338,7 +443,8 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
         <button type="submit" class="local-primary" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
       </form>
     </fieldset>
-    <LocalPackingItemCreate v-if="creating" :inventory="inventory" :initial-name="query.trim()"
+    <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" @code="scan" @close="closeScanner" />
+    <LocalPackingItemCreate v-if="creating" :inventory="inventory" :initial-name="barcode ? '' : query.trim()" :initial-upc="barcode"
       @created="created" @cancel="creating = false" @review="reviewCreation" @expired="emit('expired')" />
     <section v-if="photosOpen && item" class="quick-pack-photo-panel" aria-label="Packing item photographs">
       <h3>{{ item.name }} — photographs</h3>
@@ -382,8 +488,8 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
     </div>
     <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review inventory before repeating an uncertain action.</p>
     <div v-else class="local-form-actions quick-pack-footer">
-      <button type="button" class="small-action" :disabled="busy || finishing || creating || photosOpen || !!undoChoice" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen || sessionUnavailable || !!undoChoice" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || creating || photosOpen || scanning || !!undoChoice" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen || scanning || sessionUnavailable || !!undoChoice" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
       <span class="subtle">Cancel pauses packing. Saved stock stays in the box.</span>
     </div>
   </section>
