@@ -5,6 +5,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemActivity from './LocalItemActivity.vue'
 import LocalItemTextForm from './LocalItemTextForm.vue'
 import LocalIndividualAsset from './LocalIndividualAsset.vue'
+import LocalAssetPurchase from './LocalAssetPurchase.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
@@ -25,6 +26,7 @@ const tab = ref<'stock' | 'details' | 'history'>('stock')
 const moving = shallowRef<Match | null>(null)
 const textOriginal = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const assetPlacement = shallowRef<Match | null>(null)
+const purchasePlacement = shallowRef<Match | null>(null)
 const item = computed(() => information.value?.item)
 const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
 let active = true
@@ -122,6 +124,22 @@ async function reloadAsset() {
     emit('editing', false)
   }
 }
+function openPurchase(row: Match) {
+  purchasePlacement.value = row
+  emit('editing', true)
+}
+function closePurchase() {
+  purchasePlacement.value = null
+  emit('editing', false)
+}
+async function reloadPurchase() {
+  purchasePlacement.value = null
+  await load()
+  if (active) {
+    emit('changed')
+    emit('editing', false)
+  }
+}
 function moved() {
   cancelMove()
   emit('changed')
@@ -134,6 +152,9 @@ onBeforeUnmount(() => { active = false; ++generation })
   <section class="item-information" aria-label="Item information">
     <LocalItemTextForm v-if="textOriginal" :original="textOriginal" :inventory="inventory"
       @saved="reloadText" @review="reloadText" @cancel="cancelText" @expired="emit('expired')" />
+    <LocalAssetPurchase v-else-if="purchasePlacement" :placement-id="purchasePlacement.placement.id"
+      :item-name="purchasePlacement.item.name" :inventory="inventory" @saved="reloadPurchase"
+      @review="reloadPurchase" @cancel="closePurchase" @expired="emit('expired')" />
     <LocalIndividualAsset v-else-if="assetPlacement" :placement-id="assetPlacement.placement.id"
       :item-name="assetPlacement.item.name" :inventory="inventory" @saved="reloadAsset"
       @review="reloadAsset" @cancel="closeAsset" @expired="emit('expired')" />
@@ -182,6 +203,7 @@ onBeforeUnmount(() => { active = false; ++generation })
             <strong>× {{ row.placement.quantity }}</strong>
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
             <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
+            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
             <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
           </div>
           <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />

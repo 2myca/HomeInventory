@@ -4,58 +4,51 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #88 squash-merged at
-`491be8922ca997ba0b8cb49cf90fa5e5dae72234`. Both workflows passed on
-head `97c6bf1fe5bb02bc0dcc2b4d41d7d5bf22de7e38`:
-[Python](https://github.com/2myca/HomeInventory/actions/runs/48080663095),
-[Mac migration rehearsal](https://github.com/2myca/HomeInventory/actions/runs/48080663105).
-No other open PR at start. Candidate `local-individual-assets` awaits
-CI and owner review.
+**Verified base:** PR #89 squash-merged at
+`91174bba457ff4a6c60d86a576a86f3f6067fa9e`. All nine workflows passed on
+corrected head `12b6a6880285dc4c5b26a704f4ca37c3032b9d61`:
+[both engines](https://github.com/2myca/HomeInventory/actions/runs/48087332245),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48087332405),
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48087333047),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48087332244).
+No other open PR at start. Candidate `local-asset-purchase-warranty`
+awaits CI and owner review.
 
-**Owner clarification:** type/category/label/state/workspace changes do
-not duplicate assets. Purpose allocation may move one unit from sale
-stock to household use and back without altering its identity or lot.
-Ten jars produced for sale, one moved to pantry: nine for sale, one
-household, ten total, same production/batch provenance. Record purpose
-separately from classification and physical location. Reallocation is
-not sale/consumption. See ASSET-STOCK-METADATA.md for proposed quantity
-segments, atomicity and future acceptance tests; no live allocation
-contract or implementation yet.
+**Current candidate:** local draft.23/auth draft.1, shared Alembic
+0020/auth 0003, hosted draft.8 unchanged. Stable individual asset
+identity from #89 remains. Adds separate stable purchase record for
+an explicitly tracked individual asset, exact DECIMAL(16,4) amount
+and explicit currency code, date/store, manufacturer duration/unit.
+No price inference, stock mutation, expiry arithmetic or policy claim.
+One record per asset first slice; shared receipts/lot acquisitions
+not yet implemented. Local versioned purchase GET/PATCH and item
+page editor; existing receipt and ordinary list/search/API shapes
+unchanged. RLS, same-household FK, unique association and paired
+field checks. Synthetic real-engine, HTTP, Vue tests authored;
+CI pending; no local or device acceptance. No production data change.
 
-**Current candidate:** local draft.22/auth draft.1, shared Alembic
-0019/auth 0003, hosted draft.8 unchanged. Adds optional individual
-asset identity and quantity-one placement association, composite FK,
-unique association, forced PostgreSQL RLS. Local exact placement GET
-and versioned PATCH with optional serial/model, explicit tracking and
-edit. Clearing values leaves identity. Full movement keeps placement
-and identity; association/version changes block stale undo, explicit
-guard prevents deletion/merge of associated stock. No stock increment,
-legacy backfill or existing receipt/list/search projection changes.
-Item page focused editor reads on demand and refreshes after save.
-Initial PR #89 head af46ac3a6087babc04027dd8ac53f199f0188f41 passed
-eight of nine workflows; [dual-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48083752838)
-failed because the new CHECK test expected IntegrityError instead of
-PyMySQL OperationalError 4025, and the existing forced-RLS table count
-was 14 instead of 15. Both engines actually enforced the intended
-constraints. Fix uses existing exact diagnostic assertion helper, checks
-post-rejection state and explicitly checks the new asset table RLS.
-No production code, constraints or policies changed. Corrected-head CI
-pending; no local or device tests run.
+**Owner clarification:** ask meaningful design questions as needed;
+document decisions in playbook. Types/categories/labels/state/workspace
+do not duplicate identities. Purpose allocation is independent of
+identity and location. Ten jars for sale -> nine for sale + one pantry,
+ten total, same production batch; reversible when eligible. Consumption
+and sale are separate. Future acceptance in ASSET-STOCK-METADATA.md.
 
-**Next concrete slice:** purchase and warranty metadata on stable asset
-identity. Read ASSET-STOCK-METADATA.md, legacy metadata.py/db.py,
-DATA-MIGRATION.md, draft.22, shared asset/placement models,
-inventory_updates.py, records.py, stock_transfers.py, LocalIndividualAsset.vue,
-both-engine/HTTP/Vue tests. Review exact decimal/currency/amount basis,
-calendar dates, warranty duration and policy revision semantics before
-locking contract. No guessed legacy mapping, price arithmetic or payment
-credentials. Then lots/batch/expiry and quantity purpose allocation with
-the owner jam scenario; preserve provenance and count, permit same-location
-or combined reallocation/move, validate replay/concurrency. Asset unlink/
-archive and retention remain separate gates. HA-local release readiness,
-history retention/indexing, broader undo, system media, gift/private
-ACLs, UPC/EAN camera and HEIC remain outstanding. Original visual
-reference files need durable copies. No hosted activation.
+**Next concrete slice:** manufacturer expiry and reusable warranty
+extension policy design, after owner review of questions in
+ASSET-STOCK-METADATA.md (default currency, snapshot vs dynamic policy,
+shared receipts, date override/calendar rules). Read legacy metadata.py
+and db.py, DATA-MIGRATION.md, local draft.23, asset_purchase.py,
+inventory_updates.py, models, LocalAssetPurchase.vue and both-engine/
+HTTP/Vue tests. Preserve policy references, exact values and unknown
+legacy currency/basis. Do not silently choose ambiguous legacy mapping
+or claim coverage. Implement reviewed independent slice; then lots,
+batch/expiry and reversible purpose allocation, including same-location
+reallocation, combined move, replay/concurrency and ten-jar acceptance.
+Asset unlink/archive, retention, shared receipt design and legacy mapping
+remain gates. HA-local release readiness, broader undo, system media,
+gift/private ACLs, UPC/EAN camera, HEIC and mockup fidelity outstanding.
+No hosted activation.
 
 **Mac/HA boundaries:** MODERN-MAC.md and UI-DESIGN.md remain operator
 and visual handoffs. Legacy HA 3.6.9 and real data unchanged. Synthetic

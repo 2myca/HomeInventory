@@ -117,3 +117,12 @@ legacy backfill, unlink, purchase/warranty, lot or purpose allocation
 implemented. Category, type, state and workspace do not create copies.
 Ten jars for sale -> nine for sale + one for pantry -> ten total, with
 shared batch provenance, is a future allocation acceptance test.
+
+## Individual asset purchase facts — 2026-12-08
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for draft.23,
+0020, explicit exact amount/currency, calendar date and manufacturer
+warranty duration/unit, no coverage calculation. Stable asset purchase
+identity survives movement and stock remains unchanged. Legacy raw
+purchase and warranty policy mappings remain unpromoted. Shared receipts,
+default currency and policy/expiry calculation require owner review.

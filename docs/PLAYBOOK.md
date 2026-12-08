@@ -95,3 +95,12 @@ unfinished slice and later release readiness. Distinguish merged, open
 review and future work; do not mark merely implemented or queued checks
 as complete. Include actual validation/blockers and explicit owner merge
 instruction. The owner prefers this format to an isolated PR summary.
+
+## Owner design collaboration — 2026-12-08
+
+Owner explicitly welcomes design questions. Surface meaningful product
+and data-model tradeoffs, alternatives and a recommended default before
+locking uncertain behavior. Continue independent approved work; don't
+block on routine implementation details. Record answers and unresolved
+choices in the checkpoint and design docs, distinguish proposals from
+accepted contracts, and ask before irreversible or ambiguous mapping.
