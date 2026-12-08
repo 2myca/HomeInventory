@@ -90,6 +90,25 @@ describe('local shareable routes', () => {
     }
     expect(parseLocalRoute('#/items/new')).toBeNull()
   })
+  it('round trips only supported detail sections and scanner entries', () => {
+    for (const section of ['details', 'history'] as const) {
+      const route = { kind: 'section', groupId, resource: 'items', id, section } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/items/' + id + '/' + section)
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    const activity = { kind: 'section', groupId, resource: 'boxes', id, section: 'activity' } as const
+    expect(parseLocalRoute(localRouteHash(activity))).toEqual(activity)
+    expect(localRouteHash(activity)).toBe('#/groups/' + groupId + '/boxes/' + id + '/activity')
+    for (const page of ['find', 'pack'] as const) {
+      const route = { kind: 'scanner', groupId, page } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/' + page + '/scan')
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const suffix of ['/items/' + id + '/activity', '/boxes/' + id + '/history',
+      '/items/' + id + '/images', '/find/scan?code=private', '/pack/scan/start',
+      '/settings/scan']) expect(parseLocalRoute('#/groups/' + groupId + suffix)).toBeNull()
+    expect(parseLocalRoute('#/find/scan')).toBeNull()
+  })
   it('rejects malformed and unscoped links, arbitrary URLs and secrets', () => {
     for (const hash of ['#/boxes/' + id, '#/groups/' + groupId + '/boxes/42',
       '#/groups/' + groupId + '/boxes/' + id + '?token=secret', '#/find\n',
