@@ -1,35 +1,38 @@
 # BoxTrack — Status
 
-Updated 2026-12-07. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
+Updated 2026-12-08. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #77 squash-merged at
-`8ff560060cb85f29e4a64e0647c8e62564d01e24`. All nine workflows
-passed on head `86880e6b61b4575332986506c414387cd008bdb2`, including
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47983245905)
-and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47983245663).
-Candidate `local-item-information` awaits CI and review.
+**Verified base:** PR #78 squash-merged at
+`d633e68623beffd27a2b8ce396f099d57bd72188`. All nine workflows passed
+on head `d836d8343ef9670940f1ad72568a1272989d7d0f`, including
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47984194259)
+and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47984194243).
+Candidate `local-item-photos` awaits CI and review.
 
-**Current implementation:** candidate local draft.14/auth draft.1,
-shared Alembic 0013/auth 0003 unchanged, hosted draft.8 unchanged.
-Dedicated item information page from catalogue, Find recent item,
-search and box contents. Exact ID live-authorized summary with total
-recorded quantity and placement count; separate scoped paginated
-placement context, box/location path and existing transfer form.
-Two-column tablet/desktop layout informed by original Showcase board
-(reopened during implementation); mobile stack, real missing-photo
-state, category/UPC, stock and details tabs. Existing explicit Edit
-shortcuts preserved. No invented expiry, batches, units, photos,
-capabilities, consumption, sale allocation or history. CI and real
-browser comparison pending. Original visual references still need
-durable repository copies.
+**Current implementation:** local draft.15/auth draft.1, additive shared
+Alembic 0014/auth 0003, hosted draft.8 unchanged. Private item photo
+gallery supports four independent slots with selected image, count,
+thumbnail strip and accessible add/replace/remove modal. Shared
+JPEG/PNG validation and normalization (1 MiB input, 12 MP, 1280px output
+JPEG, original metadata removed), scoped separate media table and
+composite FK/forced RLS, live update permission and strong catalogue
+version, no-store. Image payloads absent from ordinary catalogue
+lists and history. No stock change. Full slot operations and Vue
+regressions added. Real device visual acceptance and CI pending.
+Photo migration from preserved legacy archive and client-side resizing
+for larger phone photos remain separate. Original design boards still
+need durable repository copies.
 
-**Next concrete slice:** item photo support using existing bounded private
-location-image normalization and authorization, with explicit item photo
-selection/removal and actual image display. Review the mockup's multi-
-image gallery separately; then fast packing and item history/metadata
-as supported by domain. Barcode scanner issue already backlogged.
+**Next concrete slice:** fast packing flow following the Showcase board:
+persistent active box, quick item name/selection and quantity, explicit
+add vs transfer, existing idempotency key and review workflow.
+Read PACKING.md, UI-DESIGN.md, LocalInventoryView.vue,
+LocalMovementForm.vue, stock_transfers.py and local draft.15.
+Preserve authoritative stock, QR-only scanner and barcode backlog.
+Recent additions/undo need separate receipt/version semantics, no
+fabricated activity. Then item metadata and activity history.
 No production migration, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
