@@ -75,6 +75,18 @@ class CatalogueItem(HouseholdRecord, Base):
     __table_args__ = (CheckConstraint("version > 0", name="ck_catalogue_items_version"),)
 
 
+class IndividualAsset(HouseholdRecord, Base):
+    """Stable identity and optional attributes, not a second stock balance."""
+    __tablename__ = "individual_assets"
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    serial_number: Mapped[str | None] = mapped_column(Text)
+    model_number: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("group_id", "item_id", "id", name="uq_asset_item_identity"),
+        ForeignKeyConstraint(["group_id", "item_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
+    )
+
+
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
@@ -85,7 +97,13 @@ class Placement(HouseholdRecord, Base):
     location_note: Mapped[str | None] = mapped_column(Text)
     quantity: Mapped[int] = mapped_column(Integer)
     notes: Mapped[str | None] = mapped_column(Text)
+    asset_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     __table_args__ = (
+        UniqueConstraint("group_id", "asset_id", name="uq_placement_asset"),
+        ForeignKeyConstraint(["group_id", "item_id", "asset_id"],
+                             [f"{SCHEMA}.individual_assets.group_id", f"{SCHEMA}.individual_assets.item_id", f"{SCHEMA}.individual_assets.id"],
+                             name="fk_placement_asset"),
+        CheckConstraint("asset_id IS NULL OR quantity = 1", name="ck_placement_asset_quantity"),
         ForeignKeyConstraint(["group_id", "item_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
         ForeignKeyConstraint(["group_id", "container_id"], [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"]),
         ForeignKeyConstraint(["group_id", "location_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),

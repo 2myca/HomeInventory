@@ -118,3 +118,14 @@ is retained with exact original attachment and warranty policy; no
 serial duplication, inferred price basis/currency, or production import.
 Owner review gates the first individual-asset association slice. Tests
 use synthetic archives; CI pending. No runtime/API/schema change.
+
+## Individual asset tracking — 2026-12-08
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the owner
+clarification, draft.22 and 0019 scope. Explicit quantity-one association
+with optional serial/model; stable identity through full movement,
+no new stock count and no destructive undo of associated stock. No
+legacy backfill, unlink, purchase/warranty, lot or purpose allocation
+implemented. Category, type, state and workspace do not create copies.
+Ten jars for sale -> nine for sale + one for pantry -> ten total, with
+shared batch provenance, is a future allocation acceptance test.

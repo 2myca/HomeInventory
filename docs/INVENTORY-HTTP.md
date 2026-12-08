@@ -163,3 +163,14 @@ and version) in the existing detail envelope. Same strong If-Match,
 Origin/CSRF, live permission, 4096-byte cap, no-store and error mapping
 as ordinary metadata updates. Omitted fields unchanged, null clears.
 No changes to list/create/old PATCH/hosted contract or receipts.
+
+## Individual asset tracking — 2026-12-08
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the owner
+clarification, draft.22 and 0019 scope. Explicit quantity-one association
+with optional serial/model; stable identity through full movement,
+no new stock count and no destructive undo of associated stock. No
+legacy backfill, unlink, purchase/warranty, lot or purpose allocation
+implemented. Category, type, state and workspace do not create copies.
+Ten jars for sale -> nine for sale + one for pantry -> ten total, with
+shared batch provenance, is a future allocation acceptance test.

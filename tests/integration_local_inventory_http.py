@@ -782,6 +782,47 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
+    def test_individual_asset_local_contract_and_access(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import IndividualAsset
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        pid = uuid7()
+        template = "/placements/{placementId}/asset"
+        path = f"/placements/{pid}/asset"
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Placement(group_id=GROUP, id=pid, item_id=ITEM, quantity=1))
+        def read(status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}" + path, base_url=ORIGIN), template, status)
+        def change(body, version='"1"', status=200):
+            return self.validate(browser.patch(BASE + path, base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": version}, json=body), template, status, method="patch")
+        try:
+            read(401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            self.assertEqual(read()["data"], {"placementId": str(pid), "version": 1, "quantity": 1, "asset": None})
+            read(404, OTHER)
+            change({"serialNumber": "S"}, status=400)
+            change({"serialNumber": " ", "modelNumber": None}, status=400)
+            saved = change({"serialNumber": "S", "modelNumber": "M"})["data"]
+            self.assertEqual(saved["version"], 2)
+            change({"serialNumber": None, "modelNumber": None}, status=412)
+            edited = change({"serialNumber": None, "modelNumber": None}, version='"2"')["data"]
+            self.assertEqual(edited["asset"]["id"], saved["asset"]["id"])
+            self.assertEqual(read()["data"], edited)
+            self.assertEqual(edited["quantity"], 1)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == pid))
+                placement = session.get(Placement, (GROUP, pid))
+                aid = placement.asset_id
+                session.delete(placement)
+                session.flush()
+                if aid is not None:
+                    session.execute(delete(IndividualAsset).where(IndividualAsset.group_id == GROUP, IndividualAsset.id == aid))
+
     def test_item_text_uses_shared_version_and_preserves_stock_and_history_privacy(self):
         from sqlalchemy import delete
         from uuid6 import uuid7

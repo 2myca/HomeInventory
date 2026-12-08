@@ -4,60 +4,65 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #87 squash-merged at
-`d78320f043e62ca3f0da0911d3007ffdbc0993e0`. All nine workflows
-passed on head `25640a363bdb406cb7ed406ebe2585b9d8ef793f`:
-[both engines](https://github.com/2myca/HomeInventory/actions/runs/48078736583),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48078736589),
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48078736515),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48078737132).
-No other open PR at start. Candidate `asset-metadata-migration-review`
-awaits owner design review and CI.
+**Verified base:** PR #88 squash-merged at
+`491be8922ca997ba0b8cb49cf90fa5e5dae72234`. Both workflows passed on
+head `97c6bf1fe5bb02bc0dcc2b4d41d7d5bf22de7e38`:
+[Python](https://github.com/2myca/HomeInventory/actions/runs/48080663095),
+[Mac migration rehearsal](https://github.com/2myca/HomeInventory/actions/runs/48080663105).
+No other open PR at start. Candidate `local-individual-assets` awaits
+CI and owner review.
 
-**Current implementation:** local draft.21/auth draft.1, shared
-Alembic 0018/auth 0003, hosted draft.8 unchanged. Catalogue description
-and notes from #87 remain. This candidate documents proposed asset,
-lot, placement, acquisition and warranty policy boundaries in
-[ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md). The offline import
-rejects ambiguous legacy attachment fallback and conflicting catalogue
-references; independent readback verifies metadata/policy references
-from source rather than trusting staged links. Acceptance reports now
-count metadata attachment scope (catalogue, single/multi/zero quantity
-placement) and field presence without displaying values. Every metadata
-row requires mapping review; no live asset identity inferred. Exact
-tagged decimal/date values and original references retained. Synthetic
-regressions added for wrong links, fallback, empty tables and report
-privacy. CI pending. No runtime/schema/API change or real archive use.
+**Owner clarification:** type/category/label/state/workspace changes do
+not duplicate assets. Purpose allocation may move one unit from sale
+stock to household use and back without altering its identity or lot.
+Ten jars produced for sale, one moved to pantry: nine for sale, one
+household, ten total, same production/batch provenance. Record purpose
+separately from classification and physical location. Reallocation is
+not sale/consumption. See ASSET-STOCK-METADATA.md for proposed quantity
+segments, atomicity and future acceptance tests; no live allocation
+contract or implementation yet.
 
-**Next concrete slice:** following review of the proposal, first
-explicit individual asset association with an existing quantity-one
-ordinary placement, optional serial/model, stable identity and no stock
-increment. Read ASSET-STOCK-METADATA.md, DESIGN.md, PACKING.md,
-INVENTORY-WRITES.md, local draft.21, shared models/migrations,
-stock_transfers.py, packing_history.py, read/update services,
-LocalItemInformation.vue, both-engine/HTTP/Vue tests. Agree and write
-local spec first; use household/item integrity, optimistic version,
-permission/RLS, full transfer preservation and strict packing undo
-guard. Do not introduce acquisition/warranty arithmetic or lots until
-reviewed. No legacy row promotion without reviewed mapping. Then
-purchase/warranty and lot-specific metadata. Preserve original archive,
-exact price/unknown basis/currency and policy references. HA-local
-release readiness remains separate. History retention, actor
-visibility/indexing, broader undo, system-admin media, gift/private ACLs,
-UPC/EAN camera and HEIC remain gates; original mockup assets need
-durable copies. No hosted activation or production migration.
+**Current candidate:** local draft.22/auth draft.1, shared Alembic
+0019/auth 0003, hosted draft.8 unchanged. Adds optional individual
+asset identity and quantity-one placement association, composite FK,
+unique association, forced PostgreSQL RLS. Local exact placement GET
+and versioned PATCH with optional serial/model, explicit tracking and
+edit. Clearing values leaves identity. Full movement keeps placement
+and identity; association/version changes block stale undo, explicit
+guard prevents deletion/merge of associated stock. No stock increment,
+legacy backfill or existing receipt/list/search projection changes.
+Item page focused editor reads on demand and refreshes after save.
+Initial PR #89 head af46ac3a6087babc04027dd8ac53f199f0188f41 passed
+eight of nine workflows; [dual-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48083752838)
+failed because the new CHECK test expected IntegrityError instead of
+PyMySQL OperationalError 4025, and the existing forced-RLS table count
+was 14 instead of 15. Both engines actually enforced the intended
+constraints. Fix uses existing exact diagnostic assertion helper, checks
+post-rejection state and explicitly checks the new asset table RLS.
+No production code, constraints or policies changed. Corrected-head CI
+pending; no local or device tests run.
 
-**Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
-operator gotchas. [UI-DESIGN.md](UI-DESIGN.md) describes original concept
-boards and item detail. Use [RESUME.md](RESUME.md) for continuation.
-Visual redesign and actual device camera acceptance still deferred.
+**Next concrete slice:** purchase and warranty metadata on stable asset
+identity. Read ASSET-STOCK-METADATA.md, legacy metadata.py/db.py,
+DATA-MIGRATION.md, draft.22, shared asset/placement models,
+inventory_updates.py, records.py, stock_transfers.py, LocalIndividualAsset.vue,
+both-engine/HTTP/Vue tests. Review exact decimal/currency/amount basis,
+calendar dates, warranty duration and policy revision semantics before
+locking contract. No guessed legacy mapping, price arithmetic or payment
+credentials. Then lots/batch/expiry and quantity purpose allocation with
+the owner jam scenario; preserve provenance and count, permit same-location
+or combined reallocation/move, validate replay/concurrency. Asset unlink/
+archive and retention remain separate gates. HA-local release readiness,
+history retention/indexing, broader undo, system media, gift/private
+ACLs, UPC/EAN camera and HEIC remain outstanding. Original visual
+reference files need durable copies. No hosted activation.
 
-**Operator/deployment boundaries:** legacy HA 3.6.9 and its real data
-unchanged. No second HA; synthetic Docker rehearsal on Mac.
-Preserve source archive, printed numbers, old QR labels and photos;
-verify backup/restore and importer before owner-approved cutover.
-GroundCore integration deferred per [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md);
-no GroundCore changes or hosted activation.
+**Mac/HA boundaries:** MODERN-MAC.md and UI-DESIGN.md remain operator
+and visual handoffs. Legacy HA 3.6.9 and real data unchanged. Synthetic
+Docker rehearsal only; verify source backup/restore, migration and old
+QR/printed-number mapping before approved cutover. GroundCore owned
+by Claude Code, deferred according to GROUNDCORE-INTEGRATION.md.
+No production deployment or migration.
 
 **Historical log below:** earlier sections preserve evidence and may contain
 superseded next steps, package versions or proposed behavior. The current

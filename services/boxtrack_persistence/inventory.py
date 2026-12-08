@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, undefer
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset
 
 T = TypeVar("T")
 
@@ -104,6 +104,15 @@ class InventoryReader:
         if not rows:
             return None
         return rows[0][0], tuple((asset, position) for _, asset, position in rows if asset is not None)
+
+    def placement_asset(self, placement_id: UUID):
+        self._check_scope()
+        # Read version and metadata together, not across separate snapshots.
+        return self._session.execute(select(Placement, IndividualAsset).outerjoin(
+            IndividualAsset, and_(IndividualAsset.group_id == Placement.group_id,
+                                  IndividualAsset.item_id == Placement.item_id,
+                                  IndividualAsset.id == Placement.asset_id),
+        ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
 
     def item_information(self, item_id: UUID):
         self._check_scope()

@@ -1,17 +1,18 @@
 """Version-checked metadata updates; not mounted as HTTP endpoints."""
 from collections.abc import Mapping
 from uuid import UUID
+from uuid6 import uuid7
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
-                      CONTAINER_DETAIL_FIELDS)
+                      CONTAINER_DETAIL_FIELDS, placement_asset_record)
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid, normalize_container_details)
 
@@ -145,6 +146,51 @@ class InventoryUpdateService:
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
         return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record, account_id, "catalogueItem")
+
+    def set_placement_asset(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
+                            group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, placement_id, expected_version)
+        if not isinstance(payload, Mapping) or set(payload) != {"serialNumber", "modelNumber"}:
+            raise ValueError("Both asset fields are required")
+        serial = normalize_text(payload["serialNumber"], "serialNumber", 200, optional=True)
+        model = normalize_text(payload["modelNumber"], "modelNumber", 200, optional=True)
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                placement = session.scalar(select(Placement).where(
+                    Placement.group_id == group_id, Placement.id == placement_id,
+                ).with_for_update())
+                if placement is None:
+                    raise InventoryNotFound("Inventory not found")
+                if placement.version != expected_version:
+                    raise InventoryVersionMismatch("Inventory version changed")
+                if placement.version == MAX_VERSION:
+                    raise OverflowError("Inventory version exhausted")
+                if placement.quantity != 1:
+                    raise ValueError("Asset requires exactly one recorded unit")
+                if placement.asset_id is None:
+                    asset = IndividualAsset(group_id=group_id, id=uuid7(), item_id=placement.item_id,
+                                            serial_number=serial, model_number=model)
+                    session.add(asset)
+                    session.flush()
+                    placement.asset_id = asset.id
+                else:
+                    asset = session.scalar(select(IndividualAsset).where(
+                        IndividualAsset.group_id == group_id, IndividualAsset.item_id == placement.item_id,
+                        IndividualAsset.id == placement.asset_id,
+                    ).with_for_update())
+                    if asset is None:
+                        raise InventoryNotFound("Inventory not found")
+                    asset.serial_number = serial
+                    asset.model_number = model
+                placement.version += 1
+                session.flush()
+                append_activity(session, account_id=account_id, kind="metadata_changed",
+                                subject_type="placement", subject_id=placement.id,
+                                details={"itemId": str(placement.item_id), "fields": ["asset"],
+                                         "version": placement.version})
+                return placement_asset_record(placement, asset)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
 
     def update_item_text(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
                          group_id: UUID, expected_version: int | None = None) -> dict:

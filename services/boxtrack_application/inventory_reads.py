@@ -12,7 +12,7 @@ from sqlalchemy.engine import Engine
 
 from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.inventory import InventoryReader, Page
-from .records import location_record, container_record, catalogue_record, placement_record, search_record
+from .records import location_record, container_record, catalogue_record, placement_record, search_record, placement_asset_record
 from .activity import activity_record
 from .label_codes import parse_label_code
 from .shared_media import encoded_image
@@ -125,6 +125,14 @@ class InventoryReadService:
             parent, assets = result
             return {"version": parent.version, "photos": [
                 {"slot": position, "image": encoded_image(asset)} for asset, position in assets]}
+
+    def placement_asset(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(placement_id, "placement ID")
+            result = reader.placement_asset(placement_id)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return placement_asset_record(*result)
 
     def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

@@ -39,6 +39,8 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
     pageSize: Number(url.searchParams.get('pageSize') ?? 50), totalCount } }
 }
 function fixture() {
+  let individualPlacement = false
+  let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
   let packing: LocalInventory['PackingContinuation'] = { box: null, sessionId: null }
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
@@ -269,12 +271,22 @@ function fixture() {
       const result = page(events, url)
       return json({ data: events.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize), meta: result.meta })
     }
+    if (path === base + '/placements/' + placement.id + '/asset' && individualPlacement) {
+      if (request.method === 'GET') return json({ data: assetState, meta: { requestId: 'fixture' } })
+      if (request.method === 'PATCH') {
+        if (request.headers.get('If-Match') !== '"' + assetState.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['SetPlacementAsset']
+        assetState = { ...assetState, version: assetState.version + 1,
+          asset: { id: assetState.asset?.id ?? '018f0000-0000-7000-8000-000000000999', ...body } }
+        return json({ data: assetState, meta: { requestId: 'fixture' } })
+      }
+    }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
       const id = path.split('/').at(isPlacements ? -2 : -1)
       const record = items.find(value => value.id === id)
       if (!record) return json({ code: 'NOT_FOUND' }, 404)
-      const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
+      const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement, container: currentBox, effectiveLocationId: room.id }] : []
       if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
       for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
       if (isPlacements) return json(page(rows, url))
@@ -438,6 +450,7 @@ function fixture() {
     loseUndo: () => { loseUndo = true },
     failConfirmation: () => { failConfirmation = true },
     failItemActivity: () => { failItemActivity = true },
+    individualPlacement: () => { individualPlacement = true },
     staleItemText: () => { staleItemText = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
@@ -1179,6 +1192,43 @@ describe('first Mac feedback', () => {
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
     expect(second.get('.find-workspaces').text()).toContain('Crafts')
     second.unmount()
+  })
+
+  it('explicitly tracks a selected individual unit and keeps its recorded quantity', async () => {
+    const f = fixture()
+    f.individualPlacement()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.item-name-link').trigger('click')
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Item information"]')
+    const open = async () => {
+      await detail().findAll('button').find(button => button.text() === 'Individual asset')!.trigger('click')
+      await flushPromises()
+    }
+    const form = () => detail().get('form[aria-label="Individual asset details"]')
+    expect(detail().text()).toContain('1 recorded')
+    await open()
+    expect(form().text()).toContain('Not individually tracked')
+    await form().get('#asset-serial').setValue('SERIAL-1')
+    await form().get('#asset-model').setValue('MODEL-1')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(detail().text()).toContain('1 recorded')
+    await open()
+    expect(form().text()).toContain('Individually tracked')
+    expect((form().get('#asset-serial').element as HTMLInputElement).value).toBe('SERIAL-1')
+    await form().get('#asset-serial').setValue('')
+    await form().trigger('submit')
+    await flushPromises()
+    const requests = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/asset'))
+    expect(requests.map(request => request.headers.get('If-Match'))).toEqual(['"1"', '"2"'])
+    expect(await requests[1].clone().json()).toEqual({ serialNumber: null, modelNumber: 'MODEL-1' })
+    expect(detail().text()).toContain('1 recorded')
+    wrapper.unmount()
   })
 
   it('edits shared catalogue text, clears a field, and requires review after a stale edit', async () => {

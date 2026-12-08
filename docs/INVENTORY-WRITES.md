@@ -190,3 +190,14 @@ asset/lot mapping require separate review. Both-engine upgrade,
 authorization, version, receipt, rollback and scope tests; real HTTP
 and Vue edit/clear/conflict tests added. CI pending; no production
 migration, device validation or GroundCore change.
+
+## Individual asset tracking — 2026-12-08
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the owner
+clarification, draft.22 and 0019 scope. Explicit quantity-one association
+with optional serial/model; stable identity through full movement,
+no new stock count and no destructive undo of associated stock. No
+legacy backfill, unlink, purchase/warranty, lot or purpose allocation
+implemented. Category, type, state and workspace do not create copies.
+Ten jars for sale -> nine for sale + one for pantry -> ten total, with
+shared batch provenance, is a future allocation acceptance test.
