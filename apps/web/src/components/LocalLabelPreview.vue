@@ -10,8 +10,18 @@ const props = defineProps<{
   record: Pick<LocalInventory['Container'], 'groupId' | 'id'>
   heading: string
   description?: string | null
+  routeControlled?: boolean
+  routeOpen?: boolean
 }>()
-const expanded = ref(false)
+const emit = defineEmits<{ openChange: [boolean] }>()
+const localExpanded = ref(false)
+const expanded = computed({
+  get: () => props.routeControlled ? !!props.routeOpen : localExpanded.value,
+  set: (open: boolean) => {
+    if (props.routeControlled) emit('openChange', open)
+    else localExpanded.value = open
+  },
+})
 const media = ref<LabelMedia>('50x30')
 const orientation = ref<LabelOrientation>('landscape')
 const paper = ref<HTMLElement | null>(null)

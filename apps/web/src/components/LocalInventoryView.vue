@@ -18,7 +18,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type LocalRoute, type Resource, type Workspace } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type LocalRoute, type Resource, type Workspace } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -210,6 +210,7 @@ const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const packingEntry = ref(false)
+const boxAction = ref<BoxAction | null>(null)
 const editingItem = shallowRef<CatalogueItem | null>(null)
 const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
@@ -236,6 +237,7 @@ function setRoute(route: LocalRoute, replace = false) {
   routeNotice.value = ''
 }
 function workspace(page: Workspace) {
+  boxAction.value = null
   packingEntry.value = false
   ++routeGeneration
   routeError.value = ''
@@ -243,6 +245,7 @@ function workspace(page: Workspace) {
   setRoute({ kind: 'workspace', page })
 }
 function resource(kind: Resource, id: string) {
+  boxAction.value = null
   packingEntry.value = false
   ++routeGeneration
   routeError.value = ''
@@ -253,12 +256,28 @@ function packingLink(id: string) {
   return localRouteHash({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
 }
 function packingRoute(id: string) {
+  boxAction.value = null
   ++routeGeneration
   routeError.value = ''
   routeLoading.value = false
   packingEntry.value = true
   task.value = 'pack'
   setRoute({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
+}
+function boxActionRoute(id: string, operation: BoxAction) {
+  ++routeGeneration
+  routeError.value = ''
+  routeLoading.value = false
+  packingEntry.value = false
+  boxAction.value = operation
+  setRoute({ kind: 'task', action: 'box-action', operation, groupId: props.groupId, id })
+}
+function closeBoxAction() {
+  if (boxAction.value && selected.value) resource('boxes', selected.value.id)
+}
+function labelOpenChanged(open: boolean) {
+  if (open && selected.value && !blockedNavigation()) boxActionRoute(selected.value.id, 'print-label')
+  else if (!open && boxAction.value === 'print-label') closeBoxAction()
 }
 function startPlacement(order: 'box' | 'location', syncRoute = true) {
   if (blockedNavigation()) return
@@ -294,6 +313,7 @@ async function restoreRoute(force = false) {
   routeNotice.value = ''
   routeLoading.value = false
   packingEntry.value = false
+  boxAction.value = null
   searchScanner.value = false
   ++viewGeneration
   loading.value = false
@@ -328,6 +348,15 @@ async function restoreRoute(force = false) {
       task.value = 'pack'
       packingEntry.value = true
       void openBox(route.id, 1, false)
+    } else if (route.action === 'box-action') {
+      await openBox(route.id, 1, false)
+      if (!active || request !== routeGeneration || selected.value?.id !== route.id || routeError.value) return
+      const box = selected.value
+      boxAction.value = route.operation
+      if (route.operation === 'edit') startForm(box)
+      else if (route.operation === 'move') startMovement({ kind: 'relocate', box })
+      // Printing opens a preview only. Confirmation entry deliberately
+      // requires the existing fresh-status gate before opening its form.
     } else {
       openManager('locations', null, null, false, false)
       startPlacement(route.action === 'place-box-first' ? 'box' : 'location', false)
@@ -548,6 +577,9 @@ function finishPlacement() {
   void loadLookups()
 }
 function startMovement(action: NonNullable<typeof movement.value>) {
+  if (action.kind === 'relocate' || action.kind === 'confirm') {
+    boxActionRoute(action.box.id, action.kind === 'relocate' ? 'move' : 'confirm-location')
+  }
   ++viewGeneration
   ++detailGeneration
   loading.value = false
@@ -566,7 +598,7 @@ async function refreshMovement() {
   const wasSearch = view.value === 'search'
   movement.value = null
   if (!active || !current) return
-  if (current.kind === 'pack' && detailId) resource('boxes', detailId)
+  if (detailId && (current.kind === 'pack' || current.kind === 'relocate' || current.kind === 'confirm')) resource('boxes', detailId)
   // Replay snapshots are historical, not necessarily the current state.
   // Read current records instead of treating mutation response as a list.
   const refresh = wasSearch ? search(1, 1, term) : browse()
@@ -577,9 +609,13 @@ async function refreshMovement() {
     await openBox(detailId)
   }
 }
-function cancelMovement() { movement.value = null }
+function cancelMovement() {
+  movement.value = null
+  closeBoxAction()
+}
 
 function startForm(container: Container | null) {
+  if (container) boxActionRoute(container.id, 'edit')
   ++viewGeneration
   ++detailGeneration
   loading.value = false
@@ -591,6 +627,7 @@ function startForm(container: Container | null) {
 async function saved(box: Container) {
   if (!active) return
   form.value = null
+  closeBoxAction()
   // Refresh browse data and then display the authoritative record.
   const refreshing = browse()
   const request = viewGeneration
@@ -600,10 +637,12 @@ async function saved(box: Container) {
 }
 function cancelForm() {
   form.value = null
+  closeBoxAction()
   if (!selected.value && !boxes.value && !matches.value) void browse()
 }
 async function review(id: string | null) {
   form.value = null
+  closeBoxAction()
   if (id) await openBox(id)
   else await browse()
 }
@@ -673,7 +712,7 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
 }
 
 async function openBox(id: string, page = 1, syncRoute = true) {
-  if (syncRoute && !(packingEntry.value && selected.value?.id === id)) resource('boxes', id)
+  if (syncRoute && !((packingEntry.value || boxAction.value) && selected.value?.id === id)) resource('boxes', id)
   const request = ++detailGeneration
   selected.value = null
   placements.value = null
@@ -819,6 +858,11 @@ onBeforeUnmount(() => {
           <strong>Pack this box</strong>
           <p class="subtle">This link selects a box only. Choose Add items to box to start or resume packing with your own account.</p>
         </section>
+        <section v-if="boxAction === 'confirm-location'" aria-label="Confirmation entry" class="local-packing-status">
+          <strong>Confirm this box's location</strong>
+          <p class="subtle">Only confirm if you can physically see this box at its current expected location. Check the status below before opening confirmation.</p>
+          <button type="button" class="small-action" @click="closeBoxAction">Return to box details</button>
+        </section>
         <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="loadPacking">Refresh packing status</button></p>
         <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="finishPacking">Finish packing</button></div>
         <LocalModal v-if="packingSwitch" title="Switch packing box?" :close-blocked="packingBusy" @close="packingSwitch = null">
@@ -848,6 +892,7 @@ onBeforeUnmount(() => {
         <LocalMediaGallery :key="selected.id" kind="box" :resource-id="selected.id" :resource-title="selected.label || 'Box ' + selected.number"
           :inventory="inventory" @changed="boxPhotoChanged" @expired="failed(new LocalApiError(401, undefined, null))" />
         <LocalLabelPreview :key="selected.id" kind="container" :record="selected"
+           :route-controlled="true" :route-open="boxAction === 'print-label'" @open-change="labelOpenChanged"
           :heading="'BOX ' + selected.number" :description="[selected.label, selected.description].filter(Boolean).join(' · ')" />
         <LocalConfirmationStatus :key="selected.id + ':' + selected.version" :box="selected" :locations="locations" :inventory="inventory"
           @confirm="selected && startMovement({ kind: 'confirm', box: selected })"
