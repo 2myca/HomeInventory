@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
+import LocalChoiceButtons from './LocalChoiceButtons.vue'
+import LocalNumberStepper from './LocalNumberStepper.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
@@ -123,14 +125,9 @@ onBeforeUnmount(() => { active = false })
         <label for="purchase-store">Store (optional)</label>
         <input id="purchase-store" maxlength="200" v-model="store" />
         <label for="warranty-duration">Manufacturer warranty duration (optional)</label>
-        <input id="warranty-duration" inputmode="numeric" maxlength="5" v-model="duration" />
-        <label for="warranty-unit">Warranty duration unit</label>
-        <select id="warranty-unit" v-model="unit">
-          <option value="">Not recorded</option>
-          <option value="days">Days</option>
-          <option value="months">Months</option>
-          <option value="years">Years</option>
-        </select>
+        <LocalNumberStepper id="warranty-duration" v-model="duration" label="manufacturer warranty duration" :max="10000" :digits="2" optional />
+        <label>Warranty duration unit</label>
+        <LocalChoiceButtons v-model="unit" label="Warranty duration unit" :options="[{ value: '', label: 'Not recorded' }, { value: 'days', label: 'Days' }, { value: 'months', label: 'Months' }, { value: 'years', label: 'Years' }]" />
         <section aria-label="Manufacturer warranty estimate" class="local-packing-status">
           <strong>Estimated manufacturer expiry</strong>
           <p v-if="warrantyChanged">Save the purchase details and reopen to calculate the updated estimate.</p>

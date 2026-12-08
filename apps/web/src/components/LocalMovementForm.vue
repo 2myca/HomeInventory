@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
+import LocalNumberStepper from './LocalNumberStepper.vue'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
@@ -201,7 +202,7 @@ onBeforeUnmount(() => { active = false; ++generation })
         </template>
         <template v-if="action.kind === 'pack' || action.kind === 'transfer'">
           <label for="movement-quantity">Quantity {{ action.kind === 'transfer' ? 'to move' : 'to add' }}</label>
-          <input id="movement-quantity" v-model="quantity" inputmode="numeric" pattern="[0-9]+" maxlength="10" required />
+          <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maxQuantity" :digits="2" />
         </template>
         <template v-if="action.kind === 'pack'">
           <label for="movement-notes">Notes (optional)</label>

@@ -235,11 +235,11 @@
 .local-settings fieldset { border:0; padding:0; margin:18px 0; }
 .workspace-setting-row { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:15px 4px; border-bottom:1px solid var(--line); }
 .workspace-setting-row small { display:block; color:var(--muted); margin-top:4px; }
-.workspace-setting-row input { appearance:none; width:44px; height:26px; flex:none; border-radius:18px; background:#9a9d95; position:relative; cursor:pointer; }
-.workspace-setting-row input::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:white; }
-.workspace-setting-row input:checked { background:#245135; }
-.workspace-setting-row input:checked::before { left:21px; }
-.workspace-setting-row input:disabled { opacity:.65; cursor:default; }
+.local-switch { appearance:none; width:44px; height:26px; flex:none; border-radius:18px; background:#9a9d95; position:relative; cursor:pointer; }
+.local-switch::before { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:white; }
+.local-switch:checked { background:#245135; }
+.local-switch:checked::before { left:21px; }
+.local-switch:disabled { opacity:.65; cursor:default; }
 .local-settings .local-primary { margin-top:20px; }
 .find-workspaces button { cursor:pointer; color:var(--forest); }
 @media(max-width:700px) { .local-shell .nav { grid-template-columns:repeat(6,minmax(0,1fr)); } }
@@ -444,3 +444,22 @@
 .physical-item-link { text-align:left; font-weight:650; }
 .item-unit-details { margin:14px 0; }
 .item-unit-details h3 { font-size:14px; margin:0 0 8px; }
+
+/* Shared control standards. Keep hit targets comfortable, not input widths oversized. */
+.local-choice-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.local-choice-buttons button, .local-number-stepper button { min-height:44px; border:1px solid #cfd8c8; background:#fffdfa; color:#30513a; border-radius:10px; padding:9px 14px; font:inherit; font-weight:600; cursor:pointer; }
+.local-choice-buttons button[aria-pressed=true] { background:#e6eedb; border-color:#376745; box-shadow:inset 0 0 0 1px #376745; }
+.local-choice-buttons button:disabled,.local-number-stepper button:disabled { opacity:.55; cursor:not-allowed; }
+.local-number-stepper { display:inline-flex; align-items:center; gap:8px; align-self:flex-start; max-width:100%; }
+.local-number-stepper button { width:44px; flex:none; padding:0; font-size:20px; }
+.local-container-form .local-number-stepper input,.quick-pack-fields .local-number-stepper input { width:calc(var(--stepper-digits, 3) * 1ch + 28px); min-width:52px; max-width:100%; min-height:44px; text-align:center; font-variant-numeric:tabular-nums; padding:8px; box-sizing:border-box; }
+.local-record-picker { display:grid; gap:6px; min-width:0; }
+.local-record-input { display:flex; gap:8px; align-items:stretch; min-width:0; }
+.local-record-input input { flex:1; min-width:0; }
+.local-record-input button { flex:none; min-width:44px; min-height:44px; }
+.local-record-options { border:1px solid #cfd8c8; border-radius:10px; background:#fffdfa; padding:8px; }
+.local-record-options ul { padding:0; margin:0; list-style:none; max-height:260px; overflow:auto; }
+.local-record-options li { display:flex; flex-direction:column; justify-content:center; min-height:44px; padding:8px 10px; border-radius:6px; cursor:pointer; overflow-wrap:anywhere; }
+.local-record-options li:hover,.local-record-options li.record-active,.local-record-options li[aria-selected=true] { background:#e6eedb; }
+.local-record-options li small { color:#526157; }
+.local-record-options > .small-action { margin-top:6px; }
