@@ -4,54 +4,53 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #84 squash-merged at
-`44a9b7156c5897abf30b786f962e1cdad570a6e6`. All nine workflows
-completed successfully on head `18c9728c03c66fd1f8600ff9c7f3a8b4d50537d9`:
-[both-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48008209468),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48008209507),
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48008209517),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48008209474).
-No other open PR at start. Candidate `local-phone-photo-preparation`
-awaits CI and owner review.
+**Verified base:** PR #85 squash-merged at
+`f5c2cdaf96280b69a2143cc0acfdd26c7403c9da`. Both applicable workflows
+passed on head `525d41a38720d28d420724edce352f634ec506dc`:
+[Vue (80 tests, generated types, both builds)](https://github.com/2myca/HomeInventory/actions/runs/48074283060),
+[Mac runtime (both architectures)](https://github.com/2myca/HomeInventory/actions/runs/48074283071).
+PR #84 had all nine workflows green. No other open PR at start.
+Candidate `local-item-activity` awaits CI and owner review.
 
-**Current implementation:** local draft.19/auth draft.1, shared
-Alembic 0017/auth 0003 and hosted draft.8 unchanged. Guarded packing
-undo from #84 retains strict exact snapshots, live permission, atomic
-compensation and replay. This candidate adds separate native camera
-capture and file choice to both ordinary media and shared room hero
-uploads, including packing's existing gallery. Browser prepares JPEG/PNG
-up to 25 MiB and checks decoded dimensions up to 60 MP; fits a fresh
-white JPEG canvas within 1280px and attempts bounded encoding at
-successively lower quality until <=1 MiB. No original file upload,
-external service, auto-submit, HEIC claim, camera stream or storage
-silo. Server still enforces existing format, limits and normalization;
-visibility, version and write authorization unchanged. Preparation
-failure leaves the edit retryable without an HTTP write; uncertain
-server writes still require refresh. Tests written for preparation
-and packing/room flows; not run locally or on physical devices;
-CI pending. Browser decoding may allocate before dimension check.
+**Current implementation:** local draft.20/auth draft.1, shared
+Alembic 0017/auth 0003, hosted draft.8 unchanged. Native JPEG/PNG
+capture/preparation from #85 remains; HEIC and real-device acceptance
+deferred. This candidate adds local-only paginated item activity:
+current authorized catalogue definition, existing catalogue creation/edit
+and recorded stock acquisition, transfer and compensation. Filter
+historical placement events by their recorded itemId (not a current
+placement join, which would omit undone/removed placements). Whitelist
+known subjects/kinds/operations, project only kind and server time.
+Private media and personal session history remain excluded; no actor,
+event ID, quantity, raw details or free text. No synthetic import events,
+whole-box movement inference, digital views, notes or physical sightings.
+Notes & history tab loads on demand, supports bounded pages, local time,
+retry, refresh, empty/error and expired-session behavior. No database
+or write changes. Added both-engine and real local HTTP isolation and
+privacy tests plus Vue paged history/retry regression. CI pending;
+not executed locally or on physical devices.
 
-**Next concrete slice:** extended item metadata and real activity
-history. Review REQUIREMENTS.md, DESIGN.md, UI-DESIGN.md (owner's item
-information page), INVENTORY-ACTIVITY.md, INVENTORY-WRITES.md,
-local draft.19 spec, catalogue item persistence/application and
-LocalApp.vue, item information components and LocalApp.test.ts,
+**Next concrete slice:** extended item metadata. Review DESIGN.md domain
+model, REQUIREMENTS.md, UI-DESIGN.md owner item page, INVENTORY-WRITES.md,
+local draft.20 spec, catalogue persistence/records/create/update,
+LocalReferenceManager.vue and LocalItemInformation.vue, LocalApp.test.ts,
 integration_local_inventory_http.py and integration_shared_persistence.py.
-Agree which fields belong on a catalogue definition versus a placement
-or future lot before adding storage/contract; do not invent expiry,
-batch, quantities, sale or consumption capabilities. Use spec-first
-and both-engine tests for schema/behavior changes. Preserve stock,
-media, permissions and version/receipt rules. Packing retention and
-broader undo policy remain explicit gates. UPC/EAN camera decoding
-backlogged. System-admin media and restricted gift/personal ACLs
-remain separate gates. HEIC remains unsupported pending reviewed
-decoder/device evidence. Original visual reference files still need
-durable copies. No production migration, hosted activation or
-GroundCore changes.
+Begin with catalogue-level descriptive text (description/notes design,
+including migration mapping); do not put purchase date/cost, warranty,
+serial, expiry or lot on an aggregate catalogue definition. Those require
+reviewed stock/asset/lot design and migration mapping. Keep old receipt
+compatibility and hosted generated contract boundaries explicit.
+No unsupported capabilities, consumption or sales. History retention,
+actor visibility, query indexing/performance, packing retention and
+broader undo policy remain separate release gates. UPC/EAN camera decoding
+backlogged. System-admin media and restricted gift/personal ACLs remain
+separate gates. HEIC unsupported pending reviewed decoder/device evidence.
+Original visual reference files still need durable copies. No production
+migration, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
-describes original concept boards and the added item-detail close-up.
+describes original concept boards and the item-detail close-up.
 Use [RESUME.md](RESUME.md) for the next session. Visual redesign
 explicitly deferred, not approved as complete. Native capture is a
 browser hint, not a guarantee of rear-camera availability; test on

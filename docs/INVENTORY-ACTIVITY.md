@@ -123,3 +123,36 @@ It does not show historical location names or claim current confirmation;
 that remains the separate confirmation read. No migration or hosted route.
 CI pending; full retention, export/deletion and richer timeline privacy
 review remain release gates.
+
+## 2026-12-08 — Ordinary item activity (local draft.20)
+
+Local-only GET /groups/{groupId}/catalogue-items/{itemId}/activity
+requires live authenticated local access and a current catalogue record.
+Missing/foreign item is 404. Existing strict UUIDv7/query guards and
+no-store envelope apply. Use existing ordinary activity rows, scoped
+explicitly to the household (and PostgreSQL RLS). Catalogue subjects
+allow created and metadata_changed. Placement subjects match the
+recorded itemId in controlled event details and allow move or
+contents_changed with acquire/undo_acquire/undo_transfer only. Match
+the recorded ID, not current placement rows, so undo/deleted placements
+retain historical events. Newest server time/id first, bounded SQL page
+and count. Project exactly kind and occurredAt; stock events map to
+stock_added, stock_moved, stock_addition_undone or stock_move_undone.
+No actor/event/placement identifiers, quantities, location names,
+free text, raw details, private media, personal session receipts or
+inferred whole-box moves. Unknown kinds/operations are excluded.
+No history backfill, mutation or new table. Ordinary compensation is
+already a shared stock event, not a disclosure of the personal session.
+
+The existing item information page adds on-demand Notes & history
+alongside Stock & locations and Details, with actual timestamps in
+device-local format, bounded paging, refresh, empty/error/retry and
+session expiry. No invented item notes or history. The selected stock
+tab remains the initial view; visual redesign is still deferred.
+Both-engine tests exercise actual create/transfer/undo, scope and
+paging; real local HTTP tests exercise minimized contract, historical
+removed placement references, excluded unrelated/unknown events and
+private media; Vue tests exercise on-demand paging and retry. CI pending,
+no local/device acceptance. History retention, actor visibility and
+JSON predicate performance/indexing remain review gates. No changes
+to hosted routes, production deployment, migrations or GroundCore.

@@ -145,3 +145,12 @@ hosted route. The initial implementation reads at most 200 confirmations
 per page in the same scoped transaction; query optimization remains a
 future performance review. Vue displays direct expected boxes, count,
 server-recorded sighting times and distinct unavailable/empty states.
+
+## Local item activity — draft.20
+
+Read-only GET groups/{groupId}/catalogue-items/{itemId}/activity uses the
+existing local-item-information opt-in, strict UUIDv7 and pagination,
+no-store and live local household access. Closed ItemActivityPage
+projects only kind and occurredAt. See INVENTORY-ACTIVITY.md for the
+allowed event mapping and privacy boundary. No hosted route, migration
+or write changes. Types generated from the local OpenAPI in Vue CI.
