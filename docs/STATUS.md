@@ -4,71 +4,73 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #92 squash-merged at
-`8d5fde62447362fb3097a822e57111a92e0fd9c9`. Both workflows passed on
-corrected head `206a0e79a7945ca21b412241ed1ea5557ee179f5`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48109684949),
-[Mac runtime AMD64/ARM64](https://github.com/2myca/HomeInventory/actions/runs/48109684962).
-Previous parser, VTU type and legacy selector errors resolved.
+**Verified base:** PR #93 squash-merged at
+`7fb5328acb982b0d0b8bb5f26a03b26aaedad38d`. Both workflows passed
+on head `b7dfa5d35e473eeecf0ad4cdd27f7f40fa0cc7c1`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48113896625),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48113896540).
 No open PR at start. Owner testing Mac preview while development
-continues. Candidate `local-shareable-packing-workflows` awaits CI.
+continues. Candidate `local-shareable-box-actions` awaits CI.
 
 **Owner UX priorities:** all meaningful functions addressable, not just
-inventory records; shared typed/category/capability-driven backend
+inventory records; common typed/category/capability-driven backend
 across RV, Belongings, Inventory and other workspaces where semantics
-match. No duplicated stock or authorization by category. Preserve
-parent detail during short modals and all retry/version guards. Pause
-warranty calculation for UX. See DESIGN.md, UX.md and UI-DESIGN.md.
+match. No duplicate stock or authorization by category. Preserve
+modal parent detail and retry/version guards. Pause warranty
+calculations for UX. See DESIGN.md, UX.md and UI-DESIGN.md.
 
 **Current candidate:** local draft.23/auth draft.1, shared Alembic
-0020/auth 0003, hosted draft.8 unchanged. Existing resource and
-workspace routes remain. First functional route increment:
-`#/groups/{groupId}/boxes/{boxId}/pack` selects an authorized box
-and presents explicit Add items to box action without starting or
-switching a personal packing session. Box detail has a copyable
-Packing link; ordinary start/resume retains the task URL during
-Quick Pack, cancel/finish returns to parent resource. Both scan
-placement orders have scoped links
-`#/groups/{groupId}/locations/place-box-first` and
-`#/groups/{groupId}/locations/place-location-first`; no selection or
-mutation on entry; Done returns to Locations list. Existing
-authentication, exact record lookup, explicit confirmations, replay
-and history guards; no serialized session/draft/retry data.
-Existing view recents remain, not a stock action. No backend, schema,
-API or hosted change. Test-first parser and Vue integration
-regressions; CI pending; no local/device run claimed.
+0020/auth 0003, hosted draft.8 unchanged. Existing workspace, resource,
+packing and scan placement links remain. Box detail contextual routes
+`#/groups/{groupId}/boxes/{boxId}/{operation}` allow only edit, move,
+print-label and confirm-location. Exact authorized record and
+contents read before opening edit/move/print preview. Ordinary UI
+invocation sets the corresponding action URL; closing/cancelling,
+successful save or explicit stale review returns to parent box.
+Confirmation link opens the box and instructs the recipient to check
+current confirmation status; only existing fresh-status eligibility
+and explicit Confirm location opens the physical-sighting form.
+No printing, mutation, confirmation, draft restoration or session
+change on navigation. Existing recents as before. Print preview
+controlled by route on box only; location and standalone preview
+behavior unchanged. Back/Forward cannot abandon a live edit/move
+form; a read-only print preview or confirmation entry can navigate
+away. No new API/schema/dependencies. Test-first parser and Vue
+integration coverage; CI pending, no local/device execution.
 
-**Next concrete slice:** extend task routes to contextual box/location/
-catalogue edit, move, print preview, physical confirmation and selected
-stock/asset/purchase views in small reviewable increments. Read
-localRoutes.ts/tests, LocalInventoryView.vue, LocalReferenceManager.vue,
-LocalItemInformation.vue, LocalModal.vue, LocalLabelPreview.vue,
-LocalConfirmationStatus.vue, LocalApp.test.ts and component tests.
-Do not auto-confirm actions, bypass live permission, expose session/
-private draft/retry data or discard unresolved writes. Direct entry
-should use exact authorized resource data, not paginated lookup
-cache. Keep parent view and close/back behavior clear. This PR does
-not complete all-function routing. Then catalogue versus selected
-instance item and box detail visual redesign matching owner's tomato
-sauce concept, with real fields, photos and supported actions only.
-Record meaningful design questions and local feedback.
+**Next concrete slice:** address location and catalogue contextual
+actions, then selected-stock/asset/purchase views using exact scoped
+identity. Read localRoutes.ts/tests, LocalReferenceManager.vue,
+LocalItemInformation.vue, LocalInventoryView.vue, LocalLabelPreview.vue,
+LocalModal.vue, LocalApp.test.ts and related component tests.
+Location edit/print and catalogue edit/text actions should restore
+parent context without bypassing current permissions or stale guards.
+Selected stock links must identify the actual placement, not an
+ambiguous catalogue match or a bounded page. Preserve parent detail,
+close/back behavior and retry state. No auto-submit/print/confirm;
+no session IDs, draft values or mutation keys in URLs. Consider
+create/search/settings subviews and reports as functions too.
+Then catalogue versus selected-instance item and box visual redesign
+toward supplied tomato-sauce mockup, with actual photos, real fields
+and supported actions only. Record owner feedback and meaningful
+design questions. All-function coverage is not complete.
 
-**Deferred after UX:** warranty expiry and reusable warranty extension
+**Deferred after UX:** warranty expiry and reusable extension
 policies, shared receipt/default currency questions in
 ASSET-STOCK-METADATA.md; then lots, expiry and reversible allocation
 (ten jars for sale -> nine sale + one pantry, ten total same lot).
 Asset unlink/archive, broader undo, history retention, system media,
-private gift ACLs, UPC/EAN camera, HEIC and capability-driven
-workspaces remain outstanding. No fabricated units/lot/expiry/sales/
-consumption fields before implementation. HA-local release readiness
-and actual owner/device acceptance remain separate; no hosted activation.
+private gift ACLs, UPC/EAN camera, HEIC, capability-driven
+workspaces and HA-local release readiness outstanding.
+Do not invent units, lots, expiry, sales/consumption before supported.
+Owner/device acceptance remains separate; no hosted activation.
 
 **Mac/HA boundaries:** MODERN-MAC.md and UI-DESIGN.md remain operator
 and visual handoffs. After merge git pull and bash modern-dev.sh
-preserve the existing disposable data and CA. Legacy HA 3.6.9 and real
+preserve existing disposable data and CA. Legacy HA 3.6.9 and real
 data unchanged. Verify backup/restore, migration and old QR/printed
-numbers before approved cutover. No GroundCore changes, deployment or
-production migration.
+numbers before approved cutover. No GroundCore changes, deployment
+or production migration.
 
 **Historical log below:** earlier sections preserve evidence and may contain
 superseded next steps, package versions or proposed behavior. The current

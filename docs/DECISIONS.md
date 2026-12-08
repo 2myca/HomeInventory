@@ -796,3 +796,36 @@ functions still need addressable entry points. No backend, API,
 migration or new dependencies. Tests cover grammar, login/reload,
 explicit start, no write on navigation, task URL, guarded history,
 scan order and cross-household rejection; CI pending.
+
+## 2026-12-08 — Addressable contextual box actions
+
+Box actions now use strict household/box UUIDv7 links:
+`#/groups/{groupId}/boxes/{boxId}/edit`, `/move`, `/print-label`
+and `/confirm-location` (same full prefix). No other action names,
+extra segments, queries, credentials or payloads accepted. Existing
+pack, placement, resource and workspace URLs remain compatible.
+After authentication and exact authorized box/contents read, edit,
+move and label routes open the existing modal on the box detail.
+Normal UI buttons set the same action URL. Modal close, Cancel,
+successful save and explicit stale review restore the parent box
+address; form state and existing write/retry guards remain intact.
+A direct confirmation link instead opens an entry hint and live
+confirmation status. It must use the existing fresh status, known
+location and explicit Confirm location button before the sighting
+form can open, and explicit submit before recording. Failure or
+unknown status never bypasses this gate. Return to box details
+exits the entry. The actual confirmation modal uses the same URL.
+Print preview remains read-only until explicit Print label invokes
+system printing; location label preview remains independent until
+location task routes. No automatic stock change, sighting, print,
+packing session change or assignment on navigation. Existing
+recents may be recorded. Back/Forward guards keep an open edit/move
+draft intact until explicit exit; read-only entry/preview can be
+left. Refresh opens a new form from current record, not an old draft.
+Same reachable installation origin required. No new API, migration
+or dependency. New tests cover strict grammar, exact links,
+foreign/missing records, login, fresh confirmation, no implicit
+writes/printing, close/focus and guarded history; CI pending.
+Next: location and catalogue actions, selected stock, and remaining
+function entry links; then visual redesign. Not complete all-function
+coverage.
