@@ -76,6 +76,35 @@ class InventoryReader:
     def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
         return self._list(CatalogueItem, page, page_size)
 
+    def item_information(self, item_id: UUID):
+        self._check_scope()
+        item = self._session.scalar(select(CatalogueItem).where(
+            CatalogueItem.group_id == self._group, CatalogueItem.id == item_id,
+        ))
+        if item is None:
+            return None
+        quantity, count = self._session.execute(select(
+            func.coalesce(func.sum(Placement.quantity), 0), func.count(),
+        ).where(Placement.group_id == self._group, Placement.item_id == item_id)).one()
+        return item, int(quantity), count
+
+    def item_placements(self, item_id: UUID, *, page: int = 1,
+                        page_size: int = 50) -> Page[SearchMatch] | None:
+        self._check_scope()
+        if self._session.scalar(select(CatalogueItem.id).where(
+            CatalogueItem.group_id == self._group, CatalogueItem.id == item_id,
+        )) is None:
+            return None
+        statement = (select(CatalogueItem, Placement, Container)
+            .select_from(Placement)
+            .join(CatalogueItem, and_(CatalogueItem.group_id == Placement.group_id,
+                                    CatalogueItem.id == Placement.item_id))
+            .outerjoin(Container, and_(Container.group_id == Placement.group_id,
+                                       Container.id == Placement.container_id))
+            .where(Placement.group_id == self._group, Placement.item_id == item_id)
+            .order_by(Placement.id))
+        return self._page(statement, page, page_size, search=True)
+
     def location(self, location_id: UUID) -> Location | None:
         self._check_scope()
         return self._session.scalar(select(Location).where(
