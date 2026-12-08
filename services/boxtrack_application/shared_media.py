@@ -77,6 +77,8 @@ def legacy_state(session, parent, kind):
 
 class SharedMediaService:
     def __init__(self, engine, *, check_access, check_permission):
+        if not callable(check_access) or not callable(check_permission):
+            raise TypeError("Trusted media access and permission checks required")
         self.engine = engine
         self.check_access = check_access
         self.check_permission = check_permission
@@ -125,12 +127,19 @@ class SharedMediaService:
         if not isinstance(payload, dict):
             raise ValueError("Invalid media change")
         action = payload.get("action")
-        if action == "upload" and set(payload) == {"action", "title", "image"}:
+        upload_fields = {"action", "title", "image"}
+        if (action == "upload" and set(payload) == upload_fields or
+                action == "replace" and set(payload) == upload_fields | {"mediaId"}):
             title = normalize_text(payload["title"], "title", 200)
+            title.encode("utf-8")
             image = normalize_custom_image({"image": payload["image"]})
             if image is None:
                 raise ValueError("Image required")
-        elif action in ("attach", "detach") and set(payload) == {"action", "mediaId"}:
+            if action == "replace":
+                media_id = parse_body_uuid(payload["mediaId"], "mediaId")
+        elif action in ("attach", "detach", "select") and set(payload) == {"action", "mediaId"}:
+            if action == "select" and kind != "location":
+                raise ValueError("Select is for a location hero")
             media_id = parse_body_uuid(payload["mediaId"], "mediaId")
         else:
             raise ValueError("Invalid media change")
@@ -145,16 +154,32 @@ class SharedMediaService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if parent.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
+                predicate = target_filter(group_id, kind, resource)
                 if action == "upload":
                     media_id = create_asset(session, group_id, kind, title, image).id
-                elif session.get(MediaAsset, (group_id, media_id)) is None:
-                    raise InventoryNotFound("Inventory not found")
-                predicate = target_filter(group_id, kind, resource)
-                link = session.scalar(select(MediaLink).where(*predicate, MediaLink.media_id == media_id))
+                    link = None
+                else:
+                    if session.get(MediaAsset, (group_id, media_id)) is None:
+                        raise InventoryNotFound("Inventory not found")
+                    link = session.scalar(select(MediaLink).where(*predicate, MediaLink.media_id == media_id))
                 if action == "detach":
                     if link is None:
                         raise InventoryNotFound("Inventory not found")
                     session.delete(link)
+                elif action == "replace":
+                    if link is None:
+                        raise InventoryNotFound("Inventory not found")
+                    media_id = create_asset(session, group_id, kind, title, image).id
+                    link.media_id = media_id
+                elif action == "select":
+                    previous = session.scalar(select(MediaLink).where(*predicate, MediaLink.position == 1))
+                    if previous is not None and previous.media_id != media_id:
+                        session.delete(previous)
+                        session.flush()
+                    if link is None:
+                        add_link(session, group_id, kind, resource, media_id, 1)
+                    else:
+                        link.position = 1
                 elif link is None:
                     last = session.scalar(select(func.max(MediaLink.position)).where(*predicate)) or 0
                     add_link(session, group_id, kind, resource, media_id, last + 1)
