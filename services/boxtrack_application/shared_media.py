@@ -8,7 +8,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.models import MediaAsset, MediaLink, CatalogueItem, Location, Container
 from services.boxtrack_persistence.inventory import Page
 from .activity import append_activity
-from .custom_images import normalize_custom_image
+from .custom_images import normalize_custom_image, media_thumbnail
 
 TARGETS = {
     "item": (CatalogueItem, "item_id", "catalogueItem"),
@@ -18,7 +18,8 @@ TARGETS = {
 
 
 def media_entry(asset):
-    return {"id": str(asset.id), "title": asset.title, "category": asset.category}
+    return {"id": str(asset.id), "title": asset.title, "category": asset.category,
+            "thumbnail": base64.b64encode(asset.thumbnail).decode("ascii")}
 
 
 def encoded_image(asset):
@@ -50,7 +51,7 @@ def page_rows(session, statement, page, page_size):
 
 def create_asset(session, group, kind, title, image):
     asset = MediaAsset(group_id=group, id=uuid7(), title=title[:200] or "Photograph",
-                       category=kind, image=image)
+                       category=kind, image=image, thumbnail=media_thumbnail(image))
     session.add(asset)
     session.flush()
     return asset
