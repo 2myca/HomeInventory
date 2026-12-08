@@ -33,6 +33,17 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute(hash)).toBeNull()
     }
   })
+  it('round trips only allowlisted contextual box actions', () => {
+    for (const operation of ['edit', 'move', 'confirm-location', 'print-label'] as const) {
+      const route = { kind: 'task', action: 'box-action', operation, groupId, id } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/boxes/' + id + '/' + operation)
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const suffix of ['edit/save', 'move?locationId=' + id, 'confirm-location/submit',
+      'print-label?print=true', 'Edit', 'delete']) {
+      expect(parseLocalRoute('#/groups/' + groupId + '/boxes/' + id + '/' + suffix)).toBeNull()
+    }
+  })
   it('rejects malformed and unscoped links, arbitrary URLs and secrets', () => {
     for (const hash of ['#/boxes/' + id, '#/groups/' + groupId + '/boxes/42',
       '#/groups/' + groupId + '/boxes/' + id + '?token=secret', '#/find\n',

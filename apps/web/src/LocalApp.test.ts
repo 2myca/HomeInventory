@@ -651,7 +651,7 @@ describe('authenticated container forms', () => {
     wrapper.unmount()
   })
 
-  it('keeps the box and URL visible during short actions and restores focus on close', async () => {
+  it('keeps the box visible with addressable short actions and restores focus on close', async () => {
     const f = fixture()
     f.signIn()
     const link = '#/groups/' + session.groupId + '/boxes/' + box.id
@@ -659,26 +659,28 @@ describe('authenticated container forms', () => {
     const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
     await flushPromises()
     const detail = () => wrapper.get('[aria-label="Selected box details"]')
-    const open = async (name: string) => {
+    const open = async (name: string, action: string) => {
       const button = detail().findAll('button').find(button => button.text() === name)!
       ;(button.element as HTMLButtonElement).focus()
       await button.trigger('click')
       await flushPromises()
       expect(wrapper.get('dialog[open]').attributes('aria-modal')).toBe('true')
       expect(detail().text()).toContain('Camping tote')
-      expect(window.location.hash).toBe(link)
+      expect(window.location.hash).toBe(link + '/' + action)
       return button
     }
-    const trigger = await open('Edit details')
+    const trigger = await open('Edit details', 'edit')
     await wrapper.get('#box-label').setValue('Unsaved draft')
     await wrapper.get('dialog[open]').trigger('cancel')
     await flushPromises()
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
     expect(document.activeElement).toBe(trigger.element)
     expect(detail().text()).not.toContain('Unsaved draft')
-    await open('Move box')
+    expect(window.location.hash).toBe(link)
+    await open('Move box', 'move')
     await wrapper.get('dialog[open] [aria-label="Close dialog"]').trigger('click')
-    await open('Print QR label')
+    expect(window.location.hash).toBe(link)
+    await open('Print QR label', 'print-label')
     expect(wrapper.find('dialog[open] [aria-label="QR label preview"]').exists()).toBe(true)
     await wrapper.get('dialog[open]').trigger('cancel')
     expect(wrapper.find('dialog[open]').exists()).toBe(false)
@@ -1610,6 +1612,43 @@ describe('first Mac feedback', () => {
     reload.unmount()
   })
 
+  it('restores linked box edit, move and print dialogs without performing an action', async () => {
+    const f = fixture()
+    f.signIn()
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null)
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    for (const [action, text] of [['edit', 'Edit box details'], ['move', 'Move box'], ['print-label', 'Print QR label']]) {
+      window.history.replaceState(null, '', parent + '/' + action)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
+      expect(wrapper.get('dialog[open]').text()).toContain(text)
+      expect(window.location.hash).toBe(parent + '/' + action)
+      await wrapper.get('dialog[open]').trigger('cancel')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(window.location.hash).toBe(parent)
+      wrapper.unmount()
+    }
+    expect(popup).not.toHaveBeenCalled()
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' ||
+      new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+  })
+
+  it('rejects foreign and unknown box action links without opening a dialog', async () => {
+    const f = fixture()
+    f.signIn()
+    for (const [groupId, id, message] of [[room.id, box.id, 'different household'],
+      [session.groupId, room.id, 'Box could not be opened']]) {
+      window.history.replaceState(null, '', '#/groups/' + groupId + '/boxes/' + id + '/edit')
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect(wrapper.text()).toContain(message)
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
   it('opens item and location links by identity and follows browser navigation', async () => {
     const f = fixture()
     f.signIn()
@@ -1651,7 +1690,7 @@ describe('first Mac feedback', () => {
     window.history.replaceState(null, '', '#/find')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
-    expect(window.location.hash).toBe(link)
+    expect(window.location.hash).toBe(link + '/edit')
     expect(wrapper.text()).toContain('Finish or cancel')
     expect(wrapper.find('.local-container-form').exists()).toBe(true)
     wrapper.unmount()
@@ -1803,6 +1842,49 @@ describe('first Mac feedback', () => {
 
 
 describe('explicit physical location confirmation', () => {
+  it('opens a confirmation link after sign-in but requires a fresh status and explicit physical sighting', async () => {
+    const f = fixture()
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    const link = parent + '/confirm-location'
+    window.history.replaceState(null, '', link)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('#local-username').setValue('owner')
+    await wrapper.get('#local-password').setValue('fixture password')
+    await wrapper.get('.local-login').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Confirmation entry"]').text()).toContain('physically')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    const posts = () => f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'POST' && new URL(request.url).pathname === base + '/containers/' + box.id + '/confirmation')
+    expect(posts()).toHaveLength(0)
+    await wrapper.get('[aria-label="Physical location confirmation"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('dialog[open]').text()).toContain('Confirm only if you can physically see Box 42')
+    expect(window.location.hash).toBe(link)
+    expect(posts()).toHaveLength(0)
+    await wrapper.get('.local-movement-form form').trigger('submit')
+    await flushPromises()
+    expect(posts()).toHaveLength(1)
+    expect(window.location.hash).toBe(parent)
+    wrapper.unmount()
+  })
+
+  it('does not bypass confirmation status failure on a direct link', async () => {
+    const f = fixture()
+    f.signIn()
+    f.failConfirmation()
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', parent + '/confirm-location')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Physical location confirmation"]').text()).toContain('Confirmation status unavailable')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    await wrapper.get('[aria-label="Confirmation entry"] button').trigger('click')
+    expect(window.location.hash).toBe(parent)
+    wrapper.unmount()
+  })
+
   it('reads confirmation without mutation and records a sighting only after explicit submit', async () => {
     const f = fixture()
     f.signIn()
