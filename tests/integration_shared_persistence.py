@@ -131,6 +131,48 @@ class PersistenceTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.engine.dispose()
 
+    def test_exact_placement_information_uses_scoped_joins_and_current_location(self):
+        from uuid6 import uuid7
+        group, other, denied, account, item, pid, second, room, box = (uuid7() for _ in range(9))
+        allowed = {group, other}
+        reads = InventoryReadService(self.engine, check_access=lambda a, g: a == account and g in allowed)
+        scope = {"group_id": group, "account_id": account}
+        for tenant, name in ((group, "Ordinary"), (other, "Foreign secret")):
+            with inventory_session(self.engine, authorized_group_id=tenant) as session:
+                session.add_all([CatalogueItem(group_id=tenant, id=item, name=name),
+                                 Location(group_id=tenant, id=room, name=name)])
+                session.flush()
+                session.add(Container(group_id=tenant, id=box, number=1, label=name, location_id=room))
+                session.flush()
+                session.add(Placement(group_id=tenant, id=pid, item_id=item, container_id=box,
+                                      quantity=3 if tenant == group else 99))
+                if tenant == group:
+                    session.add(Placement(group_id=tenant, id=second, item_id=item, quantity=0))
+        match = reads.placement_information(pid, **scope)
+        self.assertEqual(match["item"]["name"], "Ordinary")
+        self.assertEqual(match["container"]["label"], "Ordinary")
+        self.assertEqual(match["placement"]["quantity"], 3)
+        self.assertEqual(match["effectiveLocationId"], str(room))
+        self.assertEqual(reads.placement_information(second, **scope)["placement"]["quantity"], 0)
+        self.assertIsNone(reads.placement_information(second, **scope)["container"])
+        self.assertIsNone(reads.placement_information(second, **scope)["effectiveLocationId"])
+        self.assertEqual(reads.placement_information(pid, group_id=other, account_id=account)["placement"]["quantity"], 99)
+        for tenant, target in ((other, second), (group, uuid7()), (denied, pid)):
+            with self.assertRaises(InventoryNotFound):
+                reads.placement_information(target, group_id=tenant, account_id=account)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            record = session.get(Placement, (group, pid))
+            record.container_id = None
+            record.location_id = room
+        moved = reads.placement_information(pid, **scope)
+        self.assertIsNone(moved["container"])
+        self.assertEqual(moved["effectiveLocationId"], str(room))
+        self.assertEqual(moved["placement"]["quantity"], 3)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 3)
+        allowed.remove(group)
+        with self.assertRaises(InventoryNotFound):
+            reads.placement_information(pid, **scope)
+
     def test_asset_purchase_facts_are_exact_scoped_and_survive_movement(self):
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import AssetPurchase

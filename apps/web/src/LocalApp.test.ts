@@ -292,6 +292,13 @@ function fixture() {
         return json({ data: assetState, meta: { requestId: 'fixture' } })
       }
     }
+    if (request.method === 'GET' && path === base + '/placements/' + placement.id) {
+      const record = items.find(value => value.id === item.id)!
+      const row: LocalInventory['SearchMatch'] = { item: record,
+        placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement,
+        container: currentBox, effectiveLocationId: room.id }
+      return json({ data: row, meta: { requestId: 'fixture' } })
+    }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
       const id = path.split('/').at(isPlacements ? -2 : -1)
@@ -932,6 +939,38 @@ describe('first Mac feedback', () => {
     expect(boxChoice.action).toBe('attach')
     expect(roomChoice.mediaId).toBe(boxChoice.mediaId)
     wrapper.unmount()
+  })
+
+  it('opens the exact stock record from the catalogue and restores a shared link after refresh', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    const link = parent + '/stock/' + placement.id
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.item-stock-row button[aria-label="View stock record"]').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(link)
+    const assertStock = (view: typeof wrapper) => {
+      const detail = view.get('[aria-label="Selected stock record"]')
+      expect(detail.isVisible()).toBe(true)
+      expect(detail.text()).toContain('Camping tote')
+      expect(detail.text()).toContain('Garage shelf')
+      expect(detail.text()).toContain('2')
+      expect(detail.element.closest('template')).toBeNull()
+    }
+    assertStock(wrapper)
+    wrapper.unmount()
+    const reload = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    assertStock(reload)
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/placements/' + placement.id)).toBe(true)
+    await reload.get('[aria-label="Selected stock record"] button[aria-label="Back to all stock"]').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent)
+    expect(reload.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+    reload.unmount()
   })
 
   it('renders item detail in ordinary DOM, not an inert HTML template, on navigation and direct entry', async () => {
