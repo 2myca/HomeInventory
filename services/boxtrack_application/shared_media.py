@@ -1,7 +1,9 @@
-"""Household photographs are independent of their resource associations."""
+"""One media library with system, household and owner-private visibility."""
 import base64
+from contextlib import contextmanager
+from uuid import UUID
 from uuid6 import uuid7
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_, and_, text
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
@@ -10,6 +12,7 @@ from services.boxtrack_persistence.inventory import Page
 from .activity import append_activity
 from .custom_images import normalize_custom_image, media_thumbnail
 
+GLOBAL = UUID(int=0)
 TARGETS = {
     "item": (CatalogueItem, "item_id", "catalogueItem"),
     "location": (Location, "location_id", "location"),
@@ -19,29 +22,41 @@ TARGETS = {
 
 def media_entry(asset):
     return {"id": str(asset.id), "title": asset.title, "category": asset.category,
-            "thumbnail": base64.b64encode(asset.thumbnail).decode("ascii")}
+            "visibility": asset.visibility, "systemKey": asset.system_key,
+            "thumbnail": base64.b64encode(asset.thumbnail).decode("ascii") if asset.thumbnail else None}
 
 
 def encoded_image(asset):
-    return base64.b64encode(asset.image).decode("ascii")
+    return base64.b64encode(asset.image).decode("ascii") if asset.image else None
+
+
+def visible_assets(group, account):
+    # MariaDB has no RLS; every lookup includes this predicate. PostgreSQL
+    # additionally enforces the same boundary on the underlying tables.
+    return or_(
+        and_(MediaAsset.group_id == GLOBAL, MediaAsset.visibility == "system"),
+        and_(MediaAsset.group_id == group, or_(
+            MediaAsset.visibility == "household",
+            and_(MediaAsset.visibility == "private", MediaAsset.owner_id == account))))
 
 
 def target_filter(group, kind, resource):
     return (MediaLink.group_id == group, getattr(MediaLink, TARGETS[kind][1]) == resource)
 
 
-def linked_assets(session, group, kind, resource):
+def linked_assets(session, group, kind, resource, account=GLOBAL):
     return (select(MediaAsset, MediaLink.position)
-            .join(MediaLink, (MediaLink.group_id == MediaAsset.group_id) &
+            .join(MediaLink, (MediaLink.asset_group_id == MediaAsset.group_id) &
                   (MediaLink.media_id == MediaAsset.id))
-            .where(MediaAsset.group_id == group, *target_filter(group, kind, resource))
-            .order_by(MediaLink.position))
+            .where(visible_assets(group, account), *target_filter(group, kind, resource),
+                   MediaLink.audience_id.in_((GLOBAL, account)))
+            .order_by(MediaLink.audience_id, MediaLink.position))
 
 
 def page_rows(session, statement, page, page_size):
     if type(page) is not int or page < 1 or type(page_size) is not int or not 1 <= page_size <= 200:
         raise ValueError("Invalid page")
-    count = session.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
+    count = session.scalar(statement.with_only_columns(func.count(), maintain_column_froms=True).order_by(None))
     offset = (page - 1) * page_size
     if offset >= count:
         return Page((), count, page, page_size)
@@ -49,26 +64,30 @@ def page_rows(session, statement, page, page_size):
     return Page(tuple(media_entry(row[0]) for row in rows), count, page, page_size)
 
 
-def create_asset(session, group, kind, title, image):
+def create_asset(session, group, kind, title, image, owner=None):
     asset = MediaAsset(group_id=group, id=uuid7(), title=title[:200] or "Photograph",
-                       category=kind, image=image, thumbnail=media_thumbnail(image))
+                       category=kind, visibility="private" if owner else "household",
+                       owner_id=owner, image=image, thumbnail=media_thumbnail(image))
     session.add(asset)
     session.flush()
     return asset
 
 
-def add_link(session, group, kind, resource, media_id, position):
+def add_link(session, group, kind, resource, media_id, position, *, asset_group=None, audience=GLOBAL):
     link = MediaLink(group_id=group, id=uuid7(), media_id=media_id,
-                     position=position, **{TARGETS[kind][1]: resource})
+                     asset_group_id=asset_group if asset_group is not None else group,
+                     audience_id=audience, position=position, **{TARGETS[kind][1]: resource})
     session.add(link)
     session.flush()
     return link
 
 
 def legacy_state(session, parent, kind):
-    """Draft.13/15 compatibility projection, not the media storage model."""
+    """Earlier clients see only household JPEG links, never private or system refs."""
     rows = session.execute(linked_assets(session, parent.group_id, kind, parent.id)
-                           .where(MediaLink.position <= (4 if kind == "item" else 1))).all()
+                           .where(MediaLink.audience_id == GLOBAL,
+                                  MediaAsset.visibility == "household",
+                                  MediaLink.position <= (4 if kind == "item" else 1))).all()
     if kind == "item":
         return {"version": parent.version, "photos": [
             {"slot": position, "image": encoded_image(asset)} for asset, position in rows]}
@@ -83,37 +102,44 @@ class SharedMediaService:
         self.check_access = check_access
         self.check_permission = check_permission
 
+    @contextmanager
+    def _transaction(self, account_id, group_id):
+        with inventory_session(self.engine, authorized_group_id=group_id) as session:
+            if self.engine.dialect.name == "postgresql":
+                session.execute(text("SELECT set_config('boxtrack.media_account_id', :account, true)"),
+                                {"account": str(account_id)})
+            yield session
+
     def _read(self, account_id, group_id):
         from .inventory_reads import InventoryNotFound, _require_uuidv7
         _require_uuidv7(account_id, "account ID")
         _require_uuidv7(group_id, "household ID")
         if self.check_access(account_id, group_id) is not True:
             raise InventoryNotFound("Inventory not found")
-        return inventory_session(self.engine, authorized_group_id=group_id)
+        return self._transaction(account_id, group_id)
 
     def list(self, *, account_id, group_id, page, page_size):
         with self._read(account_id, group_id) as session:
-            statement = select(MediaAsset).where(MediaAsset.group_id == group_id).order_by(MediaAsset.id.desc())
+            statement = select(MediaAsset).where(visible_assets(group_id, account_id)).order_by(MediaAsset.id.desc())
             return page_rows(session, statement, page, page_size)
 
     def image(self, media_id, *, account_id, group_id):
         from .inventory_reads import InventoryNotFound
         with self._read(account_id, group_id) as session:
-            asset = session.get(MediaAsset, (group_id, media_id))
+            asset = session.scalar(select(MediaAsset).where(
+                visible_assets(group_id, account_id), MediaAsset.id == media_id))
             if asset is None:
                 raise InventoryNotFound("Inventory not found")
-            return {"id": str(asset.id), "image": encoded_image(asset)}
+            return {"id": str(asset.id), "image": encoded_image(asset), "systemKey": asset.system_key}
 
     def gallery(self, kind, resource, *, account_id, group_id, page, page_size):
         from .inventory_reads import InventoryNotFound
         with self._read(account_id, group_id) as session:
-            parent = session.get(TARGETS[kind][0], (group_id, resource))
+            parent = session.scalar(select(TARGETS[kind][0]).where(
+                TARGETS[kind][0].group_id == group_id, TARGETS[kind][0].id == resource).with_for_update())
             if parent is None:
                 raise InventoryNotFound("Inventory not found")
-            # Parent lock gives a consistent version and link snapshot even
-            # on PostgreSQL READ COMMITTED. All association edits lock it.
-            session.refresh(parent, with_for_update=True)
-            result = page_rows(session, linked_assets(session, group_id, kind, resource), page, page_size)
+            result = page_rows(session, linked_assets(session, group_id, kind, resource, account_id), page, page_size)
             return parent.version, result
 
     def change(self, kind, resource, payload, *, account_id, group_id, expected_version):
@@ -124,17 +150,20 @@ class SharedMediaService:
                         "boxtrack.inventory.update")
         _require_uuidv7(resource, "resource ID")
         require_expected_version(expected_version)
-        if not isinstance(payload, dict):
+        if kind not in TARGETS or not isinstance(payload, dict):
             raise ValueError("Invalid media change")
         action = payload.get("action")
         upload_fields = {"action", "title", "image"}
-        if (action == "upload" and set(payload) == upload_fields or
+        if (action == "upload" and set(payload) in (upload_fields, upload_fields | {"visibility"}) or
                 action == "replace" and set(payload) == upload_fields | {"mediaId"}):
             title = normalize_text(payload["title"], "title", 200)
             title.encode("utf-8")
             image = normalize_custom_image({"image": payload["image"]})
             if image is None:
                 raise ValueError("Image required")
+            visibility = payload.get("visibility", "household")
+            if visibility not in ("household", "private"):
+                raise ValueError("Invalid upload visibility")
             if action == "replace":
                 media_id = parse_body_uuid(payload["mediaId"], "mediaId")
         elif action in ("attach", "detach", "select") and set(payload) == {"action", "mediaId"}:
@@ -145,54 +174,76 @@ class SharedMediaService:
             raise ValueError("Invalid media change")
         model, _, subject = TARGETS[kind]
         try:
-            with inventory_session(self.engine, authorized_group_id=group_id) as session:
+            with self._transaction(account_id, group_id) as session:
                 parent = session.scalar(select(model).where(model.group_id == group_id,
                     model.id == resource).with_for_update())
                 if parent is None:
                     raise InventoryNotFound("Inventory not found")
                 if parent.version != expected_version:
                     raise InventoryVersionMismatch("Inventory version changed")
-                if parent.version == MAX_VERSION:
-                    raise OverflowError("Inventory version exhausted")
-                predicate = target_filter(group_id, kind, resource)
                 if action == "upload":
-                    media_id = create_asset(session, group_id, kind, title, image).id
+                    asset = create_asset(session, group_id, kind, title, image,
+                                         owner=account_id if visibility == "private" else None)
                     link = None
                 else:
-                    if session.get(MediaAsset, (group_id, media_id)) is None:
+                    asset = session.scalar(select(MediaAsset).where(
+                        visible_assets(group_id, account_id), MediaAsset.id == media_id))
+                    if asset is None:
                         raise InventoryNotFound("Inventory not found")
-                    link = session.scalar(select(MediaLink).where(*predicate, MediaLink.media_id == media_id))
+                private = asset.visibility == "private"
+                audience = account_id if private else GLOBAL
+                predicate = (*target_filter(group_id, kind, resource), MediaLink.audience_id == audience)
+                if action != "upload":
+                    link = session.scalar(select(MediaLink).where(*predicate,
+                        MediaLink.asset_group_id == asset.group_id, MediaLink.media_id == asset.id))
+                if action == "select" and private:
+                    # A shared room hero is never an owner-private attachment.
+                    raise ValueError("Private photographs cannot be shared room heroes")
                 if action == "detach":
                     if link is None:
                         raise InventoryNotFound("Inventory not found")
                     session.delete(link)
+                    if kind == "location" and not private and link.position == 1:
+                        parent.gallery_image_id = None
                 elif action == "replace":
                     if link is None:
                         raise InventoryNotFound("Inventory not found")
-                    media_id = create_asset(session, group_id, kind, title, image).id
-                    link.media_id = media_id
+                    # Replacement inherits private visibility; never silently publish.
+                    asset = create_asset(session, group_id, kind, title, image,
+                                         owner=account_id if private else None)
+                    link.media_id = asset.id
+                    link.asset_group_id = asset.group_id
+                    if kind == "location" and not private and link.position == 1:
+                        parent.gallery_image_id = None
                 elif action == "select":
                     previous = session.scalar(select(MediaLink).where(*predicate, MediaLink.position == 1))
-                    if previous is not None and previous.media_id != media_id:
+                    if previous is not None and previous.media_id != asset.id:
                         session.delete(previous)
                         session.flush()
                     if link is None:
-                        add_link(session, group_id, kind, resource, media_id, 1)
+                        add_link(session, group_id, kind, resource, asset.id, 1,
+                                 asset_group=asset.group_id, audience=audience)
                     else:
                         link.position = 1
+                    parent.gallery_image_id = asset.system_key
                 elif link is None:
                     last = session.scalar(select(func.max(MediaLink.position)).where(*predicate)) or 0
-                    add_link(session, group_id, kind, resource, media_id, last + 1)
+                    add_link(session, group_id, kind, resource, asset.id, last + 1,
+                             asset_group=asset.group_id, audience=audience)
+                    if kind == "location" and not private and last == 0:
+                        parent.gallery_image_id = asset.system_key
                 else:
-                    # Reattaching the same asset is a harmless no-op.
-                    return {"version": parent.version, "mediaId": str(media_id)}
-                parent.version += 1
-                if kind == "location" and action != "detach":
-                    parent.gallery_image_id = None
-                session.flush()
-                append_activity(session, account_id=account_id, kind="metadata_changed",
-                    subject_type=subject, subject_id=resource,
-                    details={"version": parent.version, "fields": ["photos"]})
-                return {"version": parent.version, "mediaId": str(media_id)}
+                    return {"version": parent.version, "mediaId": str(asset.id)}
+                # Private-only association changes cannot leak into the ordinary
+                # resource's version or public activity history.
+                if not private:
+                    if parent.version == MAX_VERSION:
+                        raise OverflowError("Inventory version exhausted")
+                    parent.version += 1
+                    session.flush()
+                    append_activity(session, account_id=account_id, kind="metadata_changed",
+                        subject_type=subject, subject_id=resource,
+                        details={"version": parent.version, "fields": ["photos"]})
+                return {"version": parent.version, "mediaId": str(asset.id)}
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
