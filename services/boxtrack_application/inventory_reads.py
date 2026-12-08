@@ -15,8 +15,7 @@ from services.boxtrack_persistence.inventory import InventoryReader, Page
 from .records import location_record, container_record, catalogue_record, placement_record, search_record
 from .activity import activity_record
 from .label_codes import parse_label_code
-from .custom_images import custom_image_state
-from .item_photos import photo_gallery_state
+from .shared_media import encoded_image
 
 
 class InventoryNotFound(LookupError):
@@ -85,10 +84,11 @@ class InventoryReadService:
     def custom_location_image(self, location_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(location_id, "location ID")
-            row = reader.location(location_id)
-            if row is None:
+            result = reader.legacy_media(location_id, item=False)
+            if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return custom_image_state(row)
+            row, assets = result
+            return {"version": row.version, "image": encoded_image(assets[0][0]) if assets else None}
 
     def location_containers(self, location_id: UUID, *, account_id: UUID,
                             group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
@@ -119,10 +119,12 @@ class InventoryReadService:
     def item_photos(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(item_id, "item ID")
-            result = reader.item_photo_gallery(item_id)
+            result = reader.legacy_media(item_id, item=True)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return photo_gallery_state(*result)
+            parent, assets = result
+            return {"version": parent.version, "photos": [
+                {"slot": position, "image": encoded_image(asset)} for asset, position in assets]}
 
     def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
