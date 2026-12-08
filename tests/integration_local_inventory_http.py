@@ -115,15 +115,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
