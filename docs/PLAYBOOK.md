@@ -104,3 +104,15 @@ locking uncertain behavior. Continue independent approved work; don't
 block on routine implementation details. Record answers and unresolved
 choices in the checkpoint and design docs, distinguish proposals from
 accepted contracts, and ask before irreversible or ambiguous mapping.
+
+## All functions addressable and shared domain — 2026-12-08
+
+For every new meaningful function/workspace, include a stable
+shareable authorized URL and direct-entry/reload/navigation tests.
+A link selects a safe view or action context, never performs a write
+or transfers a user's session, draft or retry key. Reuse existing
+common backend services and record identities across workspace
+views where semantics match; model specific domain relationships
+when necessary, not a separate inventory database by default.
+Owner testing local preview while development proceeds; preserve
+existing disposable data/CA and record reported issues in checkpoint.

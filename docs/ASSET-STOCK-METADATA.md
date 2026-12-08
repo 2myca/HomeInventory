@@ -212,3 +212,11 @@ migration or legacy backfill.
 - Manufacturer expiry: calendar duration from purchase date, clamp
   month-end/leap-day, optionally allow documented actual expiry/start
   override (delivery/registration). Review before calculation.
+
+## Workspace clarification — 2026-12-08
+
+Owner reaffirmed shared backend and content across RV, Inventory,
+Belongings and other stacks where semantics match. A workspace is a
+view/capability context, never a stock identity or automatic privacy
+boundary. See DESIGN.md for explicit cross-workspace acceptance and
+shared route requirements. No new type or allocation contract locked.
