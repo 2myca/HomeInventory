@@ -23,7 +23,11 @@ receipt, not a second addition. Historical before/after placement
 snapshots private; minimal paginated UI history with account-scoped
 forced PostgreSQL RLS and explicit MariaDB predicates. Restore on resume;
 finish/switch hides prior history, retained pending retention policy.
-Both-engine, local HTTP and Vue regressions added; CI pending. No undo,
+Both-engine, local HTTP and Vue regressions added. Initial CI passed
+local HTTP, Vue, identity, Python, isolated HTTP and cloud spec; both
+persistence engines failed because the new history fixture reused an
+existing household ID. Corrected with unique UUIDv7 fixture identities
+in commit `61abc53`; corrective CI pending. No undo,
 current-stock inference, production migration or device acceptance.
 
 **Next concrete slice:** safe explicit undo of confirmed packing actions,
