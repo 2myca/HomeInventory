@@ -257,3 +257,14 @@ For confirmation link, reopen and check the live status before
 explicitly opening and submitting physical sighting; no sighting
 from navigation. Foreign/invalid IDs fail. Existing test data/CA
 remain; no real HA reset or device acceptance claimed.
+
+## Location and catalogue action link acceptance
+
+Open a location, Edit or Print QR label; copy action URL into another
+tab, refresh/sign in and confirm correct detail and modal. Repeat for
+catalogue Edit item details and Edit description & notes. Cancel or
+save returns to parent detail for a direct link; when invoked from a
+list or box, returns to that context. Confirm no writes or printing on
+entry; stale edits require explicit review. After closing a linked
+editor, browse another item and verify no unintended modal opens.
+No local execution or real HA reset required.

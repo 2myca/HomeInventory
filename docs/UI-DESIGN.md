@@ -777,3 +777,29 @@ writes/printing, close/focus and guarded history; CI pending.
 Next: location and catalogue actions, selected stock, and remaining
 function entry links; then visual redesign. Not complete all-function
 coverage.
+
+## 2026-12-08 — Addressable location and catalogue actions
+
+Location routes allow edit and print-label; catalogue routes allow
+edit and edit-text. Each has canonical household and record UUIDv7:
+`#/groups/{groupId}/locations/{locationId}/{operation}` and
+`#/groups/{groupId}/items/{itemId}/{operation}`. No arbitrary actions,
+extra segments or query/draft/session/replay values. Exact scoped
+location resolution uses the existing label lookup and verifies ID
+and group, even without a physical QR. Catalogue uses its existing
+exact item information read with identity check before opening the
+editor. Direct links restore canonical detail on exit; normal edits
+from list, detail or box contents retain their originating context
+on cancel, save or explicit review. Entry intent consumed once;
+closing or changing selection clears it. Exact linked location
+record remains available outside a bounded list and is refreshed on
+save/review. Read-only location print preview can navigate away and
+never invokes printing until explicit user action. Existing edit
+guards, explicit retry/review, access and version checks remain.
+Ordinary recents as before; no stock or record mutation on navigation.
+Existing box, packing and scan routes compatible. No API, schema or
+dependency changes. New tests for route grammar, direct links after
+sign-in, denial/missing records, no writes or automatic print, return
+context and one-time intent. CI pending; actual device acceptance
+outstanding. Selected-stock/asset/purchase and remaining functional
+routes still outstanding.
