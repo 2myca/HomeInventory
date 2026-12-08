@@ -690,7 +690,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>
-      <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :inventory="inventory" :locations="locations"
+      <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :session-id="packing?.sessionId ?? null" :inventory="inventory" :locations="locations"
         :finishing="packingBusy" :packing-error="packingError" @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="refreshMovement" @finish="finishPacking"
         @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
