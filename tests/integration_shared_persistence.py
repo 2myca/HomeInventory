@@ -192,13 +192,28 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(session.scalar(select(func.count()).select_from(IndividualAsset).where(
                 IndividualAsset.group_id == group)), 1)
             self.assertEqual(session.get(Placement, (group, pid)).location_id, room)
-        # No duplicate association or quantity greater than one can be persisted.
-        with self.assertRaises(IntegrityError):
+        # Check the actual database diagnostics, including PyMySQL's
+        # OperationalError wrapper for MariaDB CHECK violations.
+        def invalid_quantity():
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 session.get(Placement, (group, pid)).quantity = 2
-        with self.assertRaises(IntegrityError):
+
+        def duplicate_association():
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 session.add(Placement(group_id=group, id=uuid7(), item_id=item, quantity=1, asset_id=aid))
+
+        self.assert_constraint_violation(invalid_quantity, kind="check")
+        self.assert_constraint_violation(duplicate_association, kind="unique")
+        self.assertEqual(reads.placement_asset(pid, **scope), edited)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 11)
+
+        # Independently verify the asset table itself is invisible across
+        # household boundaries on PostgreSQL, even without an ORM filter.
+        if self.postgres:
+            with inventory_session(self.engine, authorized_group_id=other) as session:
+                self.assertIsNone(session.scalar(select(IndividualAsset).where(IndividualAsset.id == aid)))
+            with self.engine.connect() as conn:
+                self.assertIsNone(conn.execute(select(IndividualAsset.id).where(IndividualAsset.id == aid)).scalar_one_or_none())
 
     def test_catalogue_text_upgrade_scope_versions_and_receipts(self):
         from uuid6 import uuid7
@@ -1384,7 +1399,12 @@ class PersistenceTests(unittest.TestCase):
             self.skipTest("MariaDB does not implement PostgreSQL RLS")
         with self.engine.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).one(), (False, False))
-            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 14)
+            protected = set(conn.execute(text(
+                "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
+                "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
+            )).scalars())
+            self.assertEqual(len(protected), 15)
+            self.assertIn("individual_assets", protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))

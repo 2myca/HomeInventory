@@ -32,7 +32,15 @@ and identity; association/version changes block stale undo, explicit
 guard prevents deletion/merge of associated stock. No stock increment,
 legacy backfill or existing receipt/list/search projection changes.
 Item page focused editor reads on demand and refreshes after save.
-Both-engine/HTTP/Vue tests authored, CI pending, no local device tests.
+Initial PR #89 head af46ac3a6087babc04027dd8ac53f199f0188f41 passed
+eight of nine workflows; [dual-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48083752838)
+failed because the new CHECK test expected IntegrityError instead of
+PyMySQL OperationalError 4025, and the existing forced-RLS table count
+was 14 instead of 15. Both engines actually enforced the intended
+constraints. Fix uses existing exact diagnostic assertion helper, checks
+post-rejection state and explicitly checks the new asset table RLS.
+No production code, constraints or policies changed. Corrected-head CI
+pending; no local or device tests run.
 
 **Next concrete slice:** purchase and warranty metadata on stable asset
 identity. Read ASSET-STOCK-METADATA.md, legacy metadata.py/db.py,
