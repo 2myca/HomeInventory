@@ -41,7 +41,7 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
 
     app.register_blueprint(create_read_routes(
         service, authenticate=authenticate, protocol=LocalReadProtocol(), local_confirmation=True, local_labels=True,
-        local_location_contents=True, recent_views=recent_views, local_box_activity=True, workspace_preferences=workspace_preferences, packing_continuation=packing_continuation, local_room_gallery=True, local_item_information=True, shared_media=shared_media))
+        local_location_contents=True, recent_views=recent_views, local_box_activity=True, workspace_preferences=workspace_preferences, packing_continuation=packing_continuation, local_room_gallery=True, local_item_information=True, shared_media=shared_media, local_warranty_policies=True))
     creates = InventoryCreateService(inventory_engine, check_access=identity.check_access,
                                      check_permission=identity.check_permission)
     updates = InventoryUpdateService(inventory_engine, check_access=identity.check_access,

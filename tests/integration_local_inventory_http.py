@@ -115,15 +115,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -781,6 +781,60 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(ItemPhoto).where(ItemPhoto.group_id == GROUP, ItemPhoto.item_id == subject))
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
+
+    def test_warranty_policy_management_contract(self):
+        from sqlalchemy import delete
+        from services.boxtrack_persistence.models import WarrantyPolicy
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        path = "/warranty-policies"
+        body = {"name": "Fixture extension", "mode": "double", "fixedDuration": None,
+                "fixedUnit": None, "capDuration": 1, "capUnit": "years", "capBasis": "additional"}
+        def create(payload, status=201, headers=None):
+            return self.validate(browser.post(BASE + path, base_url=ORIGIN,
+                headers=headers or {**HEADERS, "Idempotency-Key": "policy-contract-fixture"}, json=payload),
+                path, status, method="post")
+        pid = None
+        try:
+            create(body, 401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            create({**body, "capBasis": None}, 400)
+            saved = create(body)["data"]
+            pid = UUID(saved["id"])
+            self.assertEqual(saved["version"], 1)
+            self.assertEqual(create(body)["data"], saved)
+            create({**body, "name": "Other"}, 409)
+            result = self.validate(browser.get(BASE + path + "?page=1&pageSize=1", base_url=ORIGIN), path)
+            self.assertEqual(result["data"], [saved])
+            exact = path + "/" + str(pid)
+            template = path + "/{policyId}"
+            self.assertEqual(self.validate(browser.get(BASE + exact, base_url=ORIGIN), template)["data"], saved)
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}" + exact, base_url=ORIGIN), template, 404)
+            self.validate(browser.get(BASE + exact + "?q=anything", base_url=ORIGIN), template, 400)
+            changed = {**body, "mode": "fixed", "fixedDuration": 6, "fixedUnit": "months",
+                       "capDuration": None, "capUnit": None, "capBasis": None}
+            def change(version, status):
+                headers = {**HEADERS}
+                if version is not None:
+                    headers["If-Match"] = version
+                return self.validate(browser.patch(BASE + exact, base_url=ORIGIN, json=changed,
+                    headers=headers), template, status, method="patch")
+            change(None, 428)
+            updated = change('"1"', 200)["data"]
+            self.assertEqual(updated, {**saved, **changed, "version": 2})
+            change('"1"', 412)
+            self.assertEqual(create(body)["data"], saved)
+            self.assertEqual(self.validate(browser.get(BASE + exact, base_url=ORIGIN), template)["data"], updated)
+        finally:
+            if pid is not None:
+                from services.boxtrack_persistence.models import CreationReceipt
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                        InventoryActivity.subject_id == pid))
+                    session.execute(delete(WarrantyPolicy).where(WarrantyPolicy.group_id == GROUP, WarrantyPolicy.id == pid))
+                    session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
+                        CreationReceipt.operation == "createWarrantyPolicy"))
 
     def test_asset_purchase_local_contract(self):
         from sqlalchemy import delete

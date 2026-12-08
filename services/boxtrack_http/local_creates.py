@@ -127,6 +127,10 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             raise LocalValidation("body", "Invalid creation request.") from None
         return jsonify(protocol.detail_body(result, g.boxtrack_request_id)), success_status
 
+    @blueprint.post("/groups/<group_id>/warranty-policies", provide_automatic_options=False)
+    def create_warranty_policy(group_id):
+        return create(group_id, service.create_warranty_policy)
+
     @blueprint.post("/groups/<group_id>/locations", provide_automatic_options=False)
     def location(group_id):
         return create(group_id, service.create_location)
@@ -304,6 +308,10 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         @blueprint.patch("/groups/<group_id>/locations/<location_id>/gallery", provide_automatic_options=False)
         def set_location_gallery(group_id, location_id):
             return update(group_id, location_id, "locationId", updates.set_location_gallery)
+
+        @blueprint.patch("/groups/<group_id>/warranty-policies/<policy_id>", provide_automatic_options=False)
+        def update_warranty_policy(group_id, policy_id):
+            return update(group_id, policy_id, "policyId", updates.update_warranty_policy)
 
         @blueprint.patch("/groups/<group_id>/locations/<location_id>", provide_automatic_options=False)
         def update_location(group_id, location_id):
