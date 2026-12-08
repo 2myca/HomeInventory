@@ -211,7 +211,7 @@ function fixture() {
       const record = items.find(value => value.id === id)
       if (!record) return json({ code: 'NOT_FOUND' }, 404)
       const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
-      if (looseStock?.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
+      if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
       for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
       if (isPlacements) return json(page(rows, url))
       return json({ data: { item: record, recordedQuantity: rows.reduce((total, row) => total + row.placement.quantity, 0),
