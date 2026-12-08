@@ -86,3 +86,12 @@ summary as current state. New sessions verify main, open PRs and actual CI
 before editing. The owner merges; the next development PR records the
 verified merge without a separate housekeeping PR. Provide the reusable
 resume prompt whenever the owner requests a new session handoff.
+
+## Owner review summary preference — 2026-12-08
+
+End development handoffs with a compact milestone progress checklist:
+verified merged slices, current PR (link/number and actual CI), next
+unfinished slice and later release readiness. Distinguish merged, open
+review and future work; do not mark merely implemented or queued checks
+as complete. Include actual validation/blockers and explicit owner merge
+instruction. The owner prefers this format to an isolated PR summary.

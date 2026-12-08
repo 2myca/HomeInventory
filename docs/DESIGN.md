@@ -91,3 +91,11 @@ explicit inputs, not new media categories. Only prepared bounded JPEGs
 are transmitted by the modern UI; existing server authorization and
 normalization remain authoritative. See MEDIA-LIBRARY.md for limits,
 privacy and device acceptance. No hosted, contract or persistence change.
+
+## Ordinary item history (HA-local)
+
+Project actual existing ordinary catalogue and stock events by current
+item identity, retaining historical placement references after undo.
+Do not treat history as current stock or physical confirmation; exclude
+private media and session state. Notes and stock-instance-specific
+metadata need separate modelling. See INVENTORY-ACTIVITY.md.

@@ -191,6 +191,31 @@ class InventoryReadService:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.activity(page=page, page_size=page_size), activity_record)
 
+    def item_activity(self, item_id: UUID, *, account_id: UUID,
+                      group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(item_id, "item ID")
+            result = reader.item_activity(item_id, page=page, page_size=page_size)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+
+            def summary(row):
+                # Return only the reviewed labels and time. Never expose
+                # activity details, actors or private packing receipts.
+                kind = row.kind
+                if row.subject_type == "placement":
+                    if kind == "move":
+                        kind = "stock_moved"
+                    else:
+                        kind = {
+                            "acquire": "stock_added",
+                            "undo_acquire": "stock_addition_undone",
+                            "undo_transfer": "stock_move_undone",
+                        }[row.details["operation"]]
+                return {"kind": kind, "occurredAt": activity_record(row)["occurredAt"]}
+
+            return _mapped_page(result, summary)
+
     def container_activity(self, container_id: UUID, *, account_id: UUID,
                            group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

@@ -2,6 +2,7 @@
 import { onMounted, onBeforeUnmount, ref, shallowRef, computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
+import LocalItemActivity from './LocalItemActivity.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
@@ -18,7 +19,7 @@ const loading = ref(false)
 const pageLoading = ref(false)
 const error = ref('')
 const pageError = ref('')
-const tab = ref<'stock' | 'details'>('stock')
+const tab = ref<'stock' | 'details' | 'history'>('stock')
 const moving = shallowRef<Match | null>(null)
 const item = computed(() => information.value?.item)
 const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
@@ -122,6 +123,7 @@ onBeforeUnmount(() => { active = false; ++generation })
         </div>
         <div class="item-tab-bar" aria-label="Item information sections">
           <button type="button" :aria-pressed="tab === 'stock'" @click="tab = 'stock'">Stock & locations</button>
+          <button type="button" :aria-pressed="tab === 'history'" @click="tab = 'history'">Notes &amp; history</button>
           <button type="button" :aria-pressed="tab === 'details'" @click="tab = 'details'">Details</button>
         </div>
         <section v-if="tab === 'stock'" aria-label="Item stock locations">
@@ -138,6 +140,8 @@ onBeforeUnmount(() => { active = false; ++generation })
           </div>
           <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
         </section>
+        <LocalItemActivity v-else-if="tab === 'history'" :key="item.id" :item-id="item.id"
+          :inventory="inventory" @expired="emit('expired')" />
         <section v-else aria-label="Item definition details">
           <h2>Catalogue definition</h2>
           <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version.</p>

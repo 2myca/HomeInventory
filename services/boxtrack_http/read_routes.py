@@ -187,6 +187,11 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
             return jsonify(response)
 
     if local_item_information:
+        @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/activity", provide_automatic_options=False)
+        def item_activity(group_id, item_id):
+            return list_response(service.item_activity(
+                _path_id(item_id, "itemId", protocol), **list_args(group_id)))
+
         @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/photos", provide_automatic_options=False)
         def item_photos(group_id, item_id):
             _query(protocol, paging=False)

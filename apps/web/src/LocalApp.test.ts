@@ -64,6 +64,7 @@ function fixture() {
   let losePack = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
+  let failItemActivity = false
   const media = new Map<string, LocalInventory['MediaEntry'] & { image: string | null }>()
   for (const [index, row] of roomGallery.entries()) {
     const id = '018f0000-0000-7000-8000-' + String(index + 1).padStart(12, '0')
@@ -252,6 +253,20 @@ function fixture() {
       const result = page(links.map(mediaEntry), url)
       return json({ data: { version: record.version, photos: result.data.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize) }, meta: result.meta })
     }
+    if (request.method === 'GET' && path === base + '/catalogue-items/' + item.id + '/activity') {
+      if (failItemActivity) {
+        failItemActivity = false
+        return json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, 503)
+      }
+      const events: LocalInventory['ItemActivity'][] = [
+        { kind: 'stock_addition_undone', occurredAt: '2026-12-08T12:00:00Z' },
+        { kind: 'stock_moved', occurredAt: '2026-12-07T12:00:00Z' },
+        ...Array.from({ length: 22 }, () => ({ kind: 'metadata_changed' as const, occurredAt: '2026-12-06T12:00:00Z' })),
+        { kind: 'created', occurredAt: '2026-12-05T12:00:00Z' },
+      ]
+      const result = page(events, url)
+      return json({ data: events.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize), meta: result.meta })
+    }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
       const id = path.split('/').at(isPlacements ? -2 : -1)
@@ -403,6 +418,7 @@ function fixture() {
     losePack: () => { losePack = true },
     loseUndo: () => { loseUndo = true },
     failConfirmation: () => { failConfirmation = true },
+    failItemActivity: () => { failItemActivity = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
@@ -1143,6 +1159,38 @@ describe('first Mac feedback', () => {
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
     expect(second.get('.find-workspaces').text()).toContain('Crafts')
     second.unmount()
+  })
+
+  it('loads paginated item history on demand and retries a failed read without fabricated events', async () => {
+    const f = fixture()
+    f.signIn()
+    f.failItemActivity()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.item-name-link').trigger('click')
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Item information"]')
+    const path = base + '/catalogue-items/' + item.id + '/activity'
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === path)).toBe(false)
+    await detail().findAll('button').find(button => button.text() === 'Notes & history')!.trigger('click')
+    await flushPromises()
+    const timeline = () => detail().get('[aria-label="Item activity"]')
+    expect(timeline().text()).toContain('Activity unavailable')
+    expect(timeline().find('time').exists()).toBe(false)
+    await timeline().findAll('button').find(button => button.text() === 'Retry')!.trigger('click')
+    await flushPromises()
+    expect(timeline().text()).toContain('Stock addition undone')
+    expect(timeline().text()).toContain('Stock moved')
+    expect(timeline().get('time').attributes('datetime')).toBe('2026-12-08T12:00:00Z')
+    await timeline().get('nav[aria-label="Item activity pages"] button:last-child').trigger('click')
+    await flushPromises()
+    expect(timeline().text()).toContain('Item created')
+    expect(timeline().text()).not.toContain('Stock moved')
+    await detail().findAll('button').find(button => button.text() === 'Stock & locations')!.trigger('click')
+    expect(detail().find('[aria-label="Item activity"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('loads real box activity only when requested and returns to details', async () => {

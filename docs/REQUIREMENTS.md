@@ -44,3 +44,12 @@ while packing. Unsupported HEIC and preparation failures must be clear,
 retryable and cause no write; existing sharing choice and active box stay
 intact. Verify real-device orientation, capture/file-picker fallback,
 private visibility and no automatic stock addition. No HEIC guarantee.
+
+### Item activity acceptance
+
+Open an item, request its history and see actual creation/edit, recorded
+stock addition, transfer and compensation in server-recorded order.
+Paginate and retry unavailable reads without fabricated rows. Exclude
+private media and unrelated item/household events, including from counts.
+Retain historical events after a placement is removed by undo. No physical
+confirmation or imported history inference.

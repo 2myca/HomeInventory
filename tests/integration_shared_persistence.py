@@ -709,6 +709,13 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(StockConflict):
             undo(entry, "finished")
         self.assertEqual(undo(acquire, "reverse-acquire"), result)
+        reads = InventoryReadService(self.engine, check_access=lambda *_: True)
+        events = reads.item_activity(item, **scope)
+        self.assertEqual(events.total_count, 8)
+        self.assertEqual([row["kind"] for row in events.items], [
+            "stock_moved", "stock_added", "stock_move_undone", "stock_moved",
+            "stock_move_undone", "stock_moved", "stock_addition_undone", "stock_added"])
+        self.assertTrue(all(set(row) == {"kind", "occurredAt"} for row in events.items))
 
     def test_packing_history_account_scope_and_atomic_replay(self):
         from services.boxtrack_application.packing_history import list_additions, scope_history
@@ -1091,6 +1098,16 @@ class PersistenceTests(unittest.TestCase):
         self.assertNotIn("Private", json.dumps(history.items))
         self.assertNotIn("private title", json.dumps(history.items))
         self.assertEqual(reads.activity(**scope, page_size=2).items, history.items[:2])
+        item_id = UUID(item["id"])
+        item_history = reads.item_activity(item_id, **scope, page_size=2)
+        self.assertEqual(item_history.total_count, 3)
+        self.assertEqual([row["kind"] for row in item_history.items], ["stock_moved", "stock_added"])
+        self.assertEqual([row["kind"] for row in reads.item_activity(item_id, **scope, page=2, page_size=2).items], ["created"])
+        self.assertTrue(all(set(row) == {"kind", "occurredAt"} for row in item_history.items))
+        updates.update_catalogue_item(item_id, {"name": "Updated private item"}, **scope, expected_version=1)
+        self.assertEqual(reads.item_activity(item_id, **scope).items[0]["kind"], "metadata_changed")
+        with self.assertRaises(InventoryNotFound):
+            reads.item_activity(item_id, account_id=account, group_id=other)
         self.assertEqual(reads.activity(account_id=account, group_id=other).total_count, 0)
         with self.assertRaises(InventoryNotFound):
             reads.container_confirmation(box_id, account_id=account, group_id=other)
@@ -1101,6 +1118,8 @@ class PersistenceTests(unittest.TestCase):
         allowed.clear()
         with self.assertRaises(InventoryNotFound):
             reads.activity(**scope)
+        with self.assertRaises(InventoryNotFound):
+            reads.item_activity(item_id, **scope)
         if self.postgres:
             with self.engine.connect() as connection:
                 self.assertEqual(connection.execute(select(func.count()).select_from(InventoryActivity)).scalar_one(), 0)

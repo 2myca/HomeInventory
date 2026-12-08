@@ -198,6 +198,38 @@ class InventoryReader:
         ).order_by(InventoryActivity.occurred_at_ms.desc(), InventoryActivity.id.desc())
         return self._page(statement, page, page_size)
 
+    def item_activity(self, item_id: UUID, *, page: int = 1,
+                      page_size: int = 50) -> Page[InventoryActivity] | None:
+        """Known ordinary events for a current catalogue definition.
+
+        Match historical stock events by their recorded item reference,
+        not by a join to current placements: undo can remove a placement.
+        Unknown event kinds/operations are deliberately not projected.
+        """
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if self._session.scalar(select(CatalogueItem.id).where(
+            CatalogueItem.group_id == self._group, CatalogueItem.id == item_id,
+        )) is None:
+            return None
+        event = InventoryActivity
+        statement = select(event).where(
+            event.group_id == self._group,
+            or_(
+                and_(event.subject_type == "catalogueItem", event.subject_id == item_id,
+                     event.kind.in_(("created", "metadata_changed"))),
+                and_(event.subject_type == "placement",
+                     event.details["itemId"].as_string() == str(item_id),
+                     or_(
+                         event.kind == "move",
+                         and_(event.kind == "contents_changed",
+                              event.details["operation"].as_string().in_(
+                                  ("acquire", "undo_acquire", "undo_transfer"))),
+                     )),
+            ),
+        ).order_by(event.occurred_at_ms.desc(), event.id.desc())
+        return self._page(statement, page, page_size)
+
     def container_activity(self, container_id: UUID, *, page: int = 1,
                            page_size: int = 50) -> Page[InventoryActivity] | None:
         self._check_scope()
