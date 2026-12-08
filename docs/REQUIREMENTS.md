@@ -61,3 +61,15 @@ changing its stock, placement notes or identity. The next read displays
 the saved text with actual history; stale/uncertain writes require review,
 not automatic retry. No text copied into activity events. Private and
 instance-specific information is not ordinary catalogue text.
+
+## 2026-12-08 — Asset/lot metadata design review
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the proposed
+asset/lot/acquisition/warranty model and movement/undo invariants. Not a
+locked live contract. Current implementation only strengthens offline
+migration reference verification and adds aggregate attachment/field
+presence counts to the private acceptance report. Legacy item metadata
+is retained with exact original attachment and warranty policy; no
+serial duplication, inferred price basis/currency, or production import.
+Owner review gates the first individual-asset association slice. Tests
+use synthetic archives; CI pending. No runtime/API/schema change.

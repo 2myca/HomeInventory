@@ -94,3 +94,15 @@ notes to multiple rows, or truncate legacy text to the new editor's
 500-character limit. Catalogue description/notes remain null on import
 unless separately reviewed mapping establishes genuinely shared text.
 Existing importer remains unchanged; production cutover still prohibited.
+
+## 2026-12-08 — Asset/lot metadata design review
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the proposed
+asset/lot/acquisition/warranty model and movement/undo invariants. Not a
+locked live contract. Current implementation only strengthens offline
+migration reference verification and adds aggregate attachment/field
+presence counts to the private acceptance report. Legacy item metadata
+is retained with exact original attachment and warranty policy; no
+serial duplication, inferred price basis/currency, or production import.
+Owner review gates the first individual-asset association slice. Tests
+use synthetic archives; CI pending. No runtime/API/schema change.
