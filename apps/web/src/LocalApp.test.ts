@@ -62,6 +62,8 @@ function fixture() {
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
   let loseReferenceCreate = false
+  let loseCatalogueCreate = false
+  const catalogueReceipts = new Map<string, LocalInventory['CatalogueItem']>()
   let staleReferenceEdit = false
   let loseCreate = false
   let staleEdit = false
@@ -141,9 +143,14 @@ function fixture() {
     }
     if (path === base + '/catalogue-items') {
       if (request.method === 'POST') {
+        const key = request.headers.get('Idempotency-Key')!
+        const previous = catalogueReceipts.get(key)
+        if (previous) return json({ data: previous, meta: { requestId: 'fixture' } }, 201)
         const body = await request.clone().json() as LocalInventory['CreateCatalogueItem']
-        const record = { ...item, ...body, id: '018f0000-0000-7000-8000-000000000011', version: 1 }
+        const record: LocalInventory['CatalogueItem'] = { ...item, ...body, id: '018f0000-0000-7000-8000-' + String(10 + items.length).padStart(12, '0'), version: 1 }
         items.push(record)
+        catalogueReceipts.set(key, { ...record })
+        if (loseCatalogueCreate) { loseCatalogueCreate = false; throw new TypeError('lost response') }
         return json({ data: record, meta: { requestId: 'fixture' } }, 201)
       }
       const term = url.searchParams.get('q')?.toLowerCase()
@@ -352,6 +359,7 @@ function fixture() {
     addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
     losePack: () => { losePack = true },
     failConfirmation: () => { failConfirmation = true },
+    loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
@@ -844,6 +852,74 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(panel().text()).toContain('No room image selected.')
     expect(panel().find('img.room-gallery-hero').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('creates a definition in packing, retries the same creation, adds a private photo, then explicitly packs stock', async () => {
+    const f = fixture()
+    f.signIn()
+    f.loseCatalogueCreate()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+    await flushPromises()
+    const panel = () => wrapper.get('[aria-label="Quick packing"]')
+    await panel().get('#movement-item-filter').setValue('Tent pegs')
+    await panel().get('.quick-pack-search').trigger('submit')
+    await flushPromises()
+    expect(panel().text()).toContain('No matching definitions.')
+    await panel().findAll('button').find(button => button.text().includes('Create catalogue item'))!.trigger('click')
+    const dialog = () => panel().get('.quick-pack-create-form')
+    expect((dialog().get('#pack-create-name').element as HTMLInputElement).value).toBe('Tent pegs')
+    await dialog().get('#pack-create-category').setValue('Camping')
+    await dialog().trigger('submit')
+    await flushPromises()
+    expect(dialog().text()).toContain('Creation could not be confirmed')
+    expect(dialog().get('fieldset').attributes('disabled')).toBeDefined()
+    await panel().get('[aria-label="Close dialog"]').trigger('click')
+    expect(panel().find('.quick-pack-create-form').exists()).toBe(true)
+    await dialog().trigger('submit')
+    await flushPromises()
+    expect(panel().text()).toContain('Created Tent pegs. No stock added yet.')
+    const newId = (panel().get('#movement-item').element as HTMLSelectElement).value
+    expect(newId).not.toBe('')
+    expect(newId).not.toBe(item.id)
+    const requests = () => f.fetcher.mock.calls.map(([request]) => request as Request)
+    const creates = requests().filter(request => request.method === 'POST' && new URL(request.url).pathname === base + '/catalogue-items')
+    const stockWrites = () => requests().filter(request => request.method === 'POST' && new URL(request.url).pathname.endsWith('/placements'))
+    expect(creates).toHaveLength(2)
+    expect(creates[0].headers.get('Idempotency-Key')).toBeTruthy()
+    expect(creates[1].headers.get('Idempotency-Key')).toBe(creates[0].headers.get('Idempotency-Key'))
+    expect(await creates[1].json()).toEqual(await creates[0].json())
+    expect(stockWrites()).toHaveLength(0)
+    await panel().findAll('button').find(button => button.text() === 'Item photos')!.trigger('click')
+    await flushPromises()
+    const photos = () => panel().get('[aria-label="Packing item photographs"]')
+    await photos().findAll('button').find(button => button.text() === 'Add photograph')!.trigger('click')
+    await photos().get('input[type="checkbox"]').setValue(true)
+    const file = new File(['photo'], 'pegs.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([255, 216, 255, 217]).buffer })
+    const input = photos().get('#media-file')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await photos().findAll('button').find(button => button.text() === 'Upload photo')!.trigger('click')
+    await flushPromises()
+    expect(photos().text()).toContain('Private')
+    const upload = requests().find(request => request.method === 'PATCH' && new URL(request.url).pathname === base + '/media-links/item/' + newId)!
+    expect(await upload.json()).toMatchObject({ action: 'upload', title: 'Tent pegs', visibility: 'private' })
+    expect(stockWrites()).toHaveLength(0)
+    await photos().findAll('button').find(button => button.text() === 'Back to packing')!.trigger('click')
+    await panel().get('#movement-quantity').setValue('4')
+    await panel().get('.quick-pack-stock-form').trigger('submit')
+    await flushPromises()
+    expect(panel().text()).toContain('Added 4 × Tent pegs to Box 42.')
+    expect(stockWrites()).toHaveLength(1)
+    expect(stockWrites()[0].headers.get('Idempotency-Key')).not.toBe(creates[0].headers.get('Idempotency-Key'))
+    expect(await stockWrites()[0].json()).toEqual({ itemId: newId, quantity: 4, notes: null })
     wrapper.unmount()
   })
 
