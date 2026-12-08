@@ -4,52 +4,58 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #94 squash-merged at
-`4542b37423d4d30101a05e6113a94b1a2919d2d7`. Both workflows passed
-on head `e7dfbc7225623fb60c39a69d5769d3488607750a`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48119693245),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48119693306).
-No open PR at start. Owner testing Mac preview while development
-continues. Candidate `local-shareable-reference-actions` awaits CI.
+**Verified base:** PR #95 squash-merged at
+`1b93bbe7f0f0ae5c6e00a6cea99e51c9cc86952d`. Both workflows passed
+on head `22d632f44eed723577da096e25e73cd6ecd968ab`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48121852605),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48121852806).
+No open PR at start. Owner's local preview feedback: item detail
+page blank, navigation and footer visible (screenshot 2026-12-08).
+Address this regression before continuing feature development.
+
+**Current candidate:** `fix-local-item-detail-rendering`. The plain
+nested HTML template in LocalItemInformation.vue, introduced when
+contextual modals replaced inline action pages in #92, hides the
+whole ordinary detail in a real browser. Remove the unconditional
+wrapper, retain conditional Vue templates, dialogs and existing
+detail markup. Regression asserts no native template in detail,
+connected/visible heading and stock rows, item navigation, modal
+open/close and direct-link reload. Existing text assertions alone
+did not detect browser paint suppression. Minimal independent
+Chromium DOM reproduction: connected heading inside a native
+template measured zero height, direct child measured 37 px.
+This confirms the mechanism, not full application acceptance.
+Full new component suite and runtime CI pending; no local build
+or owner-browser retest yet. No API, schema, dependency, auth or
+production change. Local draft.23/auth draft.1, shared Alembic
+0020/auth 0003, hosted draft.8 unchanged.
 
 **Owner UX priorities:** all meaningful functions addressable, not just
 inventory records; common typed/category/capability-driven backend
 across RV, Belongings, Inventory and other workspaces where semantics
 match. No duplicate stock or authorization by category. Preserve
 modal parent detail and retry/version guards. Pause warranty
-calculations for UX. See DESIGN.md, UX.md and UI-DESIGN.md.
+calculations for UX. Existing resource, packing, scan placement,
+box/location/catalogue action URLs remain. See DESIGN.md, UX.md,
+UI-DESIGN.md and the #95 checkpoint history.
 
-**Current candidate:** local draft.23/auth draft.1, shared Alembic
-0020/auth 0003, hosted draft.8 unchanged. Existing workspace, resource,
-packing, scan placement and box action URLs remain. Location actions
-`#/groups/{groupId}/locations/{locationId}/edit` and `/print-label`;
-catalogue actions `#/groups/{groupId}/items/{itemId}/edit` and
-`/edit-text`. Exact authorized location via label lookup and item
-via itemInformation, verify identity before editor opens. Normal
-list/detail/box-origin edits publish action URL and restore originating
-context on cancel/save/review; direct links restore canonical parent.
-Opening print preview never prints. One-time entry intent cleared on
-close/selection. Exact linked location retained outside bounded pages,
-updated after successful save and re-read after stale review. Existing
-permission/version/retry and Back guards remain. No new backend API,
-schema, dependency or production change. Test-first Vue regression
-coverage authored; CI pending; no local/browser/device execution.
-
-**Next concrete slice:** exact selected-stock/asset/purchase and move
-action routes. Read localRoutes.ts/tests, LocalItemInformation.vue,
-LocalReferenceManager.vue, LocalInventoryView.vue, localApi.ts,
-LocalIndividualAsset.vue, LocalAssetPurchase.vue, LocalMovementForm.vue,
-local read contract, persistence reads, HTTP tests and LocalApp.test.ts.
-Stock link must identify an actual placement and its catalogue context,
-not a bounded first page or ambiguous name. Review whether an existing
-exact scoped read suffices; if not, spec-first local API addition with
-both-engine scope, authorization and HTTP/Vue tests. No auto-movement,
-quantity or asset change, session/draft values or replay keys in URL.
-Retain contextual modals, close/back and explicit stale-review guards.
-Then remaining create/search/settings and other functional entries as
-appropriate; catalogue versus selected-instance and box visual redesign
-toward supplied tomato sauce mockup, real photos/fields/actions only.
-Ask owner meaningful design questions; all-function coverage incomplete.
+**Next concrete slice:** after fix is merged and owner verifies
+item detail in real browser, resume exact selected-stock/asset/
+purchase and move action routes. Read localRoutes.ts/tests,
+LocalItemInformation.vue, LocalReferenceManager.vue,
+LocalInventoryView.vue, localApi.ts, LocalIndividualAsset.vue,
+LocalAssetPurchase.vue, LocalMovementForm.vue, local read contract,
+persistence reads, HTTP tests and LocalApp.test.ts. Stock link
+must identify exact placement and catalogue context, not a bounded
+first page or ambiguous name. Review existing exact scoped read;
+if necessary spec-first local read with both-engine scope,
+authorization and HTTP/Vue tests. No auto-movement, quantity or
+asset change, session/draft values or replay keys in URL. Retain
+modal, close/back and explicit stale-review guards. Remaining
+functional entries and item/box visual redesign follow. Record
+actual owner acceptance, prioritize meaningful browser visibility
+checks (not only text presence) and consider browser-level smoke
+coverage before broader UI redesign.
 
 **Deferred after UX:** warranty expiry and reusable extension
 policies, shared receipt/default currency questions in
