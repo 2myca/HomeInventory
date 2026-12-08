@@ -20,7 +20,7 @@ const pageError = ref('')
 const tab = ref<'stock' | 'details'>('stock')
 const moving = shallowRef<Match | null>(null)
 const item = computed(() => information.value?.item)
-const hasLocations = computed(() => (placements.value?.data ?? []).some(row => row.effectiveLocationId || row.container))
+const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
 let active = true
 let generation = 0
 
