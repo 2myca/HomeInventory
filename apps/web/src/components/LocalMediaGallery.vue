@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalModal from './LocalModal.vue'
 import LocalPageNav from './LocalPageNav.vue'
@@ -13,7 +13,7 @@ const props = defineProps<{
   kind: Entry['category']; resourceId: string; resourceTitle: string
   inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 }>()
-const emit = defineEmits<{ expired: []; changed: [number, number] }>()
+const emit = defineEmits<{ expired: []; changed: [number, number]; editing: [boolean] }>()
 const gallery = shallowRef<LocalInventory['MediaGalleryEnvelope'] | null>(null)
 const selectedId = ref('')
 const full = ref<string | null>(null)
@@ -149,6 +149,8 @@ function attach(entry: Entry) {
 function remove() {
   if (current.value) void change({ action: 'detach', mediaId: current.value.id })
 }
+// A hosting flow can keep its target fixed until photo editing and writes end.
+watch(() => busy.value || editing.value !== null, value => emit('editing', value), { flush: 'sync' })
 onMounted(() => void load())
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
