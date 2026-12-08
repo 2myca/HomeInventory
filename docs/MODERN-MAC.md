@@ -391,3 +391,14 @@ The shared gallery uses only the plus thumbnail, a pencil/edit overlay
 on the selected photo (existing replace/detach modal), and left/right
 controls including page transitions; no new storage limits or global
 media deletion. User visual/browser acceptance and full CI pending.
+
+### PR #106 first-save version correction
+
+Initial MariaDB/PostgreSQL persistence and local HTTP tests failed on
+first-save version 3 instead of 2. The purchase lookup autoflushed the
+new asset association before the explicit placement version increment.
+A new asset cannot already have a purchase, so skip that lookup only
+for the new identity. Existing-asset locking and purchase lookup remain.
+Keep the original exact-version tests; strengthen rollback and readback.
+Vue and both runtime smoke jobs passed on the initial head. Replacement
+CI pending; no independent full database or browser execution.

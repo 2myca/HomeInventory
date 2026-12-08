@@ -198,13 +198,16 @@ class PersistenceTests(unittest.TestCase):
         with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
             with self.assertRaises(RuntimeError):
                 writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
-        self.assertIsNone(reads.asset_purchase(pid, **scope)["assetId"])
+        self.assertEqual(reads.asset_purchase(pid, **scope),
+                         {"placementId": str(pid), "version": 1, "assetId": None, "purchase": None})
         created = writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
         self.assertEqual(created["version"], 2)
         self.assertIsNotNone(created["assetId"])
         asset = reads.placement_asset(pid, **scope)
         self.assertEqual(asset["quantity"], 1)
+        self.assertEqual(asset["version"], 2)
         self.assertEqual(asset["asset"]["id"], created["assetId"])
+        self.assertEqual(reads.asset_purchase(pid, **scope), created)
         for invalid in ({"amount": 1.23}, {"amount": "1e2"}, {"amount": "1.00001"},
                         {"currency": None}, {"purchaseDate": "2025-02-29"},
                         {"warrantyDuration": True}, {"warrantyUnit": None}):

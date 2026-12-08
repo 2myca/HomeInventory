@@ -18,7 +18,13 @@ Local draft.26; shared 0020/auth 0003, hosted draft.8 unchanged.
 One plus tile and overlay edit/previous/next controls in shared gallery.
 Existing photo replace/detach semantics and paging retained. Tests
 authored for route, return, saved unit fields, direct purchase, rollback,
-and gallery controls. CI pending; no full local/browser run.
+and gallery controls. Initial CI passed seven workflows covering
+Vue, both runtime smoke architectures, Python, cloud spec, isolated HTTP,
+local identity and migration rehearsal; three database/HTTP jobs failed
+on first-save version 3 instead of 2. Corrected the premature ORM
+autoflush by skipping the purchase lookup for a new asset identity.
+Existing single-increment assertions retained and rollback/readback
+assertions strengthened. Replacement CI pending; no full local/browser run.
 
 **Next concrete slice:** finish issue #105 before policy management:
 explicit quantity-preserving identify-one workflow for grouped stock;

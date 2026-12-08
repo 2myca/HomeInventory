@@ -172,9 +172,14 @@ class InventoryUpdateService:
                     session.add(asset)
                     session.flush()
                     placement.asset_id = asset.id
-                purchase = session.scalar(select(AssetPurchase).where(
-                    AssetPurchase.group_id == group_id, AssetPurchase.asset_id == placement.asset_id,
-                ).with_for_update())
+                    # A newly created identity cannot have an existing purchase.
+                    # Querying here would autoflush the dirty placement, advancing
+                    # its ORM version before the explicit increment below.
+                    purchase = None
+                else:
+                    purchase = session.scalar(select(AssetPurchase).where(
+                        AssetPurchase.group_id == group_id, AssetPurchase.asset_id == placement.asset_id,
+                    ).with_for_update())
                 if purchase is None:
                     purchase = AssetPurchase(group_id=group_id, id=uuid7(), asset_id=placement.asset_id, **fields)
                     session.add(purchase)
