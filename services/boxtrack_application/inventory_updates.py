@@ -17,6 +17,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 
 from .activity import append_activity, activity_record, optional_id
 from .room_gallery import normalize_gallery_image
+from .custom_images import normalize_custom_image, custom_image_state
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -69,9 +70,16 @@ class InventoryUpdateService:
     def set_location_gallery(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
                              group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, location_id, expected_version)
-        fields = {"gallery_image_id": normalize_gallery_image(payload)}
+        fields = {"gallery_image_id": normalize_gallery_image(payload), "custom_image": None}
         return self._update(Location, location_id, group_id, expected_version,
                             fields, lambda row: {"imageId": row.gallery_image_id, "version": row.version}, account_id, "location")
+
+    def set_custom_location_image(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
+                                  group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, location_id, expected_version)
+        fields = {"custom_image": normalize_custom_image(payload), "gallery_image_id": None}
+        return self._update(Location, location_id, group_id, expected_version, fields,
+                            custom_image_state, account_id, "location")
 
     def update_catalogue_item(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
                               group_id: UUID, expected_version: int | None = None) -> dict:
