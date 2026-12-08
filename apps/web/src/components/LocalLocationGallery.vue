@@ -82,7 +82,8 @@ async function saveCustom() {
   busy.value = true
   uploadError.value = ''
   try {
-    const bytes = new Uint8Array(await upload.value.arrayBuffer())
+    const file = upload.value
+    const bytes = new Uint8Array(await file.arrayBuffer())
     let binary = ''
     for (let offset = 0; offset < bytes.length; offset += 8192) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
