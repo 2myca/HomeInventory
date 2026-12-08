@@ -54,8 +54,18 @@ and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48
 with TS2339 on two new test assertions: Vue Test Utils get() deliberately
 omits exists(). Use find().exists() for the QR preview and underlying
 physical confirmation presence checks; preserve both assertions.
-No runtime or security change in this correction. Corrected-head CI
-pending; no physical browser/device execution.
+Third head `ef646dfb6ce6818f31b2e8426c484f61d791b5b9` passed type-check
+and [both runtime architectures](https://github.com/2myca/HomeInventory/actions/runs/48109002828).
+[Vue component tests](https://github.com/2myca/HomeInventory/actions/runs/48109002717)
+reported 90 passed, four failed (15/17 files passed). Three legacy QR
+preview tests still used the old inline toggle or positional button
+index, and one stale move test clicked the newly added disabled Close
+dialog button rather than Review current inventory. Correct selectors to
+target the actual dialog close and print/review actions, preserving QR
+content, dimensions, popup failure, print isolation and stale-version
+assertions; add no-auto-print and blocked Escape checks. No runtime,
+schema or security change. Corrected-head CI pending; no local or
+physical browser/device execution.
 
 **Next concrete slice:** extend navigation to safe functional/task
 entry links for existing functions (including selected-box packing,
