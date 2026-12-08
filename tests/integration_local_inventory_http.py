@@ -115,15 +115,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -317,6 +317,82 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(other.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
             json={"username": "owner", "password": PASSWORD}).status_code, 200)
         self.assertEqual(read(other)["data"], chosen)
+
+    def test_packing_additions_are_persistent_and_receipt_atomic(self):
+        from sqlalchemy import delete
+        from services.boxtrack_persistence.models import PackingAddition, PackingContinuation
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        subject, source_id = identifier(995), identifier(996)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=subject, name="Packing history fixture"))
+            session.flush()
+            session.add(Placement(group_id=GROUP, id=source_id, item_id=subject,
+                                  location_id=ROOM, quantity=5))
+        token = None
+        path = "/packing-continuation"
+        template = path + "/{sessionId}/additions"
+        acquisition = f"/containers/{BOX}/placements"
+        transfer = f"/placements/{source_id}/transfer"
+        def history(status=200, client=browser, group=GROUP, suffix=""):
+            return self.validate(client.get(f"{PREFIX}/groups/{group}" + path +
+                f"/{token}/additions" + suffix, base_url=ORIGIN), template, status)
+        def start(target, expected, client=browser):
+            return self.validate(client.post(BASE + path, base_url=ORIGIN, headers=HEADERS,
+                json={"containerId": str(target) if target else None, "expectedSessionId": expected}),
+                path, method="post")["data"]
+        def acquire(body, key, status=201):
+            headers = {**HEADERS, **({"Idempotency-Key": key} if key else {})}
+            return self.validate(browser.post(BASE + acquisition, base_url=ORIGIN,
+                headers=headers, json=body), "/containers/{containerId}/placements", status, method="post")
+        try:
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            token = start(BOX, None)["sessionId"]
+            self.assertEqual(history()["data"], [])
+            body = {"itemId": str(subject), "quantity": 2, "packingSessionId": token}
+            acquire(body, None, 400)
+            acquire({**body, "packingSessionId": str(identifier(998))}, "packing-history-stale", 409)
+            first = acquire(body, "packing-history-acquire")["data"]
+            self.assertEqual(acquire(body, "packing-history-acquire")["data"], first)
+            move = {"containerId": str(BOX), "quantity": 3, "packingSessionId": token}
+            headers = {**HEADERS, "If-Match": '"1"', "Idempotency-Key": "packing-history-transfer"}
+            result = self.validate(browser.post(BASE + transfer, base_url=ORIGIN,
+                headers=headers, json=move), "/placements/{placementId}/transfer", method="post")["data"]
+            self.assertEqual(result["remaining"]["quantity"], 2)
+            self.assertEqual(self.validate(browser.post(BASE + transfer, base_url=ORIGIN,
+                headers=headers, json=move), "/placements/{placementId}/transfer", method="post")["data"], result)
+            page = history(suffix="?pageSize=1")
+            self.assertEqual(page["meta"]["totalCount"], 2)
+            self.assertEqual(page["data"][0]["kind"], "transfer")
+            self.assertEqual(page["data"][0]["quantity"], 3)
+            self.assertEqual(history(suffix="?page=2&pageSize=1")["data"][0]["kind"], "acquire")
+            history(404, group=OTHER)
+            history(401, client=self.app.test_client())
+            self.assertEqual(browser.post(AUTH + "/logout", base_url=ORIGIN, headers=HEADERS,
+                json={}).status_code, 204)
+            second = self.app.test_client()
+            self.assertEqual(second.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            self.assertEqual(history(client=second)["meta"]["totalCount"], 2)
+            start(None, token, client=second)
+            history(404, client=second)
+            next_token = start(BOX, None, client=second)["sessionId"]
+            self.assertNotEqual(next_token, token)
+            history(404, client=second)
+            self.assertEqual(self.validate(second.get(BASE + path + f"/{next_token}/additions",
+                base_url=ORIGIN), template)["data"], [])
+            start(None, next_token, client=second)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(PackingContinuation).where(PackingContinuation.group_id == GROUP))
+                session.execute(delete(PackingAddition).where(PackingAddition.group_id == GROUP,
+                                                               PackingAddition.item_id == subject))
+                ids = select(Placement.id).where(Placement.group_id == GROUP, Placement.item_id == subject)
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                                                               InventoryActivity.subject_id.in_(ids)))
+                session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.item_id == subject))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
     def test_packing_continuation_persists_without_inventory_mutation(self):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
