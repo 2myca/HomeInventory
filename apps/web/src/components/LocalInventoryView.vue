@@ -306,11 +306,13 @@ function referenceActionRoute(kind: 'locations' | 'catalogue', id: string, opera
   setRoute(route)
 }
 function closeReferenceAction() {
+  initialReferenceAction.value = undefined
   const previous = referenceReturn
   referenceReturn = null
   if (previous) setRoute(previous)
 }
 function managerRoute(id: string) {
+  initialReferenceAction.value = undefined
   if (manager.value === 'catalogue') {
     if (id) resource('items', id)
     else workspace('items')

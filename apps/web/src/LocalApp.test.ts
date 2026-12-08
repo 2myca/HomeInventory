@@ -1683,6 +1683,14 @@ describe('first Mac feedback', () => {
       await flushPromises()
       expect(wrapper.find('dialog[open]').exists()).toBe(false)
       expect(window.location.hash).toBe(test.parent)
+      if (test.operation === 'edit-text') {
+        await wrapper.get('[aria-label="Item information"] .text-button').trigger('click')
+        await flushPromises()
+        await wrapper.get('.item-name-link').trigger('click')
+        await flushPromises()
+        expect(wrapper.find('dialog[open]').exists()).toBe(false)
+        expect(window.location.hash).toBe(test.parent)
+      }
       wrapper.unmount()
     }
     expect(popup).not.toHaveBeenCalled()

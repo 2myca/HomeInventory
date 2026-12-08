@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vu
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
 import { locationTree } from '../locationTree'
+import { labelCode } from '../labelCode'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalModal from './LocalModal.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
@@ -36,10 +37,12 @@ const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
 const locationPrintOpen = ref(props.kind === 'locations' && props.initialAction === 'print-label')
+const exactLocation = shallowRef(props.initialLocation ?? null)
 const hierarchy = computed(() => {
   const records = new Map(props.locations.map(row => [row.id, row]))
-  if (props.initialLocation && !records.has(props.initialLocation.id)) records.set(props.initialLocation.id, props.initialLocation)
   if (props.kind === 'locations') for (const row of page.value?.data ?? []) if ('parentId' in row) records.set(row.id, row)
+  const exact = exactLocation.value
+  if (exact && (records.get(exact.id)?.version ?? 0) <= exact.version) records.set(exact.id, exact)
   return locationTree([...records.values()])
 })
 const selectedLocation = computed(() => hierarchy.value.find(row => row.location.id === selectedLocationId.value)?.location)
@@ -128,9 +131,25 @@ function cancel() {
   if (props.editorOnly) emit('close')
 }
 
+async function refreshExactLocation(original: Location) {
+  if (exactLocation.value?.id !== original.id) return
+  try {
+    const result = await props.inventory.resolveLabel(labelCode('location', original))
+    if (!active) return
+    if (result.data.kind !== 'location' || result.data.location.id !== original.id ||
+        result.data.location.groupId !== original.groupId) throw new Error('Unexpected location')
+    exactLocation.value = result.data.location
+  } catch (cause) {
+    if (!active || unauthorized(cause)) return
+    exactLocation.value = null
+    notice.value = 'The linked location could not be refreshed. Review current records before editing again.'
+  }
+}
+
 async function review() {
   if (busy.value) return
-  const wasEdit = !!editor.value?.original
+  const current = editor.value
+  const wasEdit = !!current?.original
   editor.value = null
   if (wasEdit) emit('actionClosed')
   pending.value = null
@@ -138,7 +157,10 @@ async function review() {
   notice.value = 'Review the current records before repeating an unconfirmed action.'
   ++refreshKey.value
   emit('changed')
-  if (!props.editorOnly) await load()
+  if (!props.editorOnly) {
+    if (current?.kind === 'locations' && current.original) await refreshExactLocation(current.original)
+    if (active) await load()
+  }
 }
 
 async function save() {
@@ -159,7 +181,8 @@ async function save() {
     if (current.original) {
       if (current.kind === 'locations') {
         if (trimmed === current.original.name.trim()) { error.value = 'No changes to save.'; return }
-        await props.inventory.updateLocation(current.original.id, { name: trimmed }, current.original.version)
+        const result = await props.inventory.updateLocation(current.original.id, { name: trimmed }, current.original.version)
+        if (active && exactLocation.value?.id === current.original.id) exactLocation.value = result.data
       } else {
         const original = current.original
         const body: LocalInventory['UpdateCatalogueItem'] = {}
@@ -253,7 +276,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="error && !editor" class="alert" role="alert">{{ error }} <button type="button" class="text-button" @click="load()">Retry list</button></p>
       <p v-if="loading" class="loading-card" role="status">Loading records…</p>
-      <template v-else-if="kind === 'locations' && page">
+      <template v-else-if="kind === 'locations' && (page || exactLocation)">
         <p v-if="locationWarning" role="status">Location hierarchy may be incomplete. Missing parent paths are not assumed to be top-level locations.</p>
         <div class="local-location-layout">
           <div>
@@ -266,7 +289,7 @@ onBeforeUnmount(() => { active = false; ++generation })
                 <button type="button" class="small-action" :aria-pressed="selectedLocationId === row.location.id" @click="selectedLocationId = row.location.id">Details</button>
               </li>
             </ul>
-            <LocalPageNav v-if="locationWarning" :meta="page.meta" :label="title" :busy="busy" @page="load" />
+            <LocalPageNav v-if="locationWarning && page" :meta="page.meta" :label="title" :busy="busy" @page="load" />
           </div>
           <section v-if="selectedLocation" class="detail" aria-label="Location details">
             <h3>{{ selectedLocation.name }}</h3>

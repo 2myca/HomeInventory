@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseLocalRoute, localRouteHash } from './localRoutes'
 
 const groupId = '018f0000-0000-7000-8000-000000000001'
-const id = '018f0000-0000-7000-8000-000000000002'
+const id = '018f0000-0000-7000-8000-00000000000a'
 
 describe('local shareable routes', () => {
   it('round trips workspace and exact scoped resource routes', () => {
