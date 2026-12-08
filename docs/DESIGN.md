@@ -275,3 +275,21 @@ sign-in, denial/missing records, no writes or automatic print, return
 context and one-time intent. CI pending; actual device acceptance
 outstanding. Selected-stock/asset/purchase and remaining functional
 routes still outstanding.
+
+## 2026-12-08 — Box information layout
+
+The existing box record now uses the item-detail visual vocabulary:
+actual gallery at left on wider content, compact identity/description,
+six recorded fields and action cards at right, responsive stacking,
+compact contents rows and separate activity tab. Recorded placements
+are a count of records, not total units or proof of physical contents.
+Expected location, physical sighting, label status and contents
+knowledge remain distinct. The existing photo attachment, paging,
+packing continuation, confirmation, print preview and exact contextual
+routes retain their original handlers and guards. Activity retains
+identity and edit/move/pack controls, without mounting the gallery.
+No API, schema, dependencies, legacy UI or auth changes. No implicit
+print, sighting or stock writes. New component assertions cover the
+visible detail, fields, photo empty state and existing attachment count,
+actual count vs unit quantity, modal return and no implicit mutations.
+Real-browser visual acceptance still outstanding; CI pending.

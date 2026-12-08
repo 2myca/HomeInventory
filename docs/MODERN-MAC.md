@@ -340,3 +340,24 @@ thumbnail strip can scroll. Check a missing photo and missing stock
 record, no fabricated fields or actions. Compare against original
 tomato sauce reference. Browser/device acceptance outstanding;
 no reset or real HA deployment.
+
+## Box detail visual acceptance
+
+After merge, git pull and bash modern-dev.sh with the existing preview
+volume and CA. Open a box with a photo and multiple contents; compare
+the number, expected location, label and contents knowledge to the
+record. Verify recorded placement count is not presented as unit count.
+Try an unlabelled or unknown-content box without a photograph. Check
+responsive stacking, sidebar, contents row actions, shared photo gallery,
+Edit/Move/Print modal links and physical confirmation status; no write
+or printing on opening a link. Activity remains addressable and returns
+to Details & contents. Verify actual browser visibility for both box and
+item details. No reset, real HA deployment or device acceptance claimed.
+
+### Box detail regression CI correction (PR #102)
+
+All three initial jobs failed before execution at LocalApp.test.ts:1920
+(TS2339): Vue Test Utils get() excludes exists() from its return type.
+Use find().exists() for an existence assertion; get() throws for absent
+nodes. Keep all checks and assertions. This is a test compilation fix,
+not an HA or inventory migration issue. Replacement CI pending.

@@ -4,59 +4,48 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #100 squash-merged at
-`f3cb6c35f0dbaa88a94f03109dda002f19982282`. Both workflows passed
-on head `5dc0883d7e9d489f200560b1492b84473164f15d`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48161702361),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48161702398).
-No open PR at start. Owner said continue; actual owner-browser
-acceptance of earlier slices remains unreported.
+**Verified base:** PR #101 squash-merged at
+`92b8f714a7a49760ebfcc1691c0e139cf399492a`.
+Both workflows passed on head `900c053670947ebc8c1563bc3457f94fb18748ce`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48163563577),
+[Mac runtime AMD64 and ARM64](https://github.com/2myca/HomeInventory/actions/runs/48163563562).
+No open PR at start. Owner real-browser acceptance remains outstanding.
 
-**Current candidate:** `local-item-detail-visual-refinement`.
-Reopened original Inventory App Showcase concept board from owner
-Library (including tablet tomato sauce detail), used actual reference
-and UI-DESIGN.md. Existing item gallery left and prominent structured
-information right; responsive container width stacking, compact toolbar,
-thumbnail position/total overlay, readable stock rows and activity
-history. Catalogue title/summary show aggregate recorded quantity,
-placement count, category and UPC; row actions remain available.
-Exact selected-stock view now uses the placement quantity in heading,
-quantity/location panel, clearly separated catalogue total, UPC,
-optional stock notes and compact icon action cards for eligible Move,
-Open box, Individual asset and Purchase & warranty. No aggregate
-quantity presented as selected quantity while loading/missing; existing
-identity checks, action eligibility and contextual editors retained.
-Gallery shared with catalogue, real image data, no thumbnail limit,
-position derived from actual page and selected ID. Default stock tab
-returns from selected detail to all stock; history/details remain
-addressable. Category chip is classification, not inferred capability.
-No unimplemented quantity steppers, units, expiry/batch, consumption,
-sale allocation, linked items or item label printing controls.
-No API/schema/dependency changes: local draft.24/auth draft.1,
-shared Alembic 0020/auth 0003, hosted draft.8. New Vue regressions
-cover actual aggregate versus exact quantity, visible photo and fields,
-supported actions, modal return, no implicit writes, gallery position.
-CI pending; no local build or real-browser rendering/visual acceptance
-claimed. This is a first reference-driven layout increment, not
-pixel-perfect final UI.
+**Current candidate:** `local-box-detail-visual-refinement`, awaiting review.
+Box detail adopts the item detail's responsive photo, structured fields,
+action cards and section tabs. Exact box number, expected location,
+recorded placement count, descriptive metadata, QR and contents knowledge
+remain separate; no inferred physical emptiness or sighting. Existing
+shared gallery, packing link and continuation, contextual edit/move/label
+modals, explicit physical confirmation and activity section remain.
+Primary Add items to box remains guarded; contents rows retain exact
+quantities and move/edit/view actions. Activity keeps the box identity and
+existing edit/move/pack controls without loading the gallery or contents.
+No API/schema/dependency changes: local draft.24/auth draft.1, shared
+Alembic 0020/auth 0003, hosted draft.8. New component regressions for
+visible heading, known vs unknown fields, missing photograph, actual
+placement count vs quantity, label modal route and no implicit writes;
+existing shared-photo regression also checks actual box photo count.
+Initial PR #102 CI failed all three jobs on the same TS2339 test error:
+Vue Test Utils get() excludes exists(); use find() for the existence
+assertion. Corrected on the same branch without changing behavior or
+weakening the assertion. Replacement CI pending; local full test/build
+and real-browser smoke not run.
+Owner visual comparison of both detail pages and device acceptance
+remain release gates; no pixel-perfect claim.
 
-**Next concrete slice:** box information page visual refinement toward
-same reference. Read UI-DESIGN.md, DESIGN.md, LocalInventoryView.vue,
-LocalMediaGallery.vue, LocalBoxActivity.vue, LocalConfirmationStatus.vue,
-LocalLabelPreview.vue, localStyle.css and LocalApp.test.ts. Keep exact
-box identity, recorded contents and location, physical sighting status,
-gallery, QR print preview, packing and move actions, actual history and
-existing contextual routes/guards. Align compact photo-led detail and
-action hierarchy with item page; do not invent unavailable fields.
-Retain persistent sidebar and responsive behavior. Consider real-browser
-smoke for both detail pages; owner visual comparison remains required.
-Follow with warranty calculation, shared receipts, lots and allocation
-after UX; ask meaningful design questions. Search text privacy decision
-still unanswered; no search term serialization. Existing settings,
-label, creation, scanner, record, section and action routes retained.
-New meaningful functions should have authorized addressable entry
-points. Gallery remains on detail; dedicated image/linked tabs require
-further review, not fake controls.
+**Next concrete slice:** warranty calculation and reusable extension
+policy. Read ASSET-STOCK-METADATA.md, DESIGN.md, DECISIONS.md, the local
+draft.24 contract, existing asset/purchase service and persistence
+models, migration lineage and both-engine/HTTP/Vue tests before editing.
+Resolve policy ambiguities with owner where needed (do not guess
+coverage terms or receipt sharing). Separate manufacturer warranty
+and extension policy; preserve existing asset purchase information
+and exact stock/asset identity. Follow with shared receipts, lot/expiry
+and reversible allocation. Continue shareable authorized entry points
+and capability-driven workspace design without cloned inventories.
+Search text privacy decision still unanswered; no query serialization.
+Dedicated gallery/linked tabs require further review.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
