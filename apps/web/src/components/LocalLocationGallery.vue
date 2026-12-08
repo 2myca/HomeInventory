@@ -3,7 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import LocalModal from './LocalModal.vue'
 import LocalMediaPicker from './LocalMediaPicker.vue'
 import { roomGallery } from '../roomGallery'
-import { validPhoto, encodePhoto } from '../imageUpload'
+import { validPhoto, encodePhoto, photoInputError, photoPreparationError } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 const props = defineProps<{ locationId: string; locationName: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
@@ -79,12 +79,14 @@ function chooseNone() {
   choiceMade.value = true
 }
 function chooseFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
   upload.value = null
   uploadError.value = ''
-  if (!file) return
   if (!validPhoto(file)) {
-    uploadError.value = 'Choose a JPEG or PNG no larger than 1 MB.'
+    uploadError.value = photoInputError
     return
   }
   upload.value = file
@@ -93,10 +95,20 @@ async function saveCustom() {
   if (!state.value || !upload.value || busy.value) return
   busy.value = true
   uploadError.value = ''
+  let image: string
   try {
-    const file = upload.value
-    const image = await encodePhoto(file)
-    if (!active) return
+    image = await encodePhoto(upload.value)
+  } catch {
+    // No request was made. Keep the current version and allow a new file
+    // or retry instead of treating preparation as an uncertain write.
+    if (active) {
+      uploadError.value = photoPreparationError
+      busy.value = false
+    }
+    return
+  }
+  if (!active) return
+  try {
     const result = await props.inventory.setCustomLocationImage(props.locationId, { image }, state.value.version)
     if (!active) return
     custom.value = result.data.image
@@ -160,7 +172,10 @@ onBeforeUnmount(() => { active = false })
         <h3>Upload a new shared room image</h3>
         <label for="location-photo-upload">Upload your own photograph</label>
         <input id="location-photo-upload" type="file" accept="image/jpeg,image/png" :disabled="busy" @change="chooseFile" />
-        <p class="subtle">JPEG or PNG · up to 1 MB and 12 megapixels. Photos are resized and original metadata is removed.</p>
+        <label for="location-photo-capture">Take a photograph (camera)</label>
+        <input id="location-photo-capture" type="file" accept="image/jpeg,image/png" capture="environment" :disabled="busy" @change="chooseFile" />
+        <p v-if="upload" class="subtle">Selected: {{ upload.name }}</p>
+        <p class="subtle">JPEG or PNG up to 25 MiB. Photos are resized on this device before upload. HEIC is not supported.</p>
         <p v-if="uploadError" role="alert">{{ uploadError }}</p>
         <button type="button" class="small-action" :disabled="busy || !upload" @click="saveCustom">Upload photo</button>
       </div>
