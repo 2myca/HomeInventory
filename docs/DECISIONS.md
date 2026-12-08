@@ -366,3 +366,19 @@ in the same transaction; no stock mutation. Do not log image bytes.
 Logical deletion from current data, not historical backups; migration
 from preserved original archive, HEIC, larger-phone preprocessing,
 additional images and browser acceptance are separate. CI pending.
+
+## 2026-12-08 — Owner correction: shared media library and room relevance
+
+Four thumbnails are presentation only; no photo count cap in live media
+storage. A household-wide media library stores UUIDv7 images with title,
+origin category (item/location/box), normalized JPEG and small thumbnail.
+Resource links allow any image to be reused on any item, location or box.
+Categories do not restrict reuse. Unlinking or replacement preserves the
+asset and other associations. One picker across these contexts. Explicit
+room hero selection; name/phrase/type relevance ranks representative
+images (Garage, Bedroom etc.) without auto-assignment. Local draft.16,
+additive 0015 backfills existing exact normalized image bytes and links;
+old source storage retained pending verification, slot APIs deprecated.
+No global photo count setting imposed. Permanent deletion, retention,
+primary/reordering, large-phone preprocessing and HEIC deferred. CI and
+visual/device acceptance pending. Resume fast packing after merge.
