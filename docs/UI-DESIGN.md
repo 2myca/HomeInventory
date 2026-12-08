@@ -576,3 +576,68 @@ warranty duration/unit, no coverage calculation. Stable asset purchase
 identity survives movement and stock remains unchanged. Legacy raw
 purchase and warranty policy mappings remain unpromoted. Shared receipts,
 default currency and policy/expiry calculation require owner review.
+
+## 2026-12-08 — Owner UX correction priority (before warranty calculations)
+
+The owner's supplied 978 × 610 tomato-sauce concept image shows a
+large photo with thumbnail strip on the left, compact item title with
+quantity and capability pills on the right, description, two-column
+quantity/location and expiry/batch panels, clear contextual action
+buttons (Move, Consume, Allocate for Sale, Print Label), and Notes &
+History / Details / Linked / Images tabs. It is a visual target, not
+evidence that those underlying operations are implemented. Owner asks
+for a catalogue-level list of locations, quantities, expiry and UPC/
+batch/lot, with selected instance details where appropriate. Preserve
+actual data scope; distinguish catalogue total from individual asset,
+placement and lot, show unknown when unrecorded and omit unsupported
+actions. Box detail should use the same photo/details/action/tabs
+hierarchy with box-specific capabilities and actual contents. No new
+hard four-photo limit. The actual image is attached in the owner's
+2026-12-08 feedback chat; not checked into this repository.
+
+Priority order:
+1. Shareable URLs and consistent Find box selection (this PR).
+2. Focused modals for short contextual actions: edit, Move Box,
+   Print QR Label (preview inside), Confirm Location and similar.
+   Preserve background detail and address, modal focus, guarded close/
+   Escape while busy or unresolved. Keep multi-step packing as a
+   page and avoid unnecessary nested dialogs.
+3. Refine catalogue versus selected-instance item page and box page
+   to the same visual language. Use actual photos, compact grid and
+   clear supported actions; don't fabricate expiry/lot/consumption/
+   allocation support before its data model is available.
+4. Resume warranty calculations/policy, receipt and lot development.
+   Physical device and owner Mac acceptance remain required.
+
+### Implemented navigation and Pack selection
+
+HA-local uses fragment routes to avoid a new web-server rewrite or
+base path dependency (example: #/groups/{groupId}/boxes/{boxId},
+#/groups/{groupId}/locations/{locationId}, #/groups/{groupId}/items/{itemId}).
+Workspaces use #/find, #/pack, #/locations, #/items, #/labels, #/settings.
+Empty fragment opens Find. Only canonical UUIDv7, no names, QR payloads,
+session IDs, credentials, write instructions, or external redirect URLs.
+Auth remains mandatory; direct link does not confer access or switch
+households. Resource ID is verified in the current authorized household;
+exact location read reuses scoped label resolution even without
+physical QR label. Refresh/login retain the fragment; history reopens
+read views. Searches, pages, tabs and transient edit/packing drafts are
+not serialized. A copied link selects the resource, not a packing
+session; recipient chooses Add items to box explicitly. Ordinary
+recents may be recorded as for existing view navigation. Link works
+only on same reachable installation origin; loopback Mac preview is
+not remotely accessible. Actual HA household collaboration is not
+yet delivered. During active edit/move/pack/scan actions, history
+navigation returns to accepted URL instead of dropping replay keys;
+browser unload warning is best effort, not durable draft storage.
+Malformed/foreign or unavailable links show errors; existing API
+authorization is unchanged. No new API, database or hosted change.
+
+Pack uses the same search bar, keyboard focus and QR dialog as Find,
+with server-paginated box-only text results and selection-kind
+validation (location labels rejected). Opens box detail without
+automatically starting or changing a personal packing session.
+Barcode/UPC camera decoding remains backlogged. Tests cover URL
+grammar, sign-in/reload, browser history, cross-household rejection,
+unknown location, blocked edit navigation and Pack QR/text selection;
+CI pending, not tested on actual devices.

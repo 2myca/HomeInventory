@@ -471,6 +471,10 @@ function fixture() {
   }
 }
 
+// Every test starts at a clean URL unless it explicitly models a deep link.
+beforeEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
+afterEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
+
 describe('modern authenticated Vue entry', () => {
   it('requires a session before loading inventory; signs in and shows real page metadata', async () => {
     const f = fixture()
@@ -815,8 +819,7 @@ describe('first Mac feedback', () => {
     return decode
   }
 
-  beforeEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', window.location.pathname + window.location.search) })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
   it('uploads more than four item photos and reuses one image for a room and box without copying it', async () => {
     mockPhotoBrowser()
     const f = fixture()
@@ -1114,6 +1117,7 @@ describe('first Mac feedback', () => {
     expect(writes[2].headers.get('If-Match')).toBe('"3"')
     expect(await writes[2].json()).toEqual({ containerId: box.id, quantity: 3, packingSessionId: '018f0000-0000-7000-8000-000000000099' })
     wrapper.unmount()
+    window.history.replaceState(null, '', '#/find')
     const reopened = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     await reopened.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')

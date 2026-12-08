@@ -423,8 +423,8 @@ function boxResultsPage(page: number) {
 function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '') {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
-  returnBoxId.value = item ? selected.value?.id ?? null : null
-  returnSearch.value = item && view.value === 'search' ? submitted.value : null
+  returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
+  returnSearch.value = (item || detailId) && view.value === 'search' ? submitted.value : null
   closeBox()
   loading.value = false
   if (location) rememberLocation(location)
@@ -631,12 +631,16 @@ async function openBox(id: string, page = 1, syncRoute = true) {
       props.inventory.container(id), props.inventory.placements(id, { page, pageSize: 24 }),
     ])
     if (active && request === detailGeneration) {
+      if (box.data.id !== id || box.data.groupId !== props.groupId) throw new Error('Unexpected box')
       selected.value = box.data
       if (page === 1) queueRecent({ kind: 'container', resourceId: box.data.id })
       placements.value = contents
     }
   } catch (cause) {
-    if (active && (request === detailGeneration || cause instanceof LocalApiError && cause.status === 401)) failed(cause)
+    if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
+    else if (active && request === detailGeneration) {
+      routeError.value = 'Box could not be opened. It may be unavailable or inaccessible.'
+    }
   } finally {
     if (active && request === detailGeneration) detailLoading.value = false
   }

@@ -4,51 +4,67 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #89 squash-merged at
-`91174bba457ff4a6c60d86a576a86f3f6067fa9e`. All nine workflows passed on
-corrected head `12b6a6880285dc4c5b26a704f4ca37c3032b9d61`:
-[both engines](https://github.com/2myca/HomeInventory/actions/runs/48087332245),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48087332405),
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48087333047),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48087332244).
-No other open PR at start. Candidate `local-asset-purchase-warranty`
+**Verified base:** PR #90 squash-merged at
+`4c6729892bf8ddeee6e3e3075be09936bdeb2d42`. All nine workflows passed
+on head `da05cfcdcfd801fe7c17faf4ef8437f8059b71e0`:
+[both engines](https://github.com/2myca/HomeInventory/actions/runs/48089739887),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48089739993),
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48089739940),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48089740719).
+No other open PR at start. Candidate `local-shareable-navigation`
 awaits CI and owner review.
 
+**Owner reprioritization (2026-12-08):** pause warranty calculations
+and complete UX corrections first. Shareable URLs for each workspace,
+box, room and item; consistent Find/search/QR controls in packing;
+short edit/move/label/confirmation actions in focused dialogs (not
+all full workflows); item and box detail visual redesign toward the
+supplied tomato sauce mockup. Catalogue detail must list actual
+placements/lots/quantities/locations, expiry and UPC/batch/lot where
+recorded; selected asset/lot/placement detail has contextual fields
+and supported actions. Do not pretend unimplemented lots, expiry,
+consume, allocation, units or printing hardware are available.
+See UI-DESIGN.md and UX.md.
+
 **Current candidate:** local draft.23/auth draft.1, shared Alembic
-0020/auth 0003, hosted draft.8 unchanged. Stable individual asset
-identity from #89 remains. Adds separate stable purchase record for
-an explicitly tracked individual asset, exact DECIMAL(16,4) amount
-and explicit currency code, date/store, manufacturer duration/unit.
-No price inference, stock mutation, expiry arithmetic or policy claim.
-One record per asset first slice; shared receipts/lot acquisitions
-not yet implemented. Local versioned purchase GET/PATCH and item
-page editor; existing receipt and ordinary list/search/API shapes
-unchanged. RLS, same-household FK, unique association and paired
-field checks. Synthetic real-engine, HTTP, Vue tests authored;
-CI pending; no local or device acceptance. No production data change.
+0020/auth 0003, hosted draft.8 unchanged. Authenticated HA-local
+fragment routes for Find, Pack, Locations, Items, Labels, Settings and
+exact household-scoped box, location, catalogue item identity. Restore
+after sign-in/reload and on browser back/forward, no credentials or
+mutation in route. Strict route grammar, foreign group blocked;
+location exact read via existing authorized label-resolution endpoint,
+not bounded name cache. Current edit/move/packing action blocks
+in-app/history navigation and best-effort browser unload warning.
+Short action dialogs and item/box visual redesign remain next.
+Pack shares the Find search bar/QR modal with scoped typed box
+search and box-only QR result; selection does not start/switch packing.
+Camera UPC/EAN decoding remains unsupported. New Vue tests plus route
+parser tests authored, CI pending; no local browser/device acceptance.
 
-**Owner clarification:** ask meaningful design questions as needed;
-document decisions in playbook. Types/categories/labels/state/workspace
-do not duplicate identities. Purpose allocation is independent of
-identity and location. Ten jars for sale -> nine for sale + one pantry,
-ten total, same production batch; reversible when eligible. Consumption
-and sale are separate. Future acceptance in ASSET-STOCK-METADATA.md.
+**Next concrete slice:** contextual action modals. Read UI-DESIGN.md,
+UX.md, LocalModal.vue, LocalInventoryView.vue, LocalReferenceManager.vue,
+LocalContainerForm.vue, LocalMovementForm.vue, LocalConfirmationStatus.vue,
+LocalLabelPreview.vue, LocalItemInformation.vue and LocalApp.test.ts.
+Keep parent detail and stable URL visible while editing/moving/confirming/
+printing. Accessible native dialog, focus restoration and Escape/close
+guard while busy, pending replay or blocked until review. Avoid nested
+or blanket modals; Quick Pack is a sustained dedicated workflow.
+Rename Preview QR label to Print QR label with real preview in dialog;
+printing is not proof label physically attached. Test pending/uncertain
+write safety, focus, print CSS, stale review, refresh, mobile layout.
+Then redesign item and box details using actual fields and shared visual
+structure, selected-instance view separate from aggregate catalogue.
+Then assess and refine UI in owner's disposable Mac preview.
 
-**Next concrete slice:** manufacturer expiry and reusable warranty
-extension policy design, after owner review of questions in
-ASSET-STOCK-METADATA.md (default currency, snapshot vs dynamic policy,
-shared receipts, date override/calendar rules). Read legacy metadata.py
-and db.py, DATA-MIGRATION.md, local draft.23, asset_purchase.py,
-inventory_updates.py, models, LocalAssetPurchase.vue and both-engine/
-HTTP/Vue tests. Preserve policy references, exact values and unknown
-legacy currency/basis. Do not silently choose ambiguous legacy mapping
-or claim coverage. Implement reviewed independent slice; then lots,
-batch/expiry and reversible purpose allocation, including same-location
-reallocation, combined move, replay/concurrency and ten-jar acceptance.
-Asset unlink/archive, retention, shared receipt design and legacy mapping
-remain gates. HA-local release readiness, broader undo, system media,
-gift/private ACLs, UPC/EAN camera, HEIC and mockup fidelity outstanding.
-No hosted activation.
+**Deferred after UX:** manufacturer expiry and reusable warranty policy,
+shared receipts/default currency questions remain in ASSET-STOCK-METADATA.md.
+Then lots/batch/expiry and reversible purpose allocation: ten jars for
+sale -> nine sale + one pantry, ten total same lot, no duplicate identity.
+Do not silently invent missing fields/actions or legacy mapping.
+Asset unlink/archive, retention, broader undo, system media,
+gift/private ACLs, UPC/EAN camera, HEIC and HA-local release readiness
+remain outstanding. No hosted activation. Owner welcomes meaningful
+design questions; record answers and continue independent work.
 
 **Mac/HA boundaries:** MODERN-MAC.md and UI-DESIGN.md remain operator
 and visual handoffs. Legacy HA 3.6.9 and real data unchanged. Synthetic
