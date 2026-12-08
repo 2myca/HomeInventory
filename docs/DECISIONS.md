@@ -1112,3 +1112,21 @@ Next: define local versioned policy management endpoints and
 addressable Settings UI; review snapshot semantics and association
 separately before locking those contracts. Owner visual acceptance
 of issue #105 remains outstanding.
+
+## 2026-12-08 — Local warranty policy management (draft.28)
+
+Settings → Household → Warranty policies exposes the current named
+definitions. Paged list, exact detail, create and edit use the existing
+scoped domain services, generated local OpenAPI types and authorized
+local transport. List, detail, new and edit have shareable household
+fragment routes; opening a link never saves. Names are descriptive
+labels, not payment credentials. Fixed extension or double, explicit
+optional total/additional cap, complete paired terms. Create retains
+the exact body/key for a safe retry after uncertain response; edit
+uses strong If-Match and requires current-state review on conflict.
+Existing sidebar/contextual modal navigation protections retained.
+No delete/archive, no automatic policy association, eligibility,
+actual coverage, purchase-time snapshot or retroactive change. No
+new migration/dependency or hosted/auth contract change.
+Unit/HTTP/Vue tests authored; CI pending and real-browser acceptance
+outstanding. Issue #105 remains open for owner visual acceptance.

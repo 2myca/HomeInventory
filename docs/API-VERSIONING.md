@@ -72,3 +72,11 @@ PATCH returns the new single-unit PlacementAssetState rather than
 source; If-Match still applies to original grouped source. Omit for
 existing quantity-one edits. False, zero/single-unit split and stale
 source rejected; source remains addressable. No schema changes.
+
+## Local draft.28 — Named policy management
+
+GET/POST /groups/{groupId}/warranty-policies and GET/PATCH
+/groups/{groupId}/warranty-policies/{policyId} expose current definitions.
+Bounded list, exact scope, complete explicit terms, existing create
+receipt and strong versioned edit contract. No delete or purchase
+association. Shared 0021/auth 0003, auth draft.1, hosted draft.8 unchanged.
