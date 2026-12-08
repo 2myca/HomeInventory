@@ -15,10 +15,11 @@ const props = defineProps<{
   container: Container | null
   locations: LocalInventory['Location'][]
   locationWarning: boolean
+  initialLabel?: string
 }>()
 const emit = defineEmits<{ saved: [Container]; cancel: []; review: [string | null]; expired: [] }>()
 const initial = props.container
-const label = ref(initial?.label ?? '')
+const label = ref(initial?.label ?? props.initialLabel ?? '')
 const description = ref(initial?.description ?? '')
 const locationId = ref('')
 const containerType = ref(initial?.containerType ?? '')
