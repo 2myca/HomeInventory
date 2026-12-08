@@ -45,6 +45,7 @@ function fixture() {
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
+  const customImages = new Map<string, string | null>()
   const gallerySelections = new Map<string, LocalInventory['RoomGalleryImageId'] | null>()
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
@@ -151,7 +152,14 @@ function fixture() {
     if (path.startsWith(base + '/locations/') && path.endsWith('/custom-image')) {
       const id = path.split('/').at(-2)!
       const original = rooms.find(value => value.id === id)!
-      return json({ data: { image: null, version: original.version }, meta: { requestId: 'fixture' } })
+      if (request.method === 'PATCH') {
+        if (request.headers.get('If-Match') !== '"' + original.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['CustomLocationImage']
+        customImages.set(id, body.image)
+        gallerySelections.set(id, null)
+        original.version++
+      }
+      return json({ data: { image: customImages.get(id) ?? null, version: original.version }, meta: { requestId: 'fixture' } })
     }
     if (path.startsWith(base + '/locations/') && path.endsWith('/gallery')) {
       const id = path.split('/').at(-2)!
@@ -161,6 +169,7 @@ function fixture() {
         if (request.headers.get('If-Match') !== '"' + original.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
         const body = await request.clone().json() as LocalInventory['LocationGallery']
         gallerySelections.set(id, body.imageId)
+        customImages.set(id, null)
         original.version++
       }
       return json({ data: { imageId: gallerySelections.get(id) ?? null, version: original.version }, meta: { requestId: 'fixture' } })
@@ -563,6 +572,37 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('uploads a selected file and clears the custom photograph explicitly', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Locations')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.local-location-tree button').find(button => button.text() === 'Details')!.trigger('click')
+    await flushPromises()
+    const panel = () => wrapper.get('[aria-label="Room image"]')
+    const openPicker = async () => {
+      await panel().findAll('button').find(button => button.text() === 'Choose room image')!.trigger('click')
+      await flushPromises()
+    }
+    await openPicker()
+    const file = new File(['fixture'], 'room.jpg', { type: 'image/jpeg' })
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([255, 216, 255, 217]).buffer })
+    const input = panel().get('#location-photo-upload')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await panel().findAll('button').find(button => button.text() === 'Upload photo')!.trigger('click')
+    await flushPromises()
+    expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Custom location photograph')
+    await openPicker()
+    await panel().findAll('.room-gallery-grid input')[0].setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
+    await flushPromises()
+    expect(panel().text()).toContain('No room image selected.')
+    wrapper.unmount()
+  })
+
   it('chooses and clears a bundled room photograph and restores the choice after reopening', async () => {
     const f = fixture()
     f.signIn()
