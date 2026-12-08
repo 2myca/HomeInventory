@@ -28,6 +28,12 @@ const error = ref('')
 const imageError = ref('')
 const inputError = ref('')
 const current = computed(() => gallery.value?.data.photos.find(row => row.id === selectedId.value))
+const photoPosition = computed(() => {
+  const value = gallery.value
+  if (!value) return 0
+  const index = value.data.photos.findIndex(row => row.id === selectedId.value)
+  return index < 0 ? 0 : (value.meta.page - 1) * value.meta.pageSize + index + 1
+})
 const pageSize = 12
 let active = true
 let generation = 0
@@ -161,7 +167,7 @@ onBeforeUnmount(() => { active = false; ++generation })
     <div v-if="current" class="item-photo-main">
       <img v-if="mediaPreview(current, full)" :src="mediaPreview(current, full)" :alt="current.title" /><p v-else>Artwork unavailable</p>
       <span v-if="current.visibility === 'private'" class="item-photo-visibility">Private</span>
-      <span class="item-photo-count">{{ gallery?.meta.totalCount }} {{ gallery?.meta.totalCount === 1 ? 'photo' : 'photos' }}</span>
+      <span class="item-photo-count" :aria-label="'Photo ' + photoPosition + ' of ' + gallery?.meta.totalCount + ' photos'">{{ photoPosition }} / {{ gallery?.meta.totalCount }}</span>
     </div>
     <div v-else class="item-media-empty"><LocalIcon name="items" /><span>{{ busy ? 'Loading photos…' : gallery ? (kind === 'item' ? 'No item photo available' : kind === 'box' ? 'No box photo available' : 'No location photo available') : 'Photos unavailable' }}</span></div>
     <p v-if="imageLoading" class="subtle" role="status">Loading full photograph…</p>

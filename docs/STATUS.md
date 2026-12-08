@@ -4,64 +4,65 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #99 squash-merged at
-`a93882baceba25092fab07709d46c7c5a1812754`. Both workflows passed
-on head `e8892f099db523ebf201b44c6fba085710635f07`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48159447501),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48159447169).
-No open PR at start. Owner said continue; #96 real-browser blank-page
-retest and later owner/device acceptance remain unreported.
+**Verified base:** PR #100 squash-merged at
+`f3cb6c35f0dbaa88a94f03109dda002f19982282`. Both workflows passed
+on head `5dc0883d7e9d489f200560b1492b84473164f15d`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48161702361),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48161702398).
+No open PR at start. Owner said continue; actual owner-browser
+acceptance of earlier slices remains unreported.
 
-**Current candidate:** `local-shareable-detail-sections`. Strict
-household-scoped canonical item /history and /details, box /activity,
-and /find/scan and /pack/scan routes. Default item stock list and box
-contents retain existing resource addresses. Exact authorized reads
-before showing resource sections, normal tab changes update URL,
-Back/Forward and refresh restore section. Item edit modal returns to
-originating tab; box edit/move from Activity retains that context and
-refreshes authoritative detail on save. Direct action links retain
-canonical default context; Quick Pack intentionally enters its own
-workflow. Shared scanner links open blank existing QR lookup dialog
-without starting camera; explicit ordinary scanner button preserves
-existing auto-start, explicit Scan with camera works after shared
-entry. Close returns to parent Find/Pack; successful lookup opens
-authorized record, with Pack restricted to boxes. No scan, search,
-draft, session or replay values serialized, no automatic writes.
-Settings already has a shareable workspace URL. Existing label
-workspace and QR lookup, creation, stock and movement routes remain.
+**Current candidate:** `local-item-detail-visual-refinement`.
+Reopened original Inventory App Showcase concept board from owner
+Library (including tablet tomato sauce detail), used actual reference
+and UI-DESIGN.md. Existing item gallery left and prominent structured
+information right; responsive container width stacking, compact toolbar,
+thumbnail position/total overlay, readable stock rows and activity
+history. Catalogue title/summary show aggregate recorded quantity,
+placement count, category and UPC; row actions remain available.
+Exact selected-stock view now uses the placement quantity in heading,
+quantity/location panel, clearly separated catalogue total, UPC,
+optional stock notes and compact icon action cards for eligible Move,
+Open box, Individual asset and Purchase & warranty. No aggregate
+quantity presented as selected quantity while loading/missing; existing
+identity checks, action eligibility and contextual editors retained.
+Gallery shared with catalogue, real image data, no thumbnail limit,
+position derived from actual page and selected ID. Default stock tab
+returns from selected detail to all stock; history/details remain
+addressable. Category chip is classification, not inferred capability.
+No unimplemented quantity steppers, units, expiry/batch, consumption,
+sale allocation, linked items or item label printing controls.
 No API/schema/dependency changes: local draft.24/auth draft.1,
-shared Alembic 0020/auth 0003, hosted draft.8. Test-first parser
-and Vue regressions authored; CI pending, no local app/browser/device
-execution claimed.
+shared Alembic 0020/auth 0003, hosted draft.8. New Vue regressions
+cover actual aggregate versus exact quantity, visible photo and fields,
+supported actions, modal return, no implicit writes, gallery position.
+CI pending; no local build or real-browser rendering/visual acceptance
+claimed. This is a first reference-driven layout increment, not
+pixel-perfect final UI.
 
-**Owner UX priorities:** all meaningful functions addressable;
-common typed/category/capability-driven backend across RV,
-Inventory, Belongings and other workspaces where semantics match.
-No cloned inventory or authorization by category. Preserve modal
-context and transaction guards. Pause warranty calculation for UX.
-Search term privacy decision remains unanswered: proposed query
-links expose terms in copied URLs/browser history. Do not infer
-consent from "continue"; no search term serialization. Future
-image/gallery sections and other new functions must have stable
-authorized entry routes where meaningful. Labels already has a
-workspace URL; its inline lookup and Quick Pack inline controls
-remain contextual, not independent shared drafts.
+**Next concrete slice:** box information page visual refinement toward
+same reference. Read UI-DESIGN.md, DESIGN.md, LocalInventoryView.vue,
+LocalMediaGallery.vue, LocalBoxActivity.vue, LocalConfirmationStatus.vue,
+LocalLabelPreview.vue, localStyle.css and LocalApp.test.ts. Keep exact
+box identity, recorded contents and location, physical sighting status,
+gallery, QR print preview, packing and move actions, actual history and
+existing contextual routes/guards. Align compact photo-led detail and
+action hierarchy with item page; do not invent unavailable fields.
+Retain persistent sidebar and responsive behavior. Consider real-browser
+smoke for both detail pages; owner visual comparison remains required.
+Follow with warranty calculation, shared receipts, lots and allocation
+after UX; ask meaningful design questions. Search text privacy decision
+still unanswered; no search term serialization. Existing settings,
+label, creation, scanner, record, section and action routes retained.
+New meaningful functions should have authorized addressable entry
+points. Gallery remains on detail; dedicated image/linked tabs require
+further review, not fake controls.
 
-**Next concrete slice:** catalogue and selected-stock visual redesign
-toward supplied tomato-sauce mockup. Read UI-DESIGN.md, DESIGN.md,
-ASSET-STOCK-METADATA.md, LocalItemInformation.vue, LocalMediaGallery.vue,
-LocalItemActivity.vue, LocalInventoryView.vue, existing local CSS and
-LocalApp.test.ts. Reuse exact scoped detail/placement reads and
-existing action URLs; prioritize prominent real photo, quantity and
-location context, compact actions and coherent sections, with
-responsive layout. Distinguish catalogue total from selected
-placement quantity, never fabricate batch/expiry/units/capabilities.
-Retain notes/activity, real data, permissions, existing photo and
-write guards. Include visible DOM regressions; consider real-browser
-smoke coverage instead of relying only on jsdom visibility.
-Box page visual redesign follows. Search text URL decision remains
-open; continue independent work. All-function coverage and actual
-browser acceptance incomplete.
+**Owner UX priorities:** shared typed/category/capability-driven
+backend across RV, Inventory, Belongings and other workspaces where
+semantics match. No cloned inventory or category-based authorization.
+No quantity mutation via silent metadata changes. Preserve contextual
+modals and exact replay/version/permission guards.
 
 **Deferred after UX:** warranty expiry/reusable extension policy,
 shared receipt/default currency questions in ASSET-STOCK-METADATA.md,
@@ -72,9 +73,9 @@ HEIC, capability-driven workspaces, HA-local release readiness.
 No hosted activation or unapproved legacy mapping.
 
 **Mac/HA boundaries:** after merge git pull and bash modern-dev.sh
-preserve existing disposable data and CA. Legacy HA 3.6.9 and
-real data unchanged. Verify backup/restore, migration and old
-QR/printed numbers before approved cutover. No GroundCore changes,
+preserve existing disposable data and CA. Legacy HA 3.6.9 and real
+data unchanged. Verify backup/restore, migration and old QR/printed
+numbers before approved cutover. No GroundCore changes,
 deployment or production migration.
 
 **Historical log below:** earlier sections preserve evidence and may contain
