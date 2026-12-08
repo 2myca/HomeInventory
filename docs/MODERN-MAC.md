@@ -268,3 +268,14 @@ list or box, returns to that context. Confirm no writes or printing on
 entry; stale edits require explicit review. After closing a linked
 editor, browse another item and verify no unintended modal opens.
 No local execution or real HA reset required.
+
+## Blank item page regression retest
+
+After the item-rendering fix is merged, run git pull and
+bash modern-dev.sh from repo root, then reload the existing preview.
+Open Items, select an item and verify heading, quantity, stock
+locations and actions are actually visible; open and cancel its
+editor, reload the detail URL, and repeat. The correction is frontend
+only; retain existing data, volumes, owner and CA. Do not reset
+inventory. If still blank, capture the URL fragment and browser
+console error (omit credentials or sensitive record values).

@@ -176,65 +176,63 @@ onBeforeUnmount(() => { active = false; ++generation })
     <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
-    <template>
-      <div class="local-form-actions">
-        <button type="button" class="text-button" @click="emit('back')">← Items</button>
-        <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
-        <button v-if="item" type="button" class="small-action" :disabled="loading" @click="beginText">Edit description &amp; notes</button>
+    <div class="local-form-actions">
+      <button type="button" class="text-button" @click="emit('back')">← Items</button>
+      <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
+      <button v-if="item" type="button" class="small-action" :disabled="loading" @click="beginText">Edit description &amp; notes</button>
+    </div>
+    <p v-if="loading" role="status">Loading item information…</p>
+    <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
+    <template v-if="item && information">
+      <div class="item-overview">
+        <LocalMediaGallery :key="item.id" kind="item" :resource-id="item.id" :resource-title="item.name" :inventory="inventory" @expired="emit('expired')" @changed="photoChanged" />
+        <div class="item-overview-details">
+          <h1>{{ item.name }} <span class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span></h1>
+          <div v-if="hasLocations" class="item-capabilities"><span><LocalIcon name="location" /> Locatable</span></div>
+          <p class="subtle">{{ item.category || 'Uncategorized item' }}</p>
+          <p v-if="information.description" class="item-catalogue-text">{{ information.description }}</p>
+          <p v-else class="subtle">No description recorded.</p>
+          <div class="item-field-grid">
+            <div><span>Recorded quantity</span><strong>{{ information.recordedQuantity.toLocaleString() }}</strong></div>
+            <div><span>Stock records</span><strong>{{ information.placementCount.toLocaleString() }}</strong></div>
+            <div><span>Category</span><strong>{{ item.category || 'Not recorded' }}</strong></div>
+            <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
+          </div>
+          <p class="subtle">Recorded quantities are not a physical stock confirmation. Move stock from its individual placement below.</p>
+        </div>
       </div>
-      <p v-if="loading" role="status">Loading item information…</p>
-      <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
-      <template v-if="item && information">
-        <div class="item-overview">
-          <LocalMediaGallery :key="item.id" kind="item" :resource-id="item.id" :resource-title="item.name" :inventory="inventory" @expired="emit('expired')" @changed="photoChanged" />
-          <div class="item-overview-details">
-            <h1>{{ item.name }} <span class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span></h1>
-            <div v-if="hasLocations" class="item-capabilities"><span><LocalIcon name="location" /> Locatable</span></div>
-            <p class="subtle">{{ item.category || 'Uncategorized item' }}</p>
-            <p v-if="information.description" class="item-catalogue-text">{{ information.description }}</p>
-            <p v-else class="subtle">No description recorded.</p>
-            <div class="item-field-grid">
-              <div><span>Recorded quantity</span><strong>{{ information.recordedQuantity.toLocaleString() }}</strong></div>
-              <div><span>Stock records</span><strong>{{ information.placementCount.toLocaleString() }}</strong></div>
-              <div><span>Category</span><strong>{{ item.category || 'Not recorded' }}</strong></div>
-              <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
-            </div>
-            <p class="subtle">Recorded quantities are not a physical stock confirmation. Move stock from its individual placement below.</p>
-          </div>
+      <div class="item-tab-bar" aria-label="Item information sections">
+        <button type="button" :aria-pressed="tab === 'stock'" @click="tab = 'stock'">Stock & locations</button>
+        <button type="button" :aria-pressed="tab === 'history'" @click="tab = 'history'">Notes &amp; history</button>
+        <button type="button" :aria-pressed="tab === 'details'" @click="tab = 'details'">Details</button>
+      </div>
+      <section v-if="tab === 'stock'" aria-label="Item stock locations">
+        <h2>Where it is stored</h2>
+        <p v-if="pageLoading" role="status">Loading stock locations…</p>
+        <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
+        <p v-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
+        <div v-for="row in placements?.data ?? []" :key="row.placement.id" class="item-stock-row">
+          <LocalIcon :name="row.container ? 'box' : 'location'" />
+          <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
+          <strong>× {{ row.placement.quantity }}</strong>
+          <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
+          <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
+          <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
+          <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
         </div>
-        <div class="item-tab-bar" aria-label="Item information sections">
-          <button type="button" :aria-pressed="tab === 'stock'" @click="tab = 'stock'">Stock & locations</button>
-          <button type="button" :aria-pressed="tab === 'history'" @click="tab = 'history'">Notes &amp; history</button>
-          <button type="button" :aria-pressed="tab === 'details'" @click="tab = 'details'">Details</button>
-        </div>
-        <section v-if="tab === 'stock'" aria-label="Item stock locations">
-          <h2>Where it is stored</h2>
-          <p v-if="pageLoading" role="status">Loading stock locations…</p>
-          <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
-          <p v-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
-          <div v-for="row in placements?.data ?? []" :key="row.placement.id" class="item-stock-row">
-            <LocalIcon :name="row.container ? 'box' : 'location'" />
-            <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
-            <strong>× {{ row.placement.quantity }}</strong>
-            <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
-            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
-            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
-          </div>
-          <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
-        </section>
-        <section v-else-if="tab === 'history'" aria-label="Catalogue notes and history">
-          <h2>Catalogue notes</h2>
-          <p v-if="information.notes" class="item-catalogue-text">{{ information.notes }}</p>
-          <p v-else class="subtle">No catalogue notes recorded.</p>
-          <LocalItemActivity :key="item.id" :item-id="item.id" :inventory="inventory" @expired="emit('expired')" />
-        </section>
-        <section v-else aria-label="Item definition details">
-          <h2>Catalogue definition</h2>
-          <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version.</p>
-          <button type="button" class="small-action" @click="emit('edit', item)">Edit catalogue definition</button>
-        </section>
-      </template>
+        <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
+      </section>
+      <section v-else-if="tab === 'history'" aria-label="Catalogue notes and history">
+        <h2>Catalogue notes</h2>
+        <p v-if="information.notes" class="item-catalogue-text">{{ information.notes }}</p>
+        <p v-else class="subtle">No catalogue notes recorded.</p>
+        <LocalItemActivity :key="item.id" :item-id="item.id" :inventory="inventory" @expired="emit('expired')" />
+      </section>
+      <section v-else aria-label="Item definition details">
+        <h2>Catalogue definition</h2>
+        <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version.</p>
+        <button type="button" class="small-action" @click="emit('edit', item)">Edit catalogue definition</button>
+      </section>
     </template>
   </section>
 </template>

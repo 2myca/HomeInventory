@@ -803,3 +803,18 @@ sign-in, denial/missing records, no writes or automatic print, return
 context and one-time intent. CI pending; actual device acceptance
 outstanding. Selected-stock/asset/purchase and remaining functional
 routes still outstanding.
+
+## 2026-12-08 — Item detail visibility regression
+
+Owner's real browser showed a blank item detail with navigation and
+footer still visible, despite green #95 component/runtime checks.
+LocalItemInformation.vue contained an unconditional nested native
+HTML template after #92 modal conversion. Its contents are not
+painted, although programmatic DOM children can be connected and
+text/query assertions succeed. Remove the wrapper; keep normal
+content and conditional Vue blocks, modal context and route behavior.
+Minimal Chromium DOM reproduction verified zero height inside template
+versus 37 px after moving heading outside. This is not an application
+browser smoke run. Added component regression verifies no native
+template, visible connected heading, stock rows and direct-link
+reload with modal open/close. New CI and owner acceptance pending.

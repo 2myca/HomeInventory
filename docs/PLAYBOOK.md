@@ -116,3 +116,15 @@ views where semantics match; model specific domain relationships
 when necessary, not a separate inventory database by default.
 Owner testing local preview while development proceeds; preserve
 existing disposable data/CA and record reported issues in checkpoint.
+
+## Render visibility regression — 2026-12-08
+
+Do not assume green component text/query assertions or HTTP runtime
+smoke establish browser visibility. After modal/conditional template
+changes, verify actual rendered DOM does not contain native inert
+HTML template wrappers; test visible headings/actions and stock
+rows attached to document, plus close and reload. A Vue template
+with v-if/v-for/slot is different from a plain nested HTML template.
+Record full browser acceptance separately from jsdom; consider
+real-browser smoke for the subsequent detail redesign. Owner's
+blank item regression takes priority over new stock routing.
