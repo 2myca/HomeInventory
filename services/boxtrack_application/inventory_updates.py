@@ -8,15 +8,16 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
-                      CONTAINER_DETAIL_FIELDS, placement_asset_record)
+                      CONTAINER_DETAIL_FIELDS, placement_asset_record, asset_purchase_record)
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid, normalize_container_details)
 
 from .activity import append_activity, activity_record, optional_id
+from .asset_purchase import normalize_asset_purchase
 from .room_gallery import normalize_gallery_image
 from .custom_images import normalize_custom_image
 from .shared_media import GLOBAL, TARGETS, target_filter, create_asset, add_link, legacy_state
@@ -146,6 +147,42 @@ class InventoryUpdateService:
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
         return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record, account_id, "catalogueItem")
+
+    def set_asset_purchase(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
+                           group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, placement_id, expected_version)
+        fields = normalize_asset_purchase(payload)
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                placement = session.scalar(select(Placement).where(
+                    Placement.group_id == group_id, Placement.id == placement_id,
+                ).with_for_update())
+                if placement is None:
+                    raise InventoryNotFound("Inventory not found")
+                if placement.version != expected_version:
+                    raise InventoryVersionMismatch("Inventory version changed")
+                if placement.version == MAX_VERSION:
+                    raise OverflowError("Inventory version exhausted")
+                if placement.asset_id is None or placement.quantity != 1:
+                    raise ValueError("Track an individual asset first")
+                purchase = session.scalar(select(AssetPurchase).where(
+                    AssetPurchase.group_id == group_id, AssetPurchase.asset_id == placement.asset_id,
+                ).with_for_update())
+                if purchase is None:
+                    purchase = AssetPurchase(group_id=group_id, id=uuid7(), asset_id=placement.asset_id, **fields)
+                    session.add(purchase)
+                else:
+                    for field, value in fields.items():
+                        setattr(purchase, field, value)
+                placement.version += 1
+                session.flush()
+                append_activity(session, account_id=account_id, kind="metadata_changed",
+                                subject_type="placement", subject_id=placement.id,
+                                details={"itemId": str(placement.item_id), "fields": ["assetPurchase"],
+                                         "version": placement.version})
+                return asset_purchase_record(placement, purchase)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
 
     def set_placement_asset(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                             group_id: UUID, expected_version: int | None = None) -> dict:

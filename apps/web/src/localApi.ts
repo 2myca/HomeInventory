@@ -161,6 +161,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async itemActivity(itemId: string, query?: InventoryPaths['/groups/{groupId}/catalogue-items/{itemId}/activity']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/activity', { params: { path: { groupId, itemId }, query } }))
         },
+        async assetPurchase(placementId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/placements/{placementId}/purchase', { params: { path: { groupId, placementId } } }))
+        },
+        async setAssetPurchase(placementId: string, body: LocalInventory['SetAssetPurchase'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/placements/{placementId}/purchase', { params: { path: { groupId, placementId }, header: editHeaders(version) }, body }))
+        },
         async placementAsset(placementId: string) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/placements/{placementId}/asset', { params: { path: { groupId, placementId } } }))
         },
