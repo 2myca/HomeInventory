@@ -18,7 +18,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type LocalRoute, type Resource, type Workspace } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type LocalRoute, type ReferenceAction, type Resource, type Workspace } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -215,6 +215,8 @@ const editingItem = shallowRef<CatalogueItem | null>(null)
 const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
 const initialItemId = ref('')
+const initialReferenceAction = ref<ReferenceAction | undefined>()
+let referenceReturn: LocalRoute | null = null
 const managerInstance = ref(0)
 const routeError = ref('')
 const routeLoading = ref(false)
@@ -237,6 +239,7 @@ function setRoute(route: LocalRoute, replace = false) {
   routeNotice.value = ''
 }
 function workspace(page: Workspace) {
+  referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
   ++routeGeneration
@@ -245,6 +248,7 @@ function workspace(page: Workspace) {
   setRoute({ kind: 'workspace', page })
 }
 function resource(kind: Resource, id: string) {
+  referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
   ++routeGeneration
@@ -287,6 +291,25 @@ function startPlacement(order: 'box' | 'location', syncRoute = true) {
   }
   scanPlacement.value = order
 }
+function referenceActionRoute(kind: 'locations' | 'catalogue', id: string, operation: ReferenceAction) {
+  const route: LocalRoute | null = kind === 'locations'
+    ? operation === 'edit' || operation === 'print-label'
+      ? { kind: 'task', action: 'location-action', groupId: props.groupId, id, operation } : null
+    : operation === 'edit' || operation === 'edit-text'
+      ? { kind: 'task', action: 'item-action', groupId: props.groupId, id, operation } : null
+  if (!route) return
+  if (!referenceReturn) {
+    const previous = parseLocalRoute(acceptedHash)
+    referenceReturn = previous && localRouteHash(previous) !== localRouteHash(route)
+      ? previous : { kind: 'resource', resource: kind === 'locations' ? 'locations' : 'items', groupId: props.groupId, id }
+  }
+  setRoute(route)
+}
+function closeReferenceAction() {
+  const previous = referenceReturn
+  referenceReturn = null
+  if (previous) setRoute(previous)
+}
 function managerRoute(id: string) {
   if (manager.value === 'catalogue') {
     if (id) resource('items', id)
@@ -307,6 +330,7 @@ async function restoreRoute(force = false) {
     return
   }
   acceptedHash = hash
+  referenceReturn = null
   const route = parseLocalRoute(hash)
   const request = ++routeGeneration
   routeError.value = ''
@@ -357,6 +381,24 @@ async function restoreRoute(force = false) {
       else if (route.operation === 'move') startMovement({ kind: 'relocate', box })
       // Printing opens a preview only. Confirmation entry deliberately
       // requires the existing fresh-status gate before opening its form.
+    } else if (route.action === 'item-action') {
+      referenceReturn = { kind: 'resource', resource: 'items', groupId: props.groupId, id: route.id }
+      openManager('catalogue', null, null, true, false, route.id, route.operation)
+    } else if (route.action === 'location-action') {
+      routeLoading.value = true
+      try {
+        const result = await props.inventory.resolveLabel(labelCode('location', { groupId: props.groupId, id: route.id }))
+        if (!active || request !== routeGeneration) return
+        if (result.data.kind !== 'location' || result.data.location.id !== route.id ||
+            result.data.location.groupId !== props.groupId) throw new Error('Unexpected location')
+        referenceReturn = { kind: 'resource', resource: 'locations', groupId: props.groupId, id: route.id }
+        openManager('locations', null, result.data.location, false, false, '', route.operation)
+      } catch (cause) {
+        if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
+        else if (active && request === routeGeneration) routeError.value = 'Location could not be opened. It may be unavailable or inaccessible.'
+      } finally {
+        if (active && request === routeGeneration) routeLoading.value = false
+      }
     } else {
       openManager('locations', null, null, false, false)
       startPlacement(route.action === 'place-box-first' ? 'box' : 'location', false)
@@ -489,7 +531,7 @@ function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
-function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '') {
+function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction) {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
@@ -500,13 +542,14 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   editingItem.value = item
   initialItemDetails.value = details
   initialItemId.value = details ? item?.id ?? detailId : ''
+  initialReferenceAction.value = action
   initialLocation.value = location
   manager.value = kind
   ++managerInstance.value
   if (syncRoute) {
     if (location) resource('locations', location.id)
     else if (details && initialItemId.value) resource('items', initialItemId.value)
-    else if (!item) workspace(kind === 'catalogue' ? 'items' : 'locations')
+    else workspace(kind === 'catalogue' ? 'items' : 'locations')
   }
 }
 function viewItem(id: string) {
@@ -519,9 +562,14 @@ function editItem(id: string) {
 async function refreshEditedBoxItem() {
   const id = selected.value?.id
   const generation = detailGeneration
+  closeReferenceAction()
   boxItemEditor.value = null
   await loadLookups()
   if (active && id && !boxItemEditor.value && generation === detailGeneration && selected.value?.id === id) await openBox(id)
+}
+function closeBoxItemEditor() {
+  closeReferenceAction()
+  boxItemEditor.value = null
 }
 function closeManager(restore = true, refresh = true) {
   const id = returnBoxId.value
@@ -530,6 +578,7 @@ function closeManager(restore = true, refresh = true) {
   editingItem.value = null
   initialItemDetails.value = false
   initialItemId.value = ''
+  initialReferenceAction.value = undefined
   initialLocation.value = null
   managerEditing.value = false
   returnBoxId.value = null
@@ -802,7 +851,7 @@ onBeforeUnmount(() => {
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-location="initialLocation" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-location="initialLocation" :initial-action="initialReferenceAction" :group-id="groupId" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -979,7 +1028,7 @@ onBeforeUnmount(() => {
         @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-if="boxItemEditor" kind="catalogue" editor-only :initial-item="boxItemEditor"
         :inventory="inventory" :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-        @changed="refreshEditedBoxItem" @close="boxItemEditor = null" @expired="failed(new LocalApiError(401, undefined, null))" />
+        @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @changed="refreshEditedBoxItem" @close="closeBoxItemEditor" @expired="failed(new LocalApiError(401, undefined, null))" />
       </template>
       <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
