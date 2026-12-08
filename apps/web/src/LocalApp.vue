@@ -111,7 +111,7 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
     </header>
     <LocalInventoryView v-if="state === 'authenticated' && session && !busy"
       :key="session.accountId + ':' + session.groupId"
-      :inventory="api.forSession(session)" @expired="expired" />
+      :inventory="api.forSession(session)" :group-id="session.groupId" @expired="expired" />
     <main v-else class="local-auth-main">
       <section class="detail local-auth-card" aria-label="BoxTrack sign-in">
         <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>

@@ -17,13 +17,15 @@ import LocalBoxActivity from './LocalBoxActivity.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
+import { labelCode } from '../labelCode'
+import { localRouteHash, parseLocalRoute, type LocalRoute, type Resource, type Workspace } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type CatalogueItem = LocalInventory['CatalogueItem']
 
-const props = defineProps<{ inventory: InventoryClient }>()
+const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
 const emit = defineEmits<{ expired: [] }>()
 const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
 const preferencesLoading = ref(false)
@@ -188,6 +190,116 @@ const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const editingItem = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
+const initialItemId = ref('')
+const managerInstance = ref(0)
+const routeError = ref('')
+const routeLoading = ref(false)
+const routeNotice = ref('')
+let acceptedHash = ''
+let routeGeneration = 0
+
+function blockedNavigation() {
+  return !!form.value || !!movement.value || !!scanPlacement.value || managerEditing.value ||
+    preferencesSaving.value || !!packingSwitch.value || (packingBusy.value && packing.value !== null)
+}
+function setRoute(route: LocalRoute, replace = false) {
+  const hash = localRouteHash(route)
+  if (window.location.hash !== hash) {
+    if (replace) window.history.replaceState(null, '', hash)
+    else window.history.pushState(null, '', hash)
+  }
+  acceptedHash = hash
+  routeNotice.value = ''
+}
+function workspace(page: Workspace) {
+  ++routeGeneration
+  routeError.value = ''
+  routeLoading.value = false
+  setRoute({ kind: 'workspace', page })
+}
+function resource(kind: Resource, id: string) {
+  ++routeGeneration
+  routeError.value = ''
+  routeLoading.value = false
+  setRoute({ kind: 'resource', groupId: props.groupId, resource: kind, id })
+}
+function managerRoute(id: string) {
+  if (manager.value === 'catalogue') {
+    if (id) resource('items', id)
+    else workspace('items')
+  } else if (manager.value === 'locations') {
+    if (id) resource('locations', id)
+    else workspace('locations')
+  }
+}
+async function restoreRoute(force = false) {
+  const hash = window.location.hash
+  if (!force && hash === acceptedHash) return
+  if (!force && blockedNavigation()) {
+    // The previous history entry may be another route. Return to the
+    // accepted view without discarding an in-memory action or replay key.
+    window.history.pushState(null, '', acceptedHash || '#/find')
+    routeNotice.value = 'Finish or cancel the current action before navigating.'
+    return
+  }
+  acceptedHash = hash
+  const route = parseLocalRoute(hash)
+  const request = ++routeGeneration
+  routeError.value = ''
+  routeNotice.value = ''
+  routeLoading.value = false
+  searchScanner.value = false
+  ++viewGeneration
+  loading.value = false
+  closeManager(false, false)
+  closeBox()
+  task.value = 'find'
+  query.value = ''
+  submitted.value = ''
+  boxes.value = null
+  matches.value = null
+  described.value = null
+  if (!route) {
+    routeError.value = 'This BoxTrack link is not valid.'
+    return
+  }
+  if (route.kind === 'workspace') {
+    setRoute(route, true)
+    if (route.page === 'pack') { task.value = 'pack'; void browse() }
+    else if (route.page === 'locations') openManager('locations', null, null, false, false)
+    else if (route.page === 'items') openManager('catalogue', null, null, false, false)
+    else if (route.page === 'labels' || route.page === 'settings') task.value = route.page
+    return
+  }
+  if (route.groupId !== props.groupId) {
+    routeError.value = 'This link belongs to a different household.'
+    return
+  }
+  if (route.resource === 'boxes') { void openBox(route.id, 1, false); return }
+  if (route.resource === 'items') {
+    openManager('catalogue', null, null, true, false, route.id)
+    return
+  }
+  // Resolve the exact location using the existing authorized identity
+  // lookup, not a potentially incomplete paginated name cache.
+  routeLoading.value = true
+  try {
+    const result = await props.inventory.resolveLabel(labelCode('location', { groupId: props.groupId, id: route.id }))
+    if (!active || request !== routeGeneration) return
+    if (result.data.kind !== 'location' || result.data.location.id !== route.id ||
+        result.data.location.groupId !== props.groupId) throw new Error('Unexpected location')
+    openManager('locations', null, result.data.location, false, false)
+  } catch (cause) {
+    if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
+    else if (active && request === routeGeneration) routeError.value = 'Location could not be opened. It may be unavailable or inaccessible.'
+  } finally {
+    if (active && request === routeGeneration) routeLoading.value = false
+  }
+}
+function historyChanged() { void restoreRoute() }
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (blockedNavigation()) { event.preventDefault(); event.returnValue = '' }
+}
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
 const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
@@ -289,7 +401,7 @@ function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
-function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false) {
+function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '') {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item ? selected.value?.id ?? null : null
@@ -299,44 +411,52 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   if (location) rememberLocation(location)
   editingItem.value = item
   initialItemDetails.value = details
+  initialItemId.value = details ? item?.id ?? detailId : ''
   initialLocation.value = location
   manager.value = kind
+  ++managerInstance.value
+  if (syncRoute) {
+    if (location) resource('locations', location.id)
+    else if (details && initialItemId.value) resource('items', initialItemId.value)
+    else if (!item) workspace(kind === 'catalogue' ? 'items' : 'locations')
+  }
 }
 function viewItem(id: string) {
-  const item = catalogue.value.find(record => record.id === id)
-  if (item) openManager('catalogue', item, null, true)
+  openManager('catalogue', null, null, true, true, id)
 }
 function editItem(id: string) {
   const item = catalogue.value.find(record => record.id === id)
   if (item) openManager('catalogue', item)
 }
-function closeManager(restore = true) {
+function closeManager(restore = true, refresh = true) {
   const id = returnBoxId.value
   const term = returnSearch.value
   manager.value = null
   editingItem.value = null
   initialItemDetails.value = false
+  initialItemId.value = ''
   initialLocation.value = null
   managerEditing.value = false
   returnBoxId.value = null
   returnSearch.value = null
-  void loadLookups()
+  if (refresh) void loadLookups()
   if (restore) {
+    if (!id) workspace(task.value === 'pack' ? 'pack' : 'find')
     if (term) void search(1, 1, term)
     else void browse()
     if (id) void openBox(id)
   }
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
-  if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
+  if (blockedNavigation()) return
   searchScanner.value = false
-  if (manager.value === destination) return
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
-  else if (destination === 'settings') { closeBox(); task.value = 'settings'; void loadPreferences() }
-  else if (destination === 'labels') { closeBox(); task.value = 'labels' }
-  else if (destination === 'boxes') { task.value = 'pack'; void browse() }
+  else if (destination === 'settings') { workspace('settings'); closeBox(); task.value = 'settings'; void loadPreferences() }
+  else if (destination === 'labels') { workspace('labels'); closeBox(); task.value = 'labels' }
+  else if (destination === 'boxes') { workspace('pack'); task.value = 'pack'; void browse() }
   else {
+    workspace('find')
     task.value = 'find'
     closeBox()
     view.value = 'search'
@@ -480,7 +600,8 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
   }
 }
 
-async function openBox(id: string, page = 1) {
+async function openBox(id: string, page = 1, syncRoute = true) {
+  if (syncRoute) resource('boxes', id)
   const request = ++detailGeneration
   selected.value = null
   placements.value = null
@@ -502,8 +623,26 @@ async function openBox(id: string, page = 1) {
   }
 }
 
-onMounted(() => { void loadPacking(); void loadPreferences(); queueRecent(); void loadLookups(); window.addEventListener('keydown', focusSearch) })
-onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); active = false; ++viewGeneration; ++detailGeneration })
+function backToResults() {
+  closeBox()
+  workspace(task.value === 'pack' ? 'pack' : 'find')
+  if (task.value === 'pack' && !boxes.value) void browse()
+}
+onMounted(() => {
+  void restoreRoute(true)
+  void loadPacking(); void loadPreferences(); queueRecent(); void loadLookups()
+  window.addEventListener('keydown', focusSearch)
+  window.addEventListener('popstate', historyChanged)
+  window.addEventListener('hashchange', historyChanged)
+  window.addEventListener('beforeunload', beforeUnload)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', focusSearch)
+  window.removeEventListener('popstate', historyChanged)
+  window.removeEventListener('hashchange', historyChanged)
+  window.removeEventListener('beforeunload', beforeUnload)
+  active = false; ++viewGeneration; ++detailGeneration; ++routeGeneration
+})
 </script>
 
 <template>
@@ -537,11 +676,18 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
     <main class="main">
-      <LocalScanPlacement v-if="scanPlacement" :order="scanPlacement" :inventory="inventory" :locations="locations"
+      <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
+      <section v-if="routeError" aria-label="Link unavailable" class="detail">
+        <p role="alert">{{ routeError }}</p>
+        <button type="button" class="small-action" @click="navigate('search')">Open Find</button>
+        <button type="button" class="small-action" @click="restoreRoute(true)">Retry link</button>
+      </section>
+      <p v-else-if="routeLoading" role="status">Opening shared link…</p>
+      <LocalScanPlacement v-else-if="scanPlacement" :order="scanPlacement" :inventory="inventory" :locations="locations"
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
+      <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-location="initialLocation" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-location="initialLocation" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -588,7 +734,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
       <p v-if="lookupError || lookupLimited" class="subtle" role="status">{{ lookupError || 'Some names are beyond the current lookup limit.' }}</p>
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
       <section v-else-if="selected && placements" class="detail" aria-label="Selected box details">
-        <div class="local-form-actions"><button type="button" class="text-button back" @click="closeBox">← Back to results</button>
+        <div class="local-form-actions"><button type="button" class="text-button back" @click="backToResults">← Back to results</button>
           <button type="button" class="small-action" @click="startForm(selected)">Edit details</button>
           <button type="button" class="small-action" @click="selected && startMovement({ kind: 'relocate', box: selected })">Move box</button>
           <button type="button" class="small-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)">Add items to box</button></div>
