@@ -327,3 +327,16 @@ Find or Pack and copy link to another tab: the shared link must show
 blank lookup, no automatic camera request. Start camera explicitly,
 or paste code; Cancel returns to parent, valid lookup opens exact
 record, Pack accepts box only. No reset or real HA deployment.
+
+## Item detail visual acceptance
+
+After merge, git pull and bash modern-dev.sh. Open an item with
+photos and more than one stock record. Compare catalogue aggregate
+to each exact selected quantity; check photo, thumbnail index,
+location path, cards, notes/history and modal open/cancel. Copy
+selected stock/action URL and reload. On a narrow browser width
+the photo and field panel stack without horizontal page overflow;
+thumbnail strip can scroll. Check a missing photo and missing stock
+record, no fabricated fields or actions. Compare against original
+tomato sauce reference. Browser/device acceptance outstanding;
+no reset or real HA deployment.

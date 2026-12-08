@@ -913,3 +913,27 @@ refresh/history, modal return, login, scanner entry and no camera
 auto-start or stock writes, foreign household rejection. CI pending.
 No API, schema or dependency change. Actual browser/device acceptance
 outstanding. Next: item and box page visual refinement.
+
+## 2026-12-08 — Reference-driven item and selected stock layout
+
+Reopened original BoxTrack Inventory App Showcase owner image with
+tablet sauce mockup. Refine existing detail toward large real photo
+and thumbnail strip left, compact heading, classification/location
+chips, description, 2x2 field panel and eligible action cards right.
+Catalogue overview reports aggregate quantity, stock records,
+category, UPC and list of stock locations. Selected placement title
+uses exact current quantity (no fallback to aggregate), with location,
+explicit catalogue total, UPC and stock notes. Eligible Move, Open box,
+Individual asset, Purchase & warranty use existing actions and routes.
+Photos are shared catalogue photos, not evidence of a unique asset.
+Photo position/total overlay is actual page index; four visible
+scrollable thumbnails, existing paging and unlimited attachments.
+No fabricated units/expiry/batch/sales/linked data or inactive buttons;
+no quantity stepper until actual quantity operations are implemented.
+Compact read-only history/details tabs, default stock tab and visible
+return-to-all-stock control retain URL behavior and modal context.
+Container-width layout stacks at narrow widths; no external images,
+fonts or dependencies. Gallery controls remain accessible; no fake
+Images/Linked tabs. New regressions cover distinct quantities, actual
+fields/actions, modal return and no writes on entry; CI pending.
+Full real-browser visual comparison not yet done. Box detail next.
