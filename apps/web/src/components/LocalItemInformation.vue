@@ -253,11 +253,13 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
     <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
-    <div class="local-form-actions">
+    <header class="item-detail-toolbar">
       <button type="button" class="text-button" @click="emit('back')">← Items</button>
-      <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
-      <button v-if="item" type="button" class="small-action" :disabled="loading" @click="beginText">Edit description &amp; notes</button>
-    </div>
+      <div class="item-detail-tools">
+        <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
+        <button v-if="item" type="button" class="small-action" :disabled="loading" @click="beginText">Edit description &amp; notes</button>
+      </div>
+    </header>
     <p v-if="loading" role="status">Loading item information…</p>
     <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
     <template v-if="item && information">
@@ -326,14 +328,18 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
         <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
         <p v-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
         <div v-for="row in placements?.data ?? []" :key="row.placement.id" class="item-stock-row">
-          <LocalIcon :name="row.container ? 'box' : 'location'" />
-          <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
-          <strong>× {{ row.placement.quantity }}</strong>
-          <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View stock record</button>
-          <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-          <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
-          <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
-          <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
+          <div class="item-stock-row-main">
+            <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
+            <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
+            <strong class="item-stock-row-quantity">× {{ row.placement.quantity }}</strong>
+            <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View stock record</button>
+          </div>
+          <div class="item-stock-row-actions">
+            <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
+            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
+            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
+            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
+          </div>
         </div>
         <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
       </section>
