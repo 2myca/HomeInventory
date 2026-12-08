@@ -1062,3 +1062,28 @@ The shared gallery uses only the plus thumbnail, a pencil/edit overlay
 on the selected photo (existing replace/detach modal), and left/right
 controls including page transitions; no new storage limits or global
 media deletion. User visual/browser acceptance and full CI pending.
+
+## 2026-12-08 — Identify one item from grouped stock (#105, local draft.27)
+
+The existing versioned asset PATCH accepts optional identifyOne:true
+only for a placement with quantity greater than one and no associated
+asset. Ordinary two-field edits still require exactly one unit. Lock
+the source, advance its version once and decrement by one; create a
+new quantity-one placement and stable asset in the same transaction.
+The new placement retains the source's exact box/location and group
+context notes (not serial/purchase facts); source identity remains
+valid. Total stock and location unchanged; no new acquisition, move,
+automatic split or inferred eligibility. Two minimized metadata
+activities identify source quantity change and new asset association;
+no serial/model or free text in history. Existing packing receipt is
+unchanged and stale undo is rejected by its current-state predicate.
+No schema/migration/dependency changes. No auto-retry: stale or
+uncertain save requires review before any new operation.
+The existing /stock/{placementId}/asset URL opens a confirmation
+with the recorded before/remaining count and serial/model inputs.
+On explicit save, select the returned new unit and load its exact
+authorized details at its own shareable stock URL; purchase/warranty
+is immediately available. Quantity zero is ineligible. Existing
+quantity-one edits, read and purchase operations unchanged.
+Both-engine, HTTP and Vue regression tests authored; CI pending.
+No independent full-stack or browser run. Owner acceptance outstanding.

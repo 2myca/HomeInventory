@@ -90,7 +90,7 @@ onBeforeUnmount(() => { active = false })
   <LocalModal :title="(grouped ? 'Identify one item — ' : 'Serial & model — ') + itemName" :close-blocked="closeBlocked" @close="emit('cancel')">
   <section class="detail local-container-form">
     <h2>{{ grouped ? 'Identify one item' : 'Serial & model' }} — {{ itemName }}</h2>
-    <p class="subtle">Track this particular physical unit, not every item in the catalogue. No quantity or location change. Ordinary household information only.</p>
+    <p class="subtle">Track this particular physical unit, not every item in the catalogue. No change to total quantity or location. Ordinary household information only.</p>
     <p v-if="busy && !state" role="status">Loading asset details…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <button v-if="!state && !busy" type="button" class="small-action" @click="load">Retry</button>

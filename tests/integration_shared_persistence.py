@@ -382,6 +382,21 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(reads.placement_asset(pid, **scope), edited)
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 11)
 
+        # An earlier packing receipt cannot remove a group after one unit
+        # has been explicitly identified, even though the total is unchanged.
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            multi_addition = next(row for row in list_additions(session, **scope, session_id=token,
+                page=1, page_size=20).items if row["quantity"] == 10)
+        split = writes.set_placement_asset(UUID(multi["id"]), {**payload, "identifyOne": True},
+                                            **scope, expected_version=1)
+        self.assertEqual(split["quantity"], 1)
+        self.assertEqual(pack(10, "multi"), multi)
+        with self.assertRaises(StockConflict):
+            stock.undo_packing_addition(UUID(multi_addition["id"]), {"packingSessionId": str(token)},
+                                        **scope, idempotency_key="reject-split-group")
+        self.assertEqual(reads.placement_asset(UUID(multi["id"]), **scope)["quantity"], 9)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 11)
+
         # Independently verify the asset table itself is invisible across
         # household boundaries on PostgreSQL, even without an ORM filter.
         if self.postgres:
