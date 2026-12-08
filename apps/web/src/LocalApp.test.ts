@@ -41,6 +41,8 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 function fixture() {
   let individualPlacement = false
   let omitStockPage = false
+  let exactStockQuantity: number | undefined
+  let mismatchedStockItem = false
   let purchase: LocalInventory['AssetPurchase'] | null = null
   let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
@@ -301,6 +303,8 @@ function fixture() {
       const row: LocalInventory['SearchMatch'] = { item: record,
         placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement,
         container: currentBox, effectiveLocationId: room.id }
+      if (exactStockQuantity !== undefined) row.placement = { ...row.placement, quantity: exactStockQuantity }
+      if (mismatchedStockItem) row.placement = { ...row.placement, itemId: room.id }
       return json({ data: row, meta: { requestId: 'fixture' } })
     }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
@@ -474,6 +478,8 @@ function fixture() {
     failItemActivity: () => { failItemActivity = true },
     individualPlacement: () => { individualPlacement = true },
     omitStockPage: (value: boolean) => { omitStockPage = value },
+    exactStockQuantity: (value: number) => { exactStockQuantity = value },
+    mismatchedStockItem: () => { mismatchedStockItem = true },
     staleItemText: () => { staleItemText = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
@@ -1000,8 +1006,44 @@ describe('first Mac feedback', () => {
       expect(window.location.hash).toBe(parent + id)
       wrapper.unmount()
     }
+    f.exactStockQuantity(0)
+    const link = parent + placement.id
+    window.history.replaceState(null, '', link + '/move')
+    const empty = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(empty.text()).toContain('Moving requires a positive recorded quantity')
+    expect(empty.find('dialog[open]').exists()).toBe(false)
+    expect(window.location.hash).toBe(link)
+    empty.unmount()
+    f.mismatchedStockItem()
+    window.history.replaceState(null, '', link + '/move')
+    const mismatch = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(mismatch.text()).toContain('Stock record could not be opened')
+    expect(mismatch.find('dialog[open]').exists()).toBe(false)
+    expect(window.location.hash).toBe(link)
+    mismatch.unmount()
     expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' ||
       new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+  })
+
+  it('opens the same shareable movement link from Find and returns to the search results', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('#modern-search').setValue('Lantern')
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    const results = wrapper.get('[aria-label="Item results"]')
+    await results.findAll('button').find(button => button.text() === 'Move items')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id + '/move')
+    await wrapper.get('dialog[open]').trigger('cancel')
+    await flushPromises()
+    expect(window.location.hash).toBe('#/find')
+    expect(wrapper.get('[aria-label="Item results"]').text()).toContain('Lantern')
+    wrapper.unmount()
   })
 
   it('opens the exact stock record from the catalogue and restores a shared link after refresh', async () => {
