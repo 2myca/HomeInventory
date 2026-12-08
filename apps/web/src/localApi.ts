@@ -92,6 +92,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
     forSession(session: LocalSession) {
       const groupId = session.groupId
       return {
+        async packingAdditions(sessionId: string, query?: InventoryPaths['/groups/{groupId}/packing-continuation/{sessionId}/additions']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/packing-continuation/{sessionId}/additions', { params: { path: { groupId, sessionId }, query } }))
+        },
         async packingContinuation() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/packing-continuation', { params: { path: { groupId } } }))
         },
