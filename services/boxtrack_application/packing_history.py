@@ -39,6 +39,12 @@ def record_addition(session, *, group_id, account_id, session_id, container_id,
     session.flush()
 
 
+def timestamp(ms):
+    seconds, milliseconds = divmod(ms, 1000)
+    occurred = datetime.fromtimestamp(seconds, tz=timezone.utc).replace(microsecond=milliseconds * 1000)
+    return occurred.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
 def list_additions(session, *, group_id, account_id, session_id, page, page_size):
     if type(page) is not int or page < 1 or type(page_size) is not int or not 1 <= page_size <= 200:
         raise ValueError("Invalid page")
@@ -53,13 +59,12 @@ def list_additions(session, *, group_id, account_id, session_id, page, page_size
     # Select only the minimized projection, not the internal receipt snapshots.
     rows = session.execute(select(PackingAddition.id, PackingAddition.kind,
         PackingAddition.item_id, PackingAddition.item_name, PackingAddition.quantity,
-        PackingAddition.occurred_at_ms).where(*predicate)
+        PackingAddition.occurred_at_ms, PackingAddition.undone_at_ms).where(*predicate)
         .order_by(PackingAddition.occurred_at_ms.desc(), PackingAddition.id.desc())
         .offset(offset).limit(page_size))
     def project(row):
-        seconds, milliseconds = divmod(row.occurred_at_ms, 1000)
-        occurred = datetime.fromtimestamp(seconds, tz=timezone.utc).replace(microsecond=milliseconds * 1000)
         return {"id": str(row.id), "kind": row.kind, "itemId": str(row.item_id),
                 "itemName": row.item_name, "quantity": row.quantity,
-                "occurredAt": occurred.isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+                "occurredAt": timestamp(row.occurred_at_ms),
+                "undoneAt": timestamp(row.undone_at_ms) if row.undone_at_ms is not None else None}
     return Page(tuple(project(row) for row in rows), count, page, page_size)
