@@ -6,6 +6,7 @@ import { locationTree } from '../locationTree'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLocationGallery from './LocalLocationGallery.vue'
+import LocalItemInformation from './LocalItemInformation.vue'
 import LocalLocationContents from './LocalLocationContents.vue'
 
 type Location = LocalInventory['Location']
@@ -20,9 +21,11 @@ const props = defineProps<{
   locations: Location[]
   locationWarning: boolean
   initialItem?: Item | null
+  initialItemDetails?: boolean
   initialLocation?: Location | null
 }>()
 const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item] }>()
+const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
 const hierarchy = computed(() => {
   const records = new Map(props.locations.map(row => [row.id, row]))
@@ -193,14 +196,18 @@ watch(selectedLocationId, () => { if (selectedLocation.value) emit('locationView
 watch(() => !!editor.value || busy.value, value => emit('editing', value), { flush: 'sync' })
 onMounted(() => {
   void load(1)
-  if (props.kind === 'catalogue' && props.initialItem) begin(props.initialItem)
+  if (props.kind === 'catalogue' && props.initialItem && !props.initialItemDetails) begin(props.initialItem)
 })
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
 
 <template>
   <section class="local-reference-manager" :aria-label="title">
-    <template v-if="!editor">
+    <LocalItemInformation v-if="!editor && kind === 'catalogue' && selectedItemId"
+      :key="selectedItemId" :item-id="selectedItemId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
+      @back="selectedItemId = ''; load()" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
+      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" />
+    <template v-else-if="!editor">
       <div class="local-form-actions">
         <button type="button" class="text-button" :disabled="busy" @click="emit('close')">← Back to inventory</button>
         <button type="button" class="local-primary" :disabled="busy || loading" @click="begin(null)">
@@ -246,8 +253,9 @@ onBeforeUnmount(() => { active = false; ++generation })
         <p v-if="!page.data.length" class="empty-note">No records on this page.</p>
         <ul v-else class="results-list">
           <li v-for="record in page.data" :key="record.id">
-            <div class="result-info"><strong>{{ record.name }}</strong><span>{{ recordContext(record) }}</span></div>
+            <div class="result-info"><button type="button" class="item-name-link" @click="selectedItemId = record.id">{{ record.name }}</button><span>{{ recordContext(record) }}</span></div>
             <button type="button" class="small-action" :disabled="busy" @click="begin(record)">Edit</button>
+            <button type="button" class="small-action" :disabled="busy" @click="selectedItemId = record.id">Details</button>
             <LocalLabelPreview v-if="'parentId' in record" kind="location" :record="record" :heading="record.name"
               :description="record.parentId ? locationPath(record.parentId, locations) : null" />
           </li>
