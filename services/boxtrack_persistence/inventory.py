@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, ItemPhoto
 
 T = TypeVar("T")
 
@@ -75,6 +75,17 @@ class InventoryReader:
 
     def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
         return self._list(CatalogueItem, page, page_size)
+
+    def item_photo_gallery(self, item_id: UUID):
+        self._check_scope()
+        rows = self._session.execute(select(CatalogueItem, ItemPhoto)
+            .outerjoin(ItemPhoto, and_(ItemPhoto.group_id == CatalogueItem.group_id,
+                                      ItemPhoto.item_id == CatalogueItem.id))
+            .where(CatalogueItem.group_id == self._group, CatalogueItem.id == item_id)
+            .order_by(ItemPhoto.slot)).all()
+        if not rows:
+            return None
+        return rows[0][0], tuple(photo for _, photo in rows if photo is not None)
 
     def item_information(self, item_id: UUID):
         self._check_scope()
