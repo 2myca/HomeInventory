@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
@@ -149,6 +149,20 @@ function rememberLocation(record: Location) {
   queueRecent({ kind: 'location', resourceId: record.id })
 }
 const query = ref('')
+const packQuery = ref('')
+const boxFilter = ref('')
+const searchTerm = computed({
+  get: () => task.value === 'pack' ? packQuery.value : query.value,
+  set: value => { if (task.value === 'pack') packQuery.value = value; else query.value = value },
+})
+function submitSearch() {
+  if (task.value === 'pack') {
+    const term = packQuery.value.trim()
+    if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
+    boxFilter.value = term
+    void browse()
+  } else void search()
+}
 const searchScanner = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchTrigger = ref<HTMLButtonElement | null>(null)
@@ -164,7 +178,10 @@ function focusSearch(event: KeyboardEvent) {
 }
 function searchResolved(value: LocalInventory['LabelResolution']) {
   searchScanner.value = false
-  if (value.kind === 'container') openLabelBox(value.container.id)
+  if (value.kind === 'container') {
+    if (task.value === 'pack') void openBox(value.container.id)
+    else openLabelBox(value.container.id)
+  }
   else openManager('locations', null, value.location)
 }
 const submitted = ref('')
@@ -255,6 +272,8 @@ async function restoreRoute(force = false) {
   closeBox()
   task.value = 'find'
   query.value = ''
+  packQuery.value = ''
+  boxFilter.value = ''
   submitted.value = ''
   boxes.value = null
   matches.value = null
@@ -454,7 +473,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
   else if (destination === 'settings') { workspace('settings'); closeBox(); task.value = 'settings'; void loadPreferences() }
   else if (destination === 'labels') { workspace('labels'); closeBox(); task.value = 'labels' }
-  else if (destination === 'boxes') { workspace('pack'); task.value = 'pack'; void browse() }
+  else if (destination === 'boxes') { workspace('pack'); task.value = 'pack'; packQuery.value = ''; boxFilter.value = ''; void browse() }
   else {
     workspace('find')
     task.value = 'find'
@@ -563,7 +582,7 @@ async function browse(page = 1) {
   boxes.value = null
   loading.value = true
   try {
-    const result = await props.inventory.containers({ page, pageSize: 24 })
+    const result = await props.inventory.containers({ page, pageSize: 24, ...(task.value === 'pack' && boxFilter.value ? { q: boxFilter.value } : {}) })
     if (active && request === viewGeneration) boxes.value = result
   } catch (cause) {
     if (active && (request === viewGeneration || cause instanceof LocalApiError && cause.status === 401)) failed(cause)
@@ -705,22 +724,22 @@ onBeforeUnmount(() => {
       </section>
       <template v-else>
       <template v-if="!form && !movement && !scanPlacement">
-      <div v-if="task === 'find' && !selected && !detailLoading" class="local-search-banner">
+      <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner">
         <div class="welcome">
-          <h1>Find anything in BoxTrack</h1>
-          <p>Your stuff, food, projects, inventory, and more — all in one place.</p>
+          <h1>{{ task === 'pack' ? 'Find a box to pack' : 'Find anything in BoxTrack' }}</h1>
+          <p>{{ task === 'pack' ? 'Search or scan a box label, then choose Add items to box.' : 'Your stuff, food, projects, inventory, and more — all in one place.' }}</p>
         </div>
-        <form class="search-form" role="search" @submit.prevent="search()">
+        <form class="search-form" role="search" @submit.prevent="submitSearch">
         <label for="modern-search" class="sr-only">Search your inventory</label>
         <button type="submit" class="search-submit" aria-label="Search inventory"><LocalIcon name="search" /></button>
-        <input ref="searchInput" id="modern-search" v-model="query" type="search" maxlength="200" autocomplete="off"
-          placeholder="Search across your inventory by item, barcode, box or description…" />
+        <input ref="searchInput" id="modern-search" v-model="searchTerm" type="search" maxlength="200" autocomplete="off"
+          :placeholder="task === 'pack' ? 'Search boxes by name, number or description…' : 'Search across your inventory by item, barcode, box or description…'" />
         <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
       </form>
       </div>
-      <LocalModal v-if="searchScanner && task === 'find' && !selected && !detailLoading" title="Scan QR code" @close="searchScanner = false">
-        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR code'" @close="searchScanner = false">
+        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :selection-kind="task === 'pack' ? 'container' : undefined" @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
@@ -824,7 +843,7 @@ onBeforeUnmount(() => {
           </section>
         </template>
         <section v-else-if="task === 'pack' && boxes" aria-label="Inventory boxes">
-          <div class="section-heading"><h2>All boxes</h2><span class="subtle">{{ boxes.meta.totalCount }} boxes</span></div>
+          <div class="section-heading"><h2>{{ boxFilter ? 'Matching boxes' : 'All boxes' }}</h2><span class="subtle">{{ boxes.meta.totalCount }} boxes</span></div>
           <p v-if="!boxes.data.length" class="empty-note">No boxes on this page.</p>
           <div v-else class="box-grid">
             <button v-for="box in boxes.data" :key="box.id" class="box-card" type="button" @click="openBox(box.id)">

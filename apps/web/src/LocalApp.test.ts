@@ -1517,6 +1517,35 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('uses the Find search and QR control to select a packing box without starting a write', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#modern-search').setValue('Camping')
+    await wrapper.get('form[role="search"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Matching boxes')
+    expect(f.fetcher.mock.calls.some(([request]) => {
+      const url = new URL((request as Request).url)
+      return url.pathname === base + '/containers' && url.searchParams.get('q') === 'Camping'
+    })).toBe(true)
+    await wrapper.get('[aria-label="Scan QR to search"]').trigger('click')
+    await wrapper.get('#local-qr-code').setValue(labelCode('location', room))
+    await wrapper.get('.local-label-lookup form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Scan a box label.')
+    await wrapper.get('#local-qr-code').setValue(labelCode('container', box))
+    await wrapper.get('.local-label-lookup form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
+    expect(wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.attributes('aria-current')).toBe('page')
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' || new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+    wrapper.unmount()
+  })
+
   it('opens a scoped QR search directly from the Find search bar', async () => {
     const f = fixture()
     f.signIn()
