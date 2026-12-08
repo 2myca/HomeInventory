@@ -153,6 +153,8 @@ class StockTransferService:
                         raise StockConflict("Stock is already at the destination")
                     if quantity > source.quantity:
                         raise StockConflict("Insufficient source stock")
+                    if source.asset_id is not None and quantity != source.quantity:
+                        raise StockConflict("An individual asset cannot be split")
                     if container is not None:
                         _require_record(session, Container, group_id, container)
                     else:
@@ -248,6 +250,8 @@ class StockTransferService:
                         raise StockConflict("Packing receipt does not match stock")
                     subject_id = target.id
                     if row.kind == "acquire":
+                        if target.asset_id is not None:
+                            raise StockConflict("An associated asset cannot be removed by undo")
                         # Only the unchanged row created by this particular
                         # acquisition is removed. Catalogue and media survive.
                         session.delete(target)
@@ -265,6 +269,8 @@ class StockTransferService:
                         if remaining is not None:
                             if source.quantity + target.quantity != before["quantity"]:
                                 raise StockConflict("Transfer quantity changed")
+                            if target.asset_id is not None or source.asset_id is not None:
+                                raise StockConflict("An associated asset cannot be merged by undo")
                             session.delete(target)
                         elif source.quantity != before["quantity"]:
                             raise StockConflict("Transfer quantity changed")

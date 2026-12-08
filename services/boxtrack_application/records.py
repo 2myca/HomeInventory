@@ -50,6 +50,13 @@ def catalogue_text_record(row: CatalogueItem):
     return {"description": row.description, "notes": row.notes, "version": row.version}
 
 
+def placement_asset_record(row: Placement, asset):
+    return {"placementId": str(row.id), "version": row.version, "quantity": row.quantity,
+            "asset": None if asset is None else {
+                "id": str(asset.id), "serialNumber": asset.serial_number,
+                "modelNumber": asset.model_number}}
+
+
 def placement_record(row: Placement):
     return {**_identity(row), "version": row.version, "itemId": str(row.item_id),
             "containerId": _uuid(row.container_id), "locationId": _uuid(row.location_id),
