@@ -85,6 +85,21 @@ class MigrationTests(unittest.TestCase):
             by_source(graph, "items", 20)["id"],
         )
 
+    def test_placement_metadata_never_falls_back_to_catalogue_id(self):
+        data = sample()
+        # An unrelated catalogue ID can coincide with a placement ID.
+        data["tables"]["item_metadata"][0].update(
+            {"placement_type": "box_item", "placement_id": None, "item_id": 40})
+        with self.assertRaisesRegex(migration.MigrationError, "missing attachment"):
+            migration.transform(data, "ha-one", "household-1")
+
+    def test_conflicting_catalogue_attachment_ids_are_rejected(self):
+        data = sample()
+        data["tables"]["item_metadata"][0].update(
+            {"placement_type": "item", "placement_id": 20, "item_id": 21})
+        with self.assertRaisesRegex(migration.MigrationError, "conflicting attachment"):
+            migration.transform(data, "ha-one", "household-1")
+
     def test_metadata_without_any_attachment_is_rejected(self):
         data = sample()
         data["tables"]["item_metadata"][0]["placement_id"] = None

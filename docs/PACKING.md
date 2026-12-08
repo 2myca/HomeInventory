@@ -182,3 +182,15 @@ may reject an earlier action even after a later action was undone
 History retention remains a separate policy. Both-engine, HTTP and Vue
 regressions added; CI and actual device acceptance pending. No hosted
 activation, production migration or GroundCore changes.
+
+## 2026-12-08 — Asset/lot metadata design review
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the proposed
+asset/lot/acquisition/warranty model and movement/undo invariants. Not a
+locked live contract. Current implementation only strengthens offline
+migration reference verification and adds aggregate attachment/field
+presence counts to the private acceptance report. Legacy item metadata
+is retained with exact original attachment and warranty policy; no
+serial duplication, inferred price basis/currency, or production import.
+Owner review gates the first individual-asset association slice. Tests
+use synthetic archives; CI pending. No runtime/API/schema change.

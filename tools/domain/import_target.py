@@ -296,6 +296,29 @@ def verify_target(target, snapshot, staged, manifest):
         # its typed reference, and its full private payload.
         mapped_private = {(e["source"]["table"], str(e["source"]["id"])): e
                           for e in expected}
+        def expected_attribute(original, entity):
+            # Derive references independently from the original archive,
+            # not from the same staged links used by the importer.
+            target_table = {"item": "items", "box_item": "box_items",
+                            "room_item": "room_items"}.get(original.get("placement_type", "item"))
+            target_id = original.get("placement_id")
+            if target_table == "items" and target_id is None:
+                target_id = original.get("item_id")
+            if target_table == "items" and original.get("item_id") is not None and (
+                    str(target_id) != str(original["item_id"])):
+                raise MigrationError("item_attribute read-back mismatch")
+            try:
+                parent = mapped_private[(target_table, str(target_id))]["id"]
+                policy = (mapped_private[("credit_cards", str(original["credit_card_id"]))]["id"]
+                          if original.get("credit_card_id") is not None else None)
+            except KeyError:
+                raise MigrationError("item_attribute read-back mismatch") from None
+            if (entity["links"].get("attached_to") != parent
+                    or entity["links"].get("credit_card_id") != policy):
+                raise MigrationError("item_attribute read-back mismatch")
+            return (parent, policy, original.get("serial_number"),
+                    json.dumps(original, sort_keys=True))
+
         projections = (
             ("categories", "category",
              "SELECT name FROM category WHERE id=?",
@@ -313,9 +336,7 @@ def verify_target(target, snapshot, staged, manifest):
             ("item_metadata", "item_attribute",
              "SELECT attached_to_id,warranty_policy_id,serial_number,private_json "
              "FROM item_attribute WHERE id=?",
-             lambda row, e: (
-                 e["links"]["attached_to"], e["links"].get("credit_card_id"),
-                 row.get("serial_number"), json.dumps(row, sort_keys=True))),
+             expected_attribute),
             ("wizard_sessions", "workflow_state",
              "SELECT context,phase,private_json FROM workflow_state WHERE id=?",
              lambda row, e: (row.get("context"), row.get("phase"),

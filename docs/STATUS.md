@@ -4,66 +4,60 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #86 squash-merged at
-`de53df72508a848f4f9d6319e2c378e13d30d4b5`. All nine workflows
-passed on head `80abfaa46f993e21f62a12fccc1728830b473d57`:
-[both engines](https://github.com/2myca/HomeInventory/actions/runs/48076307133),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48076307151),
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48076307096),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48076307843).
-No other open PR at start. Candidate `local-item-descriptive-metadata`
-awaits CI and owner review.
+**Verified base:** PR #87 squash-merged at
+`d78320f043e62ca3f0da0911d3007ffdbc0993e0`. All nine workflows
+passed on head `25640a363bdb406cb7ed406ebe2585b9d8ef793f`:
+[both engines](https://github.com/2myca/HomeInventory/actions/runs/48078736583),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48078736589),
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48078736515),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48078737132).
+No other open PR at start. Candidate `asset-metadata-migration-review`
+awaits owner design review and CI.
 
-**Current implementation:** local draft.21/auth draft.1, additive
-shared Alembic 0018/auth 0003; hosted draft.8 unchanged. Item activity
-from #86 remains. This candidate adds nullable ordinary household
-catalogue description and notes, distinct from placement notes and
-stock-instance attributes. Current exact item information reads both
-with the catalogue version; local PATCH /catalogue-items/{itemId}/text
-accepts changed fields only (null clears), <=500 characters per field
-and existing 4096-byte request cap. Same live update authorization,
-strong If-Match, optimistic concurrency and transactional metadata
-activity (field names/version only). Old create payloads, fingerprints,
-receipts and list/search/hosted shapes unchanged; no text in activity.
-UI shows description and notes with actual history; explicit edit,
-stale/uncertain review and no automatic retry. Migration adds two
-nullable columns, no backfill or legacy-data reclassification. Both-engine
-upgrade/scope/version/receipt/rollback, local HTTP and Vue regressions
-added; CI pending, no local or device acceptance.
+**Current implementation:** local draft.21/auth draft.1, shared
+Alembic 0018/auth 0003, hosted draft.8 unchanged. Catalogue description
+and notes from #87 remain. This candidate documents proposed asset,
+lot, placement, acquisition and warranty policy boundaries in
+[ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md). The offline import
+rejects ambiguous legacy attachment fallback and conflicting catalogue
+references; independent readback verifies metadata/policy references
+from source rather than trusting staged links. Acceptance reports now
+count metadata attachment scope (catalogue, single/multi/zero quantity
+placement) and field presence without displaying values. Every metadata
+row requires mapping review; no live asset identity inferred. Exact
+tagged decimal/date values and original references retained. Synthetic
+regressions added for wrong links, fallback, empty tables and report
+privacy. CI pending. No runtime/schema/API change or real archive use.
 
-**Next concrete slice:** stock/asset/lot metadata design and first
-reviewable implementation, to preserve legacy purchase/warranty/serial/
-model/store/credit-card relationships. Read DESIGN.md, REQUIREMENTS.md,
-DATA-MIGRATION.md, INVENTORY-WRITES.md, PACKING.md, inventory records/
-stock transfers/packing undo, legacy db.py and metadata routes,
-tools/migration/transform.py and tools/domain/import_target.py.
-Review whether a uniquely identified asset, a lot or another model owns
-each field; a placement is a location/quantity record, not an asset
-identity, and split/full transfer/undo must preserve provenance.
-Do not copy legacy item-level notes to every placement or assign
-instance facts to catalogue definitions. Record proposals for review
-before locking ambiguous contracts; preserve raw archive, exact decimal
-values and distinct warranty policy references. Then implement the
-smallest approved instance metadata slice with spec-first, both-engine
-and local HTTP/Vue tests. Release readiness remains separate; no hosted
-activation or production migration. History retention/actor visibility/
-indexing, packing retention, broader undo, system-admin media,
-restricted gift/personal ACLs, UPC/EAN camera and HEIC remain gates.
-Original mockup assets still need durable copies.
+**Next concrete slice:** following review of the proposal, first
+explicit individual asset association with an existing quantity-one
+ordinary placement, optional serial/model, stable identity and no stock
+increment. Read ASSET-STOCK-METADATA.md, DESIGN.md, PACKING.md,
+INVENTORY-WRITES.md, local draft.21, shared models/migrations,
+stock_transfers.py, packing_history.py, read/update services,
+LocalItemInformation.vue, both-engine/HTTP/Vue tests. Agree and write
+local spec first; use household/item integrity, optimistic version,
+permission/RLS, full transfer preservation and strict packing undo
+guard. Do not introduce acquisition/warranty arithmetic or lots until
+reviewed. No legacy row promotion without reviewed mapping. Then
+purchase/warranty and lot-specific metadata. Preserve original archive,
+exact price/unknown basis/currency and policy references. HA-local
+release readiness remains separate. History retention, actor
+visibility/indexing, broader undo, system-admin media, gift/private ACLs,
+UPC/EAN camera and HEIC remain gates; original mockup assets need
+durable copies. No hosted activation or production migration.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
-operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
-describes original concept boards and the item-detail close-up.
-Use [RESUME.md](RESUME.md) for continuation. Visual redesign and
-actual iOS/Android camera/HEIC acceptance are still deferred.
+operator gotchas. [UI-DESIGN.md](UI-DESIGN.md) describes original concept
+boards and item detail. Use [RESUME.md](RESUME.md) for continuation.
+Visual redesign and actual device camera acceptance still deferred.
 
-**Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
-unchanged. No second HA instance; synthetic Docker rehearsal on Mac.
-Preserve source archive/printed-number history, old QR labels and
-photos; verify backup/restore and importer before owner-approved cutover.
-GroundCore integration deferred as in the dated Dec 6 section of
-[GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md); no GroundCore
-code changes, no hosted activation, no guessed platform release dates.
+**Operator/deployment boundaries:** legacy HA 3.6.9 and its real data
+unchanged. No second HA; synthetic Docker rehearsal on Mac.
+Preserve source archive, printed numbers, old QR labels and photos;
+verify backup/restore and importer before owner-approved cutover.
+GroundCore integration deferred per [GROUNDCORE-INTEGRATION.md](GROUNDCORE-INTEGRATION.md);
+no GroundCore changes or hosted activation.
 
 **Historical log below:** earlier sections preserve evidence and may contain
 superseded next steps, package versions or proposed behavior. The current
