@@ -194,8 +194,20 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(reads.asset_purchase(pid, **scope),
                          {"placementId": str(pid), "version": 1, "assetId": None, "purchase": None})
         with self.assertRaises(ValueError):
-            writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
-        asset = writes.set_placement_asset(pid, {"serialNumber": None, "modelNumber": None}, **scope, expected_version=1)
+            writes.set_asset_purchase(pid, {**payload, "currency": None}, **scope, expected_version=1)
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
+        self.assertEqual(reads.asset_purchase(pid, **scope),
+                         {"placementId": str(pid), "version": 1, "assetId": None, "purchase": None})
+        created = writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
+        self.assertEqual(created["version"], 2)
+        self.assertIsNotNone(created["assetId"])
+        asset = reads.placement_asset(pid, **scope)
+        self.assertEqual(asset["quantity"], 1)
+        self.assertEqual(asset["version"], 2)
+        self.assertEqual(asset["asset"]["id"], created["assetId"])
+        self.assertEqual(reads.asset_purchase(pid, **scope), created)
         for invalid in ({"amount": 1.23}, {"amount": "1e2"}, {"amount": "1.00001"},
                         {"currency": None}, {"purchaseDate": "2025-02-29"},
                         {"warrantyDuration": True}, {"warrantyUnit": None}):
@@ -208,7 +220,7 @@ class PersistenceTests(unittest.TestCase):
         with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
             with self.assertRaises(RuntimeError):
                 writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
-        self.assertIsNone(reads.asset_purchase(pid, **scope)["purchase"])
+        self.assertEqual(reads.asset_purchase(pid, **scope), created)
         saved = writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
         purchase_id = saved["purchase"]["id"]
         self.assertEqual(saved["purchase"], {"id": purchase_id, **payload, "store": "Fixture store",

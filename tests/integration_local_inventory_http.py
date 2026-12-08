@@ -805,10 +805,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
                 json={"username": "owner", "password": PASSWORD}).status_code, 200)
             self.assertIsNone(read()["data"]["assetId"])
-            change(payload, status=400)
-            asset = self.validate(browser.patch(BASE + f"/placements/{pid}/asset", base_url=ORIGIN,
-                headers={**HEADERS, "If-Match": '"1"'}, json={"serialNumber": None, "modelNumber": None}),
-                "/placements/{placementId}/asset", method="patch")["data"]
+            change({**payload, "currency": None}, status=400)
+            self.assertIsNone(read()["data"]["assetId"])
+            created = change(payload)["data"]
+            self.assertIsNotNone(created["assetId"])
+            self.assertEqual(created["version"], 2)
+            asset = self.validate(browser.get(BASE + f"/placements/{pid}/asset", base_url=ORIGIN),
+                "/placements/{placementId}/asset")["data"]
+            self.assertEqual(asset["quantity"], 1)
+            self.assertEqual(created["assetId"], asset["asset"]["id"])
             saved = change(payload, version='"2"')["data"]
             self.assertEqual(saved["assetId"], asset["asset"]["id"])
             self.assertEqual(saved["purchase"]["amount"], "0.0000")

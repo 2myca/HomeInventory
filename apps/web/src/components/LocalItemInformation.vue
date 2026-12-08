@@ -15,7 +15,7 @@ import { LocalApiError, type LocalInventory, type createLocalApi } from '../loca
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection }>()
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string }>()
 const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: [] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
@@ -28,6 +28,10 @@ const selectedStock = shallowRef<Match | null>(null)
 const stockLoading = ref(false)
 const stockError = ref('')
 const stockActionError = ref('')
+const unitAsset = shallowRef<LocalInventory['PlacementAssetState'] | null>(null)
+const unitPurchase = shallowRef<LocalInventory['AssetPurchaseState'] | null>(null)
+const unitLoading = ref(false)
+const unitError = ref('')
 let stockGeneration = 0
 const tab = ref<ItemSection>(props.initialSection ?? 'stock')
 const moving = shallowRef<Match | null>(null)
@@ -71,6 +75,10 @@ async function loadSelectedStock() {
   const id = selectedStockId.value
   const request = ++stockGeneration
   selectedStock.value = null
+  unitAsset.value = null
+  unitPurchase.value = null
+  unitLoading.value = false
+  unitError.value = ''
   stockError.value = ''
   stockActionError.value = ''
   stockLoading.value = !!id
@@ -86,6 +94,26 @@ async function loadSelectedStock() {
           row.container.id !== row.placement.containerId)) ||
         (!row.container && row.placement.containerId)) throw new Error('Unexpected stock record')
     selectedStock.value = row
+    if (row.placement.quantity === 1) {
+      unitLoading.value = true
+      try {
+        const [assetResult, purchaseResult] = await Promise.all([
+          props.inventory.placementAsset(id), props.inventory.assetPurchase(id),
+        ])
+        if (!active || request !== stockGeneration) return
+        const asset = assetResult.data
+        const purchase = purchaseResult.data
+        if (asset.placementId !== id || purchase.placementId !== id || asset.quantity !== 1 ||
+            asset.version !== row.placement.version || purchase.version !== row.placement.version ||
+            (asset.asset?.id ?? null) !== purchase.assetId) throw new Error('Unit details changed')
+        unitAsset.value = asset
+        unitPurchase.value = purchase
+      } catch (cause) {
+        if (active && request === stockGeneration && !expired(cause)) unitError.value = 'Unit details unavailable or changed. Refresh to review current information.'
+      } finally {
+        if (active && request === stockGeneration) unitLoading.value = false
+      }
+    }
   } catch (cause) {
     if (active && !expired(cause) && request === stockGeneration) {
       stockError.value = 'Stock record could not be opened. It may be unavailable or inaccessible.'
@@ -254,9 +282,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
     <header class="item-detail-toolbar">
-      <button type="button" class="text-button" @click="emit('back')">← Items</button>
+      <button type="button" class="text-button" @click="emit('back')">← {{ backLabel || 'Items' }}</button>
       <div class="item-detail-tools">
-        <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
+        <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">{{ selectedStockId ? 'Edit shared product details' : 'Edit item details' }}</button>
         <button v-if="item" type="button" class="small-action" :disabled="loading" @click="beginText">Edit description &amp; notes</button>
       </div>
     </header>
@@ -269,7 +297,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           <p v-if="selectedStockId" class="subtle item-photo-context">Photos are shared with the catalogue item.</p>
         </div>
         <div class="item-overview-details">
-          <p class="item-detail-kicker">{{ selectedStockId ? 'Stock record' : 'Catalogue item' }}</p>
+          <p class="item-detail-kicker">{{ selectedStockId ? 'This item at this location' : 'All owned copies' }}</p>
           <h1>{{ item.name }}
             <span v-if="selectedStock" class="item-title-quantity">— {{ selectedStock.placement.quantity.toLocaleString() }} recorded</span>
             <span v-else-if="!selectedStockId" class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span>
@@ -282,23 +310,37 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           <p v-else class="subtle item-description">No description recorded.</p>
           <section v-if="selectedStockId" class="item-selected-stock" aria-label="Selected stock record">
             <div class="item-stock-heading">
-              <h2>Selected stock record</h2>
-              <button type="button" class="text-button" aria-label="Back to all stock" @click="selectStock('')">← All stock locations</button>
+              <h2>This item</h2>
+              <button type="button" class="text-button" aria-label="Back to all stock" @click="selectStock('')">View all owned copies</button>
             </div>
             <p v-if="stockActionError" role="alert">{{ stockActionError }}</p>
             <p v-if="stockLoading" role="status">Loading stock record…</p>
             <p v-if="stockError" role="alert">{{ stockError }} <button type="button" class="small-action" @click="loadSelectedStock">Retry</button></p>
             <template v-if="selectedStock">
               <div class="item-field-grid item-context-fields">
-                <div><span>Recorded quantity for this placement</span><strong class="item-quantity-value">{{ selectedStock.placement.quantity.toLocaleString() }}</strong></div>
+                <div><span>Quantity here</span><strong class="item-quantity-value">{{ selectedStock.placement.quantity.toLocaleString() }}</strong></div>
                 <div><span>Location</span><strong class="item-location-value"><LocalIcon name="location" /> {{ placeName(selectedStock) }}</strong></div>
-                <div><span>Catalogue total</span><strong>{{ information.recordedQuantity.toLocaleString() }} recorded across all stock</strong></div>
+                <div><span>Total owned</span><strong>{{ information.recordedQuantity.toLocaleString() }} recorded across all stock</strong></div>
                 <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
               </div>
+              <section v-if="selectedStock.placement.quantity === 1" aria-label="Details for this unit" class="item-unit-details">
+                <h3>Serial number, purchase &amp; warranty</h3>
+                <p v-if="unitLoading" role="status">Loading unit details…</p>
+                <p v-else-if="unitError" role="alert">{{ unitError }} <button type="button" class="small-action" @click="loadSelectedStock">Refresh</button></p>
+                <div v-else-if="unitAsset && unitPurchase" class="item-field-grid item-context-fields">
+                  <div><span>Serial number</span><strong>{{ unitAsset.asset?.serialNumber || 'Not recorded' }}</strong></div>
+                  <div><span>Model number</span><strong>{{ unitAsset.asset?.modelNumber || 'Not recorded' }}</strong></div>
+                  <div><span>Purchase date</span><strong>{{ unitPurchase.purchase?.purchaseDate || 'Not recorded' }}</strong></div>
+                  <div><span>Purchase price</span><strong>{{ unitPurchase.purchase?.amount != null ? unitPurchase.purchase.currency + ' ' + unitPurchase.purchase.amount : 'Not recorded' }}</strong></div>
+                  <div><span>Manufacturer warranty</span><strong>{{ unitPurchase.purchase?.warrantyDuration != null ? unitPurchase.purchase.warrantyDuration + ' ' + unitPurchase.purchase.warrantyUnit : 'Not recorded' }}</strong></div>
+                  <div><span>Estimated manufacturer expiry</span><strong>{{ unitPurchase.purchase?.estimatedManufacturerExpiry || 'Not recorded' }}</strong></div>
+                </div>
+              </section>
+              <p v-else class="subtle">{{ selectedStock.placement.quantity > 1 ? 'Multiple units are counted together here. Serial numbers and individual warranties require identifying a single unit; splitting and identifying units is not available yet.' : 'No recorded unit here to attach individual details to.' }}</p>
               <div class="item-stock-actions" aria-label="Stock actions">
                 <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action item-action-card" @click="move(selectedStock)"><LocalIcon name="move" /><span>Move items</span></button>
                 <button v-if="selectedStock.container" type="button" class="small-action item-action-card" @click="emit('box', selectedStock.container.id)"><LocalIcon name="box" /><span>Open box</span></button>
-                <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>Individual asset</span></button>
+                <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>Serial &amp; model</span></button>
                 <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
               </div>
               <p v-if="selectedStock.placement.locationNote" class="subtle">{{ selectedStock.placement.locationNote }}</p>
@@ -312,7 +354,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
               <div><span>Category</span><strong>{{ item.category || 'Not recorded' }}</strong></div>
               <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
             </div>
-            <p class="subtle item-stock-guidance">Select a stock record below to view its quantity and location or move individual stock.</p>
+            <p class="subtle item-stock-guidance">Select an item at a location below to view or edit its individual details.</p>
           </section>
           <p class="subtle item-quantity-note">Recorded quantities are not a physical stock confirmation.</p>
         </div>
@@ -332,11 +374,11 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
             <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
             <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
             <strong class="item-stock-row-quantity">× {{ row.placement.quantity }}</strong>
-            <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View stock record</button>
+            <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View item here</button>
           </div>
           <div class="item-stock-row-actions">
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
+            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Serial &amp; model</button>
             <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
             <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
           </div>

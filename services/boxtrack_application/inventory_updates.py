@@ -163,11 +163,23 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
-                if placement.asset_id is None or placement.quantity != 1:
-                    raise ValueError("Track an individual asset first")
-                purchase = session.scalar(select(AssetPurchase).where(
-                    AssetPurchase.group_id == group_id, AssetPurchase.asset_id == placement.asset_id,
-                ).with_for_update())
+                if placement.quantity != 1:
+                    raise ValueError("Purchase details require exactly one recorded unit")
+                created_asset = placement.asset_id is None
+                if created_asset:
+                    # Explicit purchase save, not a read: establish identity atomically.
+                    asset = IndividualAsset(group_id=group_id, id=uuid7(), item_id=placement.item_id)
+                    session.add(asset)
+                    session.flush()
+                    placement.asset_id = asset.id
+                    # A newly created identity cannot have an existing purchase.
+                    # Querying here would autoflush the dirty placement, advancing
+                    # its ORM version before the explicit increment below.
+                    purchase = None
+                else:
+                    purchase = session.scalar(select(AssetPurchase).where(
+                        AssetPurchase.group_id == group_id, AssetPurchase.asset_id == placement.asset_id,
+                    ).with_for_update())
                 if purchase is None:
                     purchase = AssetPurchase(group_id=group_id, id=uuid7(), asset_id=placement.asset_id, **fields)
                     session.add(purchase)
@@ -178,7 +190,7 @@ class InventoryUpdateService:
                 session.flush()
                 append_activity(session, account_id=account_id, kind="metadata_changed",
                                 subject_type="placement", subject_id=placement.id,
-                                details={"itemId": str(placement.item_id), "fields": ["assetPurchase"],
+                                details={"itemId": str(placement.item_id), "fields": ["individualAsset", "assetPurchase"] if created_asset else ["assetPurchase"],
                                          "version": placement.version})
                 return asset_purchase_record(placement, purchase)
         except StaleDataError:

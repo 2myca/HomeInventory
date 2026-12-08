@@ -283,7 +283,8 @@ function fixture() {
         // This fixture supplies the server projection for the known test case.
         purchase = { id: purchase?.id ?? '018f0000-0000-7000-8000-000000000998', ...body,
           estimatedManufacturerExpiry: body.purchaseDate === '2024-02-29' && body.warrantyDuration === 24 && body.warrantyUnit === 'months' ? '2026-02-28' : null }
-        assetState = { ...assetState, version: assetState.version + 1 }
+        assetState = { ...assetState, version: assetState.version + 1,
+          asset: assetState.asset ?? { id: '018f0000-0000-7000-8000-000000000999', serialNumber: null, modelNumber: null } }
       }
       return json({ data: { placementId: placement.id, version: assetState.version, assetId: assetState.asset?.id ?? null, purchase }, meta: { requestId: 'fixture' } })
     }
@@ -452,7 +453,7 @@ function fixture() {
         if (losePack) { losePack = false; throw new TypeError('lost response') }
         return json(receipt, 201)
       }
-      return json(page([...(showContents ? [placement] : []), ...packedStock], url))
+      return json(page([...(showContents ? [individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement] : []), ...packedStock], url))
     }
     if (looseStock && path === base + '/placements/' + looseStock.id + '/transfer') {
       const key = request.headers.get('Idempotency-Key')!
@@ -996,7 +997,15 @@ describe('first Mac feedback', () => {
     await panel().get('[aria-label="View photo: Photo 1"]').trigger('click')
     await flushPromises()
     const first = panel().get('.item-photo-main img').attributes('src')
-    await panel().findAll('button').find(button => button.text() === 'Manage selected photo')!.trigger('click')
+    expect(panel().findAll('button[aria-label="Add photo"]')).toHaveLength(1)
+    expect(panel().findAll('button').some(button => ['Add photograph', 'Manage selected photo'].includes(button.text()))).toBe(false)
+    await panel().get('[aria-label="Next photo"]').trigger('click')
+    await flushPromises()
+    expect(panel().get('.item-photo-count').text()).toBe('2 / 5')
+    await panel().get('[aria-label="Previous photo"]').trigger('click')
+    await flushPromises()
+    expect(panel().get('.item-photo-count').text()).toBe('1 / 5')
+    await panel().get('[aria-label="Edit selected photo"]').trigger('click')
     await panel().findAll('button').find(button => button.text() === 'Remove photo')!.trigger('click')
     await flushPromises()
     expect(panel().get('.item-photo-count').attributes('aria-label')).toContain('of 4 photos')
@@ -1053,8 +1062,8 @@ describe('first Mac feedback', () => {
       expect(wrapper.get('[aria-label="Selected stock record"]').isVisible()).toBe(true)
       const dialog = wrapper.get('dialog[open]')
       expect(dialog.text()).toContain(operation === 'move' ? 'Move items' :
-        operation === 'asset' ? 'Individual asset' : 'Purchase & warranty')
-      if (operation === 'purchase') expect(dialog.text()).toContain('Track this unit as an individual asset first')
+        operation === 'asset' ? 'Serial & model' : 'Purchase & warranty')
+      if (operation === 'purchase') expect(dialog.text()).toContain('Saving purchase details will identify this unit individually')
       window.history.replaceState(null, '', '#/find')
       window.dispatchEvent(new PopStateEvent('popstate'))
       await flushPromises()
@@ -1199,7 +1208,7 @@ describe('first Mac feedback', () => {
     expect(selected().text()).toContain('2 recorded across all stock')
     expect(selected().text()).toContain('Garage shelf')
     expect(selected().get('[aria-label="Stock actions"]').findAll('button').map(button => button.text()))
-      .toEqual(['Move items', 'Open box', 'Individual asset', 'Purchase & warranty'])
+      .toEqual(['Move items', 'Open box', 'Serial & model', 'Purchase & warranty'])
     expect(overview().find('[aria-label="Catalogue summary"]').exists()).toBe(false)
     expect(wrapper.findAll('button').some(button => ['Consume', 'Allocate for sale', 'Print label'].includes(button.text()))).toBe(false)
     expect(window.location.hash).toBe(parent + '/stock/' + placement.id)
@@ -1412,7 +1421,7 @@ describe('first Mac feedback', () => {
     await panel().findAll('button').find(button => button.text() === 'Item photos')!.trigger('click')
     await flushPromises()
     const photos = () => panel().get('[aria-label="Packing item photographs"]')
-    await photos().findAll('button').find(button => button.text() === 'Add photograph')!.trigger('click')
+    await photos().get('[aria-label="Add photo"]').trigger('click')
     await photos().get('input[type="checkbox"]').setValue(true)
     const file = new File([new Uint8Array(2 * 1024 * 1024)], 'pegs.jpg', { type: 'image/jpeg' })
     Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([255, 216, 255, 217]).buffer })
@@ -1585,7 +1594,7 @@ describe('first Mac feedback', () => {
     second.unmount()
   })
 
-  it('records exact purchase facts only after tracking a single unit', async () => {
+  it('records exact purchase facts directly for a single unit', async () => {
     const f = fixture()
     f.individualPlacement()
     f.signIn()
@@ -1604,14 +1613,7 @@ describe('first Mac feedback', () => {
     const stock = parent + '/stock/' + placement.id
     await open('Purchase & warranty')
     expect(window.location.hash).toBe(stock + '/purchase')
-    expect(detail().text()).toContain('Track this unit as an individual asset first')
-    await open('Cancel')
-    expect(window.location.hash).toBe(parent)
-    await open('Individual asset')
-    expect(window.location.hash).toBe(stock + '/asset')
-    await detail().get('form[aria-label="Individual asset details"]').trigger('submit')
-    await flushPromises()
-    await open('Purchase & warranty')
+    expect(detail().text()).toContain('Saving purchase details will identify this unit individually')
     const form = () => detail().get('form[aria-label="Asset purchase and warranty"]')
     expect(form().get('[aria-label="Manufacturer warranty estimate"]').text()).toContain('Not calculable')
     await form().get('#purchase-amount').setValue('12345678.9012')
@@ -1634,7 +1636,7 @@ describe('first Mac feedback', () => {
     expect(estimate().text()).toContain('Save the purchase details')
     const requests = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/purchase'))
     expect(requests).toHaveLength(1)
-    expect(requests[0].headers.get('If-Match')).toBe('"2"')
+    expect(requests[0].headers.get('If-Match')).toBe('"1"')
     expect(await requests[0].clone().json()).toMatchObject({ amount: '12345678.9012', currency: 'CAD', warrantyDuration: 24, warrantyUnit: 'months' })
     wrapper.unmount()
   })
@@ -1651,7 +1653,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const detail = () => wrapper.get('[aria-label="Item information"]')
     const open = async () => {
-      await detail().findAll('button').find(button => button.text() === 'Individual asset')!.trigger('click')
+      await detail().findAll('button').find(button => button.text() === 'Serial & model')!.trigger('click')
       await flushPromises()
     }
     const form = () => detail().get('form[aria-label="Individual asset details"]')
@@ -1892,6 +1894,40 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(second.get('[aria-label="Find dashboard"]').text()).toContain('Camping tote')
     second.unmount()
+  })
+
+
+  it('opens the exact physical unit from box contents, shows its details and returns to the box', async () => {
+    const f = fixture()
+    f.signIn()
+    f.showContents()
+    f.individualPlacement()
+    const boxLink = '#/groups/' + session.groupId + '/boxes/' + box.id
+    const unitLink = '#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id
+    window.history.replaceState(null, '', boxLink)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.box-content-main .physical-item-link').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(unitLink)
+    const detail = () => wrapper.get('[aria-label="Selected stock record"]')
+    expect(detail().isVisible()).toBe(true)
+    expect(detail().text()).toContain('Camping tote')
+    expect(detail().get('[aria-label="Details for this unit"]').text()).toContain('Serial number')
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' ||
+      new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+    await detail().findAll('button').find(button => button.text() === 'Serial & model')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#asset-serial').setValue('BOX-UNIT-001')
+    await wrapper.get('form[aria-label="Individual asset details"]').trigger('submit')
+    await flushPromises()
+    expect(detail().get('[aria-label="Details for this unit"]').text()).toContain('BOX-UNIT-001')
+    expect(window.location.hash).toBe(unitLink)
+    await wrapper.findAll('button').find(button => button.text() === '← Back to box')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(boxLink)
+    expect(wrapper.get('[aria-label="Selected box details"]').isVisible()).toBe(true)
+    wrapper.unmount()
   })
 
   it('presents the exact box in a photo-led overview without asserting physical contents', async () => {
@@ -2386,7 +2422,7 @@ describe('first Mac feedback', () => {
     await wrapper.get('dialog[open]').trigger('cancel')
     await flushPromises()
     expect(window.location.hash).toBe('#/groups/' + session.groupId + '/boxes/' + box.id)
-    await detail.findAll('button').find(button => button.text() === 'Edit item details')!.trigger('click')
+    await detail.findAll('button').find(button => button.text() === 'Edit shared product details')!.trigger('click')
     await flushPromises()
     expect((wrapper.get('#reference-name').element as HTMLInputElement).value).toBe('Lantern')
     expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/edit')

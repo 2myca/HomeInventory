@@ -669,12 +669,13 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   ++managerInstance.value
   if (syncRoute) {
     if (location) resource('locations', location.id)
+    else if (details && initialItemId.value && stockId) stockRoute(initialItemId.value, stockId)
     else if (details && initialItemId.value) resource('items', initialItemId.value)
     else workspace(kind === 'catalogue' ? 'items' : 'locations')
   }
 }
-function viewItem(id: string) {
-  openManager('catalogue', null, null, true, true, id)
+function viewItem(itemId: string, placementId: string) {
+  openManager('catalogue', null, null, true, true, itemId, undefined, placementId)
 }
 function editItem(id: string) {
   const item = catalogue.value.find(record => record.id === id)
@@ -989,7 +990,7 @@ onBeforeUnmount(() => {
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :return-label="returnBoxId ? 'Back to box' : returnSearch ? 'Back to search results' : undefined" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -1106,13 +1107,13 @@ onBeforeUnmount(() => {
           <li v-for="placement in placements.data" :key="placement.id">
             <div class="box-content-main">
               <span class="item-mark"><LocalIcon name="items" /></span>
-              <div class="item-info"><strong>{{ itemName(placement.itemId) }}</strong><span v-if="placement.notes">{{ placement.notes }}</span></div>
+              <div class="item-info"><button type="button" class="text-button physical-item-link" @click="viewItem(placement.itemId, placement.id)">{{ itemName(placement.itemId) }}</button><span v-if="placement.notes">{{ placement.notes }}</span></div>
               <span class="quantity">× {{ placement.quantity }}</span>
             </div>
             <div class="item-stock-row-actions">
               <button v-if="placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
-              <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="editItem(placement.itemId)">Edit item details</button>
-              <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="viewItem(placement.itemId)">View item</button>
+              <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="editItem(placement.itemId)">Edit shared product details</button>
+              <button type="button" class="small-action" @click="viewItem(placement.itemId, placement.id)">View item</button>
             </div>
           </li>
         </ul>
@@ -1128,14 +1129,14 @@ onBeforeUnmount(() => {
             <ul v-else class="results-list">
               <li v-for="match in matches.data" :key="match.placement.id">
                 <span class="result-symbol"><LocalIcon name="items" /></span>
-                <div class="result-info"><strong>{{ match.item.name }}</strong>
+                <div class="result-info"><button type="button" class="text-button physical-item-link" @click="viewItem(match.item.id, match.placement.id)">{{ match.item.name }}</button>
                   <span>{{ match.container ? 'Box ' + match.container.number + ' · ' : '' }}{{ locationName(match.effectiveLocationId) }}</span>
                 </div>
                 <span class="quantity">× {{ match.placement.quantity }}</span>
                 <button v-if="match.container" type="button" class="small-action" @click="match.container && openBox(match.container.id)">Open box</button>
                 <button v-if="match.placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement: match.placement, itemName: match.item.name })">Move items</button>
-                <button type="button" class="small-action" @click="openManager('catalogue', match.item)">Edit item details</button>
-                <button type="button" class="small-action" @click="openManager('catalogue', match.item, null, true)">View item</button>
+                <button type="button" class="small-action" @click="openManager('catalogue', match.item)">Edit shared product details</button>
+                <button type="button" class="small-action" @click="viewItem(match.item.id, match.placement.id)">View item</button>
               </li>
             </ul>
             <LocalPageNav :meta="matches.meta" label="Item results" @page="itemResultsPage" />

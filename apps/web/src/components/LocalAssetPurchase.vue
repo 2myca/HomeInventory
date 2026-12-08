@@ -63,7 +63,7 @@ async function load() {
 }
 async function save() {
   const original = state.value
-  if (!original?.assetId || busy.value || blocked.value) return
+  if (!original || busy.value || blocked.value) return
   const exactAmount = amount.value.trim()
   const code = currency.value.trim().toUpperCase()
   const term = duration.value.trim()
@@ -111,8 +111,8 @@ onBeforeUnmount(() => { active = false })
     <p v-if="busy && !state" role="status">Loading purchase details…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <button v-if="!state && !busy" type="button" class="small-action" @click="load">Retry</button>
-    <p v-if="state && !state.assetId">Track this unit as an individual asset first.</p>
-    <form v-if="state?.assetId" aria-label="Asset purchase and warranty" @submit.prevent="save">
+    <p v-if="state && !state.assetId" class="subtle">Saving purchase details will identify this unit individually without changing its quantity or location.</p>
+    <form v-if="state" aria-label="Asset purchase and warranty" @submit.prevent="save">
       <fieldset :disabled="busy || blocked">
         <label for="purchase-date">Purchase date (optional)</label>
         <input id="purchase-date" type="date" v-model="purchaseDate" />
