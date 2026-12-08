@@ -4,34 +4,36 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #112 squash-merged at
-`fc35175d580380b50b967910ddd4a0f8947ab3b4`.
-Both Vue and runtime workflows passed on
-`a0ee9a8a30641c098d562d1f1e091925c4425c2f`. No open PR at start.
+**Verified base:** PR #113 squash-merged at
+`5f5eafd4c34d5fc594a34afc9c33132f604286a7`.
+All nine workflows passed on
+`c881f43ebc6a9afb2c536f46f072d2568cb1b658` (both real engines,
+HTTP, Vue, runtime, migration and generated spec). No open PR at start.
 
-**Current candidate:** `scan-aware-stock-lookup`.
-Local draft.29 exact numeric barcode and exact positive box-stock
-paged reads; scoped live authorization, leading zeros, duplicates.
-Packing shared scan modal, unique/ambiguous/unknown lookup, explicit
-new definition with code prefill; box QR in move mode limits actual
-source placements, rejects destination, clear scope. No scan writes.
-Optional native BarcodeDetector UPC-A/EAN-8/EAN-13 with validated
-check digit; existing jsQR and manual/keyboard fallback. Registry DNS
-EAI_AGAIN blocked safe maintained software-decoder dependency lock.
+**Current candidate:** `universal-find-barcode`.
+Local draft.30 exact positive stock by numeric barcode, independent
+catalogue matches including unplaced definitions. Universal Find
+scan accepts numeric code and scoped QR, preserves leading zeros,
+separate exact physical and definition links, no fuzzy fallback.
+Shareable scoped barcode and unknown-code /new routes, recheck
+no matches, prefilled fixed code, explicit receipt-backed creation.
+No quantity change on lookup or definition creation. Contextual
+return to exact results; Pack top-level remains box QR only.
 No new dependency or migration; shared 0021/auth 0003/hosted draft.8.
-Both-engine, HTTP and Vue regressions authored; full CI pending.
-Native results mocked; no encoded image or actual device verification.
+Registry recheck failed EAI_AGAIN for @zxing/library@0.21.3; native
+camera capability unchanged. Both-engine, HTTP and Vue regressions
+authored; CI pending, no independent full build/device run.
 
-**Next concrete slice:** #75/#111 cross-browser local software decoder
-using verified pinned library/lock and real encoded fixtures (UPC/EAN,
-evaluate UPC-E/Code 128). Integrate exact scan-aware Find and other
-record selectors, remaining switch/static/quantity migration.
-Apply UI-CONTROL-STANDARDS.md. Device acceptance on Mac/iOS/Android
-outstanding; keep #105 open. Return to warranty association only
-after UI rollout; owner historical policy/date/legacy decisions
-remain pending (WARRANTY-POLICY-ASSOCIATION.md). Shared receipts,
-lots/expiry and reversible allocation follow. No production or
-GroundCore changes.
+**Next concrete slice:** #75 cross-browser software decoder with
+verified package and dependency resolution, actual encoded fixtures,
+camera acceptance. If registry remains inaccessible, proceed with
+independent #111 remaining searchable selectors (box/room/stock/
+policy etc.), contextual creation and static/switch/numeric audit.
+Apply UI-CONTROL-STANDARDS.md. Keep #105 owner acceptance open.
+Return to warranty association only after UI rollout; owner
+historical policy/date/legacy decisions remain pending
+(WARRANTY-POLICY-ASSOCIATION.md). Shared receipts, lots/expiry and
+reversible allocation follow. No production or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

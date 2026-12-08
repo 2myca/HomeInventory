@@ -2567,6 +2567,26 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('opens the unknown barcode creation link read-only, and refuses creation from a known barcode link', async () => {
+    const f = fixture()
+    f.signIn()
+    f.barcodeItems()
+    const parent = '#/groups/' + session.groupId + '/find/barcode/'
+    window.history.replaceState(null, '', parent + '000999/new')
+    const unknown = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect((unknown.get('#pack-create-upc').element as HTMLInputElement).value).toBe('000999')
+    unknown.unmount()
+    window.history.replaceState(null, '', parent + '000123/new')
+    const known = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(known.find('#pack-create-upc').exists()).toBe(false)
+    expect(window.location.hash).toBe(parent + '000123')
+    expect(known.text()).toContain('already has matching records')
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    known.unmount()
+  })
+
   it('opens a location from Find QR with manual fallback', async () => {
     const f = fixture()
     f.signIn()

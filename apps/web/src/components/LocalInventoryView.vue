@@ -761,6 +761,10 @@ function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
   if (blockedNavigation()) return
   searchScanner.value = false
+  if (barcodeCode.value) {
+    ++viewGeneration
+    loading.value = false
+  }
   barcodeCode.value = ''
   barcodeDefinitions.value = null
   if (manager.value) closeManager(false)
@@ -1138,7 +1142,7 @@ onBeforeUnmount(() => {
         <button type="submit" class="search-submit" aria-label="Search inventory"><LocalIcon name="search" /></button>
         <input ref="searchInput" id="modern-search" v-model="searchTerm" type="search" maxlength="200" autocomplete="off"
           :placeholder="task === 'pack' ? 'Search boxes by name, number or description…' : 'Search across your inventory by item, barcode, box or description…'" />
-        <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
+        <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :title="task === 'pack' ? 'Scan box QR' : 'Scan QR or product barcode'" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
       </form>
       </div>
@@ -1153,7 +1157,7 @@ onBeforeUnmount(() => {
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
       </div>
-      <p v-if="error" role="alert" class="alert">{{ error }}</p>
+      <p v-if="error" role="alert" class="alert">{{ error }} <button v-if="barcodeCode && !loading && !selected && !detailLoading" type="button" class="small-action" @click="searchBarcode(barcodeCode)">Retry exact lookup</button></p>
       <p v-if="lookupError || lookupLimited" class="subtle" role="status">{{ lookupError || 'Some names are beyond the current lookup limit.' }}</p>
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
       <section v-else-if="selected && placements" class="detail box-information" aria-label="Selected box details">
