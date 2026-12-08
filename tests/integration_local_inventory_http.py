@@ -659,6 +659,20 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(info["placementCount"], 3)
             self.assertEqual(read(empty)["data"]["recordedQuantity"], 0)
             self.assertEqual(read(empty, "/placements")["data"], [])
+            # Catalogue search includes the definition with no stock and does
+            # not duplicate definitions with several stock placements.
+            catalogue_path = "/catalogue-items"
+            result = self.validate(browser.get(BASE + catalogue_path + "?q=Same%20name&pageSize=1",
+                base_url=ORIGIN), catalogue_path)
+            self.assertEqual(result["meta"]["totalCount"], 3)
+            self.assertEqual(result["data"][0]["id"], str(subject))
+            second = self.validate(browser.get(BASE + catalogue_path + "?q=SAME%20NAME&pageSize=1&page=2",
+                base_url=ORIGIN), catalogue_path)
+            self.assertEqual(second["data"][0]["id"], str(empty))
+            for invalid in ("?q=", "?q=a&q=b", "?q=%20%20"):
+                self.validate(browser.get(BASE + catalogue_path + invalid, base_url=ORIGIN), catalogue_path, 400)
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/catalogue-items?q=Same%20name",
+                base_url=ORIGIN), catalogue_path, 404)
             page = read(suffix="/placements?page=1&pageSize=1")
             self.assertEqual(page["meta"]["totalCount"], 3)
             self.assertEqual(page["data"][0]["placement"]["id"], str(rows[0]))
