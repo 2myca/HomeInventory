@@ -86,7 +86,8 @@ class InventoryReader:
                                       MediaLink.position <= (4 if item else 1)))
             .outerjoin(MediaAsset, and_(MediaAsset.group_id == MediaLink.asset_group_id,
                                        MediaAsset.id == MediaLink.media_id,
-                                       MediaAsset.visibility == 'household'))
+                                       MediaAsset.visibility.in_(('household', 'system')),
+                                       MediaAsset.system_key.is_(None)))
             .where(model.group_id == self._group, model.id == resource_id)
             .order_by(MediaLink.position)).all()
         if not rows:
