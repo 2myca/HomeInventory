@@ -4236,7 +4236,7 @@
       },
       "patch": {
         "operationId": "setCustomLocationImage",
-        "description": "Version-checked replace or remove custom image. Custom image overrides representative gallery until explicitly cleared or gallery selection replaces it. Only JPEG/PNG input, maximum 1 MiB decoded, 12 megapixels, output JPEG maximum 1280 pixels per edge. No original metadata retained.",
+        "description": "Version-checked replace or remove custom image. Custom image overrides representative gallery until explicitly cleared or gallery selection replaces it. Only JPEG/PNG input, maximum 1 MiB decoded, 12 megapixels, output JPEG maximum 1280 pixels per edge. No original metadata retained. Compatibility operation writes to the shared media library; previous photograph remains reusable after unlinking.",
         "parameters": [
           {
             "name": "groupId",
@@ -4652,7 +4652,8 @@
             }
           }
         },
-        "description": "Authorized gallery with up to four ordered normalized item photographs and current catalogue version. No-store."
+        "description": "Authorized gallery with up to four ordered normalized item photographs and current catalogue version. No-store.",
+        "deprecated": true
       }
     },
     "/groups/{groupId}/catalogue-items/{itemId}/photos/{slot}": {
@@ -4851,7 +4852,8 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/groups/{groupId}/media": {
