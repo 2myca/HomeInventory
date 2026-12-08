@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.container_numbers import initialize_number_sequence
 from services.boxtrack_persistence.models import (
-    Base, ContainerNumberSequence, Location, Container, CatalogueItem, Placement,
+    Base, ContainerNumberSequence, Location, Container, CatalogueItem, Placement, MediaAsset,
 )
 
 
@@ -28,7 +28,14 @@ def seed_once(engine, *, allow_new: bool):
         # MariaDB has no RLS: refuse ANY existing domain rows, regardless of
         # household, before claiming this is a new synthetic installation.
         for table in Base.metadata.sorted_tables:
-            if session.scalar(select(func.count()).select_from(table)):
+            statement = select(func.count()).select_from(table)
+            if table is MediaAsset.__table__:
+                # Migration 0015 seeds global artwork references in a fresh
+                # database. Ignore only the reserved global system scope,
+                # not household/private media or any existing associations.
+                statement = statement.where(
+                    (table.c.group_id != UUID(int=0)) | (table.c.visibility != "system"))
+            if session.scalar(statement):
                 raise RuntimeError("Refusing to seed a nonempty inventory database")
         garage, shelf, basement, camping, tools, lantern, cable, tote = (
             fixture_id(n) for n in range(101, 109)
