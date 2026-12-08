@@ -185,6 +185,7 @@ const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const editingItem = shallowRef<CatalogueItem | null>(null)
+const initialItemDetails = ref(false)
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
 const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
@@ -286,7 +287,7 @@ function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
-function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null) {
+function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false) {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item ? selected.value?.id ?? null : null
@@ -295,8 +296,13 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   loading.value = false
   if (location) rememberLocation(location)
   editingItem.value = item
+  initialItemDetails.value = details
   initialLocation.value = location
   manager.value = kind
+}
+function viewItem(id: string) {
+  const item = catalogue.value.find(record => record.id === id)
+  if (item) openManager('catalogue', item, null, true)
 }
 function editItem(id: string) {
   const item = catalogue.value.find(record => record.id === id)
@@ -307,6 +313,7 @@ function closeManager(restore = true) {
   const term = returnSearch.value
   manager.value = null
   editingItem.value = null
+  initialItemDetails.value = false
   initialLocation.value = null
   managerEditing.value = false
   returnBoxId.value = null
@@ -521,7 +528,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="manager" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-location="initialLocation" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-location="initialLocation" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -558,7 +565,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
-        @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event)"
+        @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
       <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
@@ -613,6 +620,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
             <span class="quantity">× {{ placement.quantity }}</span>
             <button v-if="placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
             <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="editItem(placement.itemId)">Edit item details</button>
+            <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="viewItem(placement.itemId)">View item</button>
           </li>
         </ul>
         <LocalPageNav :meta="placements.meta" label="Contents" @page="contentsPage" />
@@ -634,6 +642,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
                 <button v-if="match.container" type="button" class="small-action" @click="match.container && openBox(match.container.id)">Open box</button>
                 <button v-if="match.placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement: match.placement, itemName: match.item.name })">Move items</button>
                 <button type="button" class="small-action" @click="openManager('catalogue', match.item)">Edit item details</button>
+                <button type="button" class="small-action" @click="openManager('catalogue', match.item, null, true)">View item</button>
               </li>
             </ul>
             <LocalPageNav :meta="matches.meta" label="Item results" @page="itemResultsPage" />
