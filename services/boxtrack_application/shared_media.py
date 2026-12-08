@@ -68,7 +68,7 @@ def page_rows(session, statement, page, page_size):
 def create_asset(session, group, kind, title, image, owner=None):
     asset = MediaAsset(group_id=group, id=uuid7(), title=title[:200] or "Photograph",
                        category=kind, visibility="private" if owner else "household",
-                       owner_id=owner, image=image, thumbnail=media_thumbnail(image))
+                       owner_id=owner, audience_id=owner or GLOBAL, image=image, thumbnail=media_thumbnail(image))
     session.add(asset)
     session.flush()
     return asset
@@ -87,7 +87,8 @@ def legacy_state(session, parent, kind):
     """Earlier clients see only household JPEG links, never private or system refs."""
     rows = session.execute(linked_assets(session, parent.group_id, kind, parent.id)
                            .where(MediaLink.audience_id == GLOBAL,
-                                  MediaAsset.visibility == "household",
+                                  MediaAsset.visibility.in_(("household", "system")),
+                                  MediaAsset.system_key.is_(None),
                                   MediaLink.position <= (4 if kind == "item" else 1))).all()
     if kind == "item":
         return {"version": parent.version, "photos": [
