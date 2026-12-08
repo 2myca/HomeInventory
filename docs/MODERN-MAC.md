@@ -279,3 +279,15 @@ editor, reload the detail URL, and repeat. The correction is frontend
 only; retain existing data, volumes, owner and CA. Do not reset
 inventory. If still blank, capture the URL fragment and browser
 console error (omit credentials or sensitive record values).
+
+## Selected stock link acceptance
+
+After merge, git pull and bash modern-dev.sh. Recheck #96 item
+visibility first. In Items select an item and View stock record
+on a particular row; compare selected quantity and location to
+that row, copy the URL, reopen in another tab and refresh.
+Check another stock record and All stock locations. Try missing
+placement ID; error must not open a different placement. Edit
+or move via existing modal, verify refreshed exact record and
+no accidental inventory write from a copied link. No reset needed.
+Actual owner browser results remain outstanding.

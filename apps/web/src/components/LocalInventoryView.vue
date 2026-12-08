@@ -215,6 +215,7 @@ const editingItem = shallowRef<CatalogueItem | null>(null)
 const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
 const initialItemId = ref('')
+const initialStockId = ref('')
 const initialReferenceAction = ref<ReferenceAction | undefined>()
 let referenceReturn: LocalRoute | null = null
 const managerInstance = ref(0)
@@ -311,7 +312,15 @@ function closeReferenceAction() {
   referenceReturn = null
   if (previous) setRoute(previous)
 }
+function stockRoute(itemId: string, placementId: string) {
+  if (placementId) setRoute({ kind: 'stock', groupId: props.groupId, itemId, placementId })
+  else {
+    initialStockId.value = ''
+    resource('items', itemId)
+  }
+}
 function managerRoute(id: string) {
+  initialStockId.value = ''
   initialReferenceAction.value = undefined
   if (manager.value === 'catalogue') {
     if (id) resource('items', id)
@@ -367,6 +376,10 @@ async function restoreRoute(force = false) {
   }
   if (route.groupId !== props.groupId) {
     routeError.value = 'This link belongs to a different household.'
+    return
+  }
+  if (route.kind === 'stock') {
+    openManager('catalogue', null, null, true, false, route.itemId, undefined, route.placementId)
     return
   }
   if (route.kind === 'task') {
@@ -533,7 +546,7 @@ function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
-function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction) {
+function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction, stockId = '') {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
@@ -544,6 +557,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   editingItem.value = item
   initialItemDetails.value = details
   initialItemId.value = details ? item?.id ?? detailId : ''
+  initialStockId.value = stockId
   initialReferenceAction.value = action
   initialLocation.value = location
   manager.value = kind
@@ -580,6 +594,7 @@ function closeManager(restore = true, refresh = true) {
   editingItem.value = null
   initialItemDetails.value = false
   initialItemId.value = ''
+  initialStockId.value = ''
   initialReferenceAction.value = undefined
   initialLocation.value = null
   managerEditing.value = false
@@ -853,7 +868,7 @@ onBeforeUnmount(() => {
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-location="initialLocation" :initial-action="initialReferenceAction" :group-id="groupId" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" @stock-selection="stockRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :group-id="groupId" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">

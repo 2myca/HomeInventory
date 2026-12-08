@@ -972,6 +972,19 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(page2["data"][0]["placement"]["quantity"], 4)
             page3 = read(suffix="/placements?page=3&pageSize=1")
             self.assertEqual(page3["data"][0]["placement"]["quantity"], 0)
+            exact_template = "/placements/{placementId}"
+            for index, expected in enumerate((page, page2, page3)):
+                exact = self.validate(browser.get(BASE + f"/placements/{rows[index]}", base_url=ORIGIN),
+                                      exact_template)
+                self.assertEqual(exact["data"], expected["data"][0])
+            for path, status in ((f"/placements/{rows[0]}?page=1", 400),
+                                 ("/placements/invalid", 400),
+                                 (f"/placements/{identifier(9998)}", 404)):
+                self.validate(browser.get(BASE + path, base_url=ORIGIN), exact_template, status)
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/placements/{rows[0]}", base_url=ORIGIN),
+                          exact_template, 404)
+            self.validate(self.app.test_client().get(BASE + f"/placements/{rows[0]}", base_url=ORIGIN),
+                          exact_template, 401)
             read(status=404, group=OTHER)
             read(suffix="/placements", status=404, group=OTHER)
             read(identifier(9998), status=404)

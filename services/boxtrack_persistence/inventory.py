@@ -135,6 +135,19 @@ class InventoryReader:
         ).where(Placement.group_id == self._group, Placement.item_id == item_id)).one()
         return item, int(quantity), count
 
+    def placement_information(self, placement_id: UUID) -> SearchMatch | None:
+        """One exact placement and its current ordinary catalogue/box context."""
+        self._check_scope()
+        statement = (select(CatalogueItem, Placement, Container)
+            .select_from(Placement)
+            .join(CatalogueItem, and_(CatalogueItem.group_id == Placement.group_id,
+                                    CatalogueItem.id == Placement.item_id))
+            .outerjoin(Container, and_(Container.group_id == Placement.group_id,
+                                       Container.id == Placement.container_id))
+            .where(Placement.group_id == self._group, Placement.id == placement_id))
+        row = self._session.execute(statement).one_or_none()
+        return SearchMatch(*row) if row is not None else None
+
     def item_placements(self, item_id: UUID, *, page: int = 1,
                         page_size: int = 50) -> Page[SearchMatch] | None:
         self._check_scope()

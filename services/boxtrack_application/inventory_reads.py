@@ -154,6 +154,14 @@ class InventoryReadService:
             return {"item": catalogue_record(item), "recordedQuantity": quantity,
                     "placementCount": count, "description": item.description, "notes": item.notes}
 
+    def placement_information(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(placement_id, "placement ID")
+            result = reader.placement_information(placement_id)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return search_record(result)
+
     def item_placements(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

@@ -61,6 +61,17 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute('#/groups/' + groupId + suffix)).toBeNull()
     }
   })
+  it('round trips exact stock detail identity without accepting arbitrary action parameters', () => {
+    const placementId = '018f0000-0000-7000-8000-00000000000b'
+    const route = { kind: 'stock', groupId, itemId: id, placementId } as const
+    const hash = '#/groups/' + groupId + '/items/' + id + '/stock/' + placementId
+    expect(localRouteHash(route)).toBe(hash)
+    expect(parseLocalRoute(hash)).toEqual(route)
+    for (const invalid of [hash + '/delete', hash + '?quantity=9', hash + '/',
+      '#/groups/' + groupId + '/items/' + id + '/stock/42']) {
+      expect(parseLocalRoute(invalid)).toBeNull()
+    }
+  })
   it('rejects malformed and unscoped links, arbitrary URLs and secrets', () => {
     for (const hash of ['#/boxes/' + id, '#/groups/' + groupId + '/boxes/42',
       '#/groups/' + groupId + '/boxes/' + id + '?token=secret', '#/find\n',

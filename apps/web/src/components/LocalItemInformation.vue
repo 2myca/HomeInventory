@@ -15,14 +15,19 @@ import { LocalApiError, type LocalInventory, type createLocalApi } from '../loca
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string }>()
-const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean] }>()
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
 const loading = ref(false)
 const pageLoading = ref(false)
 const error = ref('')
 const pageError = ref('')
+const selectedStockId = ref(props.initialStockId ?? '')
+const selectedStock = shallowRef<Match | null>(null)
+const stockLoading = ref(false)
+const stockError = ref('')
+let stockGeneration = 0
 const tab = ref<'stock' | 'details' | 'history'>('stock')
 const moving = shallowRef<Match | null>(null)
 const textOriginal = shallowRef<LocalInventory['ItemInformation'] | null>(null)
@@ -58,6 +63,38 @@ async function loadPage(page = 1) {
     if (active && request === generation) pageLoading.value = false
   }
 }
+async function loadSelectedStock() {
+  const id = selectedStockId.value
+  const request = ++stockGeneration
+  selectedStock.value = null
+  stockError.value = ''
+  stockLoading.value = !!id
+  if (!id) return
+  try {
+    const result = await props.inventory.placementInformation(id)
+    if (!active || request !== stockGeneration) return
+    const row = result.data
+    if (row.placement.id !== id || row.placement.itemId !== props.itemId ||
+        row.item.id !== props.itemId || row.placement.groupId !== row.item.groupId ||
+        (props.groupId && row.item.groupId !== props.groupId) ||
+        (row.container && (row.container.groupId !== row.item.groupId ||
+          row.container.id !== row.placement.containerId)) ||
+        (!row.container && row.placement.containerId)) throw new Error('Unexpected stock record')
+    selectedStock.value = row
+  } catch (cause) {
+    if (active && !expired(cause) && request === stockGeneration) {
+      stockError.value = 'Stock record could not be opened. It may be unavailable or inaccessible.'
+    }
+  } finally {
+    if (active && request === stockGeneration) stockLoading.value = false
+  }
+}
+function selectStock(id: string) {
+  selectedStockId.value = id
+  tab.value = 'stock'
+  emit('stockSelection', id)
+  void loadSelectedStock()
+}
 async function load(recordView = false) {
   loading.value = true
   error.value = ''
@@ -71,7 +108,7 @@ async function load(recordView = false) {
     }
     information.value = result.data
     if (recordView) emit('viewed', result.data.item)
-    await loadPage()
+    await Promise.all([loadPage(), loadSelectedStock()])
   } catch (cause) {
     if (active && !expired(cause)) error.value = 'Item information could not be loaded.'
   } finally { if (active) loading.value = false }
@@ -161,7 +198,7 @@ function moved() {
 }
 watch(() => props.refreshKey, () => void load())
 onMounted(() => void load(true))
-onBeforeUnmount(() => { active = false; ++generation })
+onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
 </script>
 <template>
   <section class="item-information" aria-label="Item information">
@@ -203,10 +240,32 @@ onBeforeUnmount(() => { active = false; ++generation })
       </div>
       <div class="item-tab-bar" aria-label="Item information sections">
         <button type="button" :aria-pressed="tab === 'stock'" @click="tab = 'stock'">Stock & locations</button>
-        <button type="button" :aria-pressed="tab === 'history'" @click="tab = 'history'">Notes &amp; history</button>
-        <button type="button" :aria-pressed="tab === 'details'" @click="tab = 'details'">Details</button>
+        <button type="button" :aria-pressed="tab === 'history'" @click="selectedStockId && selectStock(''); tab = 'history'">Notes &amp; history</button>
+        <button type="button" :aria-pressed="tab === 'details'" @click="selectedStockId && selectStock(''); tab = 'details'">Details</button>
       </div>
-      <section v-if="tab === 'stock'" aria-label="Item stock locations">
+      <section v-if="tab === 'stock' && selectedStockId" aria-label="Selected stock record">
+        <div class="local-form-actions">
+          <button type="button" class="text-button" aria-label="Back to all stock" @click="selectStock('')">← All stock locations</button>
+        </div>
+        <h2>Selected stock record</h2>
+        <p v-if="stockLoading" role="status">Loading stock record…</p>
+        <p v-if="stockError" role="alert">{{ stockError }} <button type="button" class="small-action" @click="loadSelectedStock">Retry</button></p>
+        <template v-if="selectedStock">
+          <div class="item-field-grid">
+            <div><span>Recorded quantity for this placement</span><strong>{{ selectedStock.placement.quantity }}</strong></div>
+            <div><span>Location</span><strong>{{ placeName(selectedStock) }}</strong></div>
+          </div>
+          <p v-if="selectedStock.placement.locationNote" class="subtle">{{ selectedStock.placement.locationNote }}</p>
+          <p v-if="selectedStock.placement.notes" class="item-catalogue-text">{{ selectedStock.placement.notes }}</p>
+          <div class="local-form-actions">
+            <button v-if="selectedStock.container" type="button" class="small-action" @click="emit('box', selectedStock.container.id)">Open box</button>
+            <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action" @click="openAsset(selectedStock)">Individual asset</button>
+            <button v-if="selectedStock.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(selectedStock)">Purchase &amp; warranty</button>
+            <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action" @click="move(selectedStock)">Move items</button>
+          </div>
+        </template>
+      </section>
+      <section v-else-if="tab === 'stock'" aria-label="Item stock locations">
         <h2>Where it is stored</h2>
         <p v-if="pageLoading" role="status">Loading stock locations…</p>
         <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
@@ -215,6 +274,7 @@ onBeforeUnmount(() => { active = false; ++generation })
           <LocalIcon :name="row.container ? 'box' : 'location'" />
           <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
           <strong>× {{ row.placement.quantity }}</strong>
+          <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View stock record</button>
           <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
           <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openAsset(row)">Individual asset</button>
           <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>

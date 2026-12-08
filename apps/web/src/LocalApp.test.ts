@@ -40,6 +40,7 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let individualPlacement = false
+  let omitStockPage = false
   let purchase: LocalInventory['AssetPurchase'] | null = null
   let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
@@ -292,6 +293,16 @@ function fixture() {
         return json({ data: assetState, meta: { requestId: 'fixture' } })
       }
     }
+    if (request.method === 'GET' && /^\/[^/]+$/.test(path.slice((base + '/placements').length)) &&
+        path.startsWith(base + '/placements/')) {
+      const id = path.split('/').at(-1)
+      if (id !== placement.id) return json({ code: 'NOT_FOUND' }, 404)
+      const record = items.find(value => value.id === item.id)!
+      const row: LocalInventory['SearchMatch'] = { item: record,
+        placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement,
+        container: currentBox, effectiveLocationId: room.id }
+      return json({ data: row, meta: { requestId: 'fixture' } })
+    }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
       const id = path.split('/').at(isPlacements ? -2 : -1)
@@ -300,7 +311,7 @@ function fixture() {
       const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement, container: currentBox, effectiveLocationId: room.id }] : []
       if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
       for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
-      if (isPlacements) return json(page(rows, url))
+      if (isPlacements) return json(page(omitStockPage ? rows.filter(row => row.placement.id !== placement.id) : rows, url, rows.length))
       return json({ data: { item: record, recordedQuantity: rows.reduce((total, row) => total + row.placement.quantity, 0),
         placementCount: rows.length, ...(itemText.get(record.id) ?? { description: null, notes: null }) }, meta: { requestId: 'fixture' } })
     }
@@ -462,6 +473,7 @@ function fixture() {
     failConfirmation: () => { failConfirmation = true },
     failItemActivity: () => { failItemActivity = true },
     individualPlacement: () => { individualPlacement = true },
+    omitStockPage: (value: boolean) => { omitStockPage = value },
     staleItemText: () => { staleItemText = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
@@ -932,6 +944,54 @@ describe('first Mac feedback', () => {
     expect(boxChoice.action).toBe('attach')
     expect(roomChoice.mediaId).toBe(boxChoice.mediaId)
     wrapper.unmount()
+  })
+
+  it('opens the exact stock record from the catalogue and restores a shared link after refresh', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    const link = parent + '/stock/' + placement.id
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.item-stock-row button[aria-label="View stock record"]').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(link)
+    const assertStock = (view: typeof wrapper) => {
+      const detail = view.get('[aria-label="Selected stock record"]')
+      expect(detail.isVisible()).toBe(true)
+      expect(detail.text()).toContain('Camping tote')
+      expect(detail.text()).toContain('Garage shelf')
+      expect(detail.text()).toContain('2')
+      expect(detail.element.closest('template')).toBeNull()
+    }
+    assertStock(wrapper)
+    wrapper.unmount()
+    // The exact link must work even when the target is absent from the
+    // catalogue's current results page.
+    f.omitStockPage(true)
+    const reload = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    assertStock(reload)
+    expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === base + '/placements/' + placement.id)).toBe(true)
+    await reload.get('[aria-label="Selected stock record"] button[aria-label="Back to all stock"]').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent)
+    expect(reload.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+    reload.unmount()
+    window.history.replaceState(null, '', parent + '/stock/' + room.id)
+    const missing = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    const missingDetail = missing.get('[aria-label="Selected stock record"]')
+    expect(missingDetail.text()).toContain('Stock record could not be opened')
+    expect(missingDetail.text()).not.toContain('Camping tote')
+    expect(missingDetail.findAll('button').some(button => button.text() === 'Move items')).toBe(false)
+    missing.unmount()
+    expect(f.fetcher.mock.calls.every(([request]) => {
+      const url = new URL((request as Request).url)
+      return (request as Request).method === 'GET' || !url.pathname.startsWith(base) ||
+        url.pathname === base + '/recent-views'
+    })).toBe(true)
   })
 
   it('renders item detail in ordinary DOM, not an inert HTML template, on navigation and direct entry', async () => {

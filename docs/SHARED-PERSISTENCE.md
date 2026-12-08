@@ -97,3 +97,29 @@ warranty duration/unit, no coverage calculation. Stable asset purchase
 identity survives movement and stock remains unchanged. Legacy raw
 purchase and warranty policy mappings remain unpromoted. Shared receipts,
 default currency and policy/expiry calculation require owner review.
+
+## 2026-12-08 — Exact selected stock read and shareable detail
+
+Local draft.24 adds GET /groups/{groupId}/placements/{placementId},
+authorized local-only, single detail envelope using existing
+SearchMatch (ordinary catalogue item, placement, nullable container
+and effectiveLocationId). No paging or query parameters, strict
+UUIDv7 validation, live access, no-store and existing error protocol.
+Explicit group predicate and same-group item and container joins in
+one statement, both MariaDB and PostgreSQL. No additional asset,
+purchase or private metadata; no schema changes, hosted route or
+writes. Missing or inaccessible returns ordinary minimized 404.
+UI route #/groups/{groupId}/items/{itemId}/stock/{placementId}
+addresses a selected placement independently of catalogue page
+contents. Exact read verifies the group, item, placement and box
+context before displaying quantity/location, notes and available
+existing actions. Zero is recorded quantity, not physical
+confirmation; absent location stays unknown. Parent catalogue total
+is not the quantity of selected stock. Return to all stock restores
+item URL. Refresh after an existing move or metadata edit re-reads
+the exact record, does not follow a replacement or infer a split
+destination. Missing/mismatched placement shows error and no
+actionable fallback. Existing asset/purchase and move modals
+unchanged; their action-specific URLs and entry from other views
+are next slice. New both-engine, local HTTP and Vue regression
+tests authored; CI pending. Owner real-browser acceptance pending.
