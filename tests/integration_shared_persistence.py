@@ -307,6 +307,13 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(reader.container_placements(identifier(121)), Page((), 0, 1, 50))
             self.assertIsNone(reader.container_placements(identifier(999)))
 
+            catalogue = reader.catalogue_items(query="CABLE", page_size=1)
+            self.assertEqual(catalogue.total_count, 2)
+            self.assertEqual(catalogue.items[0].id, identifier(110))
+            self.assertEqual(reader.catalogue_items(query="cable", page=2, page_size=1).items[0].id, identifier(111))
+            for literal in ("50%_!", "%", "_", "!", "123456789", "tools"):
+                self.assertEqual(reader.catalogue_items(query=literal).total_count, 1, literal)
+            self.assertEqual(reader.catalogue_items(query="secret").total_count, 0)
             first = reader.search("CABLE", page_size=1)
             second = reader.search("cable", page=2, page_size=1)
             self.assertEqual(first.total_count, 2)  # unplaced catalogue item is not a placement
