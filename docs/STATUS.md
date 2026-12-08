@@ -4,57 +4,58 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #85 squash-merged at
-`f5c2cdaf96280b69a2143cc0acfdd26c7403c9da`. Both applicable workflows
-passed on head `525d41a38720d28d420724edce352f634ec506dc`:
-[Vue (80 tests, generated types, both builds)](https://github.com/2myca/HomeInventory/actions/runs/48074283060),
-[Mac runtime (both architectures)](https://github.com/2myca/HomeInventory/actions/runs/48074283071).
-PR #84 had all nine workflows green. No other open PR at start.
-Candidate `local-item-activity` awaits CI and owner review.
+**Verified base:** PR #86 squash-merged at
+`de53df72508a848f4f9d6319e2c378e13d30d4b5`. All nine workflows
+passed on head `80abfaa46f993e21f62a12fccc1728830b473d57`:
+[both engines](https://github.com/2myca/HomeInventory/actions/runs/48076307133),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48076307151),
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48076307096),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48076307843).
+No other open PR at start. Candidate `local-item-descriptive-metadata`
+awaits CI and owner review.
 
-**Current implementation:** local draft.20/auth draft.1, shared
-Alembic 0017/auth 0003, hosted draft.8 unchanged. Native JPEG/PNG
-capture/preparation from #85 remains; HEIC and real-device acceptance
-deferred. This candidate adds local-only paginated item activity:
-current authorized catalogue definition, existing catalogue creation/edit
-and recorded stock acquisition, transfer and compensation. Filter
-historical placement events by their recorded itemId (not a current
-placement join, which would omit undone/removed placements). Whitelist
-known subjects/kinds/operations, project only kind and server time.
-Private media and personal session history remain excluded; no actor,
-event ID, quantity, raw details or free text. No synthetic import events,
-whole-box movement inference, digital views, notes or physical sightings.
-Notes & history tab loads on demand, supports bounded pages, local time,
-retry, refresh, empty/error and expired-session behavior. No database
-or write changes. Added both-engine and real local HTTP isolation and
-privacy tests plus Vue paged history/retry regression. CI pending;
-not executed locally or on physical devices.
+**Current implementation:** local draft.21/auth draft.1, additive
+shared Alembic 0018/auth 0003; hosted draft.8 unchanged. Item activity
+from #86 remains. This candidate adds nullable ordinary household
+catalogue description and notes, distinct from placement notes and
+stock-instance attributes. Current exact item information reads both
+with the catalogue version; local PATCH /catalogue-items/{itemId}/text
+accepts changed fields only (null clears), <=500 characters per field
+and existing 4096-byte request cap. Same live update authorization,
+strong If-Match, optimistic concurrency and transactional metadata
+activity (field names/version only). Old create payloads, fingerprints,
+receipts and list/search/hosted shapes unchanged; no text in activity.
+UI shows description and notes with actual history; explicit edit,
+stale/uncertain review and no automatic retry. Migration adds two
+nullable columns, no backfill or legacy-data reclassification. Both-engine
+upgrade/scope/version/receipt/rollback, local HTTP and Vue regressions
+added; CI pending, no local or device acceptance.
 
-**Next concrete slice:** extended item metadata. Review DESIGN.md domain
-model, REQUIREMENTS.md, UI-DESIGN.md owner item page, INVENTORY-WRITES.md,
-local draft.20 spec, catalogue persistence/records/create/update,
-LocalReferenceManager.vue and LocalItemInformation.vue, LocalApp.test.ts,
-integration_local_inventory_http.py and integration_shared_persistence.py.
-Begin with catalogue-level descriptive text (description/notes design,
-including migration mapping); do not put purchase date/cost, warranty,
-serial, expiry or lot on an aggregate catalogue definition. Those require
-reviewed stock/asset/lot design and migration mapping. Keep old receipt
-compatibility and hosted generated contract boundaries explicit.
-No unsupported capabilities, consumption or sales. History retention,
-actor visibility, query indexing/performance, packing retention and
-broader undo policy remain separate release gates. UPC/EAN camera decoding
-backlogged. System-admin media and restricted gift/personal ACLs remain
-separate gates. HEIC unsupported pending reviewed decoder/device evidence.
-Original visual reference files still need durable copies. No production
-migration, hosted activation or GroundCore changes.
+**Next concrete slice:** stock/asset/lot metadata design and first
+reviewable implementation, to preserve legacy purchase/warranty/serial/
+model/store/credit-card relationships. Read DESIGN.md, REQUIREMENTS.md,
+DATA-MIGRATION.md, INVENTORY-WRITES.md, PACKING.md, inventory records/
+stock transfers/packing undo, legacy db.py and metadata routes,
+tools/migration/transform.py and tools/domain/import_target.py.
+Review whether a uniquely identified asset, a lot or another model owns
+each field; a placement is a location/quantity record, not an asset
+identity, and split/full transfer/undo must preserve provenance.
+Do not copy legacy item-level notes to every placement or assign
+instance facts to catalogue definitions. Record proposals for review
+before locking ambiguous contracts; preserve raw archive, exact decimal
+values and distinct warranty policy references. Then implement the
+smallest approved instance metadata slice with spec-first, both-engine
+and local HTTP/Vue tests. Release readiness remains separate; no hosted
+activation or production migration. History retention/actor visibility/
+indexing, packing retention, broader undo, system-admin media,
+restricted gift/personal ACLs, UPC/EAN camera and HEIC remain gates.
+Original mockup assets still need durable copies.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
 describes original concept boards and the item-detail close-up.
-Use [RESUME.md](RESUME.md) for the next session. Visual redesign
-explicitly deferred, not approved as complete. Native capture is a
-browser hint, not a guarantee of rear-camera availability; test on
-real iOS and Android including orientation and privacy.
+Use [RESUME.md](RESUME.md) for continuation. Visual redesign and
+actual iOS/Android camera/HEIC acceptance are still deferred.
 
 **Operator/deployment boundaries:** legacy HA 3.6.9 and its real data are
 unchanged. No second HA instance; synthetic Docker rehearsal on Mac.

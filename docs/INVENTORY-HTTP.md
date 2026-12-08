@@ -154,3 +154,12 @@ no-store and live local household access. Closed ItemActivityPage
 projects only kind and occurredAt. See INVENTORY-ACTIVITY.md for the
 allowed event mapping and privacy boundary. No hosted route, migration
 or write changes. Types generated from the local OpenAPI in Vue CI.
+
+## Local catalogue text — draft.21
+
+Exact item information adds nullable description and notes. PATCH
+catalogue-items/{itemId}/text returns closed ItemTextState (both fields
+and version) in the existing detail envelope. Same strong If-Match,
+Origin/CSRF, live permission, 4096-byte cap, no-store and error mapping
+as ordinary metadata updates. Omitted fields unchanged, null clears.
+No changes to list/create/old PATCH/hosted contract or receipts.

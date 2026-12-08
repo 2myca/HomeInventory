@@ -53,3 +53,11 @@ Paginate and retry unavailable reads without fabricated rows. Exclude
 private media and unrelated item/household events, including from counts.
 Retain historical events after a placement is removed by undo. No physical
 confirmation or imported history inference.
+
+### Catalogue text acceptance
+
+Edit or clear a shared description or catalogue note on an item without
+changing its stock, placement notes or identity. The next read displays
+the saved text with actual history; stale/uncertain writes require review,
+not automatic retry. No text copied into activity events. Private and
+instance-specific information is not ordinary catalogue text.

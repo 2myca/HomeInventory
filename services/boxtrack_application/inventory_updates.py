@@ -10,7 +10,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
-from .records import (catalogue_record, location_record, container_record, container_snapshot,
+from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
                       CONTAINER_DETAIL_FIELDS)
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid, normalize_container_details)
@@ -145,6 +145,17 @@ class InventoryUpdateService:
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
         return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record, account_id, "catalogueItem")
+
+    def update_item_text(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
+                         group_id: UUID, expected_version: int | None = None) -> dict:
+        """Ordinary household text, independent of stock and legacy attributes."""
+        self._authorize(account_id, group_id, item_id, expected_version)
+        if not isinstance(payload, Mapping) or not payload or set(payload) - {"description", "notes"}:
+            raise ValueError("Invalid catalogue text update")
+        fields = {key: normalize_text(value, key, 500, optional=True)
+                  for key, value in payload.items()}
+        return self._update(CatalogueItem, item_id, group_id, expected_version, fields,
+                            catalogue_text_record, account_id, "catalogueItem")
 
     def update_container_details(self, container_id: UUID, payload: Mapping, *, account_id: UUID,
                                  group_id: UUID, expected_version: int | None = None) -> dict:

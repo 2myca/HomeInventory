@@ -82,3 +82,15 @@ Legacy box_type (inventory/quick) is a workflow classification, not
 physical type. Preserve it as source evidence; mapping to new descriptive
 metadata and cataloguing assessment needs explicit review. Do not assume
 QR presence, known contents or material. See DESCRIPTIVE-CONTAINERS.md.
+
+## Catalogue text mapping checkpoint — 2026-12-08
+
+Modern 0018 adds nullable description and notes; no corresponding direct
+legacy items columns exist in db.py. Preserve box_items/room_items.notes
+on their placement mapping, and item_metadata.notes with its original
+attachment and other attributes in the lossless archive/staging records.
+Do not infer that item-attached metadata applies to every asset, copy
+notes to multiple rows, or truncate legacy text to the new editor's
+500-character limit. Catalogue description/notes remain null on import
+unless separately reviewed mapping establishes genuinely shared text.
+Existing importer remains unchanged; production cutover still prohibited.

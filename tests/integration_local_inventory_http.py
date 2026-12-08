@@ -782,6 +782,60 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
+    def test_item_text_uses_shared_version_and_preserves_stock_and_history_privacy(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        item_id, placement_id = uuid7(), uuid7()
+        template = "/catalogue-items/{itemId}/text"
+        path = f"/catalogue-items/{item_id}"
+        def change(payload, version='"1"', status=200, group=GROUP, headers=HEADERS, media=None):
+            supplied = dict(headers)
+            if version is not None:
+                supplied["If-Match"] = version
+            return self.validate(browser.patch(f"{PREFIX}/groups/{group}" + path + "/text",
+                base_url=ORIGIN, headers=supplied, json=payload), template, status, media, method="patch")
+        def read():
+            return self.validate(browser.get(BASE + path, base_url=ORIGIN), "/catalogue-items/{itemId}")["data"]
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=item_id, name="Description fixture"))
+            session.flush()
+            session.add(Placement(group_id=GROUP, id=placement_id, item_id=item_id, quantity=2, notes="Placement fixture"))
+        try:
+            change({"notes": "Fixture"}, status=401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            self.assertIsNone(read()["description"])
+            change({"notes": "Fixture"}, status=403, headers={"Origin": ORIGIN}, media="application/json")
+            change({"notes": "Fixture"}, version=None, status=428)
+            change({"notes": "Fixture"}, group=OTHER, status=404)
+            for payload in ({}, {"notes": ""}, {"description": "x" * 501}, {"serial": "not catalogue"}):
+                change(payload, status=400)
+            result = change({"description": "  Model overview  ", "notes": "Household reference"})["data"]
+            self.assertEqual(result, {"description": "Model overview", "notes": "Household reference", "version": 2})
+            change({"notes": None}, status=412)
+            info = read()
+            self.assertEqual((info["item"]["version"], info["description"], info["notes"], info["recordedQuantity"]),
+                             (2, "Model overview", "Household reference", 2))
+            with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("test rollback")):
+                change({"notes": None}, version='"2"', status=500)
+            self.assertEqual(read(), info)
+            self.assertEqual(change({"notes": None}, version='"2"')["data"],
+                             {"description": "Model overview", "notes": None, "version": 3})
+            history = self.validate(browser.get(BASE + path + "/activity", base_url=ORIGIN),
+                                    "/catalogue-items/{itemId}/activity")
+            self.assertEqual([row["kind"] for row in history["data"]], ["metadata_changed", "metadata_changed"])
+            self.assertNotIn("Household reference", json.dumps(history))
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                self.assertEqual(session.get(Placement, (GROUP, placement_id)).notes, "Placement fixture")
+                self.assertEqual(session.get(Placement, (GROUP, placement_id)).quantity, 2)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == item_id))
+                session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.id == placement_id))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == item_id))
+
     def test_item_information_exact_identity_totals_and_scoping(self):
         from sqlalchemy import delete
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)

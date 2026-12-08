@@ -561,3 +561,38 @@ private media; Vue tests exercise on-demand paging and retry. CI pending,
 no local/device acceptance. History retention, actor visibility and
 JSON predicate performance/indexing remain review gates. No changes
 to hosted routes, production deployment, migrations or GroundCore.
+
+## 2026-12-08 — Shared catalogue description and notes (local draft.21)
+
+Catalogue definition has two optional ordinary household text fields:
+description (what the item is) and catalogue notes (shared reference
+information). Neither applies to individual stock location, condition,
+serial number, receipt, expiry, lot or warranty. No private/gift notes
+or per-user text; UI explicitly explains sharing. Additive shared
+Alembic 0018 adds nullable text columns to the current catalogue table,
+retaining existing household isolation and PostgreSQL RLS; no inferred
+data. Read on exact local item information with the catalogue version;
+defer in ordinary list/search queries. Separate local-only
+PATCH /groups/{groupId}/catalogue-items/{itemId}/text keeps old
+catalogue create/edit/list/receipt and hosted generated contracts intact.
+Existing live update permission, HTTPS/Origin/X-CSRF and strong If-Match,
+closed nonempty partial body, trim surrounding whitespace, null clears,
+nonblank text at most 500 characters per field, existing 4096-byte cap.
+No new replay semantics. Accepted edits advance the same catalogue
+version once; metadata_changed event stores names of changed fields
+and version only, not text. Transactional rollback on event failure.
+No stock/placement/media mutation. UI shows real description and
+catalogue notes with history; separate explicit editor, changed fields
+only, blank clears, stale or uncertain writes block until re-read.
+No automatic retry or invented legacy text. The 500-character limit
+is a provisional implementation choice, not a legacy archive limit.
+
+Legacy items have name/UPC/category, while box_items and room_items
+have placement notes and item_metadata has separately attached notes
+and serial/purchase/warranty fields. Keep these distinct; don't promote
+placement/attribute notes into catalogue text or truncate legacy data.
+Archive preserves all raw values and relationships; live import and
+asset/lot mapping require separate review. Both-engine upgrade,
+authorization, version, receipt, rollback and scope tests; real HTTP
+and Vue edit/clear/conflict tests added. CI pending; no production
+migration, device validation or GroundCore change.
