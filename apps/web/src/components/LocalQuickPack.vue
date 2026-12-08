@@ -1,0 +1,268 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi } from '../localApi'
+import { locationPath } from '../locationPath'
+import LocalPageNav from './LocalPageNav.vue'
+import LocalIcon from './LocalIcon.vue'
+
+type Item = LocalInventory['CatalogueItem']
+type Match = LocalInventory['SearchMatch']
+type Box = LocalInventory['Container']
+const props = defineProps<{
+  box: Box
+  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  locations: LocalInventory['Location'][]
+  finishing: boolean
+  packingError: string
+}>()
+const emit = defineEmits<{ cancel: []; review: []; finish: []; expired: [] }>()
+const query = ref('')
+const submitted = ref('')
+const searchInput = ref<HTMLInputElement | null>(null)
+const catalogue = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
+const item = shallowRef<Item | null>(null)
+const mode = ref<'add' | 'move'>('add')
+const sources = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
+const source = shallowRef<Match | null>(null)
+const quantity = ref('1')
+const notes = ref('')
+const searching = ref(false)
+const sourceLoading = ref(false)
+const searchError = ref('')
+const sourceError = ref('')
+const busy = ref(false)
+const blocked = ref(false)
+const error = ref('')
+const notice = ref('')
+const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string } | null>(null)
+const locked = computed(() => busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError)
+const maximum = computed(() => mode.value === 'move' ? source.value?.placement.quantity ?? 0 : 2147483647)
+const eligible = computed(() => (sources.value?.data ?? []).filter(row =>
+  row.placement.quantity > 0 && row.placement.containerId !== props.box.id))
+let active = true
+let queryGeneration = 0
+let sourceGeneration = 0
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+function cancelSearchTimer() {
+  if (searchTimer !== undefined) clearTimeout(searchTimer)
+  searchTimer = undefined
+}
+
+function expired(cause: unknown) {
+  if (cause instanceof LocalApiError && cause.status === 401) {
+    active = false
+    emit('expired')
+    return true
+  }
+  return false
+}
+function resetSelection() {
+  ++sourceGeneration
+  item.value = null
+  source.value = null
+  sources.value = null
+  sourceLoading.value = false
+  sourceError.value = ''
+  quantity.value = '1'
+  notes.value = ''
+  error.value = ''
+}
+async function search(page = 1, term = query.value.trim()) {
+  cancelSearchTimer()
+  if (locked.value) return
+  resetSelection()
+  const request = ++queryGeneration
+  catalogue.value = null
+  searchError.value = ''
+  submitted.value = term
+  searching.value = true
+  try {
+    const response = await props.inventory.catalogue({ page, pageSize: 16, ...(term ? { q: term } : {}) })
+    if (active && request === queryGeneration) catalogue.value = response
+  } catch (cause) {
+    if (active && !expired(cause) && request === queryGeneration) searchError.value = 'Item search failed. Try again.'
+  } finally { if (active && request === queryGeneration) searching.value = false }
+}
+function queryChanged() {
+  ++queryGeneration
+  searching.value = false
+  catalogue.value = null
+  resetSelection()
+  cancelSearchTimer()
+  searchTimer = setTimeout(() => { if (active) void search() }, 250)
+}
+async function loadSources(page = 1) {
+  const selected = item.value
+  if (!selected || mode.value !== 'move' || locked.value) return
+  const request = ++sourceGeneration
+  source.value = null
+  quantity.value = '1'
+  sources.value = null
+  sourceLoading.value = true
+  sourceError.value = ''
+  try {
+    const response = await props.inventory.itemPlacements(selected.id, { page, pageSize: 16 })
+    if (active && request === sourceGeneration) sources.value = response
+  } catch (cause) {
+    if (active && !expired(cause) && request === sourceGeneration) sourceError.value = 'Recorded stock could not be loaded. Try again.'
+  } finally { if (active && request === sourceGeneration) sourceLoading.value = false }
+}
+function chooseItem(id: string) {
+  if (locked.value) return
+  resetSelection()
+  item.value = catalogue.value?.data.find(row => row.id === id) ?? null
+  if (mode.value === 'move') void loadSources()
+}
+function chooseMode(next: 'add' | 'move') {
+  if (locked.value || mode.value === next) return
+  ++sourceGeneration
+  mode.value = next
+  source.value = null
+  sources.value = null
+  sourceLoading.value = false
+  sourceError.value = ''
+  quantity.value = '1'
+  notes.value = ''
+  error.value = ''
+  if (next === 'move') void loadSources()
+}
+function chooseSource(row: Match) {
+  if (locked.value || !eligible.value.some(entry => entry.placement.id === row.placement.id)) return
+  source.value = row
+  quantity.value = '1'
+}
+function sourceName(row: Match) {
+  const path = row.effectiveLocationId ? locationPath(row.effectiveLocationId, props.locations) : 'Location not recorded'
+  return row.container ? 'Box ' + row.container.number + (row.container.label ? ' · ' + row.container.label : '') + ' · ' + path : path
+}
+function step(delta: number) {
+  const value = Number(quantity.value)
+  quantity.value = String(Math.max(1, Math.min(maximum.value, (Number.isInteger(value) ? value : 1) + delta)))
+}
+function makeAction() {
+  const selected = item.value
+  const amount = Number(quantity.value)
+  if (!selected) throw new Error('Choose an item first.')
+  if (!/^[0-9]+$/.test(quantity.value) || !Number.isSafeInteger(amount) || amount < 1 || amount > maximum.value) {
+    throw new Error('Enter a positive whole quantity within the available amount.')
+  }
+  const key = newActionKey()
+  const destination = props.box.id
+  if (mode.value === 'add') {
+    const body: LocalInventory['CreatePackedPlacement'] = { itemId: selected.id, quantity: amount, notes: notes.value.trim() || null }
+    return { send: () => props.inventory.pack(destination, body, key), label: 'Added ' + amount + ' × ' + selected.name }
+  }
+  const placement = source.value?.placement
+  if (!placement || placement.itemId !== selected.id || placement.containerId === destination) throw new Error('Choose recorded stock outside this box.')
+  const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination }
+  return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
+}
+async function save() {
+  if (busy.value || blocked.value || props.finishing || props.packingError) return
+  error.value = ''
+  const priorUncertain = !!pending.value
+  if (pending.value) {
+    const elapsed = Date.now() - pending.value.started
+    if (elapsed < 0 || elapsed >= 23 * 60 * 60 * 1000) {
+      blocked.value = true
+      error.value = 'The safe retry window ended. Review current inventory before repeating this action.'
+      return
+    }
+  } else {
+    try { pending.value = { ...makeAction(), started: Date.now() } }
+    catch (cause) { error.value = cause instanceof Error ? cause.message : 'Check item and quantity.'; return }
+  }
+  busy.value = true
+  try {
+    const operation = pending.value
+    if (!operation) throw new Error('Missing stock operation')
+    await operation.send()
+    if (!active) return
+    notice.value = operation.label + ' to Box ' + props.box.number + '.'
+    pending.value = null
+    query.value = ''
+    resetSelection()
+    busy.value = false
+    await search()
+    await nextTick()
+    if (active && !locked.value) searchInput.value?.focus()
+  } catch (cause) {
+    if (!active || expired(cause)) return
+    const status = cause instanceof LocalApiError ? cause.status : undefined
+    if (status === 409 || status === 412 || status === 428) {
+      blocked.value = true
+      error.value = 'The inventory changed or the request conflicts. Review current inventory before repeating it.'
+    } else if (priorUncertain || status === undefined || status >= 500) {
+      error.value = 'The outcome could not be confirmed. Retry the exact same request or review current inventory.'
+    } else {
+      pending.value = null
+      error.value = cause instanceof LocalApiError ? cause.message : 'Unable to save.'
+    }
+  } finally { if (active) busy.value = false }
+}
+onMounted(() => { void search(); searchInput.value?.focus() })
+onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration })
+</script>
+
+<template>
+  <section class="detail local-quick-pack" aria-label="Quick packing">
+    <div class="quick-pack-heading">
+      <div class="box-number-large">{{ box.number }}</div>
+      <div><div class="eyebrow">ACTIVE PACKING BOX</div><h2>Packing Box {{ box.number }}</h2><p>{{ box.label || 'Untitled box' }} · {{ box.locationId ? locationPath(box.locationId, locations) : 'Location not assigned' }}</p></div>
+    </div>
+    <p v-if="packingError" class="alert" role="alert">{{ packingError }} <button type="button" class="small-action" @click="emit('review')">Review current inventory</button></p>
+    <p v-if="notice" class="quick-pack-confirmation" role="status"><LocalIcon name="box" /> {{ notice }}</p>
+    <fieldset :disabled="locked" class="quick-pack-fields">
+      <div class="quick-pack-mode" aria-label="Packing action">
+        <button type="button" :aria-pressed="mode === 'add'" @click="chooseMode('add')">Add unrecorded stock</button>
+        <button type="button" :aria-pressed="mode === 'move'" @click="chooseMode('move')">Move existing stock</button>
+      </div>
+      <p class="subtle">{{ mode === 'add' ? 'Adds to inventory totals. Use only for items not already recorded.' : 'Moves recorded quantities into this box without changing the total.' }}</p>
+      <form class="quick-pack-search" @submit.prevent="search()">
+        <label for="movement-item-filter">Find item</label>
+        <div class="local-form-actions"><input id="movement-item-filter" ref="searchInput" v-model="query" maxlength="200" placeholder="Name, UPC or category" @input="queryChanged" />
+          <button type="submit" class="small-action">Search</button></div>
+      </form>
+      <p v-if="searching" role="status">Finding items…</p>
+      <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
+      <label for="movement-item">Item definition</label>
+      <select id="movement-item" :value="item?.id ?? ''" @change="chooseItem(($event.target as HTMLSelectElement).value)">
+        <option value="">Choose an item</option>
+        <option v-for="row in catalogue?.data ?? []" :key="row.id" :value="row.id">{{ row.name }}{{ row.upc ? ' · ' + row.upc : '' }}</option>
+      </select>
+      <LocalPageNav v-if="catalogue" :meta="catalogue.meta" label="Item matches" :busy="searching" @page="search($event, submitted)" />
+      <p v-if="catalogue && !catalogue.data.length" class="subtle">No matching definitions. Create a new item in Items before packing it.</p>
+      <template v-if="item && mode === 'move'">
+        <h3>Choose where to move from</h3>
+        <p v-if="sourceLoading" role="status">Loading recorded stock…</p>
+        <p v-if="sourceError" role="alert">{{ sourceError }} <button type="button" class="small-action" @click="loadSources()">Retry</button></p>
+        <div v-for="row in eligible" :key="row.placement.id" class="local-destination-option">
+          <label><input type="radio" name="quick-pack-source" :checked="source?.placement.id === row.placement.id" @change="chooseSource(row)" /> {{ sourceName(row) }} · {{ row.placement.quantity }} available</label>
+        </div>
+        <p v-if="sources && !eligible.length" class="subtle">No movable stock on this page. Stock already in this box is excluded.</p>
+        <LocalPageNav v-if="sources" :meta="sources.meta" label="Stock sources" :busy="sourceLoading" @page="loadSources" />
+      </template>
+      <form class="quick-pack-stock-form" @submit.prevent="save">
+        <label for="movement-quantity">Quantity {{ mode === 'add' ? 'to add' : 'to move' }}</label>
+        <div class="quick-pack-quantity">
+          <button type="button" aria-label="Decrease quantity" :disabled="Number(quantity) <= 1" @click="step(-1)">−</button>
+          <input id="movement-quantity" v-model="quantity" inputmode="numeric" pattern="[0-9]+" maxlength="10" required />
+          <button type="button" aria-label="Increase quantity" :disabled="Number(quantity) >= maximum" @click="step(1)">+</button>
+        </div>
+        <details v-if="mode === 'add'"><summary>Notes (optional)</summary><textarea id="movement-notes" v-model="notes" maxlength="2000" rows="2" aria-label="Packing notes" /></details>
+        <button type="submit" class="local-primary" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
+      </form>
+    </fieldset>
+    <p v-if="error" class="alert" role="alert">{{ error }}</p>
+    <div class="local-form-actions" v-if="pending || blocked">
+      <button v-if="!blocked" type="button" class="local-primary" :disabled="busy" @click="save">{{ busy ? 'Saving…' : 'Retry same request' }}</button>
+      <button type="button" class="small-action" :disabled="busy" @click="emit('review')">Review current inventory</button>
+    </div>
+    <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review inventory before repeating an uncertain action.</p>
+    <div v-else class="local-form-actions quick-pack-footer">
+      <button type="button" class="small-action" :disabled="busy || finishing" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
+      <span class="subtle">Cancel pauses packing. Saved stock stays in the box.</span>
+    </div>
+  </section>
+</template>

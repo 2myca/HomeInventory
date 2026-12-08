@@ -298,3 +298,24 @@
 .item-photo-visibility { position:absolute; top:10px; left:10px; background:#263b30; color:white; padding:5px 10px; border-radius:16px; font-size:12px; }
 .location-additional-photos { margin:12px 0; }
 .location-additional-photos summary { cursor:pointer; color:#365640; font-weight:600; margin-bottom:8px; }
+
+/* Quick packing: one active target, explicit add/move and thumb-sized controls. */
+.local-quick-pack { max-width:780px; margin:0 auto; width:100%; box-sizing:border-box; }
+.quick-pack-heading { display:flex; align-items:center; gap:16px; margin-bottom:16px; }
+.quick-pack-heading h2 { margin:4px 0; }
+.quick-pack-heading p { margin:4px 0; }
+.quick-pack-fields { min-width:0; border:0; padding:0; display:grid; gap:10px; }
+.quick-pack-fields input:not([type=radio]),.quick-pack-fields select,.quick-pack-fields textarea { width:100%; box-sizing:border-box; min-height:44px; }
+.quick-pack-mode { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.quick-pack-mode button,.quick-pack-quantity button { border:1px solid #cfd8c8; background:#fffdfa; color:#30513a; border-radius:10px; min-height:44px; padding:10px; font-weight:600; cursor:pointer; }
+.quick-pack-mode button[aria-pressed=true] { background:#e6eedb; border:2px solid #376745; }
+.quick-pack-quantity { display:grid; grid-template-columns:48px minmax(60px,1fr) 48px; max-width:280px; gap:8px; }
+.quick-pack-quantity input { text-align:center; font-size:20px; }
+.quick-pack-search,.quick-pack-stock-form { display:grid; gap:8px; }
+.quick-pack-search .local-form-actions { display:flex; flex-wrap:nowrap; }
+.quick-pack-search input { min-width:0; flex:1; }
+.quick-pack-stock-form .local-primary { min-height:48px; margin-top:8px; }
+.quick-pack-confirmation { background:#edf3e6; border:1px solid #cdddc1; color:#30513a; border-radius:10px; padding:12px; display:flex; align-items:center; gap:8px; }
+.quick-pack-footer { margin-top:14px; }
+.quick-pack-fields :disabled { cursor:not-allowed; }
+@media(max-width:520px) { .quick-pack-heading { align-items:flex-start; gap:10px; } .quick-pack-footer .subtle { flex-basis:100%; } }

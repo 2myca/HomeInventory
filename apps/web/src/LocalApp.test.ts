@@ -44,6 +44,10 @@ function fixture() {
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let showContents = false
+  let looseStock: LocalInventory['Placement'] | null = null
+  const packedStock: LocalInventory['Placement'][] = []
+  const stockReceipts = new Map<string, unknown>()
+  let losePack = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
   const media = new Map<string, LocalInventory['MediaEntry'] & { image: string | null }>()
@@ -142,7 +146,10 @@ function fixture() {
         items.push(record)
         return json({ data: record, meta: { requestId: 'fixture' } }, 201)
       }
-      return json(page(items, url))
+      const term = url.searchParams.get('q')?.toLowerCase()
+      const matched = term ? items.filter(row => [row.name, row.upc, row.category].some(value => value?.toLowerCase().includes(term))) : items
+      const result = page(matched, url)
+      return json({ ...result, data: matched.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize) })
     }
     const mediaEntry = (id: string) => {
       const asset = media.get(id)!
@@ -203,7 +210,9 @@ function fixture() {
       const id = path.split('/').at(isPlacements ? -2 : -1)
       const record = items.find(value => value.id === id)
       if (!record) return json({ code: 'NOT_FOUND' }, 404)
-      const rows = id === item.id ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
+      const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
+      if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
+      for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
       if (isPlacements) return json(page(rows, url))
       return json({ data: { item: record, recordedQuantity: rows.reduce((total, row) => total + row.placement.quantity, 0),
         placementCount: rows.length }, meta: { requestId: 'fixture' } })
@@ -308,12 +317,40 @@ function fixture() {
     }
     if (created && path === base + '/containers/' + created.id) return json({ data: created, meta: { requestId: 'fixture' } })
     if (created && path === base + '/containers/' + created.id + '/placements') return json(page([], url))
-    if (path === base + '/containers/' + box.id + '/placements') return json(page(showContents ? [placement] : [], url))
+    if (path === base + '/containers/' + box.id + '/placements') {
+      if (request.method === 'POST') {
+        const key = request.headers.get('Idempotency-Key')!
+        if (stockReceipts.has(key)) return json(stockReceipts.get(key), 201)
+        const body = await request.clone().json() as LocalInventory['CreatePackedPlacement']
+        const record: LocalInventory['Placement'] = { ...placement, ...body, notes: body.notes ?? null, id: '018f0000-0000-7000-8000-' + String(2000 + packedStock.length).padStart(12, '0') }
+        packedStock.push(record)
+        const receipt = { data: record, meta: { requestId: 'fixture' } }
+        stockReceipts.set(key, receipt)
+        if (losePack) { losePack = false; throw new TypeError('lost response') }
+        return json(receipt, 201)
+      }
+      return json(page([...(showContents ? [placement] : []), ...packedStock], url))
+    }
+    if (looseStock && path === base + '/placements/' + looseStock.id + '/transfer') {
+      const key = request.headers.get('Idempotency-Key')!
+      if (stockReceipts.has(key)) return json(stockReceipts.get(key))
+      if (request.headers.get('If-Match') !== '"' + looseStock.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+      const body = await request.clone().json() as LocalInventory['TransferPlacement']
+      if (!('containerId' in body) || body.containerId !== box.id || body.quantity > looseStock.quantity) return json({ code: 'CONFLICT' }, 409)
+      const destination = { ...looseStock, id: '018f0000-0000-7000-8000-000000002999', containerId: box.id, locationId: null, quantity: body.quantity, version: 1 }
+      looseStock = { ...looseStock, quantity: looseStock.quantity - body.quantity, version: looseStock.version + 1 }
+      packedStock.push(destination)
+      const receipt = { data: { remaining: looseStock, destination }, meta: { requestId: 'fixture' } }
+      stockReceipts.set(key, receipt)
+      return json(receipt)
+    }
     throw new Error('Unexpected request ' + path)
   })
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
     showContents: () => { showContents = true },
+    addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
+    losePack: () => { losePack = true },
     failConfirmation: () => { failConfirmation = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
@@ -810,6 +847,60 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('keeps the same box active after acquisition and transfer, retries exactly once and finishes explicitly', async () => {
+    const f = fixture()
+    f.signIn()
+    f.addLooseStock()
+    f.losePack()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.box-card').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+    await flushPromises()
+    const panel = () => wrapper.get('[aria-label="Quick packing"]')
+    expect(panel().text()).toContain('Packing Box 42')
+    await panel().get('#movement-item-filter').setValue('Lantern')
+    await panel().get('.quick-pack-search').trigger('submit')
+    await flushPromises()
+    await panel().get('#movement-item').setValue(item.id)
+    await panel().get('[aria-label="Increase quantity"]').trigger('click')
+    await panel().get('.quick-pack-stock-form').trigger('submit')
+    await flushPromises()
+    expect(panel().text()).toContain('outcome could not be confirmed')
+    expect(panel().get('fieldset').attributes('disabled')).toBeDefined()
+    await panel().findAll('button').find(button => button.text() === 'Retry same request')!.trigger('click')
+    await flushPromises()
+    expect(panel().text()).toContain('Added 2 × Lantern to Box 42.')
+    expect((panel().get('#movement-quantity').element as HTMLInputElement).value).toBe('1')
+    await panel().findAll('button').find(button => button.text() === 'Move existing stock')!.trigger('click')
+    await panel().get('#movement-item').setValue(item.id)
+    await flushPromises()
+    expect(panel().findAll('input[name="quick-pack-source"]')).toHaveLength(1)
+    expect(panel().text()).toContain('5 available')
+    await panel().get('input[name="quick-pack-source"]').setValue(true)
+    await panel().get('#movement-quantity').setValue('3')
+    await panel().get('.quick-pack-stock-form').trigger('submit')
+    await flushPromises()
+    expect(panel().text()).toContain('Moved 3 × Lantern to Box 42.')
+    const writes = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'POST' && (/\/placements$|\/transfer$/.test(new URL(request.url).pathname)))
+    expect(writes).toHaveLength(3)
+    expect(writes[0].headers.get('Idempotency-Key')).toBeTruthy()
+    expect(writes[1].headers.get('Idempotency-Key')).toBe(writes[0].headers.get('Idempotency-Key'))
+    expect(await writes[1].json()).toEqual(await writes[0].json())
+    expect(writes[2].headers.get('If-Match')).toBe('"3"')
+    expect(await writes[2].json()).toEqual({ containerId: box.id, quantity: 3 })
+    await panel().findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="Selected box details"]').text()).not.toContain('Packing in progress')
+    expect(wrapper.get('.content-list').text()).toContain('Lantern')
+    wrapper.unmount()
+  })
+
   it('resumes explicit packing after reopening the app and finishes without changing stock', async () => {
     const f = fixture()
     f.signIn()
@@ -832,6 +923,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(second.find('#movement-item').exists()).toBe(true)
     await second.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    await flushPromises()
     await second.findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
     await flushPromises()
     await second.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')

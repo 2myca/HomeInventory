@@ -79,3 +79,26 @@ Do not repeat an uncertain stock request after reload without reviewing
 inventory. UPC camera, photo capture, quick item creation, keep scanning,
 recent additions and undo remain separate UI/domain work. CI and browser
 acceptance pending. No production migration or hosted route.
+
+## 2026-12-08 — Continuous quick packing (local draft.17)
+
+Persistent active box opens a dedicated packing screen with box number,
+label and location. Server-paginated catalogue lookup includes unplaced
+definitions, searches literal name/UPC/category (typed UPC, not camera
+barcode decoding), and debounces input with explicit Search as fallback.
+Explicit Add unrecorded stock vs Move existing stock; move lists exact
+item placements and excludes zero stock and the destination box.
+Quantity stepper, positive integer/available quantity validation and
+optional acquisition notes. Uses existing authorized acquisition and
+versioned transfer endpoints with one idempotency key per logical write;
+uncertain writes freeze inputs and allow exact same-key retry only in the
+safe window, otherwise review current inventory. Successful receipt shows
+one transient confirmation and clears selection/quantity for the next item,
+without leaving the packing screen. This is not persisted recent additions
+or undo. Cancel pauses; Finish explicitly clears continuation; either exit
+refreshes authoritative box contents. A failed finish blocks further edits
+until review. Existing stock permissions, versions, counts and migration
+unchanged. Hosted contract unchanged. CI and real-device acceptance pending.
+Inline catalogue creation, photo capture/link during packing, persistent
+session additions and safe undo remain separate increments. UPC/EAN camera
+decoding remains backlogged; no fake camera or history controls.

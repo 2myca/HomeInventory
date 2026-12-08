@@ -112,9 +112,9 @@ class InventoryReadService:
             return _mapped_page(result, project)
 
     def catalogue_items(self, *, account_id: UUID, group_id: UUID,
-                        page: int = 1, page_size: int = 50) -> Page[dict]:
+                        page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.catalogue_items(page=page, page_size=page_size), catalogue_record)
+            return _mapped_page(reader.catalogue_items(page=page, page_size=page_size, query=query), catalogue_record)
 
     def item_photos(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
