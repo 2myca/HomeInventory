@@ -9284,6 +9284,10 @@
               "days",
               "months",
               "years"
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           },
           "capDuration": {
@@ -9300,6 +9304,10 @@
               "days",
               "months",
               "years"
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           },
           "capBasis": {
@@ -9307,6 +9315,10 @@
               null,
               "total",
               "additional"
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
@@ -9426,6 +9438,10 @@
               "days",
               "months",
               "years"
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           },
           "capDuration": {
@@ -9442,6 +9458,10 @@
               "days",
               "months",
               "years"
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           },
           "capBasis": {
@@ -9449,6 +9469,10 @@
               null,
               "total",
               "additional"
+            ],
+            "type": [
+              "string",
+              "null"
             ]
           }
         },

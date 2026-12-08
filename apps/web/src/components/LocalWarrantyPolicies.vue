@@ -99,6 +99,10 @@ function cancel() {
 function review() {
   if (!busy.value) finish(props.route.policyId)
 }
+async function create(payload: Body) {
+  if (!pending.value) pending.value = { body: payload, key: newActionKey(), started: Date.now() }
+  return props.inventory.createWarrantyPolicy(pending.value.body, pending.value.key)
+}
 async function save() {
   if (busy.value || blocked.value || (!original.value && props.route.operation !== 'new')) return
   const priorUncertain = !!pending.value
@@ -113,12 +117,9 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    let result
-    if (original.value) result = await props.inventory.updateWarrantyPolicy(original.value.id, payload, original.value.version)
-    else {
-      if (!pending.value) pending.value = { body: payload, key: newActionKey(), started: Date.now() }
-      result = await props.inventory.createWarrantyPolicy(pending.value.body, pending.value.key)
-    }
+    const result = original.value
+      ? await props.inventory.updateWarrantyPolicy(original.value.id, payload, original.value.version)
+      : await create(payload)
     if (!active) return
     if (result.data.groupId !== props.route.groupId || (original.value && result.data.id !== original.value.id)) throw new Error('Unexpected saved policy')
     pending.value = null
