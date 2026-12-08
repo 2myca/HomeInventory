@@ -242,3 +242,23 @@ class MediaLink(HouseholdRecord, Base):
         UniqueConstraint("group_id", "location_id", "audience_id", "position", name="uq_location_media_position"),
         UniqueConstraint("group_id", "container_id", "audience_id", "position", name="uq_container_media_position"),
     )
+
+
+class PackingAddition(HouseholdRecord, Base):
+    """Historical confirmed stock action, visible only to its packing account."""
+    __tablename__ = "packing_additions"
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    session_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    container_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    item_name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16))
+    quantity: Mapped[int] = mapped_column(Integer)
+    occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
+    source_before: Mapped[dict | None] = mapped_column(JSON)
+    result: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
+        CheckConstraint("quantity > 0", name="ck_packing_addition_quantity"),
+        Index("packing_addition_session_idx", "group_id", "account_id", "session_id", "occurred_at_ms", "id"),
+    )
