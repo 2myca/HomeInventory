@@ -315,3 +315,15 @@ cancel to parent, and reopen the copied link (blank). After successful
 box creation expect new box address; after location/item creation
 expect refreshed list. In an uncertain creation, retry preserves
 original action key and body. No reset or real HA deployment.
+
+## Detail sections and scanner link acceptance
+
+After merge, git pull and bash modern-dev.sh. Open an item and select
+Notes & History or Details, then a box and select Activity. Copy URL
+to another tab and refresh; current authorized section must remain.
+Open and cancel Edit from a section; same tab returns. Default stock
+or contents tab restores parent resource URL. Open QR scanner in
+Find or Pack and copy link to another tab: the shared link must show
+blank lookup, no automatic camera request. Start camera explicitly,
+or paste code; Cancel returns to parent, valid lookup opens exact
+record, Pack accepts box only. No reset or real HA deployment.

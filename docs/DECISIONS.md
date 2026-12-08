@@ -926,3 +926,27 @@ cover grammar, authentication, blank reload, draft exclusion,
 guarded navigation, no writes on entry and exact retry keys.
 CI pending, real-browser acceptance outstanding. Search terms
 remain absent from URLs pending owner's privacy decision.
+
+## 2026-12-08 — Shareable detail sections and scanner entry
+
+The ordinary box and catalogue URLs remain canonical for default
+contents/stock. Item /history and /details and box /activity identify
+existing read-only sections, using exact scoped records. Selecting a
+tab changes URL; direct links and refresh restore the section.
+Contextual item edit returns to its originating tab; box edit/move
+from Activity retains the tab and re-reads current record on save.
+Direct action links use default context. Quick Pack remains separate.
+Find and Pack support household-scoped /find/scan and /pack/scan.
+A copied scanner link opens blank QR lookup without auto-starting
+camera; recipient explicitly starts camera or enters a code.
+Ordinary user-click scanner auto-start remains unchanged. Cancel
+returns to parent and preserves existing in-memory search; valid
+lookup opens authorized record, Pack still restricts to boxes.
+No search/scan values or drafts in URL, no automatic writes.
+Settings and Labels retain their existing workspace routes; inline
+controls are contextual. Search query sharing awaits owner decision.
+New tests cover strict route grammar, direct sections, visible DOM,
+refresh/history, modal return, login, scanner entry and no camera
+auto-start or stock writes, foreign household rejection. CI pending.
+No API, schema or dependency change. Actual browser/device acceptance
+outstanding. Next: item and box page visual refinement.
