@@ -148,6 +148,21 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
                 page_size=page.page_size, query=query))
         return list_response(service.catalogue_items(**list_args(group_id)))
 
+    if local_item_information:
+        @blueprint.get("/groups/<group_id>/catalogue-items/by-barcode", provide_automatic_options=False)
+        def catalogue_by_barcode(group_id):
+            identity = scope(group_id)
+            page, code = _query(protocol, paging=True, search=True)
+            if not 1 <= len(code) <= 64 or not code.isascii() or not code.isdecimal():
+                raise protocol.validation("q", "Barcode must be 1 to 64 ASCII digits.")
+            return list_response(service.catalogue_by_barcode(code, **identity,
+                page=page.page, page_size=page.page_size))
+
+        @blueprint.get("/groups/<group_id>/containers/<container_id>/stock", provide_automatic_options=False)
+        def container_stock(group_id, container_id):
+            return list_response(service.container_stock(
+                _path_id(container_id, "containerId", protocol), **list_args(group_id)))
+
     @blueprint.get("/groups/<group_id>/search", provide_automatic_options=False)
     def search(group_id):
         identity = scope(group_id)

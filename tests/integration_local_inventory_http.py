@@ -148,6 +148,17 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertNotIn(credential, json.dumps(payload))
         detail = self.validate(get(f"/containers/{BOX}"), "/containers/{containerId}")
         self.assertEqual(detail["data"]["qrStatus"], "unlabelled")
+        barcode = self.validate(get("/catalogue-items/by-barcode?q=000123"), "/catalogue-items/by-barcode")
+        self.assertEqual(barcode["data"], [])
+        for invalid in ("", "?q=", "?q=abc", "?q=123&q=123", "?q=%20123"):
+            self.validate(get("/catalogue-items/by-barcode" + invalid), "/catalogue-items/by-barcode", 400)
+        stock = self.validate(get(f"/containers/{BOX}/stock?pageSize=1"), "/containers/{containerId}/stock")
+        self.assertEqual(stock["meta"]["totalCount"], 1)
+        self.assertEqual(stock["data"][0]["placement"]["id"], str(PLACEMENT))
+        self.assertEqual(stock["data"][0]["item"]["id"], str(ITEM))
+        self.validate(get(f"/containers/{identifier(900)}/stock"), "/containers/{containerId}/stock", 404)
+        self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/containers/{BOX}/stock", base_url=ORIGIN),
+                      "/containers/{containerId}/stock", 404)
         search = self.validate(get("/search?q=cable"), "/search")
         self.assertEqual(search["data"][0]["effectiveLocationId"], str(ROOM))
         for query in ("?page=0", "?pageSize=201", "?page=1&page=2", "?groupId=spoof", "?page=%C2%B2"):

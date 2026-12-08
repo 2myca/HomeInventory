@@ -194,6 +194,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async updateWarrantyPolicy(policyId: string, body: LocalInventory['SetWarrantyPolicy'], version: number) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/warranty-policies/{policyId}', { params: { path: { groupId, policyId }, header: editHeaders(version) }, body }))
         },
+        async catalogueByBarcode(query: InventoryPaths['/groups/{groupId}/catalogue-items/by-barcode']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/by-barcode', { params: { path: { groupId }, query } }))
+        },
+        async containerStock(containerId: string, query?: InventoryPaths['/groups/{groupId}/containers/{containerId}/stock']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/stock', { params: { path: { groupId, containerId }, query } }))
+        },
         async catalogue(query?: InventoryPaths['/groups/{groupId}/catalogue-items']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items', { params: { path: { groupId }, query } }))
         },

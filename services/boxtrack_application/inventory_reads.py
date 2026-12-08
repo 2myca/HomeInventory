@@ -127,6 +127,21 @@ class InventoryReadService:
                 return {"container": container_record(box), "confirmation": confirmation}
             return _mapped_page(result, project)
 
+    def catalogue_by_barcode(self, code: str, *, account_id: UUID, group_id: UUID,
+                             page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            return _mapped_page(reader.catalogue_by_barcode(code, page=page, page_size=page_size),
+                                catalogue_record)
+
+    def container_stock(self, container_id: UUID, *, account_id: UUID, group_id: UUID,
+                        page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(container_id, "container ID")
+            result = reader.container_stock(container_id, page=page, page_size=page_size)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return _mapped_page(result, search_record)
+
     def catalogue_items(self, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
