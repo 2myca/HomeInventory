@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, undefer
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy
 
 T = TypeVar("T")
 
@@ -164,6 +164,15 @@ class InventoryReader:
             .where(Placement.group_id == self._group, Placement.item_id == item_id)
             .order_by(Placement.id))
         return self._page(statement, page, page_size, search=True)
+
+    def warranty_policies(self, *, page: int = 1, page_size: int = 50) -> Page[WarrantyPolicy]:
+        return self._list(WarrantyPolicy, page, page_size)
+
+    def warranty_policy(self, policy_id: UUID) -> WarrantyPolicy | None:
+        self._check_scope()
+        return self._session.scalar(select(WarrantyPolicy).where(
+            WarrantyPolicy.group_id == self._group, WarrantyPolicy.id == policy_id,
+        ))
 
     def location(self, location_id: UUID) -> Location | None:
         self._check_scope()

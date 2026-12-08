@@ -107,6 +107,25 @@ class AssetPurchase(HouseholdRecord, Base):
     )
 
 
+class WarrantyPolicy(HouseholdRecord, Base):
+    """Named, editable household extension definition; not purchase evidence."""
+    __tablename__ = "warranty_policies"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
+    name: Mapped[str] = mapped_column(String(200))
+    mode: Mapped[str] = mapped_column(String(6))
+    fixed_duration: Mapped[int | None] = mapped_column(Integer)
+    fixed_unit: Mapped[str | None] = mapped_column(String(6))
+    cap_duration: Mapped[int | None] = mapped_column(Integer)
+    cap_unit: Mapped[str | None] = mapped_column(String(6))
+    cap_basis: Mapped[str | None] = mapped_column(String(10))
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_warranty_policy_version"),
+        CheckConstraint("(mode = 'double' AND fixed_duration IS NULL AND fixed_unit IS NULL) OR (mode = 'fixed' AND fixed_duration IS NOT NULL AND fixed_unit IS NOT NULL AND fixed_duration BETWEEN 1 AND 10000 AND fixed_unit IN ('days','months','years'))", name="ck_warranty_policy_fixed"),
+        CheckConstraint("(cap_duration IS NULL AND cap_unit IS NULL AND cap_basis IS NULL) OR (cap_duration IS NOT NULL AND cap_unit IS NOT NULL AND cap_basis IS NOT NULL AND cap_duration BETWEEN 1 AND 10000 AND cap_unit IN ('days','months','years') AND cap_basis IN ('total','additional'))", name="ck_warranty_policy_cap"),
+    )
+
+
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)

@@ -245,6 +245,68 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=other) as session:
                 self.assertIsNone(session.scalar(select(AssetPurchase).where(AssetPurchase.id == UUID(purchase_id))))
 
+    def test_named_warranty_policy_definitions_are_scoped_versioned_and_replayable(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import WarrantyPolicy
+        group, other, account = (uuid7() for _ in range(3))
+        scope = {"group_id": group, "account_id": account}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: g in (group, other)
+        permission = lambda a, g, p: p in permissions
+        reads = InventoryReadService(self.engine, check_access=access)
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=permission)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        body = {"name": "  Example warranty  ", "mode": "double", "fixedDuration": None,
+                "fixedUnit": None, "capDuration": 1, "capUnit": "years", "capBasis": "additional"}
+        self.assertEqual(reads.warranty_policies(**scope).total_count, 0)
+        self.assertEqual(reads.warranty_policies(account_id=account, group_id=other).total_count, 0)
+        permissions.remove("boxtrack.inventory.add")
+        with self.assertRaises(InventoryWriteForbidden):
+            creates.create_warranty_policy(body, **scope, idempotency_key="new")
+        permissions.add("boxtrack.inventory.add")
+        with patch("services.boxtrack_application.inventory_creates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                creates.create_warranty_policy(body, **scope, idempotency_key="new")
+        self.assertEqual(reads.warranty_policies(**scope).total_count, 0)
+        created = creates.create_warranty_policy(body, **scope, idempotency_key="new")
+        pid = UUID(created["id"])
+        self.assertEqual(created, {**body, "name": "Example warranty", "id": str(pid),
+                                  "groupId": str(group), "version": 1})
+        self.assertEqual(reads.warranty_policy(pid, **scope), created)
+        self.assertEqual(reads.warranty_policies(**scope).items, (created,))
+        with self.assertRaises(InventoryNotFound):
+            reads.warranty_policy(pid, account_id=account, group_id=other)
+        with self.assertRaises(CreationConflict):
+            creates.create_warranty_policy({**body, "name": "Different"}, **scope, idempotency_key="new")
+        changed = {**body, "name": "Updated", "mode": "fixed", "fixedDuration": 6,
+                   "fixedUnit": "months", "capDuration": None, "capUnit": None, "capBasis": None}
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.update_warranty_policy(pid, changed, **scope, expected_version=1)
+        permissions.add("boxtrack.inventory.update")
+        with self.assertRaises(InventoryNotFound):
+            writes.update_warranty_policy(pid, changed, account_id=account, group_id=other, expected_version=1)
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.update_warranty_policy(pid, changed, **scope, expected_version=1)
+        self.assertEqual(reads.warranty_policy(pid, **scope), created)
+        updated = writes.update_warranty_policy(pid, changed, **scope, expected_version=1)
+        self.assertEqual(updated, {**created, **changed, "version": 2})
+        self.assertEqual(creates.create_warranty_policy(body, **scope, idempotency_key="new"), created)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.update_warranty_policy(pid, changed, **scope, expected_version=1)
+        self.assertEqual(reads.warranty_policy(pid, **scope), updated)
+        self.assertEqual(reads.warranty_policies(**scope, page=2, page_size=1).items, ())
+        self.assertEqual(reads.warranty_policies(account_id=account, group_id=other).total_count, 0)
+        history = reads.activity(**scope).items
+        self.assertEqual(len(history), 2)
+        self.assertTrue(all(event["subjectType"] == "warrantyPolicy" for event in history))
+        self.assertNotIn("Example warranty", json.dumps(history))
+        self.assertNotIn("Updated", json.dumps(history))
+        if self.postgres:
+            with inventory_session(self.engine, authorized_group_id=other) as session:
+                self.assertIsNone(session.scalar(select(WarrantyPolicy).where(WarrantyPolicy.id == pid)))
+
     def test_identify_one_conserves_grouped_stock_and_rejects_stale_or_unauthorized_writes(self):
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import IndividualAsset
@@ -1593,8 +1655,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 16)
-            self.assertTrue({"individual_assets", "asset_purchases"} <= protected)
+            self.assertEqual(len(protected), 17)
+            self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies"} <= protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))
