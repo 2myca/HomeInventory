@@ -955,3 +955,22 @@ print, sighting or stock writes. New component assertions cover the
 visible detail, fields, photo empty state and existing attachment count,
 actual count vs unit quantity, modal return and no implicit mutations.
 Real-browser visual acceptance still outstanding; CI pending.
+
+## 2026-12-08 — Physical-item and photo UX correction (#105)
+
+Box contents and Find results open the exact item/stock placement URL,
+not the catalogue aggregate; item names are links and shared-product
+editing is labelled separately. Back from box/search context restores
+the source; direct URLs retain exact authorized lookup. Single-unit
+detail shows serial/model, purchase amount/date and estimated warranty
+from matching versioned reads, not another unit's data. Serial & model
+and Purchase & warranty are direct actions. Explicit purchase save can
+create the required individual identity atomically using the existing
+placement lock/version and update permission (local draft.26); no asset
+creation on read and no quantity/location change. Multi-unit and zero
+quantity records explain the limitation; explicit quantity-preserving
+identify-one operation remains outstanding, never silently split.
+The shared gallery uses only the plus thumbnail, a pencil/edit overlay
+on the selected photo (existing replace/detach modal), and left/right
+controls including page transitions; no new storage limits or global
+media deletion. User visual/browser acceptance and full CI pending.

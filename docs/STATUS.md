@@ -4,42 +4,30 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #103 squash-merged at
-`5f339232ca1b5aa1edaee692a8922b2d99798b79`.
-All nine workflows passed on head `58bb8424fb1ed84d6284aa08a7f9ff2836bd4594`
-(Python, both-engine persistence, local identity and HTTP, isolated
-HTTP, generated cloud spec, Vue, migration rehearsal, modern runtime).
-No open PRs at start. Owner visual/device acceptance remains outstanding.
+**Verified base:** PR #104 squash-merged at
+`089c82a0c20e1843f8ca6b6f822b573b779f5f88`.
+All six workflows passed on `0bdc6308b9727f22c5c66557dced7bb9a1cc0080`.
+No open PR at start. Owner raised issue #105 and requested gallery cleanup.
 
-**Current candidate:** `local-warranty-extension-calculation`.
-Internal pure calendar engine accepts immutable explicit fixed or double
-terms and optional cap with explicit total/additional basis. Uses existing
-manufacturer date arithmetic; doubling adds the original term from the
-manufacturer anniversary (including its month-end clamp). Caps never
-shorten manufacturer coverage. Missing inputs return no estimate; valid
-representable cap may bound an overflowing extension. No policy selected
-or inferred, no eligibility claim. This is a testable calculation
-foundation, not named policy management or an exposed app feature.
-No API/persistence/dependency/UI changes: local draft.25/auth draft.1,
-shared 0020/auth 0003, hosted draft.8. Test-first isolated run initially
-failed on absent new helper; after implementation six warranty test
-methods passed on Python 3.13 (including existing manufacturer tests).
-Full repository CI pending. No real data or device testing.
+**Current candidate:** `physical-item-navigation-photo-controls`.
+Exact box/Find placement navigation and back context, plain-language unit
+details, direct serial/model and purchase actions, read-only exact
+unit metadata. Explicit purchase save establishes identity atomically
+for quantity one if needed; no implicit writes, no stock change.
+Local draft.26; shared 0020/auth 0003, hosted draft.8 unchanged.
+One plus tile and overlay edit/previous/next controls in shared gallery.
+Existing photo replace/detach semantics and paging retained. Tests
+authored for route, return, saved unit fields, direct purchase, rollback,
+and gallery controls. CI pending; no full local/browser run.
 
-**Next concrete slice:** review policy semantics and implement reusable
-named household policy management and explicit versioned association.
-Read ASSET-STOCK-METADATA.md, warranty.py and test_warranty_extension.py,
-legacy routes/metadata.py, local draft.25 and existing purchase/asset
-services. Proposed frozen purchase-time terms, explicit correction,
-both cap bases and separate actual start/expiry override. Confirm
-owner decision before locking wire/storage or mapping legacy records.
-Design additive portable migration, scoped live authorization, stable
-shareable policy/detail entry links, exact placement version and
-same-transaction association; test both engines, scope, concurrent
-edits, movement, undo, HTTP and Vue. No automatic eligibility or
-retroactive policy mutation. Shared receipt allocations/default currency,
-lots/expiry and reversible allocation remain later; search query privacy
-and capability-driven workspaces still open.
+**Next concrete slice:** finish issue #105 before policy management:
+explicit quantity-preserving identify-one workflow for grouped stock;
+review design and existing transfer/undo/version invariants, exact
+placement and asset association. Owner must verify physical-unit UX and
+gallery in Mac preview. Reusable named warranty policies after UX,
+snapshot vs retroactive edits, actual start/expiry and caps remain
+owner review; shared receipts and lots/allocation subsequent.
+No legacy promotion, deployment or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

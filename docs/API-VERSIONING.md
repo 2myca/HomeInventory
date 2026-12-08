@@ -60,3 +60,7 @@ to AssetPurchase on existing GET/PATCH. SetAssetPurchase is unchanged
 and rejects the derived property. No persistence or hosted changes;
 regenerate local types via the existing npm api:generate gate. The date
 is an estimate, not coverage confirmation or policy eligibility.
+
+## Local draft.26 — Explicit purchase save establishes single-unit identity
+
+Existing purchase PATCH can create the individual asset if absent, under the same scoped placement lock and expected version, atomically with purchase facts and activity. No new schema or wire fields; GET unchanged. No multi-unit promotion or stock mutation.

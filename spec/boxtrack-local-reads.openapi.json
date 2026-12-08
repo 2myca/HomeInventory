@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory API",
-    "version": "1.0.0-draft.25",
+    "version": "1.0.0-draft.26",
     "description": "Isolated dedicated HTTPS origin only. Local cookie authentication and live household authorization. Creates, metadata edits and counted-stock movement require exact Origin, X-CSRF and live operation permission. Shared domain schemas reference the generated hosted inventory contract, not its security scheme. No deployed runtime or hosted token. Explicit physical confirmation is available locally; not a generic activity feed."
   },
   "servers": [
@@ -6452,11 +6452,11 @@
             }
           }
         },
-        "description": "Read purchase and manufacturer warranty facts for an explicitly tracked ordinary individual asset. No eligibility or expiry computation."
+        "description": "Read recorded purchase facts and estimated manufacturer expiry for an ordinary placement; no asset creation or eligibility claim on read."
       },
       "patch": {
         "operationId": "setAssetPurchase",
-        "description": "Record or edit purchase and manufacturer warranty facts for an already tracked asset using the current placement version. Does not create stock or an asset, or calculate coverage. Clearing fields preserves acquisition identity.",
+        "description": "Record or edit purchase and manufacturer warranty facts for exactly one recorded unit using the current placement version. An explicit save creates an individual asset if absent, atomically with purchase details and a single version increment. No stock or location changes. Clearing fields preserves acquisition identity; estimates are not coverage claims.",
         "parameters": [
           {
             "name": "groupId",
