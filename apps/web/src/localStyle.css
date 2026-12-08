@@ -281,3 +281,14 @@
 .item-photo-thumbnails button { aspect-ratio:1; background:#eeeee6; border:2px solid transparent; border-radius:8px; overflow:hidden; padding:0; color:#365640; font-size:23px; cursor:pointer; }
 .item-photo-thumbnails button[aria-pressed=true] { border-color:#285a37; }
 .item-photo-thumbnails img { display:block; width:100%; height:100%; object-fit:cover; }
+
+/* Four visible thumbnails, horizontally scrollable, no storage count limit. */
+.media-thumbnail-strip { display:flex; overflow-x:auto; gap:8px; padding-bottom:4px; }
+.media-thumbnail-strip > button { flex:0 0 calc((100% - 24px)/4); min-width:56px; }
+.shared-media-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:10px 0; }
+.shared-media-grid button { min-width:0; text-align:left; border:1px solid #dde2d7; background:#faf8f4; color:#25382b; border-radius:8px; padding:6px; cursor:pointer; }
+.shared-media-grid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:5px; }
+.shared-media-grid strong,.shared-media-grid small { display:block; overflow-wrap:anywhere; }
+.shared-media-grid small { color:#6b756c; }
+[aria-label="Box photos"] { max-width:360px; margin:16px 0; }
+@media(max-width:500px) { .shared-media-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
