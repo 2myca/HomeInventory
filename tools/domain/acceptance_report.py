@@ -53,6 +53,51 @@ def read_count(connection, table):
     return connection.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
 
 
+def asset_metadata_review(tables):
+    """Count source attachment scopes without deciding asset or lot identity.
+
+    Called only after archive, staging and target verification. This report
+    never contains attachment IDs, serials, costs, policy names or text.
+    A single-unit placement is evidence, not proof of asset identity.
+    """
+    scopes = dict.fromkeys(("catalogue", "single_unit_placement",
+                            "multi_unit_placement", "zero_quantity_placement"), 0)
+    placements = {
+        kind: {str(row["id"]): row["quantity"] for row in tables[table]}
+        for kind, table in (("box_item", "box_items"), ("room_item", "room_items"))
+    }
+    rows = tables["item_metadata"]
+    for row in rows:
+        kind = row.get("placement_type", "item")
+        if kind == "item":
+            scopes["catalogue"] += 1
+        else:
+            quantity = placements[kind][str(row["placement_id"])]
+            scope = ("zero_quantity_placement" if quantity == 0 else
+                     "single_unit_placement" if quantity == 1 else "multi_unit_placement")
+            scopes[scope] += 1
+
+    def present(field):
+        return sum(row.get(field) is not None and
+                   (not isinstance(row[field], str) or bool(row[field].strip()))
+                   for row in rows)
+
+    return {
+        "source_rows": len(rows),
+        "attachment_scope": scopes,
+        "rows_with_serial": present("serial_number"),
+        "rows_with_model": present("model_number"),
+        "rows_with_purchase_date": present("purchase_date"),
+        "rows_with_purchase_price": present("purchase_price"),
+        "rows_with_purchase_store": present("purchase_store"),
+        "rows_with_warranty_duration": present("warranty_value"),
+        "rows_with_warranty_policy": present("credit_card_id"),
+        "rows_with_notes": present("notes"),
+        "rows_requiring_mapping_review": len(rows),
+        "live_mapping_approved": False,
+    }
+
+
 def build_report(archive, target):
     """Reconcile every source record and every materialized target field again."""
     snapshot, manifest = verify_archive(archive)
@@ -151,6 +196,7 @@ def build_report(archive, target):
             "distinct_placed_catalogue_items": assigned,
             "catalogue_items_without_placements": unplaced
         },
+        "asset_metadata_review": asset_metadata_review(snapshot["tables"]),
         "next_legacy_box_number": target_number_state[0],
         "checks": {
             "archive_integrity": "pass",
@@ -162,6 +208,7 @@ def build_report(archive, target):
         },
         "remaining_gates": [
             "Review unplaced catalogue entries and confirm they are expected.",
+            "Review every legacy item metadata attachment before assigning asset or lot identity; preserve purchase and warranty provenance.",
             "Complete protected APIs and functional checks for private structured models.",
             "Verify a source SQL/image backup can be restored independently.",
             "Implement secure hosted target import and validate production storage read-back.",
@@ -212,9 +259,29 @@ def render_markdown(report):
         f"- Loose room placement rows and total quantity: **{p['room_placement_rows']:,} / {p['room_quantity']:,}**",
         f"- Preserved next legacy box number: **{report['next_legacy_box_number']}**",
         "",
-        "## Validated",
+        "## Asset metadata mapping review",
         "",
     ]
+    if "asset_metadata_review" in report:
+        asset = report["asset_metadata_review"]
+        scopes = asset["attachment_scope"]
+        lines.extend([
+            f"- Metadata records requiring mapping review: **{asset['rows_requiring_mapping_review']:,}**",
+            f"- Attached to catalogue definitions: **{scopes['catalogue']:,}**",
+            f"- Attached to single-unit placements: **{scopes['single_unit_placement']:,}**",
+            f"- Attached to multi-unit placements: **{scopes['multi_unit_placement']:,}**",
+            f"- Attached to zero-quantity placements: **{scopes['zero_quantity_placement']:,}**",
+            "",
+            "Field presence counts (not values):",
+            "",
+        ])
+        for key in ("serial", "model", "purchase_date", "purchase_price", "purchase_store",
+                    "warranty_duration", "warranty_policy", "notes"):
+            lines.append(f"- {key.replace('_', ' ').capitalize()}: **{asset['rows_with_' + key]:,}**")
+        lines.extend(["", "No asset or lot identity inferred. Live mapping: NOT APPROVED.", ""])
+    else:
+        lines.extend(["Not evaluated in this earlier report.", ""])
+    lines.extend(["## Validated", ""])
     lines.extend("- " + k.replace("_", " ") for k, v in report["checks"].items() if v == "pass")
     lines += ["", "## Still required before production cutover", ""]
     lines.extend("- " + gate for gate in report["remaining_gates"])

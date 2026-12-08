@@ -95,10 +95,15 @@ def transform(snapshot, source, household):
                 target = META_TYPES.get(row.get("placement_type", "item"))
                 if target is None:
                     raise MigrationError(f"item_metadata:{row['id']}: invalid placement_type")
-                # Modern rows have placement_id; older installs can have item_id.
-                original_id = (row.get("placement_id")
-                               if row.get("placement_id") is not None
-                               else row.get("item_id"))
+                # Before the placement migration, item_id referred only
+                # to items. Never use it as a box/room placement ID.
+                original_id = row.get("placement_id")
+                if target == "items":
+                    legacy_id = row.get("item_id")
+                    if original_id is None:
+                        original_id = legacy_id
+                    elif legacy_id is not None and str(original_id) != str(legacy_id):
+                        raise MigrationError(f"item_metadata:{row['id']}: conflicting attachment references")
                 if original_id is None:
                     raise MigrationError(
                         f"item_metadata:{row['id']}: missing attachment reference")
