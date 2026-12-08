@@ -4,36 +4,45 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #78 squash-merged at
-`d633e68623beffd27a2b8ce396f099d57bd72188`. All nine workflows passed
-on head `d836d8343ef9670940f1ad72568a1272989d7d0f`, including
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47984194259)
-and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47984194243).
-Candidate `local-item-photos` awaits CI and review.
+**Verified base:** PR #79 squash-merged at
+`51be50c90a966a4cb47f8e66e05500bf10c84890`. All nine workflows passed
+on corrected head `616ab0f4e6f0e0cee0befdf5f7c50572e47a757a`, including
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47986279529)
+and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47986279591).
+Candidate `shared-media-library` awaits CI and owner review.
 
-**Current implementation:** local draft.15/auth draft.1, additive shared
-Alembic 0014/auth 0003, hosted draft.8 unchanged. Private item photo
-gallery supports four independent slots with selected image, count,
-thumbnail strip and accessible add/replace/remove modal. Shared
-JPEG/PNG validation and normalization (1 MiB input, 12 MP, 1280px output
-JPEG, original metadata removed), scoped separate media table and
-composite FK/forced RLS, live update permission and strong catalogue
-version, no-store. Image payloads absent from ordinary catalogue
-lists and history. No stock change. Full slot operations and Vue
-regressions added. Real device visual acceptance and CI pending.
-Photo migration from preserved legacy archive and client-side resizing
-for larger phone photos remain separate. Original design boards still
-need durable repository copies.
+**Current implementation:** owner explicitly rejected fixed photo count
+and separate photo silos. Local draft.16/auth draft.1, additive 0015/auth
+0003, hosted draft.8 unchanged. One household-scoped media_assets table
+with stable UUIDv7, title, origin category, normalized JPEG and 160px
+thumbnail; media_links with composite FKs to real item/location/box,
+unbounded count and positive ordering, both new tables forced RLS on
+PostgreSQL. Explicit upload/attach/replace/unlink/select room hero,
+versioned target updates and live permissions, no category restriction.
+Metadata/thumbnail pages; full JPEG retrieved separately. Four visible
+scrolling thumbnails are UI only. Common library picker across items,
+rooms and boxes. Representative room art ranked by exact/phrase/type
+match (Garage, Bedroom, etc.) without auto-assignment or filtering.
+Migration copies exact existing normalized location/item bytes and
+associations; old source columns/table retained as read-only archival
+data pending verification, old slot endpoints deprecated compatibility
+projections now read/write common library. No new live writes to old
+photo storage. Existing representative image choices preserved.
+Unlink never globally deletes a photograph. Permanent library deletion,
+retention/archival cleanup, persisted primary/reorder, broader phone
+preprocessing, HEIC, legacy HA photo archive import and device visual
+acceptance separate. No global photo-count setting imposed.
+Both-engine upgrade fixture, HTTP >4/reuse/isolation and Vue cross-resource
+reuse/relevance regressions added; CI pending. Original reference images
+still need durable repository copies.
 
-**Next concrete slice:** fast packing flow following the Showcase board:
-persistent active box, quick item name/selection and quantity, explicit
-add vs transfer, existing idempotency key and review workflow.
-Read PACKING.md, UI-DESIGN.md, LocalInventoryView.vue,
-LocalMovementForm.vue, stock_transfers.py and local draft.15.
-Preserve authoritative stock, QR-only scanner and barcode backlog.
-Recent additions/undo need separate receipt/version semantics, no
-fabricated activity. Then item metadata and activity history.
-No production migration, hosted activation or GroundCore changes.
+**Next concrete slice:** after shared-media CI/merge, resume fast packing.
+Read PACKING.md, UI-DESIGN.md, LocalInventoryView.vue, LocalMovementForm.vue,
+stock_transfers.py and local draft.16. Persistent active box, quick
+name/selection and quantity, explicit add vs transfer, idempotent
+receipt/review semantics; no fabricated recents/undo or barcode support.
+Barcode issue remains backlogged. No production migration, hosted
+activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
