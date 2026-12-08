@@ -286,6 +286,55 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     InventoryActivity.id.in_(ids)))
                 session.execute(delete(Container).where(Container.group_id == GROUP, Container.id == subject))
 
+    def test_item_activity_is_scoped_minimized_and_retains_removed_placement_events(self):
+        from services.boxtrack_application.activity import append_activity
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        subject, unrelated, removed = (uuid7() for _ in range(3))
+        template = "/catalogue-items/{itemId}/activity"
+        def read(item=subject, group=GROUP, status=200, query=""):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}/catalogue-items/{item}/activity" + query,
+                base_url=ORIGIN), template, status)
+        read(status=401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        ids = []
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=subject, name="History fixture"),
+                             CatalogueItem(group_id=GROUP, id=unrelated, name="Other fixture")])
+            session.flush()
+            for kind, subject_type, target, details in [
+                ("created", "catalogueItem", subject, {}),
+                ("metadata_changed", "catalogueItem", subject, {"fields": ["name"]}),
+                ("contents_changed", "placement", removed, {"itemId": str(subject), "operation": "acquire"}),
+                ("move", "placement", removed, {"itemId": str(subject)}),
+                ("contents_changed", "placement", removed, {"itemId": str(subject), "operation": "undo_acquire"}),
+                ("move", "placement", removed, {"itemId": str(unrelated)}),
+                ("move", "container", removed, {"itemId": str(subject)}),
+                ("contents_changed", "placement", removed, {"itemId": str(subject), "operation": "unknown"}),
+            ]:
+                event = append_activity(session, account_id=self.owner.account_id, kind=kind,
+                    subject_type=subject_type, subject_id=target, details={**details, "privateFixture": "not exposed"})
+                ids.append(event.id)
+        try:
+            first = read(query="?pageSize=2")
+            self.assertEqual(first["meta"]["totalCount"], 5)
+            self.assertEqual([row["kind"] for row in first["data"]], ["stock_addition_undone", "stock_moved"])
+            self.assertTrue(all(set(row) == {"kind", "occurredAt"} for row in first["data"]))
+            self.assertEqual([row["kind"] for row in read(query="?page=2&pageSize=2")["data"]], ["stock_added", "metadata_changed"])
+            self.assertEqual(read(query="?page=3&pageSize=2")["data"][0]["kind"], "created")
+            self.assertEqual(read(unrelated)["meta"]["totalCount"], 1)
+            read(query="?page=0", status=400)
+            read(group=OTHER, status=404)
+            read(uuid7(), status=404)
+            self.assertEqual(read()["meta"]["totalCount"], 5)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.id.in_(ids)))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id.in_((subject, unrelated))))
+
     def test_workspace_preferences_persist_and_are_scoped(self):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         browser = self.app.test_client()
@@ -566,6 +615,9 @@ class LocalInventoryHttpTests(unittest.TestCase):
             legacy = self.validate(browser.get(BASE + f"/catalogue-items/{subject}/photos", base_url=ORIGIN),
                                    "/catalogue-items/{itemId}/photos")["data"]
             self.assertEqual(legacy, {"version": 1, "photos": []})
+            history = self.validate(browser.get(BASE + f"/catalogue-items/{subject}/activity", base_url=ORIGIN),
+                                    "/catalogue-items/{itemId}/activity")
+            self.assertEqual(history["data"], [])  # private media is not ordinary history
             private = self.validate(browser.get(BASE + f"/media/{private_id}", base_url=ORIGIN),
                                     "/media/{mediaId}")["data"]
             self.assertIsNotNone(private["image"])
