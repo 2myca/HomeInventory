@@ -118,6 +118,7 @@ class PersistenceTests(unittest.TestCase):
             jpeg = stream.getvalue()
             with inventory_session(cls.engine, authorized_group_id=group) as session:
                 session.add(Location(group_id=group, id=identifier(952), name="Legacy room", custom_image=jpeg))
+                session.add(Location(group_id=group, id=identifier(954), name="Legacy Garage", gallery_image_id="garage"))
                 session.add(CatalogueItem(group_id=group, id=identifier(953), name="Legacy item"))
                 session.flush()
                 session.add(ItemPhoto(group_id=group, item_id=identifier(953), slot=4, image=jpeg))
@@ -232,6 +233,11 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(links[assets["item"].id].position, 4)
                 self.assertEqual(links[assets["location"].id].location_id, identifier(952))
                 self.assertEqual(links[assets["location"].id].position, 1)
+                from services.boxtrack_application.shared_media import GLOBAL
+                garage = session.scalar(select(MediaAsset).where(MediaAsset.group_id == GLOBAL,
+                                                                MediaAsset.system_key == "garage"))
+                self.assertEqual(links[garage.id].location_id, identifier(954))
+                self.assertEqual(links[garage.id].asset_group_id, GLOBAL)
 
     def test_read_operations_scope_each_household_and_reject_unscoped_session(self):
         with Session(self.engine) as raw:
