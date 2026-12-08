@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import LocalModal from './LocalModal.vue'
+import LocalMediaPicker from './LocalMediaPicker.vue'
 import { roomGallery, rankedRoomGallery } from '../roomGallery'
 import { validPhoto, encodePhoto } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
@@ -15,6 +16,7 @@ const upload = ref<File | null>(null)
 const uploadError = ref('')
 const customUrl = computed(() => custom.value ? 'data:image/jpeg;base64,' + custom.value : null)
 const picking = ref(false)
+const showLibrary = ref(false)
 const busy = ref(false)
 const error = ref('')
 const current = computed(() => roomGallery.find(row => row.id === state.value?.imageId))
@@ -45,6 +47,7 @@ function open() {
   chosen.value = state.value.imageId
   upload.value = null
   uploadError.value = ''
+  showLibrary.value = false
   picking.value = true
 }
 async function save() {
@@ -106,6 +109,26 @@ async function saveCustom() {
     }
   } finally { if (active) busy.value = false }
 }
+async function selectExisting(entry: LocalInventory['MediaEntry']) {
+  if (!state.value || busy.value) return
+  busy.value = true
+  uploadError.value = ''
+  try {
+    await props.inventory.changeMedia('location', props.locationId, { action: 'select', mediaId: entry.id }, state.value.version)
+    if (!active) return
+    picking.value = false
+    busy.value = false
+    await load()
+    if (active) emit('changed')
+  } catch (cause) {
+    if (!active) return
+    picking.value = false
+    state.value = null
+    custom.value = null
+    if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
+    else error.value = 'Photo choice could not be confirmed. Refresh before editing again.'
+  } finally { if (active) busy.value = false }
+}
 onMounted(() => void load())
 onBeforeUnmount(() => { active = false })
 </script>
@@ -122,7 +145,10 @@ onBeforeUnmount(() => { active = false })
     <button v-if="state" type="button" class="small-action" :disabled="busy" @click="open">Choose room image</button>
     <p v-if="state && !installed" class="subtle">Gallery artwork is not installed in this build.</p>
     <LocalModal v-if="picking" title="Choose room image" @close="!busy && (picking = false)">
-      <p class="subtle">Choose any image regardless of the location name. This is decorative, not inventory evidence.</p>
+      <p class="subtle">Matching representative images appear first. Choose any image or a real photograph from the household library.</p>
+      <button type="button" class="small-action" :disabled="busy" @click="showLibrary = !showLibrary">{{ showLibrary ? 'Back to room gallery' : 'Choose from library' }}</button>
+      <LocalMediaPicker v-if="showLibrary" :inventory="inventory" :disabled="busy" @selected="selectExisting" @expired="emit('expired')" />
+      <template v-else>
       <div class="room-upload">
         <label for="location-photo-upload">Upload your own photograph</label>
         <input id="location-photo-upload" type="file" accept="image/jpeg,image/png" :disabled="busy" @change="chooseFile" />
@@ -139,6 +165,7 @@ onBeforeUnmount(() => { active = false })
         </label>
       </div>
       <button type="button" class="local-primary" :disabled="busy" @click="save">Save image</button>
+      </template>
     </LocalModal>
   </section>
 </template>
