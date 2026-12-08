@@ -70,6 +70,8 @@ class CatalogueItem(HouseholdRecord, Base):
     name: Mapped[str] = mapped_column(Text)
     upc: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text, deferred=True)
+    notes: Mapped[str | None] = mapped_column(Text, deferred=True)
     __table_args__ = (CheckConstraint("version > 0", name="ck_catalogue_items_version"),)
 
 

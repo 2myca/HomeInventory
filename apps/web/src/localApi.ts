@@ -191,6 +191,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async updateLocation(locationId: string, body: LocalInventory['UpdateLocation'], version: number) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/locations/{locationId}', { params: { path: { groupId, locationId }, header: editHeaders(version) }, body }))
         },
+        async updateItemText(itemId: string, body: LocalInventory['UpdateItemText'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/catalogue-items/{itemId}/text', { params: { path: { groupId, itemId }, header: editHeaders(version) }, body }))
+        },
         async updateCatalogueItem(itemId: string, body: LocalInventory['UpdateCatalogueItem'], version: number) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/catalogue-items/{itemId}', { params: { path: { groupId, itemId }, header: editHeaders(version) }, body }))
         },

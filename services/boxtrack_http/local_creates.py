@@ -309,6 +309,10 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         def update_location(group_id, location_id):
             return update(group_id, location_id, "locationId", updates.update_location)
 
+        @blueprint.patch("/groups/<group_id>/catalogue-items/<item_id>/text", provide_automatic_options=False)
+        def update_item_text(group_id, item_id):
+            return update(group_id, item_id, "itemId", updates.update_item_text)
+
         @blueprint.patch("/groups/<group_id>/catalogue-items/<item_id>", provide_automatic_options=False)
         def update_catalogue_item(group_id, item_id):
             return update(group_id, item_id, "itemId", updates.update_catalogue_item)

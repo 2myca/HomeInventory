@@ -45,6 +45,11 @@ def catalogue_record(row: CatalogueItem):
             "category": row.category}
 
 
+def catalogue_text_record(row: CatalogueItem):
+    """Local text projection, not part of shared list or receipt contracts."""
+    return {"description": row.description, "notes": row.notes, "version": row.version}
+
+
 def placement_record(row: Placement):
     return {**_identity(row), "version": row.version, "itemId": str(row.item_id),
             "containerId": _uuid(row.container_id), "locationId": _uuid(row.location_id),

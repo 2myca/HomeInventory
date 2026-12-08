@@ -136,7 +136,7 @@ class InventoryReadService:
             if quantity > 9_007_199_254_740_991:
                 raise InventoryAccessUnavailable("Recorded quantity exceeds safe client integer range")
             return {"item": catalogue_record(item), "recordedQuantity": quantity,
-                    "placementCount": count}
+                    "placementCount": count, "description": item.description, "notes": item.notes}
 
     def item_placements(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:

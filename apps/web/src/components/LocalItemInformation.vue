@@ -3,6 +3,7 @@ import { onMounted, onBeforeUnmount, ref, shallowRef, computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemActivity from './LocalItemActivity.vue'
+import LocalItemTextForm from './LocalItemTextForm.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
@@ -21,6 +22,7 @@ const error = ref('')
 const pageError = ref('')
 const tab = ref<'stock' | 'details' | 'history'>('stock')
 const moving = shallowRef<Match | null>(null)
+const textOriginal = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const item = computed(() => information.value?.item)
 const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
 let active = true
@@ -85,6 +87,23 @@ function photoChanged(before: number, after: number) {
   }
   emit('changed')
 }
+function beginText() {
+  if (loading.value || !information.value) return
+  textOriginal.value = information.value
+  emit('editing', true)
+}
+function cancelText() {
+  textOriginal.value = null
+  emit('editing', false)
+}
+async function reloadText() {
+  textOriginal.value = null
+  await load()
+  if (active) {
+    emit('changed')
+    emit('editing', false)
+  }
+}
 function moved() {
   cancelMove()
   emit('changed')
@@ -95,13 +114,16 @@ onBeforeUnmount(() => { active = false; ++generation })
 </script>
 <template>
   <section class="item-information" aria-label="Item information">
-    <LocalMovementForm v-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
+    <LocalItemTextForm v-if="textOriginal" :original="textOriginal" :inventory="inventory"
+      @saved="reloadText" @review="reloadText" @cancel="cancelText" @expired="emit('expired')" />
+    <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
     <template v-else>
       <div class="local-form-actions">
         <button type="button" class="text-button" @click="emit('back')">← Items</button>
         <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
+        <button v-if="item" type="button" class="small-action" :disabled="loading" @click="beginText">Edit description &amp; notes</button>
       </div>
       <p v-if="loading" role="status">Loading item information…</p>
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
@@ -112,6 +134,8 @@ onBeforeUnmount(() => { active = false; ++generation })
             <h1>{{ item.name }} <span class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span></h1>
             <div v-if="hasLocations" class="item-capabilities"><span><LocalIcon name="location" /> Locatable</span></div>
             <p class="subtle">{{ item.category || 'Uncategorized item' }}</p>
+            <p v-if="information.description" class="item-catalogue-text">{{ information.description }}</p>
+            <p v-else class="subtle">No description recorded.</p>
             <div class="item-field-grid">
               <div><span>Recorded quantity</span><strong>{{ information.recordedQuantity.toLocaleString() }}</strong></div>
               <div><span>Stock records</span><strong>{{ information.placementCount.toLocaleString() }}</strong></div>
@@ -140,8 +164,12 @@ onBeforeUnmount(() => { active = false; ++generation })
           </div>
           <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
         </section>
-        <LocalItemActivity v-else-if="tab === 'history'" :key="item.id" :item-id="item.id"
-          :inventory="inventory" @expired="emit('expired')" />
+        <section v-else-if="tab === 'history'" aria-label="Catalogue notes and history">
+          <h2>Catalogue notes</h2>
+          <p v-if="information.notes" class="item-catalogue-text">{{ information.notes }}</p>
+          <p v-else class="subtle">No catalogue notes recorded.</p>
+          <LocalItemActivity :key="item.id" :item-id="item.id" :inventory="inventory" @expired="emit('expired')" />
+        </section>
         <section v-else aria-label="Item definition details">
           <h2>Catalogue definition</h2>
           <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version.</p>
@@ -151,3 +179,7 @@ onBeforeUnmount(() => { active = false; ++generation })
     </template>
   </section>
 </template>
+
+<style scoped>
+.item-catalogue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

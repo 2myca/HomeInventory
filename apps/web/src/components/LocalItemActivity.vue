@@ -52,8 +52,8 @@ onBeforeUnmount(() => { active = false; ++generation })
 
 <template>
   <section aria-label="Item activity" class="local-activity">
-    <h2>Notes &amp; history</h2>
-    <p class="subtle">Recorded catalogue and stock actions, not current physical inventory. Private media, imported history, scans, digital views and whole-box moves are not included. Item notes are not yet available.</p>
+    <h2>Activity history</h2>
+    <p class="subtle">Recorded catalogue and stock actions, not current physical inventory. Private media, imported history, scans, digital views and whole-box moves are not included. </p>
     <p v-if="loading" role="status">Loading activity…</p>
     <p v-else-if="unavailable" role="alert">Activity unavailable. <button type="button" class="small-action" @click="load(requested)">Retry</button></p>
     <template v-else-if="page">
