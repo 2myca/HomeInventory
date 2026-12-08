@@ -812,9 +812,17 @@ class LocalInventoryHttpTests(unittest.TestCase):
             saved = change(payload, version='"2"')["data"]
             self.assertEqual(saved["assetId"], asset["asset"]["id"])
             self.assertEqual(saved["purchase"]["amount"], "0.0000")
+            self.assertEqual(saved["purchase"]["estimatedManufacturerExpiry"], "2025-02-28")
             self.assertEqual(read()["data"], saved)
             change(payload, version='"2"', status=412)
             change({**payload, "currency": None}, version='"3"', status=400)
+            change({**payload, "estimatedManufacturerExpiry": "2030-01-01"}, version='"3"', status=400)
+            unknown = change({**payload, "purchaseDate": None}, version='"3"')["data"]
+            self.assertIsNone(unknown["purchase"]["estimatedManufacturerExpiry"])
+            self.assertEqual(read()["data"], unknown)
+            overflow = change({**payload, "purchaseDate": "9999-12-31"}, version='"4"')["data"]
+            self.assertEqual(overflow["purchase"]["purchaseDate"], "9999-12-31")
+            self.assertIsNone(overflow["purchase"]["estimatedManufacturerExpiry"])
         finally:
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == pid))

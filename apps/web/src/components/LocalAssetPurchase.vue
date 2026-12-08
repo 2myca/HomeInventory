@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 const props = defineProps<{
@@ -20,6 +20,15 @@ const busy = ref(false)
 const blocked = ref(false)
 const error = ref('')
 let active = true
+
+// Display only the authorized saved estimate; never recalculate in the browser.
+const warrantyChanged = computed(() => {
+  const saved = state.value?.purchase
+  return purchaseDate.value !== (saved?.purchaseDate ?? '') ||
+    duration.value.trim() !== (saved?.warrantyDuration == null ? '' : String(saved.warrantyDuration)) ||
+    unit.value !== (saved?.warrantyUnit ?? '')
+})
+const savedEstimate = computed(() => state.value?.purchase?.estimatedManufacturerExpiry ?? null)
 
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -122,7 +131,14 @@ onBeforeUnmount(() => { active = false })
           <option value="months">Months</option>
           <option value="years">Years</option>
         </select>
-        <p class="subtle">Clear paired fields together. Recorded terms only; expiry, extended warranties and eligibility are not calculated yet.</p>
+        <section aria-label="Manufacturer warranty estimate" class="local-packing-status">
+          <strong>Estimated manufacturer expiry</strong>
+          <p v-if="warrantyChanged">Save the purchase details and reopen to calculate the updated estimate.</p>
+          <p v-else-if="savedEstimate"><time :datetime="savedEstimate">{{ savedEstimate }}</time></p>
+          <p v-else>Not calculable from recorded purchase date and warranty terms.</p>
+          <p class="subtle">Assumes coverage starts on the purchase date. This is a calendar anniversary estimate, not verified coverage. Extended warranties and actual start or expiry overrides are not included.</p>
+        </section>
+        <p class="subtle">Clear paired fields together.</p>
       </fieldset>
       <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save purchase details' }}</button>
     </form>

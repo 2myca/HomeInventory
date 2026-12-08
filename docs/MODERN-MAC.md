@@ -361,3 +361,14 @@ All three initial jobs failed before execution at LocalApp.test.ts:1920
 Use find().exists() for an existence assertion; get() throws for absent
 nodes. Keep all checks and assertions. This is a test compilation fix,
 not an HA or inventory migration issue. Replacement CI pending.
+
+## Manufacturer warranty estimate acceptance
+
+After merge, git pull and bash modern-dev.sh (keep existing state).
+On a synthetic tracked individual asset, record purchase date 2024-02-29
+and a one-year manufacturer term; save and reopen Purchase & warranty.
+Expect estimated manufacturer expiry 2025-02-28, not verified coverage.
+Change unsaved duration: previous estimate disappears. Clear purchase
+date or both term fields, save/reopen: estimate is not calculable.
+No policy extension, actual coverage status, inventory change or real
+HA deployment. Browser acceptance and CI remain separate.

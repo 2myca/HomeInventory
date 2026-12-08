@@ -3,6 +3,7 @@ from uuid import UUID
 
 from services.boxtrack_persistence.inventory import SearchMatch
 from services.boxtrack_persistence.models import CatalogueItem, Container, Location, Placement
+from .warranty import manufacturer_expiry_estimate
 
 
 def _uuid(value: UUID | None) -> str | None:
@@ -51,13 +52,16 @@ def catalogue_text_record(row: CatalogueItem):
 
 
 def asset_purchase_record(row: Placement, purchase):
+    estimate = (manufacturer_expiry_estimate(purchase.purchase_date, purchase.warranty_duration, purchase.warranty_unit)
+                if purchase is not None else None)
     return {"placementId": str(row.id), "version": row.version, "assetId": _uuid(row.asset_id),
             "purchase": None if purchase is None else {
                 "id": str(purchase.id),
                 "purchaseDate": purchase.purchase_date.isoformat() if purchase.purchase_date else None,
                 "amount": format(purchase.amount, ".4f") if purchase.amount is not None else None,
                 "currency": purchase.currency, "store": purchase.store,
-                "warrantyDuration": purchase.warranty_duration, "warrantyUnit": purchase.warranty_unit}}
+                "warrantyDuration": purchase.warranty_duration, "warrantyUnit": purchase.warranty_unit,
+                "estimatedManufacturerExpiry": estimate.isoformat() if estimate is not None else None}}
 
 
 def placement_asset_record(row: Placement, asset):
