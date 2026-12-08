@@ -4,41 +4,42 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #102 squash-merged at
-`f9a08cd70fce0ba78c4ef390007ae9259408f6db`.
-All three replacement jobs passed on `4a21c754aadc26b17fa1b52129152cbac00cd67b`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48168021007),
-[AMD64 and ARM64 runtime](https://github.com/2myca/HomeInventory/actions/runs/48168021109).
-No open PRs at start. Item/box visual acceptance remains outstanding.
+**Verified base:** PR #103 squash-merged at
+`5f339232ca1b5aa1edaee692a8922b2d99798b79`.
+All nine workflows passed on head `58bb8424fb1ed84d6284aa08a7f9ff2836bd4594`
+(Python, both-engine persistence, local identity and HTTP, isolated
+HTTP, generated cloud spec, Vue, migration rehearsal, modern runtime).
+No open PRs at start. Owner visual/device acceptance remains outstanding.
 
-**Current candidate:** `local-manufacturer-warranty-estimate`, awaiting review.
-Local draft.25 adds read-only nullable estimatedManufacturerExpiry to
-AssetPurchase response (GET and PATCH). Shared calendar helper adds
-the recorded days/months/years once from purchase date, clamps target
-month end, handles leap years and returns null for missing/invalid or
-out-of-range dates without losing valid stored facts. No assumed unit,
-actual coverage, inclusive last-day claim, timezone, policy extension
-or automatic write. Vue shows saved server estimate in existing
-shareable Purchase & warranty dialog, hides it when draft terms change.
-Existing version/permission, exact asset identity, stock and replay
-semantics retained. No schema/migration/dependency changes: shared
-0020/auth 0003, auth draft.1, hosted draft.8. Unit, both-engine,
-HTTP and Vue regression cases added. Both calendar unit test methods
-(23 subcases) passed in an isolated local Python run using byte-identical
-copies verified against the committed Git blob SHA values. Full CI
-pending; no local full-stack execution or device acceptance claimed.
+**Current candidate:** `local-warranty-extension-calculation`.
+Internal pure calendar engine accepts immutable explicit fixed or double
+terms and optional cap with explicit total/additional basis. Uses existing
+manufacturer date arithmetic; doubling adds the original term from the
+manufacturer anniversary (including its month-end clamp). Caps never
+shorten manufacturer coverage. Missing inputs return no estimate; valid
+representable cap may bound an overflowing extension. No policy selected
+or inferred, no eligibility claim. This is a testable calculation
+foundation, not named policy management or an exposed app feature.
+No API/persistence/dependency/UI changes: local draft.25/auth draft.1,
+shared 0020/auth 0003, hosted draft.8. Test-first isolated run initially
+failed on absent new helper; after implementation six warranty test
+methods passed on Python 3.13 (including existing manufacturer tests).
+Full repository CI pending. No real data or device testing.
 
-**Next concrete slice:** reusable named warranty extension policy;
-read ASSET-STOCK-METADATA.md, legacy routes/metadata.py and current
-asset purchase/estimate helpers, persistence, contract and tests.
-Owner decision needed on snapshot vs retroactive policy edits, start/
-expiry override and cap semantics (recommend not shortening manufacturer
-coverage). Legacy supports fixed addition/doubling/total cap but may
-shorten coverage; do not silently reproduce or map those rules. Continue
-independent approved work without locking ambiguous policy storage.
-Receipt allocations/default currency and lots/expiry remain subsequent.
-No automatic legacy promotion. Shareable authorized entry points,
-capability-driven workspaces and search query privacy remain open.
+**Next concrete slice:** review policy semantics and implement reusable
+named household policy management and explicit versioned association.
+Read ASSET-STOCK-METADATA.md, warranty.py and test_warranty_extension.py,
+legacy routes/metadata.py, local draft.25 and existing purchase/asset
+services. Proposed frozen purchase-time terms, explicit correction,
+both cap bases and separate actual start/expiry override. Confirm
+owner decision before locking wire/storage or mapping legacy records.
+Design additive portable migration, scoped live authorization, stable
+shareable policy/detail entry links, exact placement version and
+same-transaction association; test both engines, scope, concurrent
+edits, movement, undo, HTTP and Vue. No automatic eligibility or
+retroactive policy mutation. Shared receipt allocations/default currency,
+lots/expiry and reversible allocation remain later; search query privacy
+and capability-driven workspaces still open.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
