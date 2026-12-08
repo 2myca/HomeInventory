@@ -364,6 +364,66 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
                 InventoryActivity.group_id == GROUP)), before)
 
+    def test_custom_location_image_is_private_versioned_and_normalized(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from sqlalchemy import delete
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        subject = identifier(981)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Location(group_id=GROUP, id=subject, name="Custom image fixture"))
+        path = f"/locations/{subject}/custom-image"
+        template = "/locations/{locationId}/custom-image"
+        def read(status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}" + path, base_url=ORIGIN),
+                                 template, status)
+        def save(image, version, status=200, group=GROUP):
+            return self.validate(browser.patch(f"{PREFIX}/groups/{group}" + path, base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": f'"{version}"'}, json={"image": image}),
+                template, status, method="patch")
+        try:
+            read(401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            initial = read()["data"]
+            self.assertIsNone(initial["image"])
+            version = initial["version"]
+            stream = BytesIO()
+            Image.new("RGB", (1400, 900), "blue").save(stream, format="PNG")
+            encoded = base64.b64encode(stream.getvalue()).decode("ascii")
+            self.assertGreater(len(encoded), 4096)
+            save("not a photo", version, 400)
+            save(encoded, version, 404, OTHER)
+            read(404, OTHER)
+            self.assertEqual(browser.patch(BASE + path, base_url=ORIGIN,
+                headers={"Origin": ORIGIN, "If-Match": f'"{version}"'},
+                json={"image": encoded}).status_code, 403)
+            selected = save(encoded, version)["data"]
+            self.assertEqual(selected["version"], version + 1)
+            with Image.open(BytesIO(base64.b64decode(selected["image"]))) as normalized:
+                self.assertEqual(normalized.format, "JPEG")
+                self.assertEqual(max(normalized.size), 1280)
+                self.assertFalse(normalized.getexif())
+            self.assertEqual(read()["data"], selected)
+            save(None, version, 412)
+            gallery = f"/locations/{subject}/gallery"
+            chosen = self.validate(browser.patch(BASE + gallery, base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": f'"{version + 1}"'},
+                json={"imageId": "kitchen"}), "/locations/{locationId}/gallery",
+                method="patch")["data"]
+            self.assertEqual(chosen["imageId"], "kitchen")
+            self.assertIsNone(read()["data"]["image"])
+            replaced = save(encoded, chosen["version"])["data"]
+            cleared = save(None, replaced["version"])["data"]
+            self.assertIsNone(cleared["image"])
+            self.assertEqual(read()["data"], cleared)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
+                session.execute(delete(Location).where(Location.group_id == GROUP, Location.id == subject))
+
     def test_location_gallery_selection_is_versioned_and_scoped(self):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         browser = self.app.test_client()

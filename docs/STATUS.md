@@ -4,30 +4,31 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #74 squash-merged at
-`a440445e01a6b8595c96a6e8b8a354950cc87a18`. All nine workflows
-passed on head `7300a4598dd870cba30651ebff24b5d28fbe32db`,
-including [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47931717580)
-and [Vue](https://github.com/2myca/HomeInventory/actions/runs/47931717593).
-Candidate `local-room-gallery` / PR #76 includes all 16 owner-pushed WebP assets.
+**Verified base:** PR #76 squash-merged at
+`cd417bb69c42bd140a3a1b300e13bf3571c64efa`. All nine workflows passed
+on head `27c73e3e912dfa35aed88f17e10444762e0e6570`, including
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47948992258)
+and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47948992242).
+Candidate `local-custom-location-image` awaits CI and review.
 
-**Current implementation:** candidate local draft.12/auth draft.1,
-shared additive Alembic 0012/auth 0003, hosted draft.8 unchanged.
-Versioned location gallery selection, nullable stable ID, scoped local
-GET/PATCH, modal picker and 16-entry manifest. Existing location wire
-contract unchanged. Missing artwork is explicitly unavailable, never
-silently replaced. All sixteen 384x256 WebP assets verified in the Git tree under
-apps/web/src/assets/rooms/. Initial CI exposed a PATCH response schema
-mismatch and cascading fixture cleanup failure; corrected contract and
-finally cleanup, added full Vue selection/restore/clear regression.
-Corrective CI and browser acceptance pending.
-Existing locations remain without assigned imagery.
+**Current implementation:** candidate local draft.13/auth draft.1,
+shared additive Alembic 0013/auth 0003, hosted draft.8 unchanged.
+Custom location photo upload/read/replace/remove, mutually exclusive
+with representative gallery. JPEG/PNG, 1 MiB input, 12 megapixels,
+1280px output JPEG, metadata stripped by Pillow. Private deferred
+database binary column; no public URLs or original file retained.
+Local route-specific 1.4 MB bounded body; other routes retain 4096-byte
+limit. Existing version, permission, Origin/CSRF and activity semantics.
+No legacy photo import or backup purge; old backups may retain prior
+images. Browser and CI acceptance pending.
 
-**Next concrete slice:** after corrected CI and owner merge, add separately authorized custom location
-image attachment with media validation and retention. Barcode issue
-already tracked separately; QR-only scanner does not decode UPC/EAN.
-Then item information and fast packing. No production migration,
-hosted activation or GroundCore changes.
+**Next concrete slice:** item information page using owner mockup and
+UI-DESIGN.md, current catalogue/placement/stock APIs, LocalReferenceManager
+and local draft.13. Implement real quantity/location summaries and
+contextual actions; don't fabricate unsupported capabilities, expiry,
+history or images. Then fast packing. Barcode issue remains backlogged.
+Original visual reference files still need durable repository copies.
+No production migration, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)

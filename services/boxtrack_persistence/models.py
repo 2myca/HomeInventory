@@ -2,9 +2,10 @@
 from uuid import UUID
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, ForeignKeyConstraint, Index, Integer, JSON, MetaData, String, Text,
+    BigInteger, CheckConstraint, ForeignKeyConstraint, Index, Integer, JSON, LargeBinary, MetaData, String, Text,
     UniqueConstraint, Uuid, text,
 )
+from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "boxtrack_inventory"
@@ -28,6 +29,7 @@ class Location(HouseholdRecord, Base):
     name: Mapped[str] = mapped_column(Text)
     parent_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     gallery_image_id: Mapped[str | None] = mapped_column(String(32))
+    custom_image: Mapped[bytes | None] = mapped_column(LargeBinary().with_variant(MEDIUMBLOB(), 'mysql', 'mariadb'), deferred=True)
     __table_args__ = (
         ForeignKeyConstraint(["group_id", "parent_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),
         CheckConstraint("version > 0", name="ck_locations_version"),

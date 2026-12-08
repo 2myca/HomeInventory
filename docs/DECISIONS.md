@@ -320,3 +320,18 @@ WebP assets are expected in apps/web/src/assets/rooms/. Missing assets
 are shown as unavailable and cannot be newly selected. All sixteen generated WebP assets are now committed by the owner.
 Selection/restore/clear regression added; corrected CI pending.
 No production migration. CI and browser acceptance pending.
+
+## 2026-12-08 — Custom location photo (review)
+
+Local draft.13 and additive 0013: one custom JPEG or representative
+room image or none. Explicit upload/replace/clear; selecting gallery or
+none removes prior custom bytes in the same versioned transaction.
+JPEG/PNG input only, 1 MiB, 12 MP, single frame, normalized to <=1280px
+JPEG with original metadata discarded. Private deferred DB bytes, scoped
+no-store read, live update permission and exact Origin/CSRF, strong
+If-Match. Only custom upload gets a bounded 1.4 MB request limit.
+No public media URL, original upload, external image service or offline
+storage. Deletion is logical removal from current DB; backups may retain
+older bytes. Legacy media migration, larger phone photo preprocessing,
+HEIC, item photos, backup retention and real-device acceptance remain
+separate. CI pending.

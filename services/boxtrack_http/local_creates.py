@@ -247,6 +247,36 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                 raise LocalValidation("body", "Invalid metadata update.") from None
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
+        @blueprint.patch("/groups/<group_id>/locations/<location_id>/custom-image", provide_automatic_options=False)
+        def set_custom_location_image(group_id, location_id):
+            # Flask 3.0 has only the global request body limit. Read this
+            # authenticated endpoint's bounded WSGI stream explicitly; leave
+            # all other endpoints at the original 4096-byte limit.
+            from werkzeug.wsgi import get_input_stream
+            limit = 1_400_000
+            if request.content_length is None or request.content_length > limit:
+                raise RequestEntityTooLarge()
+            if request.mimetype != "application/json":
+                raise LocalValidation("body", "JSON object required.")
+            if request.args or "Idempotency-Key" in request.headers:
+                raise LocalValidation("request", "Unsupported query or header.")
+            scope = {"account_id": g.boxtrack_account_id,
+                     "group_id": _path_id(group_id, "groupId", protocol)}
+            resource = _path_id(location_id, "locationId", protocol)
+            version = _expected_version()
+            try:
+                raw = get_input_stream(request.environ, max_content_length=limit).read(limit + 1)
+                if len(raw) > limit:
+                    raise RequestEntityTooLarge()
+                payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                                     parse_constant=_reject_constant)
+                result = updates.set_custom_location_image(resource, payload, **scope, expected_version=version)
+            except (InventoryPreconditionRequired, InventoryVersionMismatch):
+                raise
+            except (ValueError, UnicodeError, RecursionError):
+                raise LocalValidation("body", "Invalid custom image.") from None
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
         @blueprint.patch("/groups/<group_id>/locations/<location_id>/gallery", provide_automatic_options=False)
         def set_location_gallery(group_id, location_id):
             return update(group_id, location_id, "locationId", updates.set_location_gallery)
