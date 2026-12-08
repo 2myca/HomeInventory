@@ -68,3 +68,12 @@ real engines.
 The HA-local credential database is separate from shared inventory and
 has its own local-only Alembic lineage. See [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md).
 No local identity tables enter the hosted inventory schema.
+
+## Catalogue text — 0018
+
+Two nullable text columns on catalogue_items; same scoped table and RLS.
+No data rewrite, default text, new identity or separate database. Exact
+item information fetches them with version; ordinary catalogue projections
+and receipts remain unchanged. Both-engine upgrade and rollback-of-write
+regressions; no destructive Alembic downgrade. Backup/restore required
+for operator rollback. Not applied to production HA.

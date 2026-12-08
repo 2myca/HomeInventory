@@ -99,3 +99,10 @@ item identity, retaining historical placement references after undo.
 Do not treat history as current stock or physical confirmation; exclude
 private media and session state. Notes and stock-instance-specific
 metadata need separate modelling. See INVENTORY-ACTIVITY.md.
+
+## Catalogue description and notes (HA-local)
+
+Ordinary household description and reference notes belong to the catalogue
+identity; placement notes and individual asset/lot attributes do not.
+Read exact item detail and write with the existing catalogue version.
+See INVENTORY-WRITES.md and DATA-MIGRATION.md. No hosted activation.

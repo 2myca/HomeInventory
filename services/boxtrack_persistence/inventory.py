@@ -9,7 +9,7 @@ from typing import Generic, TypeVar
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink
 
@@ -107,9 +107,11 @@ class InventoryReader:
 
     def item_information(self, item_id: UUID):
         self._check_scope()
-        item = self._session.scalar(select(CatalogueItem).where(
-            CatalogueItem.group_id == self._group, CatalogueItem.id == item_id,
-        ))
+        # Read both text fields with the version in one statement; do not
+        # mix deferred text from a later concurrent catalogue update.
+        item = self._session.scalar(select(CatalogueItem).options(
+            undefer(CatalogueItem.description), undefer(CatalogueItem.notes),
+        ).where(CatalogueItem.group_id == self._group, CatalogueItem.id == item_id))
         if item is None:
             return None
         quantity, count = self._session.execute(select(
