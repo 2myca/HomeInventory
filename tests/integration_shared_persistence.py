@@ -128,6 +128,94 @@ class PersistenceTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.engine.dispose()
 
+    def test_media_visibility_global_identity_and_private_audience(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from services.boxtrack_application.shared_media import SharedMediaService, GLOBAL
+        from services.boxtrack_persistence.models import MediaAsset, MediaLink
+        group, other_group = identifier(960), identifier(961)
+        owner, member, outsider = identifier(962), identifier(963), identifier(964)
+        item_id, room_id = identifier(965), identifier(966)
+        for household in (group, other_group):
+            with inventory_session(self.engine, authorized_group_id=household) as session:
+                session.add(CatalogueItem(group_id=household, id=item_id, name="Personal item"))
+                session.add(Location(group_id=household, id=room_id, name="Garage"))
+        allowed = {(owner, group), (member, group), (outsider, other_group)}
+        service = SharedMediaService(self.engine, check_access=lambda a, g: (a, g) in allowed,
+                                     check_permission=lambda a, g, p: (a, g) in allowed)
+        own = {"account_id": owner, "group_id": group}
+        peer = {"account_id": member, "group_id": group}
+        other = {"account_id": outsider, "group_id": other_group}
+        def list_entries(scope, query=None):
+            return service.list(**scope, page=1, page_size=200, query=query)
+        def gallery(scope):
+            return service.gallery("item", item_id, **scope, page=1, page_size=200)
+        systems = [row for row in list_entries(own, "Garage").items if row["visibility"] == "system"]
+        self.assertEqual(len(systems), 16)
+        self.assertEqual(systems[0]["systemKey"], "garage")
+        self.assertEqual({row["id"] for row in systems},
+                         {row["id"] for row in list_entries(other).items})
+        self.assertEqual(list_entries(own, "Bedroom").items[0]["category"], "location")
+        self.assertIn("bedroom", list_entries(own, "Bedroom").items[0]["systemKey"])
+        garage_id = systems[0]["id"]
+        self.assertEqual(service.image(UUID(garage_id), **own)["systemKey"], "garage")
+        for scope in (own, other):
+            service.change("location", room_id, {"action": "select", "mediaId": garage_id},
+                           **scope, expected_version=1)
+        stream = BytesIO()
+        Image.new("RGB", (32, 32), "red").save(stream, format="PNG")
+        data = base64.b64encode(stream.getvalue()).decode("ascii")
+        public = service.change("item", item_id,
+            {"action": "upload", "title": "Shared photo", "image": data},
+            **own, expected_version=1)
+        secret = service.change("item", item_id,
+            {"action": "upload", "title": "Private photo", "image": data, "visibility": "private"},
+            **own, expected_version=2)
+        self.assertEqual(secret["version"], 2)
+        self.assertEqual(gallery(own)[1].total_count, 2)
+        self.assertEqual(gallery(peer)[1].total_count, 1)
+        self.assertEqual(gallery(peer)[1].items[0]["id"], public["mediaId"])
+        self.assertEqual(list_entries(own).total_count, 18)
+        self.assertEqual(list_entries(peer).total_count, 17)
+        self.assertEqual(list_entries(other).total_count, 16)
+        self.assertEqual(service.image(UUID(secret["mediaId"]), **own)["id"], secret["mediaId"])
+        for scope in (peer, other):
+            with self.assertRaises(InventoryNotFound):
+                service.image(UUID(secret["mediaId"]), **scope)
+        with self.assertRaises(InventoryNotFound):
+            service.change("item", item_id, {"action": "attach", "mediaId": secret["mediaId"]},
+                           **peer, expected_version=2)
+        with self.assertRaises(ValueError):
+            service.change("location", room_id, {"action": "select", "mediaId": secret["mediaId"]},
+                           **own, expected_version=2)
+        replaced = service.change("item", item_id,
+            {"action": "replace", "title": "Private replacement", "image": data,
+             "mediaId": secret["mediaId"]}, **own, expected_version=2)
+        self.assertEqual(replaced["version"], 2)
+        self.assertEqual(gallery(peer)[1].total_count, 1)
+        with self.assertRaises(InventoryNotFound):
+            service.image(UUID(replaced["mediaId"]), **peer)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.get(CatalogueItem, (group, item_id)).version, 2)
+            self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                InventoryActivity.group_id == group, InventoryActivity.subject_id == item_id)), 1)
+            system_link = session.scalar(select(MediaLink).where(MediaLink.group_id == group,
+                                                               MediaLink.location_id == room_id))
+            self.assertEqual(system_link.asset_group_id, GLOBAL)
+            self.assertEqual(system_link.media_id, UUID(garage_id))
+            self.assertEqual(session.scalar(select(func.count()).select_from(MediaAsset).where(
+                MediaAsset.group_id == GLOBAL)), 16)
+            if self.postgres:
+                self.assertIsNone(session.get(MediaAsset, (group, UUID(secret["mediaId"]))))
+        # Direct database association must not be able to broaden a private audience.
+        from uuid6 import uuid7
+        with self.assertRaises(IntegrityError):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.add(MediaLink(group_id=group, id=uuid7(), media_id=UUID(secret["mediaId"]),
+                    asset_group_id=group, audience_id=GLOBAL, location_id=room_id, position=2))
+                session.flush()
+
     def test_shared_media_migration_preserves_original_bytes_and_household_associations(self):
         from services.boxtrack_persistence.models import MediaAsset, MediaLink, ItemPhoto
         for group in (identifier(950), identifier(951)):
