@@ -4,6 +4,8 @@ import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi }
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
+import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
+import LocalMediaGallery from './LocalMediaGallery.vue'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
@@ -15,7 +17,7 @@ const props = defineProps<{
   finishing: boolean
   packingError: string
 }>()
-const emit = defineEmits<{ cancel: []; review: []; finish: []; expired: [] }>()
+const emit = defineEmits<{ cancel: []; review: []; finish: []; expired: []; catalogueChanged: [] }>()
 const query = ref('')
 const submitted = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -34,8 +36,15 @@ const busy = ref(false)
 const blocked = ref(false)
 const error = ref('')
 const notice = ref('')
+const creating = ref(false)
+const photosOpen = ref(false)
+const photoEditing = ref(false)
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string } | null>(null)
-const locked = computed(() => busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError)
+const locked = computed(() => busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value)
+const options = computed(() => {
+  const rows = catalogue.value?.data ?? []
+  return item.value && !rows.some(row => row.id === item.value?.id) ? [item.value, ...rows] : rows
+})
 const maximum = computed(() => mode.value === 'move' ? source.value?.placement.quantity ?? 0 : 2147483647)
 const eligible = computed(() => (sources.value?.data ?? []).filter(row =>
   row.placement.quantity > 0 && row.placement.containerId !== props.box.id))
@@ -107,10 +116,45 @@ async function loadSources(page = 1) {
     if (active && !expired(cause) && request === sourceGeneration) sourceError.value = 'Recorded stock could not be loaded. Try again.'
   } finally { if (active && request === sourceGeneration) sourceLoading.value = false }
 }
+function openCreation() {
+  if (locked.value || mode.value !== 'add' || searching.value) return
+  cancelSearchTimer()
+  ++queryGeneration
+  searching.value = false
+  creating.value = true
+}
+function created(record: Item) {
+  if (!active) return
+  creating.value = false
+  resetSelection()
+  catalogue.value = null
+  query.value = record.name
+  submitted.value = record.name
+  item.value = record
+  notice.value = 'Created ' + record.name + '. No stock added yet.'
+  emit('catalogueChanged')
+}
+function reviewCreation(name: string) {
+  creating.value = false
+  query.value = name
+  notice.value = 'Review matching definitions before repeating creation.'
+  emit('catalogueChanged')
+  void search()
+}
+function openPhotos() {
+  if (locked.value || !item.value) return
+  cancelSearchTimer()
+  photosOpen.value = true
+}
+function closePhotos() {
+  if (photoEditing.value) return
+  photosOpen.value = false
+}
 function chooseItem(id: string) {
   if (locked.value) return
+  const selected = options.value.find(row => row.id === id) ?? null
   resetSelection()
-  item.value = catalogue.value?.data.find(row => row.id === id) ?? null
+  item.value = selected
   if (mode.value === 'move') void loadSources()
 }
 function chooseMode(next: 'add' | 'move') {
@@ -158,7 +202,7 @@ function makeAction() {
   return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
 }
 async function save() {
-  if (busy.value || blocked.value || props.finishing || props.packingError) return
+  if (busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value) return
   error.value = ''
   const priorUncertain = !!pending.value
   if (pending.value) {
@@ -228,10 +272,14 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
       <label for="movement-item">Item definition</label>
       <select id="movement-item" :value="item?.id ?? ''" @change="chooseItem(($event.target as HTMLSelectElement).value)">
         <option value="">Choose an item</option>
-        <option v-for="row in catalogue?.data ?? []" :key="row.id" :value="row.id">{{ row.name }}{{ row.upc ? ' · ' + row.upc : '' }}</option>
+        <option v-for="row in options" :key="row.id" :value="row.id">{{ row.name }}{{ row.upc ? ' · ' + row.upc : '' }}</option>
       </select>
       <LocalPageNav v-if="catalogue" :meta="catalogue.meta" label="Item matches" :busy="searching" @page="search($event, submitted)" />
-      <p v-if="catalogue && !catalogue.data.length" class="subtle">No matching definitions. Create a new item in Items before packing it.</p>
+      <p v-if="catalogue && !catalogue.data.length" class="subtle">No matching definitions.</p>
+      <div class="local-form-actions">
+        <button v-if="mode === 'add'" type="button" class="small-action" :disabled="searching" @click="openCreation">+ Create catalogue item</button>
+        <button v-if="item" type="button" class="small-action" @click="openPhotos"><LocalIcon name="items" /> Item photos</button>
+      </div>
       <template v-if="item && mode === 'move'">
         <h3>Choose where to move from</h3>
         <p v-if="sourceLoading" role="status">Loading recorded stock…</p>
@@ -253,6 +301,15 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
         <button type="submit" class="local-primary" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
       </form>
     </fieldset>
+    <LocalPackingItemCreate v-if="creating" :inventory="inventory" :initial-name="query.trim()"
+      @created="created" @cancel="creating = false" @review="reviewCreation" @expired="emit('expired')" />
+    <section v-if="photosOpen && item" class="quick-pack-photo-panel" aria-label="Packing item photographs">
+      <h3>{{ item.name }} — photographs</h3>
+      <p class="subtle">Photographs are attached to the item definition, not to a stock count. Use the existing shared library or upload a new image.</p>
+      <LocalMediaGallery :key="item.id" kind="item" :resource-id="item.id" :resource-title="item.name" :inventory="inventory"
+        @editing="photoEditing = $event" @expired="emit('expired')" />
+      <button type="button" class="local-primary" :disabled="photoEditing" @click="closePhotos">Back to packing</button>
+    </section>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <div class="local-form-actions" v-if="pending || blocked">
       <button v-if="!blocked" type="button" class="local-primary" :disabled="busy" @click="save">{{ busy ? 'Saving…' : 'Retry same request' }}</button>
@@ -260,8 +317,8 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
     </div>
     <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review inventory before repeating an uncertain action.</p>
     <div v-else class="local-form-actions quick-pack-footer">
-      <button type="button" class="small-action" :disabled="busy || finishing" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || creating || photosOpen" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
       <span class="subtle">Cancel pauses packing. Saved stock stays in the box.</span>
     </div>
   </section>
