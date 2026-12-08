@@ -303,6 +303,12 @@ class PersistenceTests(unittest.TestCase):
         self.assertTrue(all(event["subjectType"] == "warrantyPolicy" for event in history))
         self.assertNotIn("Example warranty", json.dumps(history))
         self.assertNotIn("Updated", json.dumps(history))
+        # Check the portable database constraint independently of application validation.
+        def invalid_cap():
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.get(WarrantyPolicy, (group, pid)).cap_duration = 2
+        self.assert_constraint_violation(invalid_cap, kind="check")
+        self.assertEqual(reads.warranty_policy(pid, **scope), updated)
         if self.postgres:
             with inventory_session(self.engine, authorized_group_id=other) as session:
                 self.assertIsNone(session.scalar(select(WarrantyPolicy).where(WarrantyPolicy.id == pid)))

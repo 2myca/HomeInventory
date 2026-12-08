@@ -414,3 +414,12 @@ all owned copies shows original two and individual one. Reload link,
 enter purchase/warranty and confirm separate metadata. Verify old
 packing undo refuses stale stock and gallery/browser acceptance.
 No production cutover or legacy promotion.
+
+## Named policy definitions (0021)
+
+Additive disposable shared database migration only; git pull and bash
+modern-dev.sh use explicit upgrade during local provisioning, retain
+existing data and CA. No visible policy UI in this slice. Verify existing
+purchase records and inventory totals unchanged; no production HA
+migration or legacy mapping. Restore a verified backup if rollback is
+needed. Both-engine CI and real browser acceptance remain separate.
