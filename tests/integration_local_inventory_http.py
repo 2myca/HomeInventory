@@ -470,8 +470,10 @@ class LocalInventoryHttpTests(unittest.TestCase):
                                     "/media/{mediaId}")["data"]
             self.assertIsNotNone(private["image"])
             self.assertIsNone(private["systemKey"])
+            room_version = self.validate(browser.get(BASE + f"/locations/{ROOM}/gallery", base_url=ORIGIN),
+                "/locations/{locationId}/gallery")["data"]["version"]
             self.validate(browser.patch(BASE + f"/media-links/location/{ROOM}", base_url=ORIGIN,
-                headers={**HEADERS, "If-Match": '"1"'}, json={"action": "select", "mediaId": str(private_id)}),
+                headers={**HEADERS, "If-Match": f'"{room_version}"'}, json={"action": "select", "mediaId": str(private_id)}),
                 template, 400, method="patch")
         finally:
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
