@@ -4969,7 +4969,7 @@
             }
           }
         },
-        "description": "Household-wide library; metadata only, independent of origin category; paginated."
+        "description": "Paginated household library metadata and small thumbnails; independent of origin category."
       }
     },
     "/groups/{groupId}/media/{mediaId}": {
@@ -5215,7 +5215,7 @@
             }
           }
         },
-        "description": "Exact resource's linked photos with current version, metadata only and paginated; no fixed photo count."
+        "description": "Exact resource's linked photo metadata and small thumbnails with current version; paginated, no fixed photo count."
       },
       "patch": {
         "operationId": "changeMediaGallery",
@@ -6405,7 +6405,8 @@
         "required": [
           "id",
           "title",
-          "category"
+          "category",
+          "thumbnail"
         ],
         "properties": {
           "id": {
@@ -6424,6 +6425,10 @@
               "location",
               "box"
             ]
+          },
+          "thumbnail": {
+            "type": "string",
+            "description": "Small 160px JPEG preview in base64; full image retrieved independently."
           }
         }
       },
