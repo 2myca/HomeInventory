@@ -4,40 +4,36 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #80 squash-merged at
-`ac677dfa43b41d2092d91cb1c462f426b073b2a9`. All nine workflows
-passed on corrected head `7016f5e20e58e549b613e9ce4d9f43922020f2a8`,
-including [both-engine persistence/privacy](https://github.com/2myca/HomeInventory/actions/runs/47997976201),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47997976211),
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47997976174)
-and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/47997976401).
-Candidate `local-fast-packing` awaits CI and review.
+**Verified base:** PR #81 squash-merged at
+`2513567cf01b20849f8d9ff1bf8b6778348e1428`. All nine workflows passed
+on corrected head `9ab74001e6edb9323cba7e39efcbffb1aeff23df`,
+including [Vue](https://github.com/2myca/HomeInventory/actions/runs/48004110841),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48004110903),
+[both-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48004110968)
+and [Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48004110845).
+Candidate `local-packing-item-create` awaits CI and review.
 
 **Current implementation:** local draft.17/auth draft.1, shared Alembic
-0015/auth 0003 unchanged, hosted draft.8 unchanged. Dedicated continuous
-quick packing screen from existing persistent active box; live paginated
-catalogue search by literal name/UPC/category, including unplaced items,
-debounced input plus explicit Search. Explicit add unrecorded stock and
-move existing stock modes, source placement selection, stepper and optional
-notes. Reuse existing protected acquisition/transfer API, source version
-and receipt key. Confirmed response resets entry for next item; uncertainty
-locks fields, exact-key retry or review. Cancel pauses, Finish clears
-continuation, refresh authoritative box on exit. No persistent draft fields,
-session receipts, fake camera or undo. New both-engine/HTTP/Vue regressions;
-CI pending, no local or real-browser verification. No new migration.
+0015/auth 0003 and hosted draft.8 unchanged. Quick packing inline catalogue
+creation with name/UPC/category, explicit create, exact same-key retry
+and review on uncertain outcome; selected returned item is not stock.
+Optional item photos via existing unified gallery, household or private
+upload and library reuse; packing controls locked while photo panel is
+open. Explicit separate stock action and receipt key; pause/finish
+semantics unchanged. New Vue regression for lost create response,
+private photo upload and subsequent stock write. No new endpoints or
+database migration. CI pending; real browser/device acceptance pending.
 
-**Next concrete slice:** fast packing inline catalogue creation and photo
-association (use existing unified media library and explicit permissions,
-separate receipt keys for distinct operations; never turn an uncertain
-create into duplicate stock). Then persistent packing additions and safe
-undo design, item metadata/activity. Read PACKING.md, MEDIA-LIBRARY.md,
-UI-DESIGN.md, LocalQuickPack.vue, localApi.ts, stock_transfers.py and tests.
-System administrator media management and restricted gift/personal ACL
-inheritance remain explicit separate authorization gates; no arbitrary
-photo count cap or per-household system copies. Barcode scanner issue
-already backlogged. Original visual reference files still need durable
-repository copies. No production migration, hosted activation or GroundCore
-changes.
+**Next concrete slice:** persistent packing additions and safe undo.
+First define exact session/receipt and stock-version semantics in PACKING.md;
+inspect stock_transfers.py, creation_receipts.py, packing_continuation.py,
+LocalQuickPack.vue and actual tests. Do not treat a receipt as current stock
+or reverse a transfer blindly. Native phone photo capture/preprocessing
+and HEIC remain future media work, UPC/EAN camera issue backlogged.
+System-admin media management and gift/personal ACL inheritance remain
+separate authorization gates (MEDIA-LIBRARY.md). Original visual reference
+files still need durable repository copies. No production migration,
+hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
