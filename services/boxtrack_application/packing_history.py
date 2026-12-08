@@ -1,0 +1,65 @@
+"""Personal packing history, not a stock balance or an undo authorization."""
+from datetime import datetime, timezone
+from time import time_ns
+
+from sqlalchemy import func, select, text
+from uuid6 import uuid7
+
+from services.boxtrack_persistence.inventory import Page
+from services.boxtrack_persistence.models import CatalogueItem, PackingAddition, PackingContinuation
+from .inventory_reads import InventoryNotFound
+
+
+def lock_active_packing(session, group_id, account_id):
+    return session.scalar(select(PackingContinuation).where(
+        PackingContinuation.group_id == group_id,
+        PackingContinuation.account_id == account_id,
+    ).with_for_update())
+
+
+def scope_history(session, account_id):
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT set_config('boxtrack.packing_account_id', :account, true)"),
+                        {"account": str(account_id)})
+
+
+def record_addition(session, *, group_id, account_id, session_id, container_id,
+                    item_id, quantity, kind, result, source_before=None):
+    """Called once inside create_once's fresh-write callback; never on replay."""
+    scope_history(session, account_id)
+    name = session.scalar(select(CatalogueItem.name).where(
+        CatalogueItem.group_id == group_id, CatalogueItem.id == item_id))
+    if name is None:
+        raise InventoryNotFound("Inventory not found")
+    session.add(PackingAddition(group_id=group_id, id=uuid7(),
+        account_id=account_id, session_id=session_id, container_id=container_id,
+        item_id=item_id, item_name=name, kind=kind, quantity=quantity,
+        occurred_at_ms=time_ns() // 1_000_000, source_before=source_before,
+        result=result))
+    session.flush()
+
+
+def list_additions(session, *, group_id, account_id, session_id, page, page_size):
+    if type(page) is not int or page < 1 or type(page_size) is not int or not 1 <= page_size <= 200:
+        raise ValueError("Invalid page")
+    scope_history(session, account_id)
+    predicate = (PackingAddition.group_id == group_id,
+                 PackingAddition.account_id == account_id,
+                 PackingAddition.session_id == session_id)
+    count = session.scalar(select(func.count()).select_from(PackingAddition).where(*predicate))
+    offset = (page - 1) * page_size
+    if offset >= count:
+        return Page((), count, page, page_size)
+    # Select only the minimized projection, not the internal receipt snapshots.
+    rows = session.execute(select(PackingAddition.id, PackingAddition.kind,
+        PackingAddition.item_id, PackingAddition.item_name, PackingAddition.quantity,
+        PackingAddition.occurred_at_ms).where(*predicate)
+        .order_by(PackingAddition.occurred_at_ms.desc(), PackingAddition.id.desc())
+        .offset(offset).limit(page_size))
+    def project(row):
+        seconds, milliseconds = divmod(row.occurred_at_ms, 1000)
+        occurred = datetime.fromtimestamp(seconds, tz=timezone.utc).replace(microsecond=milliseconds * 1000)
+        return {"id": str(row.id), "kind": row.kind, "itemId": str(row.item_id),
+                "itemName": row.item_name, "quantity": row.quantity,
+                "occurredAt": occurred.isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+    return Page(tuple(project(row) for row in rows), count, page, page_size)
