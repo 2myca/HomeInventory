@@ -946,6 +946,64 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('restores exact stock action links after authentication and requires explicit submission', async () => {
+    const f = fixture()
+    f.individualPlacement()
+    f.omitStockPage(true)
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id
+    for (const [index, operation] of ['move', 'asset', 'purchase'].entries()) {
+      window.history.replaceState(null, '', parent + '/' + operation)
+      const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+      await flushPromises()
+      if (index === 0) {
+        expect(wrapper.find('dialog[open]').exists()).toBe(false)
+        await wrapper.get('#local-username').setValue('owner')
+        await wrapper.get('#local-password').setValue('fixture password')
+        await wrapper.get('.local-login').trigger('submit')
+        await flushPromises()
+      }
+      expect(wrapper.get('[aria-label="Selected stock record"]').isVisible()).toBe(true)
+      const dialog = wrapper.get('dialog[open]')
+      expect(dialog.text()).toContain(operation === 'move' ? 'Move items' :
+        operation === 'asset' ? 'Individual asset' : 'Purchase & warranty')
+      if (operation === 'purchase') expect(dialog.text()).toContain('Track this unit as an individual asset first')
+      window.history.replaceState(null, '', '#/find')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe(parent + '/' + operation)
+      await dialog.trigger('cancel')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(window.location.hash).toBe(parent)
+      expect(wrapper.get('[aria-label="Selected stock record"]').isVisible()).toBe(true)
+      wrapper.unmount()
+    }
+    expect(f.fetcher.mock.calls.every(([request]) => {
+      const url = new URL((request as Request).url)
+      return (request as Request).method === 'GET' || !url.pathname.startsWith(base) ||
+        url.pathname === base + '/recent-views'
+    })).toBe(true)
+  })
+
+  it('does not open a stock editor for an unavailable or ineligible placement', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id + '/stock/'
+    for (const [id, operation, message] of [[placement.id, 'asset', 'requires one recorded unit'],
+      [placement.id, 'purchase', 'requires one recorded unit'],
+      [room.id, 'move', 'Stock record could not be opened']]) {
+      window.history.replaceState(null, '', parent + id + '/' + operation)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect(wrapper.text()).toContain(message)
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(window.location.hash).toBe(parent + id)
+      wrapper.unmount()
+    }
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' ||
+      new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+  })
+
   it('opens the exact stock record from the catalogue and restores a shared link after refresh', async () => {
     const f = fixture()
     f.signIn()
@@ -1376,10 +1434,15 @@ describe('first Mac feedback', () => {
       await detail().findAll('button').find(button => button.text() === name)!.trigger('click')
       await flushPromises()
     }
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    const stock = parent + '/stock/' + placement.id
     await open('Purchase & warranty')
+    expect(window.location.hash).toBe(stock + '/purchase')
     expect(detail().text()).toContain('Track this unit as an individual asset first')
     await open('Cancel')
+    expect(window.location.hash).toBe(parent)
     await open('Individual asset')
+    expect(window.location.hash).toBe(stock + '/asset')
     await detail().get('form[aria-label="Individual asset details"]').trigger('submit')
     await flushPromises()
     await open('Purchase & warranty')
@@ -1391,6 +1454,7 @@ describe('first Mac feedback', () => {
     await form().get('#warranty-unit').setValue('months')
     await form().trigger('submit')
     await flushPromises()
+    expect(window.location.hash).toBe(parent)
     expect(detail().text()).toContain('1 recorded')
     await open('Purchase & warranty')
     expect((form().get('#purchase-amount').element as HTMLInputElement).value).toBe('12345678.9012')
@@ -1995,6 +2059,12 @@ describe('first Mac feedback', () => {
     expect(detail.text()).toContain('Move box')
     expect(detail.text()).not.toContain('Add newly counted items')
     expect(detail.get('.content-list').text()).toContain('Move items')
+    await detail.findAll('button').find(button => button.text() === 'Move items')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id + '/move')
+    await wrapper.get('dialog[open]').trigger('cancel')
+    await flushPromises()
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/boxes/' + box.id)
     await detail.findAll('button').find(button => button.text() === 'Edit item details')!.trigger('click')
     await flushPromises()
     expect((wrapper.get('#reference-name').element as HTMLInputElement).value).toBe('Lantern')
