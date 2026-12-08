@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 type Option = { id: string; label: string; detail?: string }
 const props = defineProps<{ id: string; label: string; query: string; selectedId?: string; options: Option[]; loading?: boolean; disabled?: boolean; placeholder?: string }>()
@@ -20,7 +20,10 @@ function key(event: KeyboardEvent) {
   else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault(); open()
     const count = props.options.length
-    if (count) active.value = (active.value < 0 ? (event.key === 'ArrowDown' ? 0 : count - 1) : (active.value + (event.key === 'ArrowDown' ? 1 : count - 1)) % count)
+    if (count) {
+      active.value = (active.value < 0 ? (event.key === 'ArrowDown' ? 0 : count - 1) : (active.value + (event.key === 'ArrowDown' ? 1 : count - 1)) % count)
+      void nextTick(() => { if (activeId.value) document.getElementById(activeId.value)?.scrollIntoView?.({ block: 'nearest' }) })
+    }
   } else if (event.key === 'Enter') {
     event.preventDefault()
     const option = props.options[active.value]

@@ -161,6 +161,7 @@ function created(record: Item) {
   query.value = record.name
   submitted.value = record.name
   item.value = record
+  searchInput.value?.close()
   notice.value = 'Created ' + record.name + '. No stock added yet.'
   emit('catalogueChanged')
 }

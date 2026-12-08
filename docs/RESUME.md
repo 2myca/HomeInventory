@@ -32,7 +32,7 @@ guess private repository state.
    **Current continuation checkpoint** at the top. Read [PLAYBOOK.md](PLAYBOOK.md)
    and relevant entries in [DECISIONS.md](DECISIONS.md). Historical sections
    are evidence of earlier checkpoints, not current instructions.
-   Read [MODERN-MAC.md](MODERN-MAC.md) for observed Mac failures and
+   Read [UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md) for required form and selector standards. Read [MODERN-MAC.md](MODERN-MAC.md) for observed Mac failures and
    operator recovery, and [UI-DESIGN.md](UI-DESIGN.md) for the original
    mockups and deferred visual work. The current styling is interim, not
    owner acceptance of the mockup fidelity.

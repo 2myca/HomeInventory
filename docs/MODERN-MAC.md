@@ -432,3 +432,14 @@ and double rules, with none/total/additional cap; open exact detail,
 edit and reload the shareable link. Cancel without mutation and verify
 existing purchase facts remain unchanged. No policy association or
 eligibility in this slice. Real-browser and production acceptance separate.
+
+## Shared control acceptance
+
+After merge git pull and bash modern-dev.sh, retain disposable state.
+Quick packing: type a name/UPC, choose directly from same field's
+results, page, no match then New item, cancel or save and pack.
+Check keyboard arrows/Enter/Escape, mobile touch and compact quantity
+buttons; verify no change until explicit save and retry behavior.
+Warranty settings: change fixed/double and cap using visible buttons,
+check conditional duration and bounds. Actual scan support remains
+#75/#111; real-browser/device acceptance outstanding.

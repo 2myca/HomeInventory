@@ -13,6 +13,10 @@ Adapted to the GroundCore docs/ pattern. One small, demonstrable slice per step;
 7. **Security:** do not use real household or gift data in samples, screenshots, prompts or fixture files.
 8. **PRs:** each step has its own branch/PR and checkpoint evidence; ChatGPT work uses squash-and-merge consistent with GroundCore playbook. End PR descriptions with `Merge: squash and merge`.
 
+## UI review gate
+
+Read and apply [UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md) to all new or changed forms. Reuse shared controls, verify keyboard/touch and actual identity, and track remaining migration in #111. Do not use a separate filter to populate a dropdown or add scan affordances without working lookup behavior.
+
 ## Phases
 
 | Phase | Focus | Done when |

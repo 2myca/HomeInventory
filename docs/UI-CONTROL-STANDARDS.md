@@ -1,0 +1,89 @@
+# BoxTrack interaction and form-control standards
+
+Owner direction, 2026-12-08. Applies to all modern BoxTrack workspaces,
+desktop/tablet/mobile, new screens and touched existing screens.
+Use shared Vue controls and tokens; do not create divergent controls
+for the same interaction. Track rollout in #111; scanning in #75.
+
+## Control choice
+
+| Data/interaction | Standard |
+| --- | --- |
+| Independent true/false setting | Labeled on/off switch; native checkbox semantics with role=switch, shared local-switch styling |
+| Small fixed mutually exclusive choices | Visible button-style toggles, selected state unmistakable and announced; conditional fields directly below |
+| User-created record (room, box, product, stock, policy) | One editable searchable dropdown/combobox with directly selectable results |
+| Quantity or integer duration | Compact editable number between minus and plus controls, practical starting width grows for actual digits |
+| Codes, exact money, identifiers, dates | Preserve representation; no integer coercion of barcode/serial, no floating point money; use suitable constrained input |
+
+Do not represent a task or irreversible action as an on/off switch.
+For optional/unknown or three-state values use explicit choices, not a
+misleading boolean. Large genuinely static lists may use searchable
+selection where buttons are impractical; document the reason. Do not
+turn a destructive confirmation into a toggle. Avoid giant full-width
+quantity inputs and duplicate search/filter controls.
+
+## Record selector
+
+One field is both input and selected display. Typing filters its own
+dropdown, not a second dropdown; clicking a result directly selects the
+stable authorized record ID. Results show disambiguating context (box
+number/path, barcode/category, stock quantity/location), not raw IDs.
+Opening the dropdown allows browsing; search results can page and must
+not assume the client has all records. Show loading, empty, error and
+retry states, ignore outdated async results. Clear or change selection
+explicitly; changing query invalidates incompatible selection. Keyboard
+arrow/Enter/Escape and touch supported, visible focus, labeled controls,
+comfortable 44px target size. No implicit save from selection or scan.
+
+When no match exists, show + New item/box/location as appropriate inside
+the same control. Use contextual existing creation form with prefilled
+query or scanned code; confirm real save, then select returned record
+and restore parent draft. Cancel/retry must preserve existing idempotency
+and version safeguards. Never offer creation where semantics forbid it
+(e.g. a move of existing stock cannot silently invent stock). Existing
+matches may also permit deliberate creation when duplicates are valid.
+Access checks enforced server-side. Do not turn search into authorization.
+
+## Scan-aware selector and search
+
+All box/catalogue/item/stock lookup controls should expose a common
+scan icon; same typing/manual fallback. Use locally decoded QR and
+UPC/EAN (see #75), preserve leading zeros. Distinguish product codes
+from canonical scoped BoxTrack QR. Exact unique authorized match can
+select; ambiguous matches remain a list. For stock, scanning a box QR
+narrows to actual authorized positive placements in that box, with
+visible removable scope and pagination; never search all products as
+a substitute or automatically choose one arbitrary stock row. Exclude
+destination or otherwise invalid stock for current operation. Exact
+item QR may select a specific item once such scoped identity exists.
+Current QR labels represent boxes and locations only; no invented
+item label format. Unknown codes can offer explicit creation when valid
+and prefill the code, never auto-add. No arbitrary URL navigation,
+camera frame upload or external product lookup without approval.
+Keep camera in contextual modal, stop after a result/cancel/navigation,
+deny inaccessible/foreign resources, preserve existing QR compatibility,
+test real encoded fixtures and actual devices.
+
+## First implementation and rollout
+
+Shared LocalChoiceButtons, LocalNumberStepper, LocalRecordPicker and
+local-switch styling. First use: warranty policy and purchase duration
+choices, packing action and quantities, movement quantity, workspace
+settings, quick packing catalogue selector. Existing backend search
+is reused in quick packing, with debounced typing, direct result
+selection, paging and explicit contextual New item. This first slice
+does not implement camera scanning or migrate all other selectors.
+Next: scan-aware lookup contract and decoder (#75/#111), integrate
+quick packing and Find, then remaining box/location/stock/policy
+selectors, static choices, switches and numeric fields. Audit old
+forms rather than silently claiming rollout complete. Preserve the
+existing HA-local app/data, shared domain and exact routes.
+
+## Review gate
+
+Every touched form review checks appropriate control type, one input
+per selection, no duplicate filters, keyboard/touch and responsive
+layout, correct selected identity, disabled/pending state, validation
+bounds, no mutation on navigation/search, explicit save and safe retry.
+Add component/interaction regressions and server tests when contract
+changes. Real browser/device acceptance remains separate from CI.
