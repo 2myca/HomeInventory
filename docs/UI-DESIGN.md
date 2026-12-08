@@ -330,3 +330,20 @@ old source storage retained pending verification, slot APIs deprecated.
 No global photo count setting imposed. Permanent deletion, retention,
 primary/reordering, large-phone preprocessing and HEIC deferred. CI and
 visual/device acceptance pending. Resume fast packing after merge.
+
+## 2026-12-08 — Owner correction: global and private media visibility
+
+One logical library contains global system assets stored once, default
+household uploads, and explicitly owner-private photographs. Category
+records origin, never authorization or allowed reuse. System artwork
+references are seeded once in additive 0015, with no household copies;
+ordinary users cannot create system media. System-admin management must
+use separate verified authorization. Private assets/links enforce
+owner audience, including a composite database FK, account-scoped RLS
+and explicit MariaDB predicates. Private changes do not leak shared
+version/history or counts. Shared room hero rejects private media.
+Gift/personal records must inherit their restricted ACL, not default to
+household; these resource types and collaborator grants are not mounted.
+One picker ranks all authorized system/household/own private entries by
+location title/context, without automatic assignment. See MEDIA-LIBRARY.md
+for future ACL/admin gates, compatibility and deletion policy. CI pending.
