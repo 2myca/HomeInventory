@@ -291,3 +291,16 @@ placement ID; error must not open a different placement. Edit
 or move via existing modal, verify refreshed exact record and
 no accidental inventory write from a copied link. No reset needed.
 Actual owner browser results remain outstanding.
+
+## Stock action URL acceptance
+
+After merge, git pull and bash modern-dev.sh. Recheck visible item
+detail and exact stock record. Open Move items, Individual asset,
+or Purchase & warranty from eligible stock; copy URL into a second
+tab and confirm the correct record and modal without a write.
+Cancel returns to selected stock for direct links; ordinary
+list/box/Find entry returns to its original context. Back during
+edit must not abandon the draft. Multi-unit asset/purchase link
+and zero-quantity move link must show eligibility error, missing
+ID must not substitute another record. Purchase still requires
+explicit individual asset tracking. No reset or real HA change.

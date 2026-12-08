@@ -18,7 +18,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type LocalRoute, type ReferenceAction, type Resource, type Workspace } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type Workspace } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -216,6 +216,7 @@ const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
 const initialItemId = ref('')
 const initialStockId = ref('')
+const initialStockAction = ref<StockAction | undefined>()
 const initialReferenceAction = ref<ReferenceAction | undefined>()
 let referenceReturn: LocalRoute | null = null
 const managerInstance = ref(0)
@@ -307,10 +308,20 @@ function referenceActionRoute(kind: 'locations' | 'catalogue', id: string, opera
   setRoute(route)
 }
 function closeReferenceAction() {
+  initialStockAction.value = undefined
   initialReferenceAction.value = undefined
   const previous = referenceReturn
   referenceReturn = null
   if (previous) setRoute(previous)
+}
+function stockActionRoute(itemId: string, placementId: string, operation: StockAction) {
+  const route: LocalRoute = { kind: 'stock', groupId: props.groupId, itemId, placementId, operation }
+  if (!referenceReturn) {
+    const previous = parseLocalRoute(acceptedHash)
+    referenceReturn = previous && localRouteHash(previous) !== localRouteHash(route)
+      ? previous : { kind: 'stock', groupId: props.groupId, itemId, placementId }
+  }
+  setRoute(route)
 }
 function stockRoute(itemId: string, placementId: string) {
   if (placementId) setRoute({ kind: 'stock', groupId: props.groupId, itemId, placementId })
@@ -320,6 +331,7 @@ function stockRoute(itemId: string, placementId: string) {
   }
 }
 function managerRoute(id: string) {
+  initialStockAction.value = undefined
   initialStockId.value = ''
   initialReferenceAction.value = undefined
   if (manager.value === 'catalogue') {
@@ -379,7 +391,8 @@ async function restoreRoute(force = false) {
     return
   }
   if (route.kind === 'stock') {
-    openManager('catalogue', null, null, true, false, route.itemId, undefined, route.placementId)
+    if (route.operation) referenceReturn = { kind: 'stock', groupId: props.groupId, itemId: route.itemId, placementId: route.placementId }
+    openManager('catalogue', null, null, true, false, route.itemId, undefined, route.placementId, route.operation)
     return
   }
   if (route.kind === 'task') {
@@ -546,7 +559,7 @@ function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
-function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction, stockId = '') {
+function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction, stockId = '', stockAction?: StockAction) {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
@@ -558,6 +571,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   initialItemDetails.value = details
   initialItemId.value = details ? item?.id ?? detailId : ''
   initialStockId.value = stockId
+  initialStockAction.value = stockAction
   initialReferenceAction.value = action
   initialLocation.value = location
   manager.value = kind
@@ -595,6 +609,7 @@ function closeManager(restore = true, refresh = true) {
   initialItemDetails.value = false
   initialItemId.value = ''
   initialStockId.value = ''
+  initialStockAction.value = undefined
   initialReferenceAction.value = undefined
   initialLocation.value = null
   managerEditing.value = false
@@ -645,6 +660,8 @@ function finishPlacement() {
 function startMovement(action: NonNullable<typeof movement.value>) {
   if (action.kind === 'relocate' || action.kind === 'confirm') {
     boxActionRoute(action.box.id, action.kind === 'relocate' ? 'move' : 'confirm-location')
+  } else if (action.kind === 'transfer') {
+    stockActionRoute(action.placement.itemId, action.placement.id, 'move')
   }
   ++viewGeneration
   ++detailGeneration
@@ -664,6 +681,7 @@ async function refreshMovement() {
   const wasSearch = view.value === 'search'
   movement.value = null
   if (!active || !current) return
+  if (current.kind === 'transfer') closeReferenceAction()
   if (detailId && (current.kind === 'pack' || current.kind === 'relocate' || current.kind === 'confirm')) resource('boxes', detailId)
   // Replay snapshots are historical, not necessarily the current state.
   // Read current records instead of treating mutation response as a list.
@@ -676,6 +694,7 @@ async function refreshMovement() {
   }
 }
 function cancelMovement() {
+  if (movement.value?.kind === 'transfer') closeReferenceAction()
   movement.value = null
   closeBoxAction()
 }
@@ -868,7 +887,7 @@ onBeforeUnmount(() => {
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" @stock-selection="stockRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :group-id="groupId" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :group-id="groupId" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
