@@ -321,3 +321,26 @@ should be separate documented facts. Legacy cap can shorten the base
 warranty; preserve raw legacy evidence and review mapping, do not
 automatically carry that behavior forward. Receipt sharing and household
 default currency still require owner decision. No policy contract locked.
+
+## 2026-12-08 — Extension calculation foundation (internal only)
+
+The pure shared warranty helper now accepts immutable explicit
+CalendarTerm and ExtensionTerms values. Fixed adds a positive recorded
+term; double adds the original manufacturer term after the manufacturer
+anniversary (legacy sequential convention, e.g. Jan 31 plus one month
+in leap 2024 gives Feb 29, doubled gives Mar 29). Both total and additional
+cap bases are supported explicitly; a total cap is anchored at purchase
+and an additional cap at manufacturer expiry. Neither may shorten the
+base manufacturer estimate. Missing manufacturer terms or absent policy
+inputs yield no extension estimate. A representable cap can bound an
+overflowing future date; otherwise overflow returns null. Invalid terms
+raise ValueError. Calendar range/term bounds follow draft.25.
+This is a proposed internal calculation convention, not a locked wire or
+storage contract. No named policy records, purchase-time applicability,
+actual warranty overrides, historical policy association or eligibility
+inference yet. Do not assume the current terms of a credit card applied
+at a past purchase. No DB, API, UI, legacy or GroundCore changes.
+Synthetic extension and existing manufacturer tests passed locally;
+full CI pending. Next owner review: immutable purchase-time snapshot
+and explicit correction, both cap types, separately documented actual
+start/expiry, then additive persistence and authorized addressable UI.
