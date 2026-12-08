@@ -35,13 +35,18 @@ const blocked = ref(false)
 const error = ref('')
 const notice = ref('')
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string } | null>(null)
-const locked = computed(() => busy.value || !!pending.value || blocked.value || props.finishing)
+const locked = computed(() => busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError)
 const maximum = computed(() => mode.value === 'move' ? source.value?.placement.quantity ?? 0 : 2147483647)
 const eligible = computed(() => (sources.value?.data ?? []).filter(row =>
   row.placement.quantity > 0 && row.placement.containerId !== props.box.id))
 let active = true
 let queryGeneration = 0
 let sourceGeneration = 0
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+function cancelSearchTimer() {
+  if (searchTimer !== undefined) clearTimeout(searchTimer)
+  searchTimer = undefined
+}
 
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -63,6 +68,7 @@ function resetSelection() {
   error.value = ''
 }
 async function search(page = 1, term = query.value.trim()) {
+  cancelSearchTimer()
   if (locked.value) return
   resetSelection()
   const request = ++queryGeneration
@@ -82,6 +88,8 @@ function queryChanged() {
   searching.value = false
   catalogue.value = null
   resetSelection()
+  cancelSearchTimer()
+  searchTimer = setTimeout(() => { if (active) void search() }, 250)
 }
 async function loadSources(page = 1) {
   const selected = item.value
@@ -150,7 +158,7 @@ function makeAction() {
   return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
 }
 async function save() {
-  if (busy.value || blocked.value || props.finishing) return
+  if (busy.value || blocked.value || props.finishing || props.packingError) return
   error.value = ''
   const priorUncertain = !!pending.value
   if (pending.value) {
@@ -167,6 +175,7 @@ async function save() {
   busy.value = true
   try {
     const operation = pending.value
+    if (!operation) throw new Error('Missing stock operation')
     await operation.send()
     if (!active) return
     notice.value = operation.label + ' to Box ' + props.box.number + '.'
@@ -192,7 +201,7 @@ async function save() {
   } finally { if (active) busy.value = false }
 }
 onMounted(() => { void search(); searchInput.value?.focus() })
-onBeforeUnmount(() => { active = false; ++queryGeneration; ++sourceGeneration })
+onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration })
 </script>
 
 <template>
@@ -201,7 +210,7 @@ onBeforeUnmount(() => { active = false; ++queryGeneration; ++sourceGeneration })
       <div class="box-number-large">{{ box.number }}</div>
       <div><div class="eyebrow">ACTIVE PACKING BOX</div><h2>Packing Box {{ box.number }}</h2><p>{{ box.label || 'Untitled box' }} · {{ box.locationId ? locationPath(box.locationId, locations) : 'Location not assigned' }}</p></div>
     </div>
-    <p v-if="packingError" class="alert" role="alert">{{ packingError }}</p>
+    <p v-if="packingError" class="alert" role="alert">{{ packingError }} <button type="button" class="small-action" @click="emit('review')">Review current inventory</button></p>
     <p v-if="notice" class="quick-pack-confirmation" role="status"><LocalIcon name="box" /> {{ notice }}</p>
     <fieldset :disabled="locked" class="quick-pack-fields">
       <div class="quick-pack-mode" aria-label="Packing action">
@@ -252,7 +261,7 @@ onBeforeUnmount(() => { active = false; ++queryGeneration; ++sourceGeneration })
     <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review inventory before repeating an uncertain action.</p>
     <div v-else class="local-form-actions quick-pack-footer">
       <button type="button" class="small-action" :disabled="busy || finishing" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="small-action" :disabled="busy || finishing" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
       <span class="subtle">Cancel pauses packing. Saved stock stays in the box.</span>
     </div>
   </section>
