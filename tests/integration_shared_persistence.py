@@ -979,7 +979,7 @@ class PersistenceTests(unittest.TestCase):
             self.skipTest("MariaDB does not implement PostgreSQL RLS")
         with self.engine.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).one(), (False, False))
-            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 10)
+            self.assertEqual(conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity")).scalar_one(), 11)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))
