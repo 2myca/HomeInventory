@@ -7,6 +7,9 @@ import LocalIcon from './LocalIcon.vue'
 import LocalModal from './LocalModal.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
+import LocalChoiceButtons from './LocalChoiceButtons.vue'
+import LocalNumberStepper from './LocalNumberStepper.vue'
+import LocalRecordPicker from './LocalRecordPicker.vue'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
@@ -22,7 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: []; review: []; finish: []; expired: []; catalogueChanged: [] }>()
 const query = ref('')
 const submitted = ref('')
-const searchInput = ref<HTMLInputElement | null>(null)
+const searchInput = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const catalogue = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
 const item = shallowRef<Item | null>(null)
 const mode = ref<'add' | 'move'>('add')
@@ -118,7 +121,8 @@ async function search(page = 1, term = query.value.trim()) {
     if (active && !expired(cause) && request === queryGeneration) searchError.value = 'Item search failed. Try again.'
   } finally { if (active && request === queryGeneration) searching.value = false }
 }
-function queryChanged() {
+function queryChanged(value: string) {
+  query.value = value
   ++queryGeneration
   searching.value = false
   catalogue.value = null
@@ -157,6 +161,7 @@ function created(record: Item) {
   query.value = record.name
   submitted.value = record.name
   item.value = record
+  searchInput.value?.close()
   notice.value = 'Created ' + record.name + '. No stock added yet.'
   emit('catalogueChanged')
 }
@@ -181,6 +186,7 @@ function chooseItem(id: string) {
   const selected = options.value.find(row => row.id === id) ?? null
   resetSelection()
   item.value = selected
+  if (selected) query.value = selected.name
   if (mode.value === 'move') void loadSources()
 }
 function chooseMode(next: 'add' | 'move') {
@@ -204,10 +210,6 @@ function chooseSource(row: Match) {
 function sourceName(row: Match) {
   const path = row.effectiveLocationId ? locationPath(row.effectiveLocationId, props.locations) : 'Location not recorded'
   return row.container ? 'Box ' + row.container.number + (row.container.label ? ' · ' + row.container.label : '') + ' · ' + path : path
-}
-function step(delta: number) {
-  const value = Number(quantity.value)
-  quantity.value = String(Math.max(1, Math.min(maximum.value, (Number.isInteger(value) ? value : 1) + delta)))
 }
 function makeAction() {
   const selected = item.value
@@ -304,28 +306,20 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
     <p v-if="packingError" class="alert" role="alert">{{ packingError }} <button type="button" class="small-action" @click="emit('review')">Review current inventory</button></p>
     <p v-if="notice" class="quick-pack-confirmation" role="status"><LocalIcon name="box" /> {{ notice }}</p>
     <fieldset :disabled="locked" class="quick-pack-fields">
-      <div class="quick-pack-mode" aria-label="Packing action">
-        <button type="button" :aria-pressed="mode === 'add'" @click="chooseMode('add')">Add unrecorded stock</button>
-        <button type="button" :aria-pressed="mode === 'move'" @click="chooseMode('move')">Move existing stock</button>
-      </div>
+      <LocalChoiceButtons :model-value="mode" label="Packing action" :options="[{ value: 'add', label: 'Add unrecorded stock' }, { value: 'move', label: 'Move existing stock' }]" @update:model-value="chooseMode" />
       <p class="subtle">{{ mode === 'add' ? 'Adds to inventory totals. Use only for items not already recorded.' : 'Moves recorded quantities into this box without changing the total.' }}</p>
-      <form class="quick-pack-search" @submit.prevent="search()">
-        <label for="movement-item-filter">Find item</label>
-        <div class="local-form-actions"><input id="movement-item-filter" ref="searchInput" v-model="query" maxlength="200" placeholder="Name, UPC or category" @input="queryChanged" />
-          <button type="submit" class="small-action">Search</button></div>
-      </form>
-      <p v-if="searching" role="status">Finding items…</p>
-      <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
-      <label for="movement-item">Item definition</label>
-      <select id="movement-item" :value="item?.id ?? ''" @change="chooseItem(($event.target as HTMLSelectElement).value)">
-        <option value="">Choose an item</option>
-        <option v-for="row in options" :key="row.id" :value="row.id">{{ row.name }}{{ row.upc ? ' · ' + row.upc : '' }}</option>
-      </select>
-      <LocalPageNav v-if="catalogue" :meta="catalogue.meta" label="Item matches" :busy="searching" @page="search($event, submitted)" />
-      <p v-if="catalogue && !catalogue.data.length" class="subtle">No matching definitions.</p>
-      <div class="local-form-actions">
-        <button v-if="mode === 'add'" type="button" class="small-action" :disabled="searching" @click="openCreation">+ Create catalogue item</button>
-        <button v-if="item" type="button" class="small-action" @click="openPhotos"><LocalIcon name="items" /> Item photos</button>
+      <LocalRecordPicker id="movement-item" ref="searchInput" label="Item" :query="query" :selected-id="item?.id" :loading="searching" :disabled="locked"
+        :options="options.map(row => ({ id: row.id, label: row.name, detail: [row.upc, row.category].filter(Boolean).join(' · ') }))"
+        placeholder="Search or select by name, UPC or category" @query="queryChanged" @choose="chooseItem" @search="search()">
+        <template #results>
+          <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
+          <LocalPageNav v-if="catalogue" :meta="catalogue.meta" label="Item matches" :busy="searching" @page="search($event, submitted)" />
+          <p v-if="catalogue && !catalogue.data.length" class="subtle">No matching items.</p>
+          <button v-if="mode === 'add' && catalogue && !searching" type="button" class="small-action" @click="openCreation">+ New item{{ query.trim() && !item ? ': ' + query.trim() : '' }}</button>
+        </template>
+      </LocalRecordPicker>
+      <div v-if="item" class="local-form-actions">
+        <button type="button" class="small-action" @click="openPhotos"><LocalIcon name="items" /> Item photos</button>
       </div>
       <template v-if="item && mode === 'move'">
         <h3>Choose where to move from</h3>
@@ -339,11 +333,7 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
       </template>
       <form class="quick-pack-stock-form" @submit.prevent="save">
         <label for="movement-quantity">Quantity {{ mode === 'add' ? 'to add' : 'to move' }}</label>
-        <div class="quick-pack-quantity">
-          <button type="button" aria-label="Decrease quantity" :disabled="Number(quantity) <= 1" @click="step(-1)">−</button>
-          <input id="movement-quantity" v-model="quantity" inputmode="numeric" pattern="[0-9]+" maxlength="10" required />
-          <button type="button" aria-label="Increase quantity" :disabled="Number(quantity) >= maximum" @click="step(1)">+</button>
-        </div>
+        <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maximum" :digits="2" :disabled="locked || maximum < 1" />
         <details v-if="mode === 'add'"><summary>Notes (optional)</summary><textarea id="movement-notes" v-model="notes" maxlength="2000" rows="2" aria-label="Packing notes" /></details>
         <button type="submit" class="local-primary" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
       </form>

@@ -4,29 +4,35 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #109 squash-merged at
-`2e7b558f337213a9883f38c9ac3e209e45dba28d`.
-All seven applicable workflows passed on
-`7191cb6efdbb6a4e3832f0b53076101e69ffd1b2`.
-No open PR at start. Issue #105 owner acceptance outstanding.
+**Verified base:** PR #110 squash-merged at
+`ce56e7fbb67cc96b59ecec5020a3d42168a98c35`.
+All six applicable workflows passed on
+`0869c5e66814df3bbf7cbaba7c9fdd5c086dcdd3`. No open PR at start.
+Owner reprioritized consistent form design and scan-aware selection.
 
-**Current candidate:** `warranty-policy-calculation-boundary`.
-Shared definition-to-calculator adapter and validation/regression cases.
-No purchase association, schema, wire or UI change. Shared 0021/auth
-0003, local draft.28/auth draft.1, hosted draft.8 unchanged.
-[WARRANTY-POLICY-ASSOCIATION.md](WARRANTY-POLICY-ASSOCIATION.md)
-records a concrete proposed association, UX, transaction and test plan.
-CI pending; no independent full-stack/browser run.
+**Current candidate:** `ui-control-standards-first-slice`.
+[UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md) is the required
+cross-workspace standard. Shared choice buttons, compact editable
+integer stepper, reusable switch styling and searchable record picker.
+First use in quick packing (one input/direct results/contextual New
+item), warranty policies and purchase term, movement quantity and
+workspace settings. Existing API and write/receipt guards retained.
+Local draft.28/shared 0021/auth 0003/hosted draft.8 unchanged.
+Tests authored; CI pending, no independent full build/browser run.
 
-**Next concrete slice:** obtain explicit owner review of frozen selected
-terms/version vs dynamic retroactive updates, explicit correction,
-actual date override deferral, and review-only legacy mapping.
-Then implement approved scoped purchase association and derived extended
-estimate in reviewable increments, spec-first, both real databases,
-HTTP/Vue and exact stock/move/undo tests. Shared receipt allocation and
-default currency decisions remain independent; lots/expiry and reversible
-allocation follow. Do not lock pending decisions just from a generic
-continuation request. No legacy promotion, deployment or GroundCore changes.
+**Next concrete slice:** #111/#75 scan-aware selection, prioritize real
+UPC/EAN local decoder and exact barcode/QR lookup. Current canonical
+QR is container/location only; stock picker box QR must scope to
+authorized actual positive placements within box, not global catalogue.
+Review maintained decoder/library and tests, scoped server paging and
+identity, exact unique vs ambiguous handling, manual fallback. Then
+convert remaining record selectors and static choices/switches/numbers
+under UI-CONTROL-STANDARDS.md. Keep #105 owner acceptance open.
+Return to purchase association after UI rollout; explicit owner review
+of frozen terms, actual date override and legacy mapping still pending
+(WARRANTY-POLICY-ASSOCIATION.md). Shared receipts/default currency,
+lots/expiry and reversible allocation follow. No production or
+GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

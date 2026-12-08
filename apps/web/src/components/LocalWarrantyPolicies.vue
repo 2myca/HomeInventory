@@ -5,6 +5,8 @@ import type { WarrantyPolicyRoute } from '../localRoutes'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalModal from './LocalModal.vue'
 import LocalIcon from './LocalIcon.vue'
+import LocalChoiceButtons from './LocalChoiceButtons.vue'
+import LocalNumberStepper from './LocalNumberStepper.vue'
 
 type Policy = LocalInventory['WarrantyPolicy']
 type Body = LocalInventory['SetWarrantyPolicy']
@@ -189,21 +191,21 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
           <fieldset :disabled="busy || blocked || !!pending">
             <label for="policy-name">Policy name</label>
             <input id="policy-name" v-model="name" maxlength="200" required />
-            <label for="policy-mode">Extension</label>
-            <select id="policy-mode" v-model="mode"><option value="double">Double manufacturer warranty</option><option value="fixed">Add a fixed duration</option></select>
+            <label>Extension</label>
+            <LocalChoiceButtons v-model="mode" label="Extension" :options="[{ value: 'double', label: 'Double warranty' }, { value: 'fixed', label: 'Fixed duration' }]" />
             <template v-if="mode === 'fixed'">
               <label for="policy-fixed-duration">Additional duration</label>
-              <input id="policy-fixed-duration" v-model="fixedDuration" type="number" min="1" max="10000" step="1" required />
-              <label for="policy-fixed-unit">Duration unit</label>
-              <select id="policy-fixed-unit" v-model="fixedUnit"><option value="days">Days</option><option value="months">Months</option><option value="years">Years</option></select>
+              <LocalNumberStepper id="policy-fixed-duration" v-model="fixedDuration" label="additional duration" :max="10000" :digits="2" />
+              <label>Duration unit</label>
+              <LocalChoiceButtons v-model="fixedUnit" label="Duration unit" :options="[{ value: 'days', label: 'Days' }, { value: 'months', label: 'Months' }, { value: 'years', label: 'Years' }]" />
             </template>
-            <label for="policy-cap-basis">Maximum warranty duration</label>
-            <select id="policy-cap-basis" v-model="capBasis"><option value="none">No cap recorded</option><option value="additional">Maximum additional duration</option><option value="total">Maximum total duration</option></select>
+            <label>Maximum warranty duration</label>
+            <LocalChoiceButtons v-model="capBasis" label="Maximum warranty duration" :options="[{ value: 'none', label: 'No cap' }, { value: 'additional', label: 'Additional duration' }, { value: 'total', label: 'Total duration' }]" />
             <template v-if="capBasis !== 'none'">
               <label for="policy-cap-duration">Maximum duration</label>
-              <input id="policy-cap-duration" v-model="capDuration" type="number" min="1" max="10000" step="1" required />
-              <label for="policy-cap-unit">Maximum duration unit</label>
-              <select id="policy-cap-unit" v-model="capUnit"><option value="days">Days</option><option value="months">Months</option><option value="years">Years</option></select>
+              <LocalNumberStepper id="policy-cap-duration" v-model="capDuration" label="maximum duration" :max="10000" :digits="2" />
+              <label>Maximum duration unit</label>
+              <LocalChoiceButtons v-model="capUnit" label="Maximum duration unit" :options="[{ value: 'days', label: 'Days' }, { value: 'months', label: 'Months' }, { value: 'years', label: 'Years' }]" />
             </template>
           </fieldset>
           <p class="subtle">Saving changes the reusable definition only. Existing purchase information is unchanged.</p>

@@ -31,10 +31,10 @@ function save() {
     <p v-if="error" role="alert">{{ error }} <button v-if="!preferences" type="button" class="small-action" @click="emit('retry')">Retry</button></p>
     <form v-if="preferences" @submit.prevent="save">
       <fieldset :disabled="saving || loading">
-        <label class="workspace-setting-row"><span><strong>Show upcoming workspaces</strong><small>Preview features that are not available yet.</small></span><input v-model="upcoming" type="checkbox" role="switch" /></label>
+        <label class="workspace-setting-row"><span><strong>Show upcoming workspaces</strong><small>Preview features that are not available yet.</small></span><input v-model="upcoming" type="checkbox" role="switch" class="local-switch" /></label>
         <label v-for="workspace in workspaces" :key="workspace.id" class="workspace-setting-row">
           <span><strong>{{ workspace.name }}</strong><small>{{ workspace.id === 'storage' ? 'Core workspace · always visible' : workspace.available ? 'Available' : 'Coming later · visibility preference only' }}</small></span>
-          <input type="checkbox" role="switch" :checked="!disabled.includes(workspace.id)" :disabled="workspace.id === 'storage'" @change="toggle(workspace.id, $event)" />
+          <input type="checkbox" role="switch" class="local-switch" :checked="!disabled.includes(workspace.id)" :disabled="workspace.id === 'storage'" @change="toggle(workspace.id, $event)" />
         </label>
         <button type="submit" class="local-primary">{{ saving ? 'Saving…' : 'Save preferences' }}</button>
       </fieldset>

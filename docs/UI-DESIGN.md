@@ -1028,3 +1028,13 @@ fields to immutable ExtensionTerms values, using the same validation as
 policy management; it does not select a policy or persist an association.
 No current purchase, schema, wire, UI, coverage, or legacy behavior changed.
 Owner review required before historical association implementation.
+
+## 2026-12-08 — Shared form control standards (#111)
+
+See [UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md). Owner direction:
+boolean switches, visible static choices, searchable created-record
+selectors with contextual creation, compact +/- numeric fields,
+scan-aware selection and no filter feeding a separate dropdown.
+First slice shared components and quick packing/warranty controls;
+remaining migration and actual UPC/EAN/QR scoping tracked in #111/#75.
+No database or API change. CI and device acceptance pending.
