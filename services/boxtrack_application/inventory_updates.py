@@ -199,8 +199,13 @@ class InventoryUpdateService:
     def set_placement_asset(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                             group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, placement_id, expected_version)
-        if not isinstance(payload, Mapping) or set(payload) != {"serialNumber", "modelNumber"}:
+        if not isinstance(payload, Mapping) or set(payload) not in (
+            {"serialNumber", "modelNumber"}, {"serialNumber", "modelNumber", "identifyOne"}
+        ):
             raise ValueError("Both asset fields are required")
+        identify_one = "identifyOne" in payload
+        if identify_one and payload["identifyOne"] is not True:
+            raise ValueError("Identify one requires explicit true")
         serial = normalize_text(payload["serialNumber"], "serialNumber", 200, optional=True)
         model = normalize_text(payload["modelNumber"], "modelNumber", 200, optional=True)
         try:
@@ -214,6 +219,33 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
+                if identify_one:
+                    if placement.quantity <= 1 or placement.asset_id is not None:
+                        raise ValueError("Identify one requires grouped stock")
+                    # This is a same-location partition, not an acquisition or move.
+                    # Flush the locked source exactly once before inserting the new unit.
+                    placement.quantity -= 1
+                    placement.version += 1
+                    session.flush()
+                    asset = IndividualAsset(group_id=group_id, id=uuid7(), item_id=placement.item_id,
+                                            serial_number=serial, model_number=model)
+                    session.add(asset)
+                    session.flush()
+                    unit = Placement(group_id=group_id, id=uuid7(), item_id=placement.item_id,
+                                     container_id=placement.container_id, location_id=placement.location_id,
+                                     location_note=placement.location_note, notes=placement.notes,
+                                     quantity=1, asset_id=asset.id)
+                    session.add(unit)
+                    session.flush()
+                    append_activity(session, account_id=account_id, kind="metadata_changed",
+                                    subject_type="placement", subject_id=placement.id,
+                                    details={"itemId": str(placement.item_id), "fields": ["quantity", "identifyOne"],
+                                             "version": placement.version})
+                    append_activity(session, account_id=account_id, kind="metadata_changed",
+                                    subject_type="placement", subject_id=unit.id,
+                                    details={"itemId": str(unit.item_id), "fields": ["asset", "identifyOne"],
+                                             "version": unit.version})
+                    return placement_asset_record(unit, asset)
                 if placement.quantity != 1:
                     raise ValueError("Asset requires exactly one recorded unit")
                 if placement.asset_id is None:

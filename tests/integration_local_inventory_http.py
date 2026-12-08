@@ -839,6 +839,54 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     session.execute(delete(AssetPurchase).where(AssetPurchase.group_id == GROUP, AssetPurchase.asset_id == aid))
                     session.execute(delete(IndividualAsset).where(IndividualAsset.group_id == GROUP, IndividualAsset.id == aid))
 
+    def test_identify_one_local_contract_preserves_quantity(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import IndividualAsset
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        pid, item_id = uuid7(), uuid7()
+        template = "/placements/{placementId}/asset"
+        path = f"/placements/{pid}/asset"
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=item_id, name="Grouped fixture"))
+            session.flush()
+            session.add(Placement(group_id=GROUP, id=pid, item_id=item_id, quantity=3))
+        payload = {"serialNumber": "UNIT-01", "modelNumber": None, "identifyOne": True}
+        def change(body, status=200):
+            return self.validate(browser.patch(BASE + path, base_url=ORIGIN, json=body,
+                headers={**HEADERS, "If-Match": '"1"'}), template, status, method="patch")
+        try:
+            change(payload, 401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            change({**payload, "identifyOne": False}, 400)
+            saved = change(payload)["data"]
+            self.assertNotEqual(saved["placementId"], str(pid))
+            self.assertEqual((saved["quantity"], saved["version"]), (1, 1))
+            change(payload, 412)
+            source = self.validate(browser.get(BASE + path, base_url=ORIGIN), template)["data"]
+            self.assertEqual((source["quantity"], source["version"], source["asset"]), (2, 2, None))
+            unit = self.validate(browser.get(BASE + f"/placements/{saved['placementId']}/asset",
+                base_url=ORIGIN), template)["data"]
+            self.assertEqual(unit, saved)
+            aggregate = self.validate(browser.get(BASE + f"/catalogue-items/{item_id}", base_url=ORIGIN),
+                "/catalogue-items/{itemId}")["data"]
+            self.assertEqual((aggregate["recordedQuantity"], aggregate["placementCount"]), (3, 2))
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                rows = session.scalars(select(Placement).where(Placement.group_id == GROUP,
+                    Placement.item_id == item_id)).all()
+                for row in rows:
+                    session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                        InventoryActivity.subject_id == row.id))
+                    session.delete(row)
+                session.flush()
+                session.execute(delete(IndividualAsset).where(IndividualAsset.group_id == GROUP,
+                    IndividualAsset.item_id == item_id))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP,
+                    CatalogueItem.id == item_id))
+
     def test_individual_asset_local_contract_and_access(self):
         from sqlalchemy import delete
         from uuid6 import uuid7
