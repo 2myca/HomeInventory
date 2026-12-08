@@ -54,7 +54,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -157,6 +157,27 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def container_activity(group_id, container_id):
             return list_response(service.container_activity(
                 _path_id(container_id, "containerId", protocol), **list_args(group_id)))
+
+    if shared_media is not None:
+        @blueprint.get("/groups/<group_id>/media", provide_automatic_options=False)
+        def media_library(group_id):
+            return list_response(shared_media.list(**list_args(group_id)))
+
+        @blueprint.get("/groups/<group_id>/media/<media_id>", provide_automatic_options=False)
+        def media_image(group_id, media_id):
+            _query(protocol, paging=False)
+            result = shared_media.image(_path_id(media_id, "mediaId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+        @blueprint.get("/groups/<group_id>/media-links/<kind>/<resource_id>", provide_automatic_options=False)
+        def media_gallery(group_id, kind, resource_id):
+            if kind not in ("item", "location", "box"):
+                raise protocol.validation("kind", "Invalid media resource kind.")
+            version, result = shared_media.gallery(kind, _path_id(resource_id, "resourceId", protocol),
+                                                    **list_args(group_id))
+            response = protocol.page_body(result, g.boxtrack_request_id)
+            response["data"] = {"version": version, "photos": response["data"]}
+            return jsonify(response)
 
     if local_item_information:
         @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/photos", provide_automatic_options=False)
