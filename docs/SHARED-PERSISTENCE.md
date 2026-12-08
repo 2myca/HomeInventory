@@ -77,3 +77,14 @@ item information fetches them with version; ordinary catalogue projections
 and receipts remain unchanged. Both-engine upgrade and rollback-of-write
 regressions; no destructive Alembic downgrade. Backup/restore required
 for operator rollback. Not applied to production HA.
+
+## Individual asset tracking — 2026-12-08
+
+See [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md) for the owner
+clarification, draft.22 and 0019 scope. Explicit quantity-one association
+with optional serial/model; stable identity through full movement,
+no new stock count and no destructive undo of associated stock. No
+legacy backfill, unlink, purchase/warranty, lot or purpose allocation
+implemented. Category, type, state and workspace do not create copies.
+Ten jars for sale -> nine for sale + one for pantry -> ten total, with
+shared batch provenance, is a future allocation acceptance test.

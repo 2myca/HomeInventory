@@ -106,3 +106,65 @@ than trusting staging. An older catalogue item_id is a fallback
 only for catalogue attachment; missing placement IDs or conflicting
 catalogue references fail rather than guess. No live migration or
 backfill. No source archive from the real household was accessed.
+
+## Owner clarification — one inventory, reversible purpose allocation
+
+2026-12-08. Typing, categories and labels are meaningful classification
+and capability inputs, not identity boundaries. Changing state, category,
+label, type, intended use or workspace must not clone an asset, lot,
+acquisition record or media. Stock for sale and household inventory are
+purpose views of the same recorded stock, not separate copies. One
+catalogue entry can appear in multiple applicable views; totals must not
+count it twice. Privacy/authorization is independent of category.
+
+Acceptance example from the owner: produce ten jars of jam for sale.
+Allocate one unopened jar for household use and move it to the pantry.
+Nine remain available for sale, one for household use, ten total. The
+original batch, recipe/ingredient lineage, production and expiry dates,
+and acquisition/production cost basis remain unchanged. No new product,
+batch, receipt, asset or transformation event just because intended use
+changed. Reallocation alone need not physically move stock; a combined
+operation should be atomic when it does both. Reallocation back to sale
+must be possible for eligible unconsumed stock. Consumption/sale/disposal
+is a separate confirmed quantity-reducing operation, not reallocation.
+
+Proposed future representation: purpose applies to a quantity segment
+of the existing stock balance, not exclusively to the catalogue or lot.
+A partial reallocation splits quantity into two non-overlapping placement
+segments sharing the same lot/provenance; a full reallocation changes
+purpose in place. Preserve physical location independently; same-location
+reallocation must be possible. No automatic per-jar asset creation.
+Enforce conservation, nonnegative quantities, no duplicate allocations,
+current version/permissions, atomicity, receipts and replay safety.
+Category/type changes never assign or erase a purpose implicitly. A
+workspace is a view; security restrictions remain independent. A return
+to sale is not an assertion of food safety or regulatory eligibility;
+review applicable capability/eligibility rules in that feature slice.
+Exact purpose vocabulary, persistence and write contract remain to be
+reviewed; this PR does not implement stock reallocation or sales.
+
+## 2026-12-08 — Individual asset association (local draft.22)
+
+0019 adds a stable household-scoped individual_assets identity with
+catalogue FK, optional serial/model text and a nullable placement asset_id.
+Composite household/item/asset FK, one placement per asset and quantity
+one check prevent duplicate or cross-item association. PostgreSQL forced
+RLS; MariaDB explicit scope. No backfill; existing anonymous counted
+stock unchanged. Placement remains the sole counted balance. No serial
+uniqueness assumption. Local GET/PATCH placements/{placementId}/asset
+uses current placement version, existing live update permission and
+Origin/CSRF boundary; both nullable fields required, trimmed nonblank
+text <=200 characters, clear by null. Explicit tracking with both fields
+null is valid; clearing does not erase identity. Save locks placement,
+creates or updates asset and advances placement version atomically with
+metadata activity (no serial/model values in event). Ordinary list,
+search, existing placement/receipt shapes and hosted contract unchanged.
+Full transfer retains placement and associated identity; split prohibited
+for individual asset. Old undo snapshot is stale after association or
+edit; destructive undo also explicitly guards against associated assets.
+Full unchanged transfer undo can retain identity. No unlink/archive,
+quantity adjustment, legacy promotion, price/warranty or allocation API.
+Item page opens a focused editor only for quantity-one stock, loads
+current version on demand, explicitly tracks or edits and refreshes on
+save; stale or uncertain writes block until review. Synthetic both-engine,
+HTTP and Vue tests added; actual CI pending. No production migration.
