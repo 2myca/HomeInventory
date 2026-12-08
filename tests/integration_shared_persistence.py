@@ -106,12 +106,44 @@ class PersistenceTests(unittest.TestCase):
                 expires_at=9999999999, response=box_response))
         upgrade(cls.engine, revision="0006_container_versions")
         upgrade(cls.engine, revision="0007_container_details")
+        upgrade(cls.engine, revision="0014_item_photos")
+        # Upgrade real legacy photo data on both engines, with identical
+        # resource IDs across distinct households to expose missed scoping.
+        from io import BytesIO
+        from PIL import Image
+        from services.boxtrack_persistence.models import ItemPhoto
+        for group, color in ((identifier(950), "red"), (identifier(951), "blue")):
+            stream = BytesIO()
+            Image.new("RGB", (32, 32), color).save(stream, format="JPEG")
+            jpeg = stream.getvalue()
+            with inventory_session(cls.engine, authorized_group_id=group) as session:
+                session.add(Location(group_id=group, id=identifier(952), name="Legacy room", custom_image=jpeg))
+                session.add(CatalogueItem(group_id=group, id=identifier(953), name="Legacy item"))
+                session.flush()
+                session.add(ItemPhoto(group_id=group, item_id=identifier(953), slot=4, image=jpeg))
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
+
+    def test_shared_media_migration_preserves_original_bytes_and_household_associations(self):
+        from services.boxtrack_persistence.models import MediaAsset, MediaLink, ItemPhoto
+        for group in (identifier(950), identifier(951)):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                assets = {row.category: row for row in session.scalars(select(MediaAsset).where(MediaAsset.group_id == group))}
+                self.assertEqual(set(assets), {"item", "location"})
+                old_item = session.get(ItemPhoto, (group, identifier(953), 4))
+                old_location = session.get(Location, (group, identifier(952)))
+                self.assertEqual(assets["item"].image, old_item.image)
+                self.assertEqual(assets["location"].image, old_location.custom_image)
+                self.assertTrue(assets["item"].thumbnail)
+                links = {row.media_id: row for row in session.scalars(select(MediaLink).where(MediaLink.group_id == group))}
+                self.assertEqual(links[assets["item"].id].item_id, identifier(953))
+                self.assertEqual(links[assets["item"].id].position, 4)
+                self.assertEqual(links[assets["location"].id].location_id, identifier(952))
+                self.assertEqual(links[assets["location"].id].position, 1)
 
     def test_read_operations_scope_each_household_and_reject_unscoped_session(self):
         with Session(self.engine) as raw:
