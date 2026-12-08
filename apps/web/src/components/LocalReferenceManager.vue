@@ -6,6 +6,7 @@ import { locationTree } from '../locationTree'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLocationGallery from './LocalLocationGallery.vue'
+import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemInformation from './LocalItemInformation.vue'
 import LocalLocationContents from './LocalLocationContents.vue'
 
@@ -238,7 +239,13 @@ onBeforeUnmount(() => { active = false; ++generation })
           <section v-if="selectedLocation" class="detail" aria-label="Location details">
             <h3>{{ selectedLocation.name }}</h3>
             <p>{{ locationPath(selectedLocation.id, hierarchy.map(row => row.location)) }}</p>
-            <LocalLocationGallery :key="selectedLocation.id" :location-id="selectedLocation.id" :location-name="selectedLocation.name" :inventory="inventory" @changed="emit('changed'); load()" @expired="emit('expired')" />
+            <LocalLocationGallery :key="selectedLocation.id + ':' + selectedLocation.version" :location-id="selectedLocation.id" :location-name="selectedLocation.name" :inventory="inventory" @changed="emit('changed'); load()" @expired="emit('expired')" />
+            <details class="location-additional-photos">
+              <summary>More location photographs</summary>
+              <LocalMediaGallery :key="selectedLocation.id + ':' + selectedLocation.version" kind="location"
+                :resource-id="selectedLocation.id" :resource-title="selectedLocation.name" :inventory="inventory"
+                @changed="emit('changed'); load()" @expired="emit('expired')" />
+            </details>
             <h4>Child locations</h4>
             <button v-for="child in hierarchy.filter(row => row.location.parentId === selectedLocation?.id)" :key="child.location.id" type="button" class="small-action" @click="selectedLocationId = child.location.id">{{ child.location.name }}</button>
             <p v-if="!hierarchy.some(row => row.location.parentId === selectedLocation?.id)" class="subtle">{{ locationWarning ? 'Child locations may be unavailable.' : 'No recorded child locations.' }}</p>
