@@ -73,8 +73,19 @@ class InventoryReader:
         ).order_by(Container.id)
         return self._page(statement, page, page_size)
 
-    def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
-        return self._list(CatalogueItem, page, page_size)
+    def catalogue_items(self, *, page: int = 1, page_size: int = 50,
+                        query: str | None = None) -> Page[CatalogueItem]:
+        if query is None:
+            return self._list(CatalogueItem, page, page_size)
+        self._check_scope()
+        if not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip():
+            raise ValueError("Search query must contain 1 to 200 characters")
+        fields = (CatalogueItem.name, CatalogueItem.upc, CatalogueItem.category)
+        statement = select(CatalogueItem).where(
+            CatalogueItem.group_id == self._group,
+            or_(*(field.icontains(query.strip(), autoescape=True, escape="!") for field in fields)),
+        ).order_by(CatalogueItem.id)
+        return self._page(statement, page, page_size)
 
     def legacy_media(self, resource_id: UUID, *, item: bool):
         self._check_scope()
