@@ -7,7 +7,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, ItemPhoto
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, location_record, container_record, container_snapshot,
@@ -17,8 +17,8 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 
 from .activity import append_activity, activity_record, optional_id
 from .room_gallery import normalize_gallery_image
-from .custom_images import normalize_custom_image, custom_image_state
-from .item_photos import item_photo_state
+from .custom_images import normalize_custom_image
+from .shared_media import TARGETS, target_filter, create_asset, add_link, legacy_state
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -71,49 +71,57 @@ class InventoryUpdateService:
     def set_location_gallery(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
                              group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, location_id, expected_version)
-        fields = {"gallery_image_id": normalize_gallery_image(payload), "custom_image": None}
-        return self._update(Location, location_id, group_id, expected_version,
-                            fields, lambda row: {"imageId": row.gallery_image_id, "version": row.version}, account_id, "location")
+        image_id = normalize_gallery_image(payload)
+        return self._legacy_photo("location", location_id, 1, None, image_id,
+                                  account_id, group_id, expected_version, gallery=True)
 
     def set_custom_location_image(self, location_id: UUID, payload: Mapping, *, account_id: UUID,
                                   group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, location_id, expected_version)
-        fields = {"custom_image": normalize_custom_image(payload), "gallery_image_id": None}
-        return self._update(Location, location_id, group_id, expected_version, fields,
-                            custom_image_state, account_id, "location")
+        return self._legacy_photo("location", location_id, 1, normalize_custom_image(payload), None,
+                                  account_id, group_id, expected_version)
 
     def set_item_photo(self, item_id: UUID, slot: int, payload: Mapping, *, account_id: UUID,
                        group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, item_id, expected_version)
         if type(slot) is not int or not 1 <= slot <= 4:
-            raise ValueError("Invalid photo slot")
-        image = normalize_custom_image(payload)
+            raise ValueError("Invalid legacy photo slot")
+        return self._legacy_photo("item", item_id, slot, normalize_custom_image(payload), None,
+                                  account_id, group_id, expected_version)
+
+    def _legacy_photo(self, kind, resource, position, image, gallery_id, account_id,
+                      group_id, expected_version, *, gallery=False):
+        # Transitional draft.13/15 routes now use the same shared library.
+        # Replacing or clearing a link never deletes the underlying asset.
+        model, _, subject = TARGETS[kind]
         try:
             with inventory_session(self._engine, authorized_group_id=group_id) as session:
-                item = session.scalar(select(CatalogueItem).where(
-                    CatalogueItem.group_id == group_id, CatalogueItem.id == item_id,
-                ).with_for_update())
-                if item is None:
+                parent = session.scalar(select(model).where(model.group_id == group_id,
+                    model.id == resource).with_for_update())
+                if parent is None:
                     raise InventoryNotFound("Inventory not found")
-                if item.version != expected_version:
+                if parent.version != expected_version:
                     raise InventoryVersionMismatch("Inventory version changed")
-                if item.version == MAX_VERSION:
+                if parent.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
-                item.version += 1
-                session.flush()
-                photo = session.get(ItemPhoto, (group_id, item_id, slot))
-                if image is None:
-                    if photo is not None:
-                        session.delete(photo)
-                elif photo is None:
-                    session.add(ItemPhoto(group_id=group_id, item_id=item_id, slot=slot, image=image))
-                else:
-                    photo.image = image
+                existing = session.scalar(select(MediaLink).where(
+                    *target_filter(group_id, kind, resource), MediaLink.position == position))
+                if existing is not None:
+                    session.delete(existing)
+                    session.flush()
+                if image is not None:
+                    asset = create_asset(session, group_id, kind, parent.name, image)
+                    add_link(session, group_id, kind, resource, asset.id, position)
+                if kind == "location":
+                    parent.gallery_image_id = gallery_id
+                parent.version += 1
                 session.flush()
                 append_activity(session, account_id=account_id, kind="metadata_changed",
-                                subject_type="catalogueItem", subject_id=item_id,
-                                details={"version": item.version, "fields": ["photos"]})
-                return item_photo_state(session, item)
+                                subject_type=subject, subject_id=resource,
+                                details={"version": parent.version, "fields": ["photos"]})
+                if gallery:
+                    return {"version": parent.version, "imageId": parent.gallery_image_id}
+                return legacy_state(session, parent, kind)
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
