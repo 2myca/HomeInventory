@@ -319,3 +319,8 @@
 .quick-pack-footer { margin-top:14px; }
 .quick-pack-fields :disabled { cursor:not-allowed; }
 @media(max-width:520px) { .quick-pack-heading { align-items:flex-start; gap:10px; } .quick-pack-footer .subtle { flex-basis:100%; } }
+
+.quick-pack-create-form fieldset { display:grid; gap:8px; border:0; padding:0; min-width:0; }
+.quick-pack-create-form input { width:100%; box-sizing:border-box; min-height:44px; }
+.quick-pack-photo-panel { border:1px solid #d9ded3; border-radius:12px; padding:14px; margin-top:16px; background:#faf8f4; }
+.quick-pack-photo-panel .item-photo-gallery { max-width:420px; margin:12px 0; }
