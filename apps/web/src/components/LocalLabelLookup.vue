@@ -45,7 +45,9 @@ async function lookup() {
     return
   }
   if (!isLabelCode(code)) {
-    error.value = props.productCodes && !props.selectionKind ? 'Enter a BoxTrack QR code or numeric product barcode.' : 'Enter a BoxTrack QR code. Other labels are not supported here.'
+    error.value = props.productCodes && !props.selectionKind
+      ? 'Enter a BoxTrack QR code or numeric product barcode. Legacy URLs and other labels are not supported.'
+      : 'Enter a BoxTrack QR code. Legacy URLs, UPCs and other labels are not supported here.'
     return
   }
   const request = generation

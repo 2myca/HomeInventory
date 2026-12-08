@@ -22,7 +22,14 @@ return to exact results; Pack top-level remains box QR only.
 No new dependency or migration; shared 0021/auth 0003/hosted draft.8.
 Registry recheck failed EAI_AGAIN for @zxing/library@0.21.3; native
 camera capability unchanged. Both-engine, HTTP and Vue regressions
-authored; CI pending, no independent full build/device run.
+authored. Initial CI on 206f9edbe49e16763491c32f0e9aaa9ef00027e8:
+eight of nine workflows passed, including both engines, HTTP, Python,
+runtime and migration. Vue type-check passed; 137/138 tests passed.
+One existing LocalLabelLookup test failed because QR-only invalid-code
+wording no longer explicitly mentioned legacy URLs, despite correctly
+rejecting the URL without a fetch. Restore explicit wording in QR-only
+and product-code modes without changing validation or weakening tests.
+Replacement CI pending; no independent full build/device run.
 
 **Next concrete slice:** #75 cross-browser software decoder with
 verified package and dependency resolution, actual encoded fixtures,
