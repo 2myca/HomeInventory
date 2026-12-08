@@ -197,6 +197,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async catalogueByBarcode(query: InventoryPaths['/groups/{groupId}/catalogue-items/by-barcode']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/by-barcode', { params: { path: { groupId }, query } }))
         },
+        async stockByBarcode(query: InventoryPaths['/groups/{groupId}/stock/by-barcode']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/stock/by-barcode', { params: { path: { groupId }, query } }))
+        },
         async containerStock(containerId: string, query?: InventoryPaths['/groups/{groupId}/containers/{containerId}/stock']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/stock', { params: { path: { groupId, containerId }, query } }))
         },
