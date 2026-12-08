@@ -402,3 +402,15 @@ for the new identity. Existing-asset locking and purchase lookup remain.
 Keep the original exact-version tests; strengthen rollback and readback.
 Vue and both runtime smoke jobs passed on the initial head. Replacement
 CI pending; no independent full database or browser execution.
+
+## Identify-one Mac acceptance
+
+After merge, use git pull and bash modern-dev.sh without resetting
+state. On synthetic grouped stock (three units), open exact item,
+choose Identify one item, verify before/remaining count and cancel
+without a change. Reopen, enter serial/model and explicitly save.
+Expect new unit link, quantity one, same location and total three;
+all owned copies shows original two and individual one. Reload link,
+enter purchase/warranty and confirm separate metadata. Verify old
+packing undo refuses stale stock and gallery/browser acceptance.
+No production cutover or legacy promotion.

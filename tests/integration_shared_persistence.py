@@ -245,6 +245,67 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=other) as session:
                 self.assertIsNone(session.scalar(select(AssetPurchase).where(AssetPurchase.id == UUID(purchase_id))))
 
+    def test_identify_one_conserves_grouped_stock_and_rejects_stale_or_unauthorized_writes(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import IndividualAsset
+        group, other, owner, item, box, pid = (uuid7() for _ in range(6))
+        scope = {"group_id": group, "account_id": owner}
+        permissions = {"boxtrack.inventory.update"}
+        access = lambda a, g: g in (group, other)
+        permission = lambda a, g, p: p in permissions
+        reads = InventoryReadService(self.engine, check_access=access)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Grouped fixture"),
+                             Container(group_id=group, id=box, number=1)])
+            session.flush()
+            session.add(Placement(group_id=group, id=pid, item_id=item, container_id=box,
+                                  quantity=3, notes="Group context", location_note="Shelf context"))
+        payload = {"serialNumber": "  ONE-001  ", "modelNumber": None, "identifyOne": True}
+        before = reads.placement_asset(pid, **scope)
+        for invalid in ({**payload, "identifyOne": False}, {**payload, "identifyOne": 1},
+                        {"serialNumber": "ONE-001", "modelNumber": None}):
+            with self.assertRaises(ValueError):
+                writes.set_placement_asset(pid, invalid, **scope, expected_version=1)
+        with self.assertRaises(InventoryNotFound):
+            writes.set_placement_asset(pid, payload, account_id=owner, group_id=other, expected_version=1)
+        permissions.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        permissions.add("boxtrack.inventory.update")
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        self.assertEqual(reads.placement_asset(pid, **scope), before)
+        self.assertEqual(reads.item_information(item, **scope)["placementCount"], 1)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(IndividualAsset).where(
+                IndividualAsset.group_id == group)), 0)
+        saved = writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        unit_id = UUID(saved["placementId"])
+        self.assertNotEqual(unit_id, pid)
+        self.assertEqual((saved["quantity"], saved["version"], saved["asset"]["serialNumber"]), (1, 1, "ONE-001"))
+        self.assertEqual(reads.placement_asset(unit_id, **scope), saved)
+        self.assertEqual(reads.placement_asset(pid, **scope),
+                         {"placementId": str(pid), "version": 2, "quantity": 2, "asset": None})
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.set_placement_asset(pid, payload, **scope, expected_version=1)
+        with self.assertRaises(ValueError):
+            writes.set_placement_asset(unit_id, payload, **scope, expected_version=1)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 3)
+        self.assertEqual(reads.item_information(item, **scope)["placementCount"], 2)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            unit = session.get(Placement, (group, unit_id))
+            self.assertEqual((unit.container_id, unit.location_id, unit.notes, unit.location_note),
+                             (box, None, "Group context", "Shelf context"))
+        # The isolated unit can now receive its own purchase facts normally.
+        purchase = writes.set_asset_purchase(unit_id, {"purchaseDate": "2024-02-29",
+            "amount": None, "currency": None, "store": None, "warrantyDuration": 1,
+            "warrantyUnit": "years"}, **scope, expected_version=1)
+        self.assertEqual(purchase["assetId"], saved["asset"]["id"])
+        self.assertEqual(purchase["purchase"]["estimatedManufacturerExpiry"], "2025-02-28")
+        self.assertIsNone(reads.asset_purchase(pid, **scope)["purchase"])
+
     def test_individual_asset_identity_moves_and_guards_undo(self):
         from uuid6 import uuid7
         from services.boxtrack_application.packing_history import list_additions
@@ -319,6 +380,21 @@ class PersistenceTests(unittest.TestCase):
         self.assert_constraint_violation(invalid_quantity, kind="check")
         self.assert_constraint_violation(duplicate_association, kind="unique")
         self.assertEqual(reads.placement_asset(pid, **scope), edited)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 11)
+
+        # An earlier packing receipt cannot remove a group after one unit
+        # has been explicitly identified, even though the total is unchanged.
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            multi_addition = next(row for row in list_additions(session, **scope, session_id=token,
+                page=1, page_size=20).items if row["quantity"] == 10)
+        split = writes.set_placement_asset(UUID(multi["id"]), {**payload, "identifyOne": True},
+                                            **scope, expected_version=1)
+        self.assertEqual(split["quantity"], 1)
+        self.assertEqual(pack(10, "multi"), multi)
+        with self.assertRaises(StockConflict):
+            stock.undo_packing_addition(UUID(multi_addition["id"]), {"packingSessionId": str(token)},
+                                        **scope, idempotency_key="reject-split-group")
+        self.assertEqual(reads.placement_asset(UUID(multi["id"]), **scope)["quantity"], 9)
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 11)
 
         # Independently verify the asset table itself is invisible across

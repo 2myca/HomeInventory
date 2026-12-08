@@ -40,6 +40,10 @@ function page<T>(data: T[], url: URL, totalCount = data.length) {
 }
 function fixture() {
   let individualPlacement = false
+  let groupedIdentification = false
+  let isolatedUnit: LocalInventory['PlacementAssetState'] | null = null
+  const isolatedId = '018f0000-0000-7000-8000-000000000997'
+  let groupedVersion = 1
   let omitStockPage = false
   let exactStockQuantity: number | undefined
   let mismatchedStockItem = false
@@ -288,6 +292,23 @@ function fixture() {
       }
       return json({ data: { placementId: placement.id, version: assetState.version, assetId: assetState.asset?.id ?? null, purchase }, meta: { requestId: 'fixture' } })
     }
+    if (groupedIdentification && path === base + '/placements/' + placement.id + '/asset') {
+      const quantity = isolatedUnit ? 2 : 3
+      if (request.method === 'GET') return json({ data: { placementId: placement.id, quantity, version: groupedVersion, asset: null }, meta: { requestId: 'fixture' } })
+      if (request.method === 'PATCH') {
+        if (request.headers.get('If-Match') !== '"' + groupedVersion + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['SetPlacementAsset']
+        if (body.identifyOne !== true || isolatedUnit) return json({ code: 'INVALID' }, 400)
+        groupedVersion++
+        isolatedUnit = { placementId: isolatedId, quantity: 1, version: 1,
+          asset: { id: '018f0000-0000-7000-8000-000000000996', serialNumber: body.serialNumber, modelNumber: body.modelNumber } }
+        return json({ data: isolatedUnit, meta: { requestId: 'fixture' } })
+      }
+    }
+    if (isolatedUnit && path === base + '/placements/' + isolatedId + '/asset' && request.method === 'GET')
+      return json({ data: isolatedUnit, meta: { requestId: 'fixture' } })
+    if (isolatedUnit && path === base + '/placements/' + isolatedId + '/purchase' && request.method === 'GET')
+      return json({ data: { placementId: isolatedId, version: isolatedUnit.version, assetId: isolatedUnit.asset?.id, purchase: null }, meta: { requestId: 'fixture' } })
     if (path === base + '/placements/' + placement.id + '/asset' && individualPlacement) {
       if (request.method === 'GET') return json({ data: assetState, meta: { requestId: 'fixture' } })
       if (request.method === 'PATCH') {
@@ -301,11 +322,14 @@ function fixture() {
     if (request.method === 'GET' && /^\/[^/]+$/.test(path.slice((base + '/placements').length)) &&
         path.startsWith(base + '/placements/')) {
       const id = path.split('/').at(-1)
+      if (id === isolatedId && isolatedUnit) return json({ data: { item: items.find(value => value.id === item.id)!,
+        placement: { ...placement, id: isolatedId, quantity: 1, version: isolatedUnit.version }, container: currentBox, effectiveLocationId: room.id }, meta: { requestId: 'fixture' } })
       if (id !== placement.id) return json({ code: 'NOT_FOUND' }, 404)
       const record = items.find(value => value.id === item.id)!
       const row: LocalInventory['SearchMatch'] = { item: record,
         placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement,
         container: currentBox, effectiveLocationId: room.id }
+      if (groupedIdentification) row.placement = { ...row.placement, quantity: isolatedUnit ? 2 : 3, version: groupedVersion }
       if (exactStockQuantity !== undefined) row.placement = { ...row.placement, quantity: exactStockQuantity }
       if (mismatchedStockItem) row.placement = { ...row.placement, itemId: room.id }
       return json({ data: row, meta: { requestId: 'fixture' } })
@@ -316,6 +340,10 @@ function fixture() {
       const record = items.find(value => value.id === id)
       if (!record) return json({ code: 'NOT_FOUND' }, 404)
       const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement, container: currentBox, effectiveLocationId: room.id }] : []
+      if (groupedIdentification && rows[0]) {
+        rows[0].placement = { ...rows[0].placement, quantity: isolatedUnit ? 2 : 3, version: groupedVersion }
+        if (isolatedUnit) rows.push({ item: record, placement: { ...placement, id: isolatedId, quantity: 1, version: isolatedUnit.version }, container: currentBox, effectiveLocationId: room.id })
+      }
       if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
       for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
       if (isPlacements) return json(page(omitStockPage ? rows.filter(row => row.placement.id !== placement.id) : rows, url, rows.length))
@@ -480,6 +508,7 @@ function fixture() {
     failConfirmation: () => { failConfirmation = true },
     failItemActivity: () => { failItemActivity = true },
     individualPlacement: () => { individualPlacement = true },
+    groupedIdentification: () => { groupedIdentification = true },
     omitStockPage: (value: boolean) => { omitStockPage = value },
     exactStockQuantity: (value: number) => { exactStockQuantity = value },
     mismatchedStockItem: () => { mismatchedStockItem = true },
@@ -1086,8 +1115,7 @@ describe('first Mac feedback', () => {
     const f = fixture()
     f.signIn()
     const parent = '#/groups/' + session.groupId + '/items/' + item.id + '/stock/'
-    for (const [id, operation, message] of [[placement.id, 'asset', 'requires one recorded unit'],
-      [placement.id, 'purchase', 'requires one recorded unit'],
+    for (const [id, operation, message] of [[placement.id, 'purchase', 'requires one recorded unit'],
       [room.id, 'move', 'Stock record could not be opened']]) {
       window.history.replaceState(null, '', parent + id + '/' + operation)
       const wrapper = mount(LocalApp, { props: { api: f.api } })
@@ -1106,6 +1134,13 @@ describe('first Mac feedback', () => {
     expect(empty.find('dialog[open]').exists()).toBe(false)
     expect(window.location.hash).toBe(link)
     empty.unmount()
+    window.history.replaceState(null, '', link + '/asset')
+    const emptyAsset = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(emptyAsset.text()).toContain('Identifying requires a positive recorded quantity')
+    expect(emptyAsset.find('dialog[open]').exists()).toBe(false)
+    expect(window.location.hash).toBe(link)
+    emptyAsset.unmount()
     f.mismatchedStockItem()
     window.history.replaceState(null, '', link + '/move')
     const mismatch = mount(LocalApp, { props: { api: f.api } })
@@ -1896,6 +1931,43 @@ describe('first Mac feedback', () => {
     second.unmount()
   })
 
+
+
+  it('explicitly identifies one grouped unit, retains total and opens its exact shareable details', async () => {
+    const f = fixture()
+    f.signIn()
+    f.groupedIdentification()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id + '/stock/'
+    window.history.replaceState(null, '', parent + placement.id)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Selected stock record"]')
+    expect(detail().get('.item-quantity-value').text()).toBe('3')
+    await detail().findAll('button').find(button => button.text() === 'Identify one item')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + placement.id + '/asset')
+    const form = () => wrapper.get('form[aria-label="Individual asset details"]')
+    expect(form().text()).toContain('2 will remain grouped')
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' ||
+      new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+    await form().get('#asset-serial').setValue('SPLIT-001')
+    await form().trigger('submit')
+    await flushPromises()
+    const isolatedId = '018f0000-0000-7000-8000-000000000997'
+    expect(window.location.hash).toBe(parent + isolatedId)
+    expect(detail().get('.item-quantity-value').text()).toBe('1')
+    expect(detail().text()).toContain('3 recorded across all stock')
+    expect(detail().get('[aria-label="Details for this unit"]').text()).toContain('SPLIT-001')
+    expect(detail().text()).toContain('Purchase & warranty')
+    const writes = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH')
+    expect(writes).toHaveLength(1)
+    expect(await writes[0].clone().json()).toEqual({ serialNumber: 'SPLIT-001', modelNumber: null, identifyOne: true })
+    wrapper.unmount()
+    const reload = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(reload.get('[aria-label="Details for this unit"]').text()).toContain('SPLIT-001')
+    reload.unmount()
+  })
 
   it('opens the exact physical unit from box contents, shows its details and returns to the box', async () => {
     const f = fixture()

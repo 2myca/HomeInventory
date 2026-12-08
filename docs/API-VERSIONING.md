@@ -64,3 +64,11 @@ is an estimate, not coverage confirmation or policy eligibility.
 ## Local draft.26 — Explicit purchase save establishes single-unit identity
 
 Existing purchase PATCH can create the individual asset if absent, under the same scoped placement lock and expected version, atomically with purchase facts and activity. No new schema or wire fields; GET unchanged. No multi-unit promotion or stock mutation.
+
+## Local draft.27 — Explicit identify-one
+
+Add optional identifyOne:true to SetPlacementAsset. When supplied,
+PATCH returns the new single-unit PlacementAssetState rather than
+source; If-Match still applies to original grouped source. Omit for
+existing quantity-one edits. False, zero/single-unit split and stale
+source rejected; source remains addressable. No schema changes.

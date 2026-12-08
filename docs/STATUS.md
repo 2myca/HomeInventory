@@ -4,35 +4,36 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #104 squash-merged at
-`089c82a0c20e1843f8ca6b6f822b573b779f5f88`.
-All six workflows passed on `0bdc6308b9727f22c5c66557dced7bb9a1cc0080`.
-No open PR at start. Owner raised issue #105 and requested gallery cleanup.
+**Verified base:** PR #106 squash-merged at
+`af1955b608c183e86584e2d1551cfc556010d6b5`.
+All nine replacement workflows passed on
+`39ced4b2cfabbea1ff24f82cd6fa73bb58aabf55` (including Vue,
+MariaDB/PostgreSQL, local HTTP and both runtime architectures).
+No open PR at start. Owner visual/device acceptance remains outstanding.
 
-**Current candidate:** `physical-item-navigation-photo-controls`.
-Exact box/Find placement navigation and back context, plain-language unit
-details, direct serial/model and purchase actions, read-only exact
-unit metadata. Explicit purchase save establishes identity atomically
-for quantity one if needed; no implicit writes, no stock change.
-Local draft.26; shared 0020/auth 0003, hosted draft.8 unchanged.
-One plus tile and overlay edit/previous/next controls in shared gallery.
-Existing photo replace/detach semantics and paging retained. Tests
-authored for route, return, saved unit fields, direct purchase, rollback,
-and gallery controls. Initial CI passed seven workflows covering
-Vue, both runtime smoke architectures, Python, cloud spec, isolated HTTP,
-local identity and migration rehearsal; three database/HTTP jobs failed
-on first-save version 3 instead of 2. Corrected the premature ORM
-autoflush by skipping the purchase lookup for a new asset identity.
-Existing single-increment assertions retained and rollback/readback
-assertions strengthened. Replacement CI pending; no full local/browser run.
+**Current candidate:** `identify-one-physical-unit`.
+Local draft.27 optional explicit identifyOne:true on existing asset
+PATCH partitions a grouped placement without changing total/location,
+keeps source identity/version and returns newly identified unit.
+New identity, partition and two minimized metadata events commit
+atomically; scope, optimistic version and packing undo guards retained.
+Vue uses existing shareable /asset action with before/remaining counts,
+serial/model and explicit save; opens the new unit's exact stock URL.
+No silent split, repeat on uncertain write, stock acquisition or move.
+No schema/dependency/hosted change: shared 0020/auth 0003, auth draft.1,
+hosted draft.8. Both-engine, HTTP and Vue cases authored; full CI
+pending, no independent full-stack/browser run.
 
-**Next concrete slice:** finish issue #105 before policy management:
-explicit quantity-preserving identify-one workflow for grouped stock;
-review design and existing transfer/undo/version invariants, exact
-placement and asset association. Owner must verify physical-unit UX and
-gallery in Mac preview. Reusable named warranty policies after UX,
-snapshot vs retroactive edits, actual start/expiry and caps remain
-owner review; shared receipts and lots/allocation subsequent.
+**Next concrete slice:** after CI/merge and owner UX acceptance of #105,
+return to named reusable household warranty policies. Read
+ASSET-STOCK-METADATA.md, warranty.py/test_warranty_extension.py,
+legacy routes/metadata.py, local draft.27, existing purchase services
+and persistence. Owner review remains required before locking policy
+snapshot vs retroactive edits, separate actual start/expiry override
+and legacy cap mapping. Recommend immutable purchase-time terms and
+explicit correction, both cap bases. Plan scoped versioned association,
+addressable settings and both-engine/HTTP/Vue regressions. Shared
+receipts/default currency, lots/expiry and reversible allocation follow.
 No legacy promotion, deployment or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven

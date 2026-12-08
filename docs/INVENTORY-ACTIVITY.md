@@ -156,3 +156,13 @@ private media; Vue tests exercise on-demand paging and retry. CI pending,
 no local/device acceptance. History retention, actor visibility and
 JSON predicate performance/indexing remain review gates. No changes
 to hosted routes, production deployment, migrations or GroundCore.
+
+## Same-location identification (draft.27)
+
+Explicit identify-one partitions counted stock without an acquisition
+or move. The transaction records two metadata_changed events: source
+fields quantity/identifyOne with advanced version; new unit fields
+asset/identifyOne with initial version. No raw serial, model, notes or
+request values. Packing receipts remain immutable and their current
+state check rejects undo of the modified source. No automatic undo of
+individual identification in this slice.
