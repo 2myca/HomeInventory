@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef, computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
-import LocalItemPhotos from './LocalItemPhotos.vue'
+import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
@@ -106,7 +106,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
       <template v-if="item && information">
         <div class="item-overview">
-          <LocalItemPhotos :item-id="item.id" :inventory="inventory" @expired="emit('expired')" @changed="photoChanged" />
+          <LocalMediaGallery :key="item.id" kind="item" :resource-id="item.id" :resource-title="item.name" :inventory="inventory" @expired="emit('expired')" @changed="photoChanged" />
           <div class="item-overview-details">
             <h1>{{ item.name }} <span class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span></h1>
             <div v-if="hasLocations" class="item-capabilities"><span><LocalIcon name="location" /> Locatable</span></div>
