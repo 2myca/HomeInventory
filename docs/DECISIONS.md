@@ -422,3 +422,25 @@ unchanged. Hosted contract unchanged. CI and real-device acceptance pending.
 Inline catalogue creation, photo capture/link during packing, persistent
 session additions and safe undo remain separate increments. UPC/EAN camera
 decoding remains backlogged; no fake camera or history controls.
+
+## 2026-12-08 — Inline item creation and photos while packing
+
+Quick packing can explicitly create a catalogue definition in a focused
+modal without leaving the active box. Prefill from typed search; name,
+optional UPC/category, no automatic creation from a failed search.
+Creation uses the existing catalogue POST with a captured body and
+idempotency key; ambiguous response locks the form and close action,
+allows exact replay within the safe window or explicit review/search.
+A confirmed receipt selects the returned definition but does not add
+stock. The next stock action has a separate key and explicit quantity.
+Cancelling packing after creation leaves the legitimate unplaced item;
+never silently delete it. The parent refreshes catalogue name lookups.
+The optional item photo panel reuses LocalMediaGallery (one authorized
+system/household/private library; no separate packing photo store), with
+explicit library link or upload and owner-private option. Block parent
+packing controls while editing photos; no automatic photo or stock
+submission. Media uncertainty uses existing refresh-before-edit flow.
+This is not atomic create+photo+stock, and no new API or migration.
+Existing JPEG/PNG size limit remains; native capture/resize and HEIC
+are deferred. CI and device acceptance pending. Next: persistent packing
+additions and safe undo design with actual receipt/version semantics.
