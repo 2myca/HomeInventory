@@ -122,11 +122,13 @@ async function search(page = 1, term = query.value.trim(), selectUnique = false)
   searchError.value = ''
   submitted.value = term
   searching.value = true
+  const exactCode = barcode.value
   try {
-    const response = barcode.value
-      ? await props.inventory.catalogueByBarcode({ q: barcode.value, page, pageSize: 16 })
+    const response = exactCode
+      ? await props.inventory.catalogueByBarcode({ q: exactCode, page, pageSize: 16 })
       : await props.inventory.catalogue({ page, pageSize: 16, ...(term ? { q: term } : {}) })
     if (active && request === queryGeneration) {
+      if (exactCode && response.data.some(row => row.upc !== exactCode || row.groupId !== props.box.groupId)) throw new Error('Unexpected barcode match')
       catalogue.value = response
       if (selectUnique && response.meta.totalCount === 1 && response.data.length === 1) {
         chooseItem(response.data[0]!.id)
@@ -165,7 +167,8 @@ async function loadSources(page = 1) {
     if (active && request === sourceGeneration) {
       if (boxScope && response.data.some(row => row.placement.containerId !== boxScope.id ||
           row.placement.quantity <= 0 || row.item.id !== row.placement.itemId ||
-          row.item.groupId !== props.box.groupId || row.placement.groupId !== props.box.groupId)) throw new Error('Unexpected source stock')
+          row.item.groupId !== props.box.groupId || row.placement.groupId !== props.box.groupId ||
+          row.container?.id !== boxScope.id || row.container.groupId !== props.box.groupId)) throw new Error('Unexpected source stock')
       sources.value = response
     }
   } catch (cause) {
@@ -246,10 +249,6 @@ function chooseSource(row: Match) {
 function openScanner() {
   if (locked.value) return
   cancelSearchTimer()
-  ++queryGeneration
-  ++sourceGeneration
-  searching.value = false
-  sourceLoading.value = false
   scanError.value = ''
   scanning.value = true
 }
@@ -257,6 +256,7 @@ function closeScanner() {
   if (scanBusy.value) return
   ++scanGeneration
   scanning.value = false
+  if (!scopedBox.value && !item.value && !catalogue.value && !searching.value) void search()
 }
 async function scan(code: string) {
   if (!scanning.value || scanBusy.value) return
@@ -266,7 +266,7 @@ async function scan(code: string) {
     scopedBox.value = null
     barcode.value = code
     query.value = code
-    closeScanner()
+    scanning.value = false
     await search(1, code, true)
     await nextTick()
     if (active && !item.value) searchInput.value?.focus()
@@ -281,10 +281,13 @@ async function scan(code: string) {
       return
     }
     const found = result.data.container
-    if (found.groupId !== props.box.groupId || found.id === props.box.id) {
+    if (found.groupId !== props.box.groupId || found.id === props.box.id ||
+        code !== 'boxtrack:v1:' + found.groupId + ':container:' + found.id) {
       scanError.value = 'Choose a different box in this inventory.'
       return
     }
+    ++queryGeneration
+    searching.value = false
     resetSelection()
     catalogue.value = null
     query.value = ''

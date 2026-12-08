@@ -5,6 +5,7 @@ describe('stored product codes and native camera decoding', () => {
   it('preserves leading zeros and validates decoded format and checksum', () => {
     expect(isStoredBarcode('000123')).toBe(true)
     expect(isStoredBarcode('１２３')).toBe(false)
+    expect(isStoredBarcode('000123\n')).toBe(false)
     expect(isStoredBarcode('https://example.invalid')).toBe(false)
     expect(isCameraBarcode('036000291452', 'upc_a')).toBe(true)
     expect(isCameraBarcode('0036000291452', 'ean_13')).toBe(true)

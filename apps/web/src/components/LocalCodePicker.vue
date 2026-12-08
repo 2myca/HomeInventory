@@ -8,9 +8,11 @@ const props = defineProps<{ busy: boolean; error: string; boxOnly?: boolean }>()
 const emit = defineEmits<{ code: [string]; close: [] }>()
 const input = ref('')
 const validation = ref('')
+const autoCamera = ref(true)
 function submit(value = input.value) {
   if (props.busy) return
   input.value = value
+  autoCamera.value = false
   validation.value = ''
   const code = value.trim()
   if (!isLabelCode(code) && (props.boxOnly || !isStoredBarcode(code))) {
@@ -22,7 +24,7 @@ function submit(value = input.value) {
 </script>
 <template>
   <LocalModal title="Scan or enter code" :close-blocked="busy" @close="emit('close')">
-    <LocalCameraScanner v-if="!busy" :product-codes="!boxOnly" auto-start @code="submit" />
+    <LocalCameraScanner v-if="!busy" :product-codes="!boxOnly" :auto-start="autoCamera" @code="submit" />
     <form class="local-container-form" @submit.prevent="submit()">
       <label for="selector-code">QR or product barcode</label>
       <input id="selector-code" v-model="input" autocomplete="off" maxlength="100" :disabled="busy" @input="validation = ''" required />

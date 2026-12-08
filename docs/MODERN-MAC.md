@@ -443,3 +443,15 @@ buttons; verify no change until explicit save and retry behavior.
 Warranty settings: change fixed/double and cap using visible buttons,
 check conditional duration and bounds. Actual scan support remains
 #75/#111; real-browser/device acceptance outstanding.
+
+## Scan-aware packing acceptance
+
+After merge use git pull and bash modern-dev.sh without resetting data.
+Open active packing box; use scan icon and manual code (including leading
+zeros), confirm exact unique match or duplicates, unknown prefill.
+In Move existing stock scan a different box QR, choose actual positive
+stock, verify destination QR rejected, clear filter; no write until
+explicit save. Verify actual camera QR and supported native barcode
+formats on secure origins. Safari/other browsers without native
+BarcodeDetector still require manual/keyboard-scanner entry until
+software decoder lands; don't treat mocked native results as device proof.

@@ -1,6 +1,6 @@
 /** Numeric stored codes are strings, including legacy non-GTIN codes. */
 export function isStoredBarcode(value: string): boolean {
-  return /^[0-9]{1,64}$/.test(value)
+  return value.length >= 1 && value.length <= 64 && !/[^0-9]/.test(value)
 }
 
 /** Camera-decoded GTINs must have the expected format and check digit. */
