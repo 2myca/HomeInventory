@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, undefer
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase
 
 T = TypeVar("T")
 
@@ -104,6 +104,13 @@ class InventoryReader:
         if not rows:
             return None
         return rows[0][0], tuple((asset, position) for _, asset, position in rows if asset is not None)
+
+    def asset_purchase(self, placement_id: UUID):
+        self._check_scope()
+        return self._session.execute(select(Placement, AssetPurchase).outerjoin(
+            AssetPurchase, and_(AssetPurchase.group_id == Placement.group_id,
+                                AssetPurchase.asset_id == Placement.asset_id),
+        ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
 
     def placement_asset(self, placement_id: UUID):
         self._check_scope()

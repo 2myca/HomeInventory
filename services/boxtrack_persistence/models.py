@@ -1,8 +1,10 @@
 """Portable ordinary inventory models, shared by MariaDB and PostgreSQL."""
 from uuid import UUID
+from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, ForeignKeyConstraint, Index, Integer, JSON, LargeBinary, MetaData, String, Text,
+    BigInteger, CheckConstraint, Date, ForeignKeyConstraint, Index, Integer, JSON, LargeBinary, MetaData, Numeric, String, Text,
     UniqueConstraint, Uuid, text,
 )
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
@@ -84,6 +86,24 @@ class IndividualAsset(HouseholdRecord, Base):
     __table_args__ = (
         UniqueConstraint("group_id", "item_id", "id", name="uq_asset_item_identity"),
         ForeignKeyConstraint(["group_id", "item_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
+    )
+
+
+class AssetPurchase(HouseholdRecord, Base):
+    """First acquisition slice: one stable purchase record per individual asset."""
+    __tablename__ = "asset_purchases"
+    asset_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    purchase_date: Mapped[date | None] = mapped_column(Date)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(16, 4))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    store: Mapped[str | None] = mapped_column(Text)
+    warranty_duration: Mapped[int | None] = mapped_column(Integer)
+    warranty_unit: Mapped[str | None] = mapped_column(String(6))
+    __table_args__ = (
+        UniqueConstraint("group_id", "asset_id", name="uq_asset_purchase"),
+        ForeignKeyConstraint(["group_id", "asset_id"], [f"{SCHEMA}.individual_assets.group_id", f"{SCHEMA}.individual_assets.id"]),
+        CheckConstraint("(amount IS NULL AND currency IS NULL) OR (amount IS NOT NULL AND currency IS NOT NULL AND amount >= 0)", name="ck_asset_purchase_amount"),
+        CheckConstraint("(warranty_duration IS NULL AND warranty_unit IS NULL) OR (warranty_duration IS NOT NULL AND warranty_unit IS NOT NULL AND warranty_duration BETWEEN 1 AND 10000 AND warranty_unit IN ('days','months','years'))", name="ck_asset_purchase_warranty"),
     )
 
 

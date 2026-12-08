@@ -782,6 +782,50 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
+    def test_asset_purchase_local_contract(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import IndividualAsset, AssetPurchase
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        pid = uuid7()
+        path = f"/placements/{pid}/purchase"
+        template = "/placements/{placementId}/purchase"
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Placement(group_id=GROUP, id=pid, item_id=ITEM, quantity=1))
+        def read(status=200):
+            return self.validate(browser.get(BASE + path, base_url=ORIGIN), template, status)
+        def change(payload, version='"1"', status=200):
+            return self.validate(browser.patch(BASE + path, base_url=ORIGIN, json=payload,
+                headers={**HEADERS, "If-Match": version}), template, status, method="patch")
+        payload = {"purchaseDate": "2024-02-29", "amount": "0.00", "currency": "CAD",
+                   "store": None, "warrantyDuration": 1, "warrantyUnit": "years"}
+        try:
+            read(401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            self.assertIsNone(read()["data"]["assetId"])
+            change(payload, status=400)
+            asset = self.validate(browser.patch(BASE + f"/placements/{pid}/asset", base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": '"1"'}, json={"serialNumber": None, "modelNumber": None}),
+                "/placements/{placementId}/asset", method="patch")["data"]
+            saved = change(payload, version='"2"')["data"]
+            self.assertEqual(saved["assetId"], asset["asset"]["id"])
+            self.assertEqual(saved["purchase"]["amount"], "0.0000")
+            self.assertEqual(read()["data"], saved)
+            change(payload, version='"2"', status=412)
+            change({**payload, "currency": None}, version='"3"', status=400)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == pid))
+                placement = session.get(Placement, (GROUP, pid))
+                aid = placement.asset_id
+                session.delete(placement)
+                session.flush()
+                if aid is not None:
+                    session.execute(delete(AssetPurchase).where(AssetPurchase.group_id == GROUP, AssetPurchase.asset_id == aid))
+                    session.execute(delete(IndividualAsset).where(IndividualAsset.group_id == GROUP, IndividualAsset.id == aid))
+
     def test_individual_asset_local_contract_and_access(self):
         from sqlalchemy import delete
         from uuid6 import uuid7

@@ -168,3 +168,47 @@ Item page opens a focused editor only for quantity-one stock, loads
 current version on demand, explicitly tracks or edits and refreshes on
 save; stale or uncertain writes block until review. Synthetic both-engine,
 HTTP and Vue tests added; actual CI pending. No production migration.
+
+## 2026-12-08 — Individual purchase and manufacturer warranty facts
+
+Local draft.23 and additive shared Alembic 0020 add a stable ordinary
+household asset_purchases identity, one record per already tracked asset
+in this first slice; no purchase facts on catalogue or placement rows.
+Exact nonnegative DECIMAL(16,4) amount (12 integer, 4 fraction digits),
+decimal string wire input and four-digit fractional output. Total for
+this individual asset only; no receipt allocation or currency conversion.
+An amount requires an explicit three-letter uppercase currency code,
+not inferred from locale; syntax only, not a currency registry check.
+Unknown amount and currency both null, zero distinct from unknown.
+Optional ISO calendar purchase date (1000–9999), store <=200 chars,
+manufacturer duration integer 1–10000 paired with days/months/years.
+Limits are provisional implementation choices. Nullable fields may
+be cleared without deleting the stable purchase record. No automatic
+expiry, warranty eligibility, payment details, policy calculation,
+receipts, depreciation, tax calculation, or batch acquisition.
+Separate local-only GET/PATCH placements/{placementId}/purchase,
+closed full field replacement, shared placement version and live
+permission/Origin/CSRF; no idempotency key or auto-retry. Locks placement,
+updates purchase and increments version atomically with minimized
+activity, never changes quantity or location. Exact read joins purchase
+and placement version. Unique group/asset FK and forced PostgreSQL RLS,
+MariaDB explicit scope. Old API projections and receipts unchanged.
+Item stock row opens explicit editor; no asset inferred from purchase.
+Synthetic both-engine, HTTP, Vue tests authored; CI pending. No production
+migration or legacy backfill.
+
+### Owner review questions before warranty-policy/receipt expansion
+
+- Household default currency for new entries (user can override each),
+  or always enter explicitly? Recommend configurable default, never infer
+  for legacy records.
+- Should payment-card warranty extensions be reusable named policies
+  with purchase-time terms frozen, or should policy edits recalculate
+  past assets? Recommend snapshot/version with explicit correction.
+- One purchase receipt can cover multiple assets/lots; should it be
+  a shared receipt with per-item allocations, or simply separate
+  purchase facts? Recommend shared receipt with explicit allocations,
+  no duplication of the total. Do not lock receipt sharing yet.
+- Manufacturer expiry: calendar duration from purchase date, clamp
+  month-end/leap-day, optionally allow documented actual expiry/start
+  override (delivery/registration). Review before calculation.

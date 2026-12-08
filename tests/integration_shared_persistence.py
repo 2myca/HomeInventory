@@ -131,6 +131,64 @@ class PersistenceTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.engine.dispose()
 
+    def test_asset_purchase_facts_are_exact_scoped_and_survive_movement(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import AssetPurchase
+        group, other, account, item, pid, room = (uuid7() for _ in range(6))
+        scope = {"group_id": group, "account_id": account}
+        permissions = {"boxtrack.inventory.update"}
+        access = lambda a, g: g in (group, other, A)
+        permission = lambda a, g, p: p in permissions
+        reads = InventoryReadService(self.engine, check_access=access)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Purchased fixture"),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add(Placement(group_id=group, id=pid, item_id=item, quantity=1))
+        payload = {"purchaseDate": "2024-02-29", "amount": "12345678.9012", "currency": "CAD",
+                   "store": "  Fixture store  ", "warrantyDuration": 24, "warrantyUnit": "months"}
+        self.assertEqual(reads.asset_purchase(pid, **scope),
+                         {"placementId": str(pid), "version": 1, "assetId": None, "purchase": None})
+        with self.assertRaises(ValueError):
+            writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
+        asset = writes.set_placement_asset(pid, {"serialNumber": None, "modelNumber": None}, **scope, expected_version=1)
+        for invalid in ({"amount": 1.23}, {"amount": "1e2"}, {"amount": "1.00001"},
+                        {"currency": None}, {"purchaseDate": "2025-02-29"},
+                        {"warrantyDuration": True}, {"warrantyUnit": None}):
+            with self.assertRaises(ValueError):
+                writes.set_asset_purchase(pid, {**payload, **invalid}, **scope, expected_version=2)
+        permissions.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
+        permissions.add("boxtrack.inventory.update")
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
+        self.assertIsNone(reads.asset_purchase(pid, **scope)["purchase"])
+        saved = writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
+        purchase_id = saved["purchase"]["id"]
+        self.assertEqual(saved["purchase"], {"id": purchase_id, **payload, "store": "Fixture store"})
+        self.assertEqual(saved["assetId"], asset["asset"]["id"])
+        self.assertEqual(reads.asset_purchase(pid, **scope), saved)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
+        with self.assertRaises(InventoryNotFound):
+            reads.asset_purchase(pid, account_id=account, group_id=other)
+        stock.transfer_placement(pid, {"quantity": 1, "locationId": str(room)}, **scope, expected_version=3)
+        moved = reads.asset_purchase(pid, **scope)
+        self.assertEqual(moved["purchase"], saved["purchase"])
+        self.assertEqual(moved["version"], 4)
+        cleared = writes.set_asset_purchase(pid, dict.fromkeys(payload), **scope, expected_version=4)
+        self.assertEqual(cleared["purchase"], {"id": purchase_id, **dict.fromkeys(payload)})
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 1)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(AssetPurchase).where(AssetPurchase.group_id == group)), 1)
+        if self.postgres:
+            with inventory_session(self.engine, authorized_group_id=other) as session:
+                self.assertIsNone(session.scalar(select(AssetPurchase).where(AssetPurchase.id == UUID(purchase_id))))
+
     def test_individual_asset_identity_moves_and_guards_undo(self):
         from uuid6 import uuid7
         from services.boxtrack_application.packing_history import list_additions
@@ -1403,8 +1461,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 15)
-            self.assertIn("individual_assets", protected)
+            self.assertEqual(len(protected), 16)
+            self.assertTrue({"individual_assets", "asset_purchases"} <= protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))
