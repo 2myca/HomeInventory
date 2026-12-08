@@ -1,0 +1,115 @@
+# Warranty policy purchase association — owner review proposal
+
+Status: **proposed, not approved or implemented**. PR #109 introduced
+current named definition management; this proposal does not change the
+existing draft.28 API, database schema or purchase behavior.
+
+## Proposed default
+
+A purchase explicitly selects a household policy. Preserve the selected
+policy ID, definition version, display name and complete extension terms
+as recorded at selection time. This is not proof that the policy was in
+force on the purchase date; when adding historical purchases the owner
+must confirm applicable terms. Editing a reusable policy affects future
+selections only. Do not silently reselect its latest version on ordinary
+purchase edits. Show the saved label and version even when the current
+definition has changed. Allow deliberate replacement or removal of the
+association without deleting the purchase or manufacturer facts.
+
+Example: purchase 2024-02-29, manufacturer term two years, double with
+one-year additional cap -> manufacturer estimate 2026-02-28 and extended
+estimate 2027-02-28. If the definition later changes to six additional
+months, an existing association stays at 2027-02-28; a new selection of
+the new terms on the same facts would estimate 2026-08-28.
+
+An explicitly selected total cap is measured from purchase; additional
+cap from manufacturer estimate. Never shorten the manufacturer estimate.
+No eligibility inference, card numbers, automatic selection, coverage
+guarantee or actual expiry assertion.
+
+## Candidate interaction
+
+In the exact unit's existing Purchase & warranty action, add an optional
+extension policy chooser. Show current saved policy terms, including
+historical version, and distinct manufacturer/extended estimated dates.
+No selection is the default. Ordinary purchase edits preserve the
+association. Provide explicit change/remove controls, with confirmation
+if replacing historical terms; warn when current definition changed.
+Loading a direct link never saves. Missing dates/duration show not
+calculable. When draft inputs change hide stale estimates until saved.
+Use bounded paged policy lookup, not an assumed complete first page.
+
+## Candidate persistence and API (not locked)
+
+One nullable association per stable individual acquisition, not per
+catalogue or location. Prefer a separate scoped snapshot relation with
+compound group/purchase and group/policy identity and complete validated
+terms, or an equivalently constrained snapshot on the purchase. Do not
+couple historical calculation to a mutable live policy row. Keep raw
+legacy evidence separately. Additive migration only; existing rows have
+no association. No cascade of historical terms when policy retirement
+is introduced. Shared receipts must later preserve per-acquisition
+applicability without duplicating monetary totals.
+
+Keep existing purchase PATCH fields compatible: omitted association
+means retain, explicit null means clear, explicit policy ID plus
+expected policy version means select current terms deliberately.
+Alternative dedicated association endpoint remains open if the atomic
+purchase form would be clearer; do not finalize field names yet.
+Server derives and validates terms under live access, existing update
+permission and placement lock/version. Read selected policy by scoped
+ID and expected version; concurrent edit either rejects selection or
+serializes on the exact selected version. No client-provided snapshot
+substitution. One placement version advance and transactional minimized
+history (no raw terms or payment details). Existing no-op edit/version
+semantics retained. First purchase creation may establish single-unit
+identity atomically using existing behavior. Grouped/zero stock still
+requires explicit identification. Keep exact purchase and asset identity
+when moving; no copying onto another unit. Stale packing receipts cannot
+remove altered stock. No automatic retry for uncertain PATCH outcomes.
+
+## Actual dates and legacy
+
+Recommend separately documented actual start and/or expiry facts rather
+than replacing or relabeling the purchase-based estimate. Actual-date
+precedence, provenance, possible end-before-start validation and impact
+on extension calculations require a separate decision. No date
+overrides in the first association increment. Existing legacy fixed/add,
+double and cap-month fields must be preserved in raw evidence; cap basis
+cannot be inferred or silently changed and a legacy cap that shortens
+manufacturer coverage must be reviewed. No automatic legacy promotion.
+
+## Acceptance criteria before implementation
+
+- Existing purchases and stock quantities unchanged by migration.
+- No association without explicit selection; clear and replace are explicit.
+- Fixed/double, both cap bases, month-end/leap-year, manufacturer floor,
+  missing inputs and overflow use the existing shared calculator.
+- Policy edits do not change frozen estimates; explicit correction uses
+  selected current version. Renaming does not change saved historical label.
+- Ordinary edits preserve association; purchase date/term changes recompute
+  using the recorded terms. No fabricated eligibility or actual expiry.
+- Deny missing/foreign policy, invalid version, insufficient permission,
+  malformed body, zero/grouped stock; stale placement/policy rejects.
+- Two real engines: compound scope, PostgreSQL forced RLS, version,
+  atomic rollback, concurrent definition edits and selection, exact
+  move/readback and stale undo, no extra stock or purchase duplication.
+- Local HTTP spec parity, closed request, read-only estimates, 401/403/
+  404/412/428 where appropriate, no mutation on GET, no hosted activation.
+- Vue: shareable purchase action, paged chooser, saved historical label,
+  changed-policy warning, clear/replace, cancel, direct reload, invalid
+  and stale handling, no stale draft estimate, session expiry.
+- Browser acceptance on disposable Mac environment; no production migration
+  or GroundCore implementation.
+
+## Owner decisions requested
+
+1. Freeze selected policy terms, with deliberate correction (recommended),
+   or dynamically apply current terms to all prior purchases?
+2. Keep actual start/expiry overrides as a separate later increment
+   (recommended), rather than using them in this first association?
+3. Preserve ambiguous legacy policy data for explicit review rather than
+   automatically applying it (recommended)?
+
+Subsequent shared receipt allocation and household default currency
+decisions are independent and remain open.

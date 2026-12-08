@@ -339,3 +339,14 @@ actual coverage, purchase-time snapshot or retroactive change. No
 new migration/dependency or hosted/auth contract change.
 Unit/HTTP/Vue tests authored; CI pending and real-browser acceptance
 outstanding. Issue #105 remains open for owner visual acceptance.
+
+## 2026-12-08 — Purchase association review boundary
+
+See [WARRANTY-POLICY-ASSOCIATION.md](WARRANTY-POLICY-ASSOCIATION.md)
+for proposed behavior, UX, transaction/authorization design and acceptance
+criteria. This is a proposal, not an approved persistence or API contract.
+The reusable calculation adapter converts complete explicit definition
+fields to immutable ExtensionTerms values, using the same validation as
+policy management; it does not select a policy or persist an association.
+No current purchase, schema, wire, UI, coverage, or legacy behavior changed.
+Owner review required before historical association implementation.
