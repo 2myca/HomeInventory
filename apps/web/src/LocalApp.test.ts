@@ -148,6 +148,11 @@ function fixture() {
       items = items.map(value => value.id === id ? result : value)
       return json({ data: result, meta: { requestId: 'fixture' } })
     }
+    if (path.startsWith(base + '/locations/') && path.endsWith('/custom-image')) {
+      const id = path.split('/').at(-2)!
+      const original = rooms.find(value => value.id === id)!
+      return json({ data: { image: null, version: original.version }, meta: { requestId: 'fixture' } })
+    }
     if (path.startsWith(base + '/locations/') && path.endsWith('/gallery')) {
       const id = path.split('/').at(-2)!
       const original = rooms.find(value => value.id === id)!
