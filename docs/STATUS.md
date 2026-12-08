@@ -4,30 +4,32 @@ Updated 2026-12-07. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #76 squash-merged at
-`cd417bb69c42bd140a3a1b300e13bf3571c64efa`. All nine workflows passed
-on head `27c73e3e912dfa35aed88f17e10444762e0e6570`, including
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/47948992258)
-and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47948992242).
-Candidate `local-custom-location-image` awaits CI and review.
+**Verified base:** PR #77 squash-merged at
+`8ff560060cb85f29e4a64e0647c8e62564d01e24`. All nine workflows
+passed on head `86880e6b61b4575332986506c414387cd008bdb2`, including
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/47983245905)
+and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47983245663).
+Candidate `local-item-information` awaits CI and review.
 
-**Current implementation:** candidate local draft.13/auth draft.1,
-shared additive Alembic 0013/auth 0003, hosted draft.8 unchanged.
-Custom location photo upload/read/replace/remove, mutually exclusive
-with representative gallery. JPEG/PNG, 1 MiB input, 12 megapixels,
-1280px output JPEG, metadata stripped by Pillow. Private deferred
-database binary column; no public URLs or original file retained.
-Local route-specific 1.4 MB bounded body; other routes retain 4096-byte
-limit. Existing version, permission, Origin/CSRF and activity semantics.
-No legacy photo import or backup purge; old backups may retain prior
-images. Browser and CI acceptance pending.
+**Current implementation:** candidate local draft.14/auth draft.1,
+shared Alembic 0013/auth 0003 unchanged, hosted draft.8 unchanged.
+Dedicated item information page from catalogue, Find recent item,
+search and box contents. Exact ID live-authorized summary with total
+recorded quantity and placement count; separate scoped paginated
+placement context, box/location path and existing transfer form.
+Two-column tablet/desktop layout informed by original Showcase board
+(reopened during implementation); mobile stack, real missing-photo
+state, category/UPC, stock and details tabs. Existing explicit Edit
+shortcuts preserved. No invented expiry, batches, units, photos,
+capabilities, consumption, sale allocation or history. CI and real
+browser comparison pending. Original visual references still need
+durable repository copies.
 
-**Next concrete slice:** item information page using owner mockup and
-UI-DESIGN.md, current catalogue/placement/stock APIs, LocalReferenceManager
-and local draft.13. Implement real quantity/location summaries and
-contextual actions; don't fabricate unsupported capabilities, expiry,
-history or images. Then fast packing. Barcode issue remains backlogged.
-Original visual reference files still need durable repository copies.
+**Next concrete slice:** item photo support using existing bounded private
+location-image normalization and authorization, with explicit item photo
+selection/removal and actual image display. Review the mockup's multi-
+image gallery separately; then fast packing and item history/metadata
+as supported by domain. Barcode scanner issue already backlogged.
 No production migration, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
