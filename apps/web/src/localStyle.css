@@ -252,3 +252,23 @@
 .room-gallery-grid label { display:block; padding:8px; border:1px solid var(--line); border-radius:9px; font-size:13px; }
 .room-gallery-grid img { width:100%; aspect-ratio:3/2; object-fit:cover; display:block; border-radius:6px; margin-bottom:6px; }
 .room-gallery-grid label:has(input:checked) { border-color:#245135; background:#edf2df; }
+
+/* Dedicated item details follow the reference tablet's two-column composition. */
+.item-information { background:#faf8f4; border-radius:14px; padding:clamp(12px,2vw,24px); color:#24332a; }
+.item-overview { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0, 1.2fr); gap:20px; align-items:start; margin:16px 0 22px; }
+.item-media-empty { min-height:220px; aspect-ratio:5/4; border:1px solid #e0e2d9; border-radius:12px; background:#eeeee6; color:#647266; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:12px; text-align:center; }
+.item-media-empty .local-icon { width:42px; height:42px; }
+.item-overview-details h1 { font-size:clamp(20px,2.3vw,28px); margin:0 0 12px; overflow-wrap:anywhere; }
+.item-title-quantity { font-weight:500; }
+.item-capabilities span { display:inline-flex; align-items:center; gap:4px; border-radius:20px; background:#e3eccd; padding:4px 10px; font-size:12px; }
+.item-capabilities .local-icon { width:15px; height:15px; }
+.item-field-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border:1px solid #e5e2da; border-radius:10px; overflow:hidden; }
+.item-field-grid > div { display:flex; flex-direction:column; gap:6px; padding:12px; border:1px solid #ebe8e0; overflow-wrap:anywhere; }
+.item-field-grid span { color:#6b756c; font-size:12px; }
+.item-tab-bar { display:flex; gap:18px; border-bottom:1px solid #d9ded3; margin:12px 0; }
+.item-tab-bar button { padding:10px 6px; border:0; background:transparent; color:#455849; cursor:pointer; }
+.item-tab-bar button[aria-pressed=true] { border-bottom:3px solid #285a37; color:#285a37; font-weight:700; }
+.item-stock-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px; margin:8px 0; background:#fffdfa; border:1px solid #e8e5dd; border-radius:10px; }
+.item-stock-context { flex:1; min-width:120px; display:flex; flex-direction:column; gap:4px; overflow-wrap:anywhere; }
+.item-name-link { appearance:none; padding:0; border:0; background:transparent; color:inherit; font:inherit; font-weight:700; text-align:left; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:700px) { .item-overview { grid-template-columns:1fr; } .item-media-empty { min-height:120px; max-height:190px; aspect-ratio:auto; } }

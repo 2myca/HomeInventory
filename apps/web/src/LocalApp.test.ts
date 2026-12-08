@@ -136,6 +136,16 @@ function fixture() {
       }
       return json(page(items, url))
     }
+    if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
+      const isPlacements = path.endsWith('/placements')
+      const id = path.split('/').at(isPlacements ? -2 : -1)
+      const record = items.find(value => value.id === id)
+      if (!record) return json({ code: 'NOT_FOUND' }, 404)
+      const rows = id === item.id ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
+      if (isPlacements) return json(page(rows, url))
+      return json({ data: { item: record, recordedQuantity: rows.reduce((total, row) => total + row.placement.quantity, 0),
+        placementCount: rows.length }, meta: { requestId: 'fixture' } })
+    }
     if (request.method === 'PATCH' && path.startsWith(base + '/catalogue-items/')) {
       const id = path.split('/').at(-1)
       const original = items.find(value => value.id === id)!
@@ -537,7 +547,7 @@ describe('location and catalogue management', () => {
     expect(create.headers.get('Idempotency-Key')).toBeTruthy()
     const row = wrapper.findAll('.local-reference-manager li').find(value => value.text().includes('Spare cable'))!
     expect(row.text()).toContain('UPC 000123')
-    await row.get('button').trigger('click')
+    await row.findAll('button').find(button => button.text() === 'Edit')!.trigger('click')
     await wrapper.get('#reference-category').setValue('')
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
@@ -556,7 +566,7 @@ describe('location and catalogue management', () => {
     await flushPromises()
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
     await flushPromises()
-    await wrapper.get('.local-reference-manager li button').trigger('click')
+    await wrapper.findAll('.local-reference-manager li button').find(button => button.text() === 'Edit')!.trigger('click')
     await wrapper.get('#reference-name').setValue('Conflicting name')
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
@@ -572,6 +582,36 @@ describe('location and catalogue management', () => {
 
 
 describe('first Mac feedback', () => {
+  it('opens item information by identity with real stock context and explicit metadata edit', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.item-name-link').trigger('click')
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Item information"]')
+    expect(detail().text()).toContain('Lantern')
+    expect(detail().text()).toContain('2 recorded')
+    expect(detail().text()).toContain('Camping tote')
+    expect(detail().text()).toContain('Garage shelf')
+    expect(detail().text()).toContain('No item photo available')
+    expect(detail().findAll('button').some(button => button.text() === 'Consume')).toBe(false)
+    await detail().findAll('button').find(button => button.text() === 'Edit item details')!.trigger('click')
+    await wrapper.get('#reference-name').setValue('New lantern name')
+    await wrapper.get('.local-reference-manager form').trigger('submit')
+    await flushPromises()
+    expect(detail().text()).toContain('New lantern name')
+    expect(detail().text()).toContain('2 recorded')
+    await detail().findAll('button').find(button => button.text() === 'Move items')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('#movement-quantity').exists()).toBe(true)
+    await detail().findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+    expect(detail().text()).toContain('Camping tote')
+    wrapper.unmount()
+  })
+
   it('uploads a selected file and clears the custom photograph explicitly', async () => {
     const f = fixture()
     f.signIn()

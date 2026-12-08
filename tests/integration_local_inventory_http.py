@@ -424,6 +424,53 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(Location).where(Location.group_id == GROUP, Location.id == subject))
 
+    def test_item_information_exact_identity_totals_and_scoping(self):
+        from sqlalchemy import delete
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        subject, empty, unrelated = (identifier(n) for n in (982, 983, 984))
+        rows = [identifier(n) for n in (985, 986, 987, 988)]
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=x, name="Same name")
+                             for x in (subject, empty, unrelated)])
+            session.flush()
+            session.add_all([
+                Placement(group_id=GROUP, id=rows[0], item_id=subject, container_id=BOX, quantity=3),
+                Placement(group_id=GROUP, id=rows[1], item_id=subject, location_id=ROOM, quantity=4),
+                Placement(group_id=GROUP, id=rows[2], item_id=subject, quantity=0),
+                Placement(group_id=GROUP, id=rows[3], item_id=unrelated, quantity=99),
+            ])
+        def read(item_id=subject, suffix="", status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}/catalogue-items/{item_id}" + suffix,
+                base_url=ORIGIN), "/catalogue-items/{itemId}" + ("/placements" if suffix else ""), status)
+        try:
+            read(status=401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            info = read()["data"]
+            self.assertEqual(info["item"]["id"], str(subject))
+            self.assertEqual(info["recordedQuantity"], 7)
+            self.assertEqual(info["placementCount"], 3)
+            self.assertEqual(read(empty)["data"]["recordedQuantity"], 0)
+            self.assertEqual(read(empty, "/placements")["data"], [])
+            page = read(suffix="/placements?page=1&pageSize=1")
+            self.assertEqual(page["meta"]["totalCount"], 3)
+            self.assertEqual(page["data"][0]["placement"]["id"], str(rows[0]))
+            self.assertEqual(page["data"][0]["effectiveLocationId"], str(ROOM))
+            page2 = read(suffix="/placements?page=2&pageSize=1")
+            self.assertEqual(page2["data"][0]["placement"]["quantity"], 4)
+            page3 = read(suffix="/placements?page=3&pageSize=1")
+            self.assertEqual(page3["data"][0]["placement"]["quantity"], 0)
+            read(status=404, group=OTHER)
+            read(suffix="/placements", status=404, group=OTHER)
+            read(identifier(9998), status=404)
+            read(identifier(9998), "/placements", status=404)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.id.in_(rows)))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP,
+                                                            CatalogueItem.id.in_((subject, empty, unrelated))))
+
     def test_location_gallery_selection_is_versioned_and_scoped(self):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         browser = self.app.test_client()

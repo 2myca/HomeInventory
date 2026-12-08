@@ -54,7 +54,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -157,6 +157,18 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def container_activity(group_id, container_id):
             return list_response(service.container_activity(
                 _path_id(container_id, "containerId", protocol), **list_args(group_id)))
+
+    if local_item_information:
+        @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>", provide_automatic_options=False)
+        def item_information(group_id, item_id):
+            _query(protocol, paging=False)
+            result = service.item_information(_path_id(item_id, "itemId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+        @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/placements", provide_automatic_options=False)
+        def item_placements(group_id, item_id):
+            return list_response(service.item_placements(
+                _path_id(item_id, "itemId", protocol), **list_args(group_id)))
 
     if local_room_gallery:
         @blueprint.get("/groups/<group_id>/locations/<location_id>/custom-image", provide_automatic_options=False)

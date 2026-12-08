@@ -115,6 +115,27 @@ class InventoryReadService:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.catalogue_items(page=page, page_size=page_size), catalogue_record)
 
+    def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(item_id, "item ID")
+            result = reader.item_information(item_id)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            item, quantity, count = result
+            if quantity > 9_007_199_254_740_991:
+                raise InventoryAccessUnavailable("Recorded quantity exceeds safe client integer range")
+            return {"item": catalogue_record(item), "recordedQuantity": quantity,
+                    "placementCount": count}
+
+    def item_placements(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
+                        page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(item_id, "item ID")
+            result = reader.item_placements(item_id, page=page, page_size=page_size)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return _mapped_page(result, search_record)
+
     def container(self, container_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(container_id, "container ID")

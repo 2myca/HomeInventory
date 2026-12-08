@@ -283,3 +283,18 @@ storage. Deletion is logical removal from current DB; backups may retain
 older bytes. Legacy media migration, larger phone photo preprocessing,
 HEIC, item photos, backup retention and real-device acceptance remain
 separate. CI pending.
+
+## 2026-12-08 — Dedicated item information (review)
+
+Original Inventory App Showcase board reopened: tablet two-column
+media/information, structured fields, contextual actions and lower tabs.
+Local draft.14 implements exact-ID live authorized summary and paginated
+placement context, using SQL aggregate across all recorded quantities.
+Zero recorded quantity is not physical verification. Item definition is
+not a lot or unique placement; transfers use the actual placement version
+and existing protected workflow. Existing explicit edit actions remain.
+No schema migration or hosted endpoint changes. Missing image state is
+explicit; do not invent stock unit, expiry, lot, sales, consumption,
+linked items or history. Only working actions and tabs shown. Item media
+and real browser comparison remain next; original reference files are
+not yet stored in Git. CI pending.

@@ -1,0 +1,140 @@
+<script setup lang="ts">
+import { onMounted, onBeforeUnmount, ref, shallowRef, computed } from 'vue'
+import LocalIcon from './LocalIcon.vue'
+import LocalPageNav from './LocalPageNav.vue'
+import LocalMovementForm from './LocalMovementForm.vue'
+import { locationPath } from '../locationPath'
+import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+
+type Item = LocalInventory['CatalogueItem']
+type Match = LocalInventory['SearchMatch']
+type Location = LocalInventory['Location']
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean] }>()
+const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
+const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
+const loading = ref(false)
+const pageLoading = ref(false)
+const error = ref('')
+const pageError = ref('')
+const tab = ref<'stock' | 'details'>('stock')
+const moving = shallowRef<Match | null>(null)
+const item = computed(() => information.value?.item)
+const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
+let active = true
+let generation = 0
+
+function expired(cause: unknown) {
+  if (cause instanceof LocalApiError && cause.status === 401) {
+    active = false
+    information.value = null
+    placements.value = null
+    emit('expired')
+    return true
+  }
+  return false
+}
+async function loadPage(page = 1) {
+  const request = ++generation
+  pageLoading.value = true
+  placements.value = null
+  pageError.value = ''
+  try {
+    const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
+    if (active && request === generation) placements.value = response
+  } catch (cause) {
+    if (active && !expired(cause) && request === generation) pageError.value = 'Stock locations could not be loaded.'
+  } finally {
+    if (active && request === generation) pageLoading.value = false
+  }
+}
+async function load(recordView = false) {
+  loading.value = true
+  error.value = ''
+  information.value = null
+  placements.value = null
+  try {
+    const result = await props.inventory.itemInformation(props.itemId)
+    if (!active) return
+    information.value = result.data
+    if (recordView) emit('viewed', result.data.item)
+    await loadPage()
+  } catch (cause) {
+    if (active && !expired(cause)) error.value = 'Item information could not be loaded.'
+  } finally { if (active) loading.value = false }
+}
+function placeName(row: Match) {
+  const path = row.effectiveLocationId ? locationPath(row.effectiveLocationId, props.locations) : 'No recorded location'
+  return row.container ? 'Box ' + row.container.number + (row.container.label ? ' · ' + row.container.label : '') + ' · ' + path : path
+}
+function move(row: Match) {
+  moving.value = row
+  emit('editing', true)
+}
+function cancelMove() {
+  moving.value = null
+  emit('editing', false)
+}
+function moved() {
+  cancelMove()
+  emit('changed')
+  void load()
+}
+onMounted(() => void load(true))
+onBeforeUnmount(() => { active = false; ++generation })
+</script>
+<template>
+  <section class="item-information" aria-label="Item information">
+    <LocalMovementForm v-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
+      :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
+      @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
+    <template v-else>
+      <div class="local-form-actions">
+        <button type="button" class="text-button" @click="emit('back')">← Items</button>
+        <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>
+      </div>
+      <p v-if="loading" role="status">Loading item information…</p>
+      <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(true)">Retry</button></p>
+      <template v-if="item && information">
+        <div class="item-overview">
+          <div class="item-media-empty"><LocalIcon name="items" /><span>No item photo available</span></div>
+          <div class="item-overview-details">
+            <h1>{{ item.name }} <span class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span></h1>
+            <div v-if="hasLocations" class="item-capabilities"><span><LocalIcon name="location" /> Locatable</span></div>
+            <p class="subtle">{{ item.category || 'Uncategorized item' }}</p>
+            <div class="item-field-grid">
+              <div><span>Recorded quantity</span><strong>{{ information.recordedQuantity.toLocaleString() }}</strong></div>
+              <div><span>Stock records</span><strong>{{ information.placementCount.toLocaleString() }}</strong></div>
+              <div><span>Category</span><strong>{{ item.category || 'Not recorded' }}</strong></div>
+              <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
+            </div>
+            <p class="subtle">Recorded quantities are not a physical stock confirmation. Move stock from its individual placement below.</p>
+          </div>
+        </div>
+        <div class="item-tab-bar" aria-label="Item information sections">
+          <button type="button" :aria-pressed="tab === 'stock'" @click="tab = 'stock'">Stock & locations</button>
+          <button type="button" :aria-pressed="tab === 'details'" @click="tab = 'details'">Details</button>
+        </div>
+        <section v-if="tab === 'stock'" aria-label="Item stock locations">
+          <h2>Where it is stored</h2>
+          <p v-if="pageLoading" role="status">Loading stock locations…</p>
+          <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
+          <p v-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
+          <div v-for="row in placements?.data ?? []" :key="row.placement.id" class="item-stock-row">
+            <LocalIcon :name="row.container ? 'box' : 'location'" />
+            <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
+            <strong>× {{ row.placement.quantity }}</strong>
+            <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
+            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
+          </div>
+          <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
+        </section>
+        <section v-else aria-label="Item definition details">
+          <h2>Catalogue definition</h2>
+          <p class="subtle">Item metadata applies to all recorded placements. Expiry, batch, linked items and item photos are not available in this version.</p>
+          <button type="button" class="small-action" @click="emit('edit', item)">Edit catalogue definition</button>
+        </section>
+      </template>
+    </template>
+  </section>
+</template>
