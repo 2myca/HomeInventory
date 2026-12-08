@@ -82,9 +82,11 @@ class InventoryReader:
         target = MediaLink.item_id if item else MediaLink.location_id
         rows = self._session.execute(select(model, MediaAsset, MediaLink.position)
             .outerjoin(MediaLink, and_(MediaLink.group_id == model.group_id,
-                                      target == model.id, MediaLink.position <= (4 if item else 1)))
-            .outerjoin(MediaAsset, and_(MediaAsset.group_id == MediaLink.group_id,
-                                       MediaAsset.id == MediaLink.media_id))
+                                      target == model.id, MediaLink.audience_id == UUID(int=0),
+                                      MediaLink.position <= (4 if item else 1)))
+            .outerjoin(MediaAsset, and_(MediaAsset.group_id == MediaLink.asset_group_id,
+                                       MediaAsset.id == MediaLink.media_id,
+                                       MediaAsset.visibility == 'household'))
             .where(model.group_id == self._group, model.id == resource_id)
             .order_by(MediaLink.position)).all()
         if not rows:
