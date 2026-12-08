@@ -4889,6 +4889,17 @@
               "maximum": 200,
               "default": 50
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Optional relevance context; ranks all authorized images without filtering out other matches."
           }
         ],
         "responses": {
@@ -4971,7 +4982,7 @@
             }
           }
         },
-        "description": "Paginated household library metadata and small thumbnails; independent of origin category."
+        "description": "One paginated library view of system, household and own private media. Optional location/title relevance ranking, no category restriction."
       }
     },
     "/groups/{groupId}/media/{mediaId}": {
@@ -5221,7 +5232,7 @@
       },
       "patch": {
         "operationId": "changeMediaGallery",
-        "description": "Upload and attach, attach existing from any origin, replace one association with a new upload, unlink without deleting library bytes, or select an existing asset as the location hero (location only). Strong version and live update permission.",
+        "description": "Upload and attach, attach existing from any origin, replace one association with a new upload, unlink without deleting library bytes, or select an existing asset as the location hero (location only). Strong version and live update permission. Upload defaults to household visibility; explicit private uploads are owner-only, and cannot become shared location heroes. Private attachment changes do not modify shared inventory versions or history.",
         "parameters": [
           {
             "name": "groupId",
@@ -6408,7 +6419,9 @@
           "id",
           "title",
           "category",
-          "thumbnail"
+          "thumbnail",
+          "visibility",
+          "systemKey"
         ],
         "properties": {
           "id": {
@@ -6429,8 +6442,25 @@
             ]
           },
           "thumbnail": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Small 160px JPEG preview in base64; full image retrieved independently."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "system",
+              "household",
+              "private"
+            ]
+          },
+          "systemKey": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -6466,7 +6496,8 @@
             "additionalProperties": false,
             "required": [
               "id",
-              "image"
+              "image",
+              "systemKey"
             ],
             "properties": {
               "id": {
@@ -6474,8 +6505,17 @@
                 "format": "uuid"
               },
               "image": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "maxLength": 1398104
+              },
+              "systemKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           },
@@ -6573,6 +6613,14 @@
               "image": {
                 "type": "string",
                 "maxLength": 1398104
+              },
+              "visibility": {
+                "type": "string",
+                "enum": [
+                  "household",
+                  "private"
+                ],
+                "default": "household"
               }
             }
           },
