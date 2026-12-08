@@ -194,6 +194,7 @@ class MediaAsset(HouseholdRecord, Base):
     category: Mapped[str] = mapped_column(String(16))
     visibility: Mapped[str] = mapped_column(String(16))
     owner_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    audience_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     system_key: Mapped[str | None] = mapped_column(String(32), unique=True)
     thumbnail: Mapped[bytes | None] = mapped_column(LargeBinary())
     image: Mapped[bytes | None] = mapped_column(
@@ -205,6 +206,8 @@ class MediaAsset(HouseholdRecord, Base):
         CheckConstraint("(visibility = 'system' AND group_id = '00000000000000000000000000000000') OR (visibility <> 'system' AND group_id <> '00000000000000000000000000000000')", name="ck_media_scope"),
         CheckConstraint("(system_key IS NOT NULL AND visibility = 'system') OR (system_key IS NULL AND image IS NOT NULL AND thumbnail IS NOT NULL)", name="ck_media_content"),
         UniqueConstraint("id", name="uq_media_global_identity"),
+        UniqueConstraint("group_id", "id", "audience_id", name="uq_media_asset_audience"),
+        CheckConstraint("(visibility = 'private' AND audience_id = owner_id AND audience_id <> '00000000000000000000000000000000') OR (visibility <> 'private' AND audience_id = '00000000000000000000000000000000')", name="ck_media_audience"),
     )
 
 
@@ -219,8 +222,8 @@ class MediaLink(HouseholdRecord, Base):
     container_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     position: Mapped[int] = mapped_column(BigInteger)
     __table_args__ = (
-        ForeignKeyConstraint(["asset_group_id", "media_id"],
-            [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id"]),
+        ForeignKeyConstraint(["asset_group_id", "media_id", "audience_id"],
+            [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id", f"{SCHEMA}.media_assets.audience_id"]),
         ForeignKeyConstraint(["group_id", "item_id"],
             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"], ondelete="CASCADE"),
         ForeignKeyConstraint(["group_id", "location_id"],
