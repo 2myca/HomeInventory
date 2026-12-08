@@ -3,6 +3,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from uuid6 import uuid7
+from io import BytesIO
+from PIL import Image
 
 revision = "0015_shared_media"
 down_revision = "0014_item_photos"
@@ -20,6 +22,7 @@ def upgrade():
         sa.Column("title", sa.String(200), nullable=False),
         sa.Column("category", sa.String(16), nullable=False),
         sa.Column("image", binary, nullable=False),
+        sa.Column("thumbnail", sa.LargeBinary(), nullable=False),
         sa.CheckConstraint("category IN ('item', 'location', 'box')", name="ck_media_category"),
         schema=SCHEMA)
     links = op.create_table("media_links",
@@ -67,8 +70,15 @@ def upgrade():
 
     def copy(group, resource, title, image, category, target, position):
         media_id = uuid7()
+        # Freeze the migration's thumbnail algorithm rather than depending
+        # on a mutable application helper.
+        with Image.open(BytesIO(image), formats=["JPEG"]) as source:
+            source.thumbnail((160, 160))
+            output = BytesIO()
+            source.convert("RGB").save(output, format="JPEG", quality=65)
         conn.execute(assets.insert().values(group_id=group, id=media_id,
-            title=(title or "Photograph")[:200], category=category, image=image))
+            title=(title or "Photograph")[:200], category=category, image=image,
+            thumbnail=output.getvalue()))
         conn.execute(links.insert().values(group_id=group, id=uuid7(),
             media_id=media_id, position=position, **{target: resource}))
 
