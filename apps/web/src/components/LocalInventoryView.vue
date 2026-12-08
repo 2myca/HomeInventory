@@ -691,7 +691,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
       </template>
       </template>
       <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :inventory="inventory" :locations="locations"
-        :finishing="packingBusy" :packing-error="packingError" @cancel="refreshMovement" @review="refreshMovement" @finish="finishPacking"
+        :finishing="packingBusy" :packing-error="packingError" @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="refreshMovement" @finish="finishPacking"
         @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
         :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
