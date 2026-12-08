@@ -602,6 +602,71 @@ describe('modern authenticated Vue entry', () => {
 })
 
 
+describe('shareable creation entries', () => {
+  it('opens blank creation forms after sign-in, guards navigation, and cancels without writes', async () => {
+    const f = fixture()
+    const prefix = '#/groups/' + session.groupId
+    const cases = [
+      { resource: 'boxes', parent: '#/pack', title: 'Add a box', input: '#box-label' },
+      { resource: 'locations', parent: '#/locations', title: 'Add location', input: '#reference-name' },
+      { resource: 'items', parent: '#/items', title: 'Add catalogue item', input: '#reference-name' },
+    ]
+    for (const [index, entry] of cases.entries()) {
+      const link = prefix + '/' + entry.resource + '/new'
+      window.history.replaceState(null, '', link)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      if (index === 0) {
+        expect(wrapper.find('dialog[open]').exists()).toBe(false)
+        await wrapper.get('#local-username').setValue('owner')
+        await wrapper.get('#local-password').setValue('fixture password')
+        await wrapper.get('.local-login').trigger('submit')
+        await flushPromises()
+      }
+      expect(wrapper.get('dialog[open]').text()).toContain(entry.title)
+      expect(window.location.hash).toBe(link)
+      expect((wrapper.get(entry.input).element as HTMLInputElement).value).toBe('')
+      await wrapper.get(entry.input).setValue('Private draft')
+      expect(window.location.hash).toBe(link)
+      window.history.replaceState(null, '', '#/find')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe(link)
+      expect((wrapper.get(entry.input).element as HTMLInputElement).value).toBe('Private draft')
+      await wrapper.get('dialog[open]').trigger('cancel')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(window.location.hash).toBe(entry.parent)
+      wrapper.unmount()
+      window.history.replaceState(null, '', link)
+      const reload = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect((reload.get(entry.input).element as HTMLInputElement).value).toBe('')
+      reload.unmount()
+    }
+    expect(f.fetcher.mock.calls.every(([request]) => {
+      const url = new URL((request as Request).url)
+      return (request as Request).method === 'GET' || !url.pathname.startsWith(base)
+    })).toBe(true)
+  })
+
+  it('rejects foreign household and unsupported creation parameters', async () => {
+    const f = fixture()
+    f.signIn()
+    for (const [hash, message] of [
+      ['#/groups/' + room.id + '/boxes/new', 'different household'],
+      ['#/groups/' + session.groupId + '/items/new?name=private', 'not valid'],
+    ]) {
+      window.history.replaceState(null, '', hash)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect(wrapper.text()).toContain(message)
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+})
+
 describe('authenticated container forms', () => {
   it('creates a descriptive box without assessing QR status and retries an uncertain create with identical body and key', async () => {
     const f = fixture()
@@ -612,6 +677,8 @@ describe('authenticated container forms', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
     await flushPromises()
     await wrapper.get('button.local-primary').trigger('click')
+    const createLink = '#/groups/' + session.groupId + '/boxes/new'
+    expect(window.location.hash).toBe(createLink)
     await wrapper.get('#box-label').setValue('Inherited kitchen supplies')
     await wrapper.get('#box-location').setValue(room.id)
     await wrapper.get('.local-container-form button.text-button').trigger('click')
@@ -622,6 +689,7 @@ describe('authenticated container forms', () => {
     await wrapper.get('.local-container-form form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Creation could not be confirmed')
+    expect(window.location.hash).toBe(createLink)
     expect(wrapper.get('dialog[open] [aria-label="Close dialog"]').attributes('disabled')).toBeDefined()
     await wrapper.get('dialog[open]').trigger('cancel')
     expect(wrapper.find('dialog[open]').exists()).toBe(true)
@@ -641,6 +709,7 @@ describe('authenticated container forms', () => {
     expect(first).not.toHaveProperty('qrStatus')
     expect(first).not.toHaveProperty('number')
     expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Inherited kitchen supplies')
+    expect(window.location.hash).toMatch(new RegExp('^#/groups/' + session.groupId + '/boxes/[0-9a-f-]+$'))
     wrapper.unmount()
   })
 
@@ -763,11 +832,16 @@ describe('location and catalogue management', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Locations')!.trigger('click')
     await flushPromises()
     await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
+    const createLink = '#/groups/' + session.groupId + '/locations/new'
+    expect(window.location.hash).toBe(createLink)
     await wrapper.get('#reference-name').setValue('Upper shelf')
     await wrapper.get('#reference-parent').setValue(room.id)
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Creation could not be confirmed')
+    expect(window.location.hash).toBe(createLink)
+    await wrapper.get('dialog[open]').trigger('cancel')
+    expect(wrapper.find('dialog[open]').exists()).toBe(true)
     expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
@@ -779,6 +853,7 @@ describe('location and catalogue management', () => {
     expect(await posts[0].json()).toEqual({ name: 'Upper shelf', parentId: room.id })
     expect(await posts[1].json()).toEqual({ name: 'Upper shelf', parentId: room.id })
     expect(wrapper.get('.local-reference-manager').text()).toContain('Upper shelf')
+    expect(window.location.hash).toBe('#/locations')
     await wrapper.get('.local-reference-manager button.text-button').trigger('click')
     await flushPromises()
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
@@ -817,6 +892,7 @@ describe('location and catalogue management', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
     await flushPromises()
     await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/new')
     await wrapper.get('#reference-name').setValue('Spare cable')
     await wrapper.get('#reference-upc').setValue('000123')
     await wrapper.get('#reference-category').setValue('Electronics')
@@ -825,6 +901,7 @@ describe('location and catalogue management', () => {
     const create = f.fetcher.mock.calls.map(([request]) => request as Request).find(request =>
       request.method === 'POST' && new URL(request.url).pathname === base + '/catalogue-items')!
     expect(await create.json()).toEqual({ name: 'Spare cable', upc: '000123', category: 'Electronics' })
+    expect(window.location.hash).toBe('#/items')
     expect(create.headers.get('Idempotency-Key')).toBeTruthy()
     const row = wrapper.findAll('.local-reference-manager li').find(value => value.text().includes('Spare cable'))!
     expect(row.text()).toContain('UPC 000123')
