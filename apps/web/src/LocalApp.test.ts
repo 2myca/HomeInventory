@@ -80,6 +80,8 @@ function fixture() {
   let loseCatalogueCreate = false
   const catalogueReceipts = new Map<string, LocalInventory['CatalogueItem']>()
   let staleReferenceEdit = false
+  let staleItemText = false
+  const itemText = new Map<string, { description: string | null; notes: string | null }>()
   let loseCreate = false
   let staleEdit = false
   let expireWrite = false
@@ -277,7 +279,24 @@ function fixture() {
       for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
       if (isPlacements) return json(page(rows, url))
       return json({ data: { item: record, recordedQuantity: rows.reduce((total, row) => total + row.placement.quantity, 0),
-        placementCount: rows.length }, meta: { requestId: 'fixture' } })
+        placementCount: rows.length, ...(itemText.get(record.id) ?? { description: null, notes: null }) }, meta: { requestId: 'fixture' } })
+    }
+    if (request.method === 'PATCH' && path.startsWith(base + '/catalogue-items/') && path.endsWith('/text')) {
+      const id = path.split('/').at(-2)!
+      const record = items.find(value => value.id === id)!
+      const existing = itemText.get(id) ?? { description: null, notes: null }
+      if (staleItemText) {
+        staleItemText = false
+        items = items.map(value => value.id === id ? { ...value, version: value.version + 1 } : value)
+        itemText.set(id, { ...existing, notes: 'Edited elsewhere' })
+        return json({ code: 'VERSION_MISMATCH', message: 'Stale' }, 412)
+      }
+      if (request.headers.get('If-Match') !== '"' + record.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+      const body = await request.clone().json() as LocalInventory['UpdateItemText']
+      const next = { ...existing, ...body }
+      itemText.set(id, next)
+      items = items.map(value => value.id === id ? { ...value, version: value.version + 1 } : value)
+      return json({ data: { ...next, version: record.version + 1 }, meta: { requestId: 'fixture' } })
     }
     if (request.method === 'PATCH' && path.startsWith(base + '/catalogue-items/')) {
       const id = path.split('/').at(-1)
@@ -419,6 +438,7 @@ function fixture() {
     loseUndo: () => { loseUndo = true },
     failConfirmation: () => { failConfirmation = true },
     failItemActivity: () => { failItemActivity = true },
+    staleItemText: () => { staleItemText = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
@@ -1159,6 +1179,55 @@ describe('first Mac feedback', () => {
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
     expect(second.get('.find-workspaces').text()).toContain('Crafts')
     second.unmount()
+  })
+
+  it('edits shared catalogue text, clears a field, and requires review after a stale edit', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('.item-name-link').trigger('click')
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Item information"]')
+    const edit = async () => {
+      await detail().findAll('button').find(button => button.text() === 'Edit description & notes')!.trigger('click')
+    }
+    const form = () => detail().get('form[aria-label="Edit description and notes"]')
+    await edit()
+    await form().get('#item-description').setValue('  Camp lantern  ')
+    await form().get('#item-notes').setValue('Shared instructions')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(detail().text()).toContain('Camp lantern')
+    expect(detail().text()).toContain('2 recorded')
+    await detail().findAll('button').find(button => button.text() === 'Notes & history')!.trigger('click')
+    await flushPromises()
+    expect(detail().text()).toContain('Shared instructions')
+    await edit()
+    await form().get('#item-notes').setValue('')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(detail().text()).toContain('No catalogue notes recorded.')
+    const writes = () => f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/text'))
+    expect(writes()).toHaveLength(2)
+    expect(await writes()[0].clone().json()).toEqual({ description: 'Camp lantern', notes: 'Shared instructions' })
+    expect(await writes()[1].clone().json()).toEqual({ notes: null })
+    expect(writes().map(request => request.headers.get('If-Match'))).toEqual(['"1"', '"2"'])
+    f.staleItemText()
+    await edit()
+    await form().get('#item-notes').setValue('Conflicting notes')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(form().text()).toContain('Review the current item')
+    expect(form().get('fieldset').attributes('disabled')).toBeDefined()
+    await form().trigger('submit')
+    expect(writes()).toHaveLength(3)
+    await form().findAll('button').find(button => button.text() === 'Review current item')!.trigger('click')
+    await flushPromises()
+    expect(detail().text()).toContain('Edited elsewhere')
+    wrapper.unmount()
   })
 
   it('loads paginated item history on demand and retries a failed read without fabricated events', async () => {

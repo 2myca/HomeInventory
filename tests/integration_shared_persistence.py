@@ -119,7 +119,9 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(cls.engine, authorized_group_id=group) as session:
                 session.add(Location(group_id=group, id=identifier(952), name="Legacy room", custom_image=jpeg))
                 session.add(Location(group_id=group, id=identifier(954), name="Legacy Garage", gallery_image_id="garage"))
-                session.add(CatalogueItem(group_id=group, id=identifier(953), name="Legacy item"))
+                # Seed at 0014 using only columns present at that revision.
+                session.execute(CatalogueItem.__table__.insert().inline().values(
+                    group_id=group, id=identifier(953), name="Legacy item"))
                 session.flush()
                 session.add(ItemPhoto(group_id=group, item_id=identifier(953), slot=4, image=jpeg))
         upgrade(cls.engine)
@@ -128,6 +130,63 @@ class PersistenceTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
+
+    def test_catalogue_text_upgrade_scope_versions_and_receipts(self):
+        from uuid6 import uuid7
+        group, other, account = (uuid7() for _ in range(3))
+        allowed = {group, other, A}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: g in allowed
+        permission = lambda a, g, p: p in permissions
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=permission)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        reads = InventoryReadService(self.engine, check_access=access)
+        scope = {"group_id": group, "account_id": account}
+        # Rows seeded at 0001 before all upgrades keep their values and
+        # gain null text, not inferred descriptions or placement notes.
+        legacy = reads.item_information(identifier(12), account_id=account, group_id=A)
+        self.assertEqual((legacy["item"]["name"], legacy["description"], legacy["notes"]), ("Item", None, None))
+        body = {"name": "Fixture", "upc": "000123"}
+        created = creates.create_catalogue_item(body, **scope, idempotency_key="text-create")
+        item_id = UUID(created["id"])
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            session.add(CatalogueItem(group_id=other, id=item_id, name="Other", notes="Other notes"))
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(Placement(group_id=group, id=uuid7(), item_id=item_id, quantity=3, notes="Placement notes"))
+        saved = writes.update_item_text(item_id, {"description": "  Fixture description  ", "notes": "Line one\nLine two"},
+                                        **scope, expected_version=1)
+        self.assertEqual(saved, {"description": "Fixture description", "notes": "Line one\nLine two", "version": 2})
+        self.assertEqual(creates.create_catalogue_item(body, **scope, idempotency_key="text-create"), created)
+        self.assertNotIn("notes", created)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.update_catalogue_item(item_id, {"name": "Stale"}, **scope, expected_version=1)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=1)
+        for payload in ({}, {"quantity": 9}, {"notes": " "}, {"description": "x" * 501}, {"notes": 42}):
+            with self.assertRaises(ValueError):
+                writes.update_item_text(item_id, payload, **scope, expected_version=2)
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=2)
+        permissions.add("boxtrack.inventory.update")
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("test rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=2)
+        info = reads.item_information(item_id, **scope)
+        self.assertEqual((info["item"]["version"], info["notes"], info["recordedQuantity"]), (2, "Line one\nLine two", 3))
+        self.assertEqual(reads.item_placements(item_id, **scope).items[0]["placement"]["notes"], "Placement notes")
+        self.assertEqual(reads.item_information(item_id, account_id=account, group_id=other)["notes"], "Other notes")
+        cleared = writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=2)
+        self.assertEqual(cleared, {"description": "Fixture description", "notes": None, "version": 3})
+        history = reads.activity(**scope)
+        self.assertEqual(history.total_count, 3)
+        self.assertNotIn("Fixture description", json.dumps(history.items))
+        self.assertNotIn("Line one", json.dumps(history.items))
+        allowed.remove(group)
+        with self.assertRaises(InventoryNotFound):
+            reads.item_information(item_id, **scope)
+        with self.assertRaises(InventoryNotFound):
+            writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=3)
 
     def test_media_visibility_global_identity_and_private_audience(self):
         import base64
