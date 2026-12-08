@@ -24,8 +24,11 @@ def upgrade():
         sa.Column("category", sa.String(16), nullable=False),
         sa.Column("visibility", sa.String(16), nullable=False),
         sa.Column("owner_id", uuid, nullable=True),
+        sa.Column("audience_id", uuid, nullable=False),
         sa.Column("system_key", sa.String(32), nullable=True, unique=True),
         sa.UniqueConstraint("id", name="uq_media_global_identity"),
+        sa.UniqueConstraint("group_id", "id", "audience_id", name="uq_media_asset_audience"),
+        sa.CheckConstraint("(visibility = 'private' AND audience_id = owner_id AND audience_id <> '00000000000000000000000000000000') OR (visibility <> 'private' AND audience_id = '00000000000000000000000000000000')", name="ck_media_audience"),
         sa.Column("image", binary, nullable=True),
         sa.Column("thumbnail", sa.LargeBinary(), nullable=True),
         sa.CheckConstraint("visibility IN ('system', 'household', 'private')", name="ck_media_visibility"),
@@ -44,8 +47,8 @@ def upgrade():
         sa.Column("location_id", uuid, nullable=True),
         sa.Column("container_id", uuid, nullable=True),
         sa.Column("position", sa.BigInteger(), nullable=False),
-        sa.ForeignKeyConstraint(["asset_group_id", "media_id"],
-            [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id"]),
+        sa.ForeignKeyConstraint(["asset_group_id", "media_id", "audience_id"],
+            [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id", f"{SCHEMA}.media_assets.audience_id"]),
         sa.ForeignKeyConstraint(["group_id", "item_id"],
             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["group_id", "location_id"],
@@ -90,7 +93,7 @@ def upgrade():
             output = BytesIO()
             source.convert("RGB").save(output, format="JPEG", quality=65)
         conn.execute(assets.insert().values(group_id=group, id=media_id,
-            title=(title or "Photograph")[:200], category=category, visibility="household", image=image,
+            title=(title or "Photograph")[:200], category=category, visibility="household", audience_id=UUID(int=0), image=image,
             thumbnail=output.getvalue()))
         conn.execute(links.insert().values(group_id=group, id=uuid7(),
             media_id=media_id, asset_group_id=group, audience_id=UUID(int=0), position=position, **{target: resource}))
@@ -129,7 +132,7 @@ def upgrade():
         conn.execute(assets.insert().values(group_id=UUID(int=0),
             id=system_ids[key],
             title=key.replace("-", " ").title(), category="location",
-            visibility="system", system_key=key))
+            visibility="system", audience_id=UUID(int=0), system_key=key))
     # Existing representative room selections become links to global
     # artwork, not copies. Custom photos already migrated above take precedence.
     for group, resource, key in conn.execute(sa.select(locations.c.group_id, locations.c.id,
