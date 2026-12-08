@@ -7,7 +7,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, location_record, container_record, container_snapshot,
@@ -18,7 +18,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 from .activity import append_activity, activity_record, optional_id
 from .room_gallery import normalize_gallery_image
 from .custom_images import normalize_custom_image
-from .shared_media import TARGETS, target_filter, create_asset, add_link, legacy_state
+from .shared_media import GLOBAL, TARGETS, target_filter, create_asset, add_link, legacy_state
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -105,7 +105,8 @@ class InventoryUpdateService:
                 if parent.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
                 existing = session.scalar(select(MediaLink).where(
-                    *target_filter(group_id, kind, resource), MediaLink.position == position))
+                    *target_filter(group_id, kind, resource), MediaLink.audience_id == GLOBAL,
+                    MediaLink.position == position))
                 if existing is not None:
                     session.delete(existing)
                     session.flush()
@@ -114,6 +115,13 @@ class InventoryUpdateService:
                     add_link(session, group_id, kind, resource, asset.id, position)
                 if kind == "location":
                     parent.gallery_image_id = gallery_id
+                    if gallery_id is not None:
+                        system_asset = session.scalar(select(MediaAsset).where(
+                            MediaAsset.group_id == GLOBAL, MediaAsset.visibility == 'system',
+                            MediaAsset.system_key == gallery_id))
+                        if system_asset is None:
+                            raise InventoryNotFound('Inventory not found')
+                        add_link(session, group_id, kind, resource, system_asset.id, position, asset_group=GLOBAL)
                 parent.version += 1
                 session.flush()
                 append_activity(session, account_id=account_id, kind="metadata_changed",
