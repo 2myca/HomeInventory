@@ -3,6 +3,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from uuid6 import uuid7
+from uuid import UUID
 from io import BytesIO
 from PIL import Image
 
@@ -21,19 +22,28 @@ def upgrade():
         sa.Column("id", uuid, primary_key=True),
         sa.Column("title", sa.String(200), nullable=False),
         sa.Column("category", sa.String(16), nullable=False),
-        sa.Column("image", binary, nullable=False),
-        sa.Column("thumbnail", sa.LargeBinary(), nullable=False),
+        sa.Column("visibility", sa.String(16), nullable=False),
+        sa.Column("owner_id", uuid, nullable=True),
+        sa.Column("system_key", sa.String(32), nullable=True, unique=True),
+        sa.Column("image", binary, nullable=True),
+        sa.Column("thumbnail", sa.LargeBinary(), nullable=True),
+        sa.CheckConstraint("visibility IN ('system', 'household', 'private')", name="ck_media_visibility"),
+        sa.CheckConstraint("(visibility = 'private' AND owner_id IS NOT NULL) OR (visibility <> 'private' AND owner_id IS NULL)", name="ck_media_owner"),
+        sa.CheckConstraint("(visibility = 'system' AND group_id = '00000000000000000000000000000000') OR (visibility <> 'system' AND group_id <> '00000000000000000000000000000000')", name="ck_media_scope"),
+        sa.CheckConstraint("(system_key IS NOT NULL AND visibility = 'system') OR (system_key IS NULL AND image IS NOT NULL AND thumbnail IS NOT NULL)", name="ck_media_content"),
         sa.CheckConstraint("category IN ('item', 'location', 'box')", name="ck_media_category"),
         schema=SCHEMA)
     links = op.create_table("media_links",
         sa.Column("group_id", uuid, primary_key=True),
         sa.Column("id", uuid, primary_key=True),
         sa.Column("media_id", uuid, nullable=False),
+        sa.Column("asset_group_id", uuid, nullable=False),
+        sa.Column("audience_id", uuid, nullable=False),
         sa.Column("item_id", uuid, nullable=True),
         sa.Column("location_id", uuid, nullable=True),
         sa.Column("container_id", uuid, nullable=True),
         sa.Column("position", sa.BigInteger(), nullable=False),
-        sa.ForeignKeyConstraint(["group_id", "media_id"],
+        sa.ForeignKeyConstraint(["asset_group_id", "media_id"],
             [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id"]),
         sa.ForeignKeyConstraint(["group_id", "item_id"],
             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"], ondelete="CASCADE"),
@@ -46,7 +56,8 @@ def upgrade():
                            "CASE WHEN container_id IS NULL THEN 0 ELSE 1 END) = 1",
                            name="ck_media_link_target"),
         sa.CheckConstraint("position > 0", name="ck_media_link_position"),
-        *[sa.UniqueConstraint("group_id", target, field, name=f"uq_{label}_media{suffix}")
+        sa.CheckConstraint("asset_group_id = group_id OR asset_group_id = '00000000000000000000000000000000'", name="ck_media_link_scope"),
+        *[sa.UniqueConstraint(*(["group_id", target, "audience_id", field] if field == "position" else ["group_id", target, field]), name=f"uq_{label}_media{suffix}")
           for target, label in (("item_id", "item"), ("location_id", "location"), ("container_id", "container"))
           for field, suffix in (("media_id", ""), ("position", "_position"))],
         schema=SCHEMA)
@@ -77,10 +88,10 @@ def upgrade():
             output = BytesIO()
             source.convert("RGB").save(output, format="JPEG", quality=65)
         conn.execute(assets.insert().values(group_id=group, id=media_id,
-            title=(title or "Photograph")[:200], category=category, image=image,
+            title=(title or "Photograph")[:200], category=category, visibility="household", image=image,
             thumbnail=output.getvalue()))
         conn.execute(links.insert().values(group_id=group, id=uuid7(),
-            media_id=media_id, position=position, **{target: resource}))
+            media_id=media_id, asset_group_id=group, audience_id=UUID(int=0), position=position, **{target: resource}))
 
     # Batch by key, not an unbounded materialization of all image bytes.
     query = sa.select(locations.c.group_id, locations.c.id, locations.c.name,
@@ -106,6 +117,15 @@ def upgrade():
         for group, resource, title, image, slot in batch:
             copy(group, resource, title, image, "item", "item_id", slot)
         offset += len(batch)
+    # One global catalogue of system artwork references; no household copies.
+    system_keys = ("living-room", "primary-bedroom", "bathroom", "kitchen",
+        "storage-room", "basement", "kids-room-1", "kids-room-2", "kids-room-3",
+        "bedroom-1", "bedroom-2", "bedroom-3", "ensuite", "garage", "office", "laundry-room")
+    for index, key in enumerate(system_keys, 1):
+        conn.execute(assets.insert().values(group_id=UUID(int=0),
+            id=UUID(f"018f0000-0000-7000-8000-{index:012d}"),
+            title=key.replace("-", " ").title(), category="location",
+            visibility="system", system_key=key))
     if pg:
         for table in ("locations", "catalogue_items", "item_photos"):
             op.execute(f"ALTER TABLE {SCHEMA}.{table} FORCE ROW LEVEL SECURITY")
@@ -114,6 +134,12 @@ def upgrade():
             scope = "group_id = nullif(current_setting('boxtrack.group_id', true), '')::uuid"
             op.execute(f"ALTER TABLE {qualified} ENABLE ROW LEVEL SECURITY")
             op.execute(f"ALTER TABLE {qualified} FORCE ROW LEVEL SECURITY")
+            account = "nullif(current_setting('boxtrack.media_account_id', true), '')::uuid"
+            if table == "media_assets":
+                scope += f" AND (visibility = 'household' OR (visibility = 'private' AND owner_id = {account}))"
+                op.execute(f"CREATE POLICY global_media_read ON {qualified} FOR SELECT USING (visibility = 'system' AND group_id = '00000000-0000-0000-0000-000000000000'::uuid)")
+            else:
+                scope += f" AND (audience_id = '00000000-0000-0000-0000-000000000000'::uuid OR audience_id = {account})"
             op.execute(f"CREATE POLICY household_scope ON {qualified} USING ({scope}) WITH CHECK ({scope})")
 
 
