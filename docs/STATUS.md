@@ -4,70 +4,101 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #90 squash-merged at
-`4c6729892bf8ddeee6e3e3075be09936bdeb2d42`. All nine workflows passed
-on head `da05cfcdcfd801fe7c17faf4ef8437f8059b71e0`:
-[both engines](https://github.com/2myca/HomeInventory/actions/runs/48089739887),
-[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48089739993),
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48089739940),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48089740719).
-No other open PR at start. Candidate `local-shareable-navigation`
-awaits CI and owner review.
+**Verified base:** PR #91 squash-merged at
+`7799f69f3bf8045d7a3891fa070165ff59229bb9`. Both applicable workflows
+passed on head `8fc3912abde1139e43371e4fd7b1feaa119ee7a2`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48099529380),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48099529404).
+No other open PR at start. Owner is testing the current main on Mac
+while development continues. Candidate `local-contextual-modals` awaits
+CI and owner review.
 
-**Owner reprioritization (2026-12-08):** pause warranty calculations
-and complete UX corrections first. Shareable URLs for each workspace,
-box, room and item; consistent Find/search/QR controls in packing;
-short edit/move/label/confirmation actions in focused dialogs (not
-all full workflows); item and box detail visual redesign toward the
-supplied tomato sauce mockup. Catalogue detail must list actual
-placements/lots/quantities/locations, expiry and UPC/batch/lot where
-recorded; selected asset/lot/placement detail has contextual fields
-and supported actions. Do not pretend unimplemented lots, expiry,
-consume, allocation, units or printing hardware are available.
-See UI-DESIGN.md and UX.md.
+**Owner UX priorities:** pause warranty calculations for UX corrections.
+Shared links now required for **all functions**, not only inventory
+resources: functional entry views and safe action intent should be
+addressable across every workspace, with recipient's own session and
+permissions, no token/draft/replay key or auto-executed write. Existing
+six workspace and resource routes from #91 remain; full function route
+coverage still pending. Owner also confirmed RV, Inventory, Belongings
+and other workspaces should reuse common backend and content wherever
+semantics match, with type/category/capability-driven behavior rather
+than cloned records or databases. Keep distinct domain relationships
+and gift privacy when necessary. See DESIGN.md and UI-DESIGN.md.
+Original tomato sauce mockup is a visual target, not implemented
+capabilities. Catalogue versus selected-instance and box detail
+redesign remain pending.
 
 **Current candidate:** local draft.23/auth draft.1, shared Alembic
-0020/auth 0003, hosted draft.8 unchanged. Authenticated HA-local
-fragment routes for Find, Pack, Locations, Items, Labels, Settings and
-exact household-scoped box, location, catalogue item identity. Restore
-after sign-in/reload and on browser back/forward, no credentials or
-mutation in route. Strict route grammar, foreign group blocked;
-location exact read via existing authorized label-resolution endpoint,
-not bounded name cache. Current edit/move/packing action blocks
-in-app/history navigation and best-effort browser unload warning.
-Short action dialogs and item/box visual redesign remain next.
-Pack shares the Find search bar/QR modal with scoped typed box
-search and box-only QR result; selection does not start/switch packing.
-Camera UPC/EAN decoding remains unsupported. New Vue tests plus route
-parser tests authored, CI pending; no local browser/device acceptance.
+0020/auth 0003, hosted draft.8 unchanged. Contextual dialogs for box
+create/edit, move box/items and confirm location, catalogue/location
+create/edit (including item edit invoked from a box), description/
+notes, individual asset, purchase/warranty, and QR print preview.
+Keep underlying view mounted and resource URL unchanged for these
+short actions; native modal focus/backdrop and close/Escape guard
+while busy, pending replay or blocked for review. Same form validation,
+versions, retry keys and explicit review, no changed backend contracts.
+Quick Pack and scanner-led box placement remain dedicated workflows.
+Print label opens preview; explicit print uses isolated existing system
+print document. No hardware verification. Vue regressions for guard,
+focus, underlying detail/URL, print isolation and popup denial;
+Initial PR #92 head `11d974a4522019f367b9b850c4e9f20855025776` failed
+[Vue type-check](https://github.com/2myca/HomeInventory/actions/runs/48103487951)
+and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48103488145)
+with the same TS1005/TS1003 template parse error in LocalIndividualAsset.vue.
+Move the escaped logical expression into a typed computed close guard;
+retain the exact busy, unresolved and non-single-unit conditions.
+Second head `16778e0dd66c1c76871b30d4c02bd390fb393fe9` passed the
+previous template parse stage but failed
+[Vue type-check](https://github.com/2myca/HomeInventory/actions/runs/48107942320)
+and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48107942544)
+with TS2339 on two new test assertions: Vue Test Utils get() deliberately
+omits exists(). Use find().exists() for the QR preview and underlying
+physical confirmation presence checks; preserve both assertions.
+Third head `ef646dfb6ce6818f31b2e8426c484f61d791b5b9` passed type-check
+and [both runtime architectures](https://github.com/2myca/HomeInventory/actions/runs/48109002828).
+[Vue component tests](https://github.com/2myca/HomeInventory/actions/runs/48109002717)
+reported 90 passed, four failed (15/17 files passed). Three legacy QR
+preview tests still used the old inline toggle or positional button
+index, and one stale move test clicked the newly added disabled Close
+dialog button rather than Review current inventory. Correct selectors to
+target the actual dialog close and print/review actions, preserving QR
+content, dimensions, popup failure, print isolation and stale-version
+assertions; add no-auto-print and blocked Escape checks. No runtime,
+schema or security change. Corrected-head CI pending; no local or
+physical browser/device execution.
 
-**Next concrete slice:** contextual action modals. Read UI-DESIGN.md,
-UX.md, LocalModal.vue, LocalInventoryView.vue, LocalReferenceManager.vue,
-LocalContainerForm.vue, LocalMovementForm.vue, LocalConfirmationStatus.vue,
-LocalLabelPreview.vue, LocalItemInformation.vue and LocalApp.test.ts.
-Keep parent detail and stable URL visible while editing/moving/confirming/
-printing. Accessible native dialog, focus restoration and Escape/close
-guard while busy, pending replay or blocked until review. Avoid nested
-or blanket modals; Quick Pack is a sustained dedicated workflow.
-Rename Preview QR label to Print QR label with real preview in dialog;
-printing is not proof label physically attached. Test pending/uncertain
-write safety, focus, print CSS, stale review, refresh, mobile layout.
-Then redesign item and box details using actual fields and shared visual
-structure, selected-instance view separate from aggregate catalogue.
-Then assess and refine UI in owner's disposable Mac preview.
+**Next concrete slice:** extend navigation to safe functional/task
+entry links for existing functions (including selected-box packing,
+box/location placement workflow, selected-stock actions and print
+preview as appropriate), before catalogue/instance and box visual
+redesign. Read localRoutes.ts/tests, LocalInventoryView.vue,
+LocalReferenceManager.vue, LocalItemInformation.vue, LocalModal.vue,
+LocalQuickPack.vue, LocalScanPlacement.vue, LocalLabelPreview.vue,
+LocalApp.test.ts, UI-DESIGN.md, UX.md and DESIGN.md. Design a canonical
+route registry and allowlisted action intent; link opens the authorized
+context/confirmation only, never changes packing continuation,
+stock, labels or sighting by navigation. No session/draft serialization.
+Keep modal parent view mounted; Back/Forward/close and focus must
+not lose unresolved write state. Ask owner about material workflow
+choices, continue independent approved work. Then redesign catalogue/
+selected instance and box using actual supported fields, photos,
+compact details, action tiles and tabs. No fabricated quantity units,
+lot, expiry, sale/consumption or allocation until implemented.
+Owner testing is not yet acceptance; record feedback before release.
 
-**Deferred after UX:** manufacturer expiry and reusable warranty policy,
-shared receipts/default currency questions remain in ASSET-STOCK-METADATA.md.
-Then lots/batch/expiry and reversible purpose allocation: ten jars for
-sale -> nine sale + one pantry, ten total same lot, no duplicate identity.
-Do not silently invent missing fields/actions or legacy mapping.
-Asset unlink/archive, retention, broader undo, system media,
-gift/private ACLs, UPC/EAN camera, HEIC and HA-local release readiness
-remain outstanding. No hosted activation. Owner welcomes meaningful
-design questions; record answers and continue independent work.
+**Deferred after UX:** manufacturer expiry and reusable warranty
+policy, shared receipts/default currency questions remain in
+ASSET-STOCK-METADATA.md. Then lots/batch/expiry and reversible purpose
+allocation: ten jars for sale -> nine sale + one pantry, ten total
+same lot, no duplicate identity. Type/category/workspace not a separate
+store or access boundary. Asset unlink/archive, retention, broader
+undo, system media, gift/private ACLs, UPC/EAN camera, HEIC and HA-local
+release readiness outstanding. No hosted activation.
 
 **Mac/HA boundaries:** MODERN-MAC.md and UI-DESIGN.md remain operator
-and visual handoffs. Legacy HA 3.6.9 and real data unchanged. Synthetic
+and visual handoffs. `git pull` and `bash modern-dev.sh` after owner
+merge rebuilds the existing disposable preview without resetting
+its volume/CA. Legacy HA 3.6.9 and real data unchanged. Synthetic
 Docker rehearsal only; verify source backup/restore, migration and old
 QR/printed-number mapping before approved cutover. GroundCore owned
 by Claude Code, deferred according to GROUNDCORE-INTEGRATION.md.

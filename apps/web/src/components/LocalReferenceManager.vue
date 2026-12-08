@@ -4,6 +4,7 @@ import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory }
 import { locationPath } from '../locationPath'
 import { locationTree } from '../locationTree'
 import LocalPageNav from './LocalPageNav.vue'
+import LocalModal from './LocalModal.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLocationGallery from './LocalLocationGallery.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
@@ -25,8 +26,10 @@ const props = defineProps<{
   initialItemDetails?: boolean
   initialItemId?: string
   initialLocation?: Location | null
+  editorOnly?: boolean
 }>()
 const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string] }>()
+const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
 const hierarchy = computed(() => {
@@ -105,6 +108,7 @@ function cancel() {
   if (locked.value) return
   editor.value = null
   error.value = ''
+  if (props.editorOnly) emit('close')
 }
 
 async function review() {
@@ -113,8 +117,9 @@ async function review() {
   pending.value = null
   blocked.value = false
   notice.value = 'Review the current records before repeating an unconfirmed action.'
+  ++refreshKey.value
   emit('changed')
-  await load()
+  if (!props.editorOnly) await load()
 }
 
 async function save() {
@@ -166,8 +171,9 @@ async function save() {
     editor.value = null
     pending.value = null
     notice.value = 'Saved to BoxTrack.'
+    ++refreshKey.value
     emit('changed')
-    await load(current.original ? lastPage : 1)
+    if (!props.editorOnly) await load(current.original ? lastPage : 1)
   } catch (cause) {
     if (!active || unauthorized(cause)) return
     const status = cause instanceof LocalApiError ? cause.status : undefined
@@ -201,7 +207,7 @@ watch(selectedLocationId, id => {
 watch(selectedItemId, id => emit('routeSelection', id))
 watch(() => !!editor.value || busy.value, value => emit('editing', value), { flush: 'sync' })
 onMounted(() => {
-  void load(1)
+  if (!props.editorOnly) void load(1)
   if (props.kind === 'catalogue' && props.initialItem && !props.initialItemDetails) begin(props.initialItem)
 })
 onBeforeUnmount(() => { active = false; ++generation })
@@ -209,11 +215,11 @@ onBeforeUnmount(() => { active = false; ++generation })
 
 <template>
   <section class="local-reference-manager" :aria-label="title">
-    <LocalItemInformation v-if="!editor && kind === 'catalogue' && selectedItemId"
-      :key="selectedItemId" :item-id="selectedItemId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
+    <LocalItemInformation v-if="!editorOnly && kind === 'catalogue' && selectedItemId"
+      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
       @back="selectedItemId = ''; load()" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
       @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" />
-    <template v-else-if="!editor">
+    <template v-else-if="!editorOnly">
       <div class="local-form-actions">
         <button type="button" class="text-button" :disabled="busy" @click="emit('close')">← Back to inventory</button>
         <button type="button" class="local-primary" :disabled="busy || loading" @click="begin(null)">
@@ -224,7 +230,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <p class="subtle">{{ kind === 'locations' ? 'Create rooms, shelves and nested storage locations.' : 'Define items once, then record quantities when packing. Creating a definition does not add stock.' }}</p>
       <slot v-if="kind === 'locations'" name="location-actions" />
       <p v-if="notice" role="status">{{ notice }}</p>
-      <p v-if="error" class="alert" role="alert">{{ error }} <button type="button" class="text-button" @click="load()">Retry list</button></p>
+      <p v-if="error && !editor" class="alert" role="alert">{{ error }} <button type="button" class="text-button" @click="load()">Retry list</button></p>
       <p v-if="loading" class="loading-card" role="status">Loading records…</p>
       <template v-else-if="kind === 'locations' && page">
         <p v-if="locationWarning" role="status">Location hierarchy may be incomplete. Missing parent paths are not assumed to be top-level locations.</p>
@@ -275,7 +281,8 @@ onBeforeUnmount(() => { active = false; ++generation })
         <LocalPageNav :meta="page.meta" :label="title" :busy="busy" @page="load" />
       </template>
     </template>
-    <section v-else class="detail local-container-form" aria-label="Edit reference record">
+    <LocalModal v-if="editor" :title="(editor.original ? 'Edit ' : 'Add ') + (editor.kind === 'locations' ? 'location' : 'catalogue item')" :close-blocked="locked" @close="cancel">
+    <section class="detail local-container-form" aria-label="Edit reference record">
       <h2>{{ editor.original ? 'Edit' : 'Add' }} {{ editor.kind === 'locations' ? 'location' : 'catalogue item' }}</h2>
       <form @submit.prevent="save">
         <fieldset :disabled="locked">
@@ -309,5 +316,6 @@ onBeforeUnmount(() => { active = false; ++generation })
         <p v-if="pending || blocked" class="subtle">Leaving loses the in-memory draft and retry key. Review existing records before repeating an uncertain action.</p>
       </form>
     </section>
+    </LocalModal>
   </section>
 </template>

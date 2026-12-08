@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, useId } from 'vue'
-defineProps<{ title: string }>()
+const props = defineProps<{ title: string; closeBlocked?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const titleId = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
 let previous: HTMLElement | null = null
+function requestClose() {
+  if (!props.closeBlocked) emit('close')
+}
 onMounted(() => {
   previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const node = dialog.value
   if (!node) return
   if (typeof node.showModal === 'function') node.showModal()
-  else node.setAttribute('open', '')
+  else {
+    node.setAttribute('open', '')
+    node.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')?.focus()
+  }
 })
 onBeforeUnmount(() => {
   if (dialog.value?.open && typeof dialog.value.close === 'function') dialog.value.close()
@@ -18,8 +24,9 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <dialog ref="dialog" class="local-modal" aria-modal="true" :aria-labelledby="titleId" @cancel.prevent="emit('close')">
-    <header><h2 :id="titleId">{{ title }}</h2><button type="button" class="small-action" aria-label="Close dialog" autofocus @click="emit('close')">×</button></header>
+  <dialog ref="dialog" class="local-modal" aria-modal="true" :aria-labelledby="titleId" :data-close-blocked="closeBlocked ? 'true' : undefined" @cancel.prevent="requestClose">
+    <header><h2 :id="titleId">{{ title }}</h2><button type="button" class="small-action" aria-label="Close dialog" :disabled="closeBlocked" autofocus @click="requestClose">×</button></header>
+    <p v-if="closeBlocked" class="subtle" role="status">Finish saving, retry, or review the current record before closing.</p>
     <slot />
   </dialog>
 </template>

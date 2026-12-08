@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import LocalModal from './LocalModal.vue'
 import { labelMedia, labelLayout, type LabelMedia, type LabelOrientation } from '../labelMedia'
 import { labelCode, qrGeometry } from '../labelCode'
 import type { LocalInventory } from '../localApi'
@@ -58,10 +59,11 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
 </script>
 <template>
   <div class="local-label-preview">
-    <button type="button" class="small-action" :aria-expanded="expanded" @click="expanded = !expanded">
-      {{ expanded ? 'Hide label preview' : 'Preview QR label' }}
+    <button type="button" class="small-action" :aria-expanded="expanded" @click="expanded = true">
+      Print QR label
     </button>
-    <section v-if="geometry" aria-label="QR label preview">
+    <LocalModal v-if="geometry" title="Print QR label" @close="expanded = false">
+    <section aria-label="QR label preview">
       <div class="label-options">
         <label>Label size
           <select v-model="media">
@@ -89,5 +91,6 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
       <p v-if="printError" role="alert">{{ printError }}</p>
       <p class="subtle">Generating a QR does not print, attach or confirm a physical label. In system printing, select matching media, actual size (100%), no margins or headers. Long text may be clipped; scan the QR for live details. Printer calibration is not verified.</p>
     </section>
+    </LocalModal>
   </div>
 </template>

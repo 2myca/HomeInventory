@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocalModal from './LocalModal.vue'
 import { onBeforeUnmount, ref } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
@@ -55,6 +56,7 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
+  <LocalModal :title="'Edit description &amp; notes'" :close-blocked="busy || blocked" @close="emit('cancel')">
   <section class="detail local-container-form">
     <h2>Edit description &amp; notes</h2>
     <p class="subtle">For {{ original.item.name }}. These fields are shared household information for the catalogue definition, not a specific stock record. Do not enter private or gift information.</p>
@@ -74,4 +76,5 @@ onBeforeUnmount(() => { active = false })
       </div>
     </form>
   </section>
+  </LocalModal>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocalModal from './LocalModal.vue'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 
@@ -124,6 +125,7 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
+  <LocalModal :title="initial ? 'Edit box details' : 'Add a box'" :close-blocked="locked" @close="emit('cancel')">
   <section class="detail local-container-form" :aria-label="initial ? 'Edit box' : 'Create box'">
     <div class="eyebrow">{{ initial ? 'BOX ' + initial.number : 'QUICK ADD' }}</div>
     <h2>{{ initial ? 'Edit box details' : 'Add a box' }}</h2>
@@ -171,4 +173,5 @@ onBeforeUnmount(() => { active = false })
       <p v-if="pending || blocked" class="subtle">Review before repeating an uncertain action. Leaving this form discards the in-memory draft and retry key.</p>
     </form>
   </section>
+  </LocalModal>
 </template>

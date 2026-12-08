@@ -181,7 +181,7 @@ onBeforeUnmount(() => { active = false; ++generation })
         <button v-if="current" type="button" class="small-action" :disabled="busy" @click="open('manage')">Manage selected photo</button>
       </div>
     </template>
-    <LocalModal v-if="editing" :title="editing === 'add' ? 'Add photograph' : 'Manage photograph'" @close="!busy && (editing = null)">
+    <LocalModal v-if="editing" :title="editing === 'add' ? 'Add photograph' : 'Manage photograph'" :close-blocked="busy" @close="!busy && (editing = null)">
       <p class="subtle">Take a photo or choose a JPEG or PNG up to 25 MiB. Photos are resized on this device before upload. HEIC is not supported. New uploads appear in your library; household sharing is the default.</p>
       <template v-if="!showLibrary">
         <label for="media-title">Photo title</label>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocalModal from './LocalModal.vue'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
@@ -15,6 +16,7 @@ const props = defineProps<{
   catalogue: LocalInventory['CatalogueItem'][]
   lookupWarning: boolean
   initialLocationId?: string
+  inline?: boolean
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 const action = props.action
@@ -172,6 +174,7 @@ onBeforeUnmount(() => { active = false; ++generation })
 </script>
 
 <template>
+  <component :is="inline ? 'div' : LocalModal" v-bind="inline ? {} : { title, closeBlocked: locked }" @close="emit('cancel')">
   <section class="detail local-container-form local-movement-form" :aria-label="title">
     <div class="eyebrow">{{ action.kind === 'confirm' ? 'PHYSICAL SIGHTING' : 'INVENTORY MOVEMENT' }}</div>
     <h2>{{ title }}</h2>
@@ -244,4 +247,5 @@ onBeforeUnmount(() => { active = false; ++generation })
       <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review current inventory before repeating an uncertain action.</p>
     </form>
   </section>
+  </component>
 </template>

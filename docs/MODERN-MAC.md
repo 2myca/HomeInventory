@@ -223,3 +223,15 @@ reject a location QR, and open box without starting packing until
 explicit action. Loopback links work only on that Mac; no remote/LAN
 exposure or real HA access changes. Actual browser/phone acceptance
 not yet performed.
+
+## Contextual modal acceptance
+
+After PR merge update with git pull and bash modern-dev.sh. Open a
+box/item/location and invoke Edit, Move, Confirm location or Print QR
+label. Parent and URL should remain; Escape/close cancels safe draft,
+focus returns to invoking control if still mounted. Confirm and print
+only explicitly. Test normal Save and stale-version review with two
+browser tabs; unresolved action must not silently dismiss. Quick Pack
+still a page. Try narrow browser window and system label preview;
+actual print calibration requires device testing. No reset or real HA
+connection. Owner's local acceptance results pending.

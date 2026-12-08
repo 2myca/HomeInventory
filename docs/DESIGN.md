@@ -138,3 +138,45 @@ warranty duration/unit, no coverage calculation. Stable asset purchase
 identity survives movement and stock remains unchanged. Legacy raw
 purchase and warranty policy mappings remain unpromoted. Shared receipts,
 default currency and policy/expiry calculation require owner review.
+
+## 2026-12-08 — Owner clarification: address every function; share domain structures
+
+All meaningful workspaces, functional views and workflow entry points
+must have a stable copyable URL, not just inventory record details.
+A recipient with authorized access can open the intended context after
+login and explicitly choose or confirm the action. For example:
+selected-box packing, location-first/box-first placement, a particular
+stock record, and print/edit/move/confirmation intent. Future RV,
+Belongings, Pantry, Crafts, Make & Sell, Garden, Digital, Presents
+and settings/report functions follow the same rule. Action URLs must
+not start a packing session, switch another user's continuation,
+print automatically, submit a write, claim a physical sighting, or
+replay a mutation. Do not serialize credentials, private text,
+unsaved form contents, personal continuation IDs or action/retry keys.
+Route availability is not permission. A restricted recipient gets
+an appropriately minimized denial. Copyable route context and a
+durable task/assignment are different concepts; no assignment feature
+is inferred. Exact task route grammar and whether a modal is directly
+addressable vs entered from a dedicated view are next design work.
+Current short dialogs retain the parent resource URL until task
+routes are implemented. Add route/reload/login/back/forward/permission
+acceptance for each new function; don't mistake #91 resource routing
+for completion of this wider requirement.
+
+RV, Inventory, Belongings, Pantry and other stacks/workspaces are
+typed/categorized views and workflows over common domain structures
+and content wherever semantics match. Reuse catalogue, assets, lots,
+placements, locations, acquisition, media, labels, activity and
+authorization services; do not create a duplicate asset or a new
+inventory balance merely because another workspace is enabled or an
+item changes category/type/purpose. One drill may appear in both
+Belongings and RV, a pantry ingredient can be in RV, and jam allocated
+for sale or household use retains one lot lineage and conserved count.
+Use capability-driven field groups/actions and explicit domain
+relationships for specialized behavior (recipes, production,
+warranties, loans, gifts, digital entitlements etc.) rather than
+forcing unrelated concepts into one generic record or duplicating
+backend tables per view. Classification is not authorization; enforce
+privacy and access independently, particularly gifts. No new type
+taxonomy, workspace schema, cross-workspace or task-link behavior is
+implemented by this documentation alone.

@@ -641,3 +641,70 @@ Barcode/UPC camera decoding remains backlogged. Tests cover URL
 grammar, sign-in/reload, browser history, cross-household rejection,
 unknown location, blocked edit navigation and Pack QR/text selection;
 CI pending, not tested on actual devices.
+
+## 2026-12-08 — Owner clarification: address every function; share domain structures
+
+All meaningful workspaces, functional views and workflow entry points
+must have a stable copyable URL, not just inventory record details.
+A recipient with authorized access can open the intended context after
+login and explicitly choose or confirm the action. For example:
+selected-box packing, location-first/box-first placement, a particular
+stock record, and print/edit/move/confirmation intent. Future RV,
+Belongings, Pantry, Crafts, Make & Sell, Garden, Digital, Presents
+and settings/report functions follow the same rule. Action URLs must
+not start a packing session, switch another user's continuation,
+print automatically, submit a write, claim a physical sighting, or
+replay a mutation. Do not serialize credentials, private text,
+unsaved form contents, personal continuation IDs or action/retry keys.
+Route availability is not permission. A restricted recipient gets
+an appropriately minimized denial. Copyable route context and a
+durable task/assignment are different concepts; no assignment feature
+is inferred. Exact task route grammar and whether a modal is directly
+addressable vs entered from a dedicated view are next design work.
+Current short dialogs retain the parent resource URL until task
+routes are implemented. Add route/reload/login/back/forward/permission
+acceptance for each new function; don't mistake #91 resource routing
+for completion of this wider requirement.
+
+RV, Inventory, Belongings, Pantry and other stacks/workspaces are
+typed/categorized views and workflows over common domain structures
+and content wherever semantics match. Reuse catalogue, assets, lots,
+placements, locations, acquisition, media, labels, activity and
+authorization services; do not create a duplicate asset or a new
+inventory balance merely because another workspace is enabled or an
+item changes category/type/purpose. One drill may appear in both
+Belongings and RV, a pantry ingredient can be in RV, and jam allocated
+for sale or household use retains one lot lineage and conserved count.
+Use capability-driven field groups/actions and explicit domain
+relationships for specialized behavior (recipes, production,
+warranties, loans, gifts, digital entitlements etc.) rather than
+forcing unrelated concepts into one generic record or duplicating
+backend tables per view. Classification is not authorization; enforce
+privacy and access independently, particularly gifts. No new type
+taxonomy, workspace schema, cross-workspace or task-link behavior is
+implemented by this documentation alone.
+
+## 2026-12-08 — Contextual action dialogs
+
+Short box create/edit, catalogue/location create/edit, box-context item
+edit, move stock/box, confirm location, description/notes, asset and
+purchase/warranty forms now use the existing native LocalModal. Parent
+detail/list remains mounted; the current resource URL is unchanged.
+Escape and close button call the same guarded cancel, disabled during
+busy, unresolved replay or blocked review states; no backdrop dismissal.
+Use existing explicit retry/review actions and expected versions.
+Restore previous focus when its element still exists. Global Find
+shortcut does not steal modal focus. Existing photo dialogs retain
+busy-close protection; browser Back is guarded during busy dialogs.
+Native dialog provides browser focus containment; test fallback only
+opens the element and does not emulate a browser focus trap.
+Quick Pack and sequential scan placement remain dedicated workflows
+(their internal relocation step remains inline). No nested dialogs.
+QR label button is now Print QR label, opening a preview with actual
+media/orientation. Explicit Print label invokes the existing isolated
+same-origin print document; no automatic print, physical attachment or
+sighting claim. Popup denial is recoverable. CSS responsive width and
+viewport scrolling; actual Mac/Safari/mobile accessibility and print
+calibration not verified. No backend, schema, API or production change.
+Vue regressions authored for guarded dismissal, background/URL/focus,
+print document isolation and popup denial; CI pending.
