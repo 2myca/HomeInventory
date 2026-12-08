@@ -13,12 +13,13 @@ import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
 import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
+import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
 import LocalBoxActivity from './LocalBoxActivity.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type Workspace } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -218,6 +219,7 @@ const lookupLoading = ref(true)
 const manager = ref<'locations' | 'catalogue' | null>(null)
 const managerEditing = ref(false)
 const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
+const warrantyRoute = shallowRef<WarrantyPolicyRoute | null>(null)
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const packingEntry = ref(false)
@@ -254,6 +256,7 @@ function setRoute(route: LocalRoute, replace = false) {
   routeNotice.value = ''
 }
 function workspace(page: Workspace) {
+  warrantyRoute.value = null
   referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
@@ -428,6 +431,7 @@ async function restoreRoute(force = false) {
   closeManager(false, false)
   closeBox()
   task.value = 'find'
+  warrantyRoute.value = null
   query.value = ''
   packQuery.value = ''
   boxFilter.value = ''
@@ -449,6 +453,11 @@ async function restoreRoute(force = false) {
   }
   if (route.groupId !== props.groupId) {
     routeError.value = 'This link belongs to a different household.'
+    return
+  }
+  if (route.kind === 'warranty-policy') {
+    task.value = 'settings'
+    warrantyRoute.value = route
     return
   }
   if (route.kind === 'scanner') {
@@ -716,6 +725,12 @@ function closeManager(restore = true, refresh = true) {
     else void browse()
     if (id) void openBox(id)
   }
+}
+function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
+  const route: WarrantyPolicyRoute = { kind: 'warranty-policy', groupId: props.groupId, ...(policyId ? { policyId } : {}), ...(operation ? { operation } : {}) }
+  task.value = 'settings'
+  warrantyRoute.value = route
+  setRoute(route)
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
   if (blockedNavigation()) return
@@ -999,7 +1014,8 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </LocalReferenceManager>
-      <LocalWorkspaceSettings v-else-if="task === 'settings'" :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError" @save="savePreferences" @retry="loadPreferences" />
+      <LocalWarrantyPolicies v-else-if="task === 'settings' && warrantyRoute" :key="localRouteHash(warrantyRoute)" :route="warrantyRoute" :inventory="inventory" @navigate="openWarrantyPolicies" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalWorkspaceSettings v-else-if="task === 'settings'" :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError" @save="savePreferences" @retry="loadPreferences" @warranty="openWarrantyPolicies()" />
       <section v-else-if="task === 'labels'" aria-label="Labels">
         <h2>Labels</h2>
         <p>Find an existing QR label to open its box or location. Preview and print labels from the corresponding record.</p>

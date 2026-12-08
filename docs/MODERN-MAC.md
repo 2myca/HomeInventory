@@ -423,3 +423,12 @@ existing data and CA. No visible policy UI in this slice. Verify existing
 purchase records and inventory totals unchanged; no production HA
 migration or legacy mapping. Restore a verified backup if rollback is
 needed. Both-engine CI and real browser acceptance remain separate.
+
+## Warranty policy settings acceptance
+
+After merge use git pull and bash modern-dev.sh without resetting data.
+Open Settings → Household → Warranty policies. Add synthetic fixed
+and double rules, with none/total/additional cap; open exact detail,
+edit and reload the shareable link. Cancel without mutation and verify
+existing purchase facts remain unchanged. No policy association or
+eligibility in this slice. Real-browser and production acceptance separate.

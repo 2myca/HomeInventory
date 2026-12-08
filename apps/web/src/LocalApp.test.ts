@@ -51,6 +51,11 @@ function fixture() {
   let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
   let packing: LocalInventory['PackingContinuation'] = { box: null, sessionId: null }
+  let policy: LocalInventory['WarrantyPolicy'] | null = null
+  let losePolicyCreate = false
+  let stalePolicyEdit = false
+  let policyKey = ''
+  const policyId = '018f0000-0000-7000-8000-000000000995'
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let showContents = false
@@ -152,6 +157,29 @@ function fixture() {
       stockReceipts.set(key, receipt)
       if (loseUndo) { loseUndo = false; throw new TypeError('lost undo response') }
       return json(receipt)
+    }
+    if (path === base + '/warranty-policies') {
+      if (request.method === 'POST') {
+        const key = request.headers.get('Idempotency-Key') ?? ''
+        if (policy && key !== policyKey) return json({ code: 'CONFLICT' }, 409)
+        if (!policy) {
+          const body = await request.clone().json() as LocalInventory['SetWarrantyPolicy']
+          policy = { ...body, id: policyId, groupId: session.groupId, version: 1 }
+          policyKey = key
+        }
+        if (losePolicyCreate) { losePolicyCreate = false; throw new TypeError('lost policy creation response') }
+        return json({ data: policy, meta: { requestId: 'fixture' } }, 201)
+      }
+      return json(page(policy ? [policy] : [], url))
+    }
+    if (path === base + '/warranty-policies/' + policyId && policy) {
+      if (request.method === 'PATCH') {
+        if (stalePolicyEdit) { stalePolicyEdit = false; policy = { ...policy, name: 'Changed elsewhere', version: policy.version + 1 } }
+        if (request.headers.get('If-Match') !== '"' + policy.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['SetWarrantyPolicy']
+        policy = { ...policy, ...body, version: policy.version + 1 }
+      }
+      return json({ data: policy, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/workspace-preferences') {
       if (request.method === 'POST') preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
@@ -514,6 +542,8 @@ function fixture() {
     mismatchedStockItem: () => { mismatchedStockItem = true },
     staleItemText: () => { staleItemText = true },
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
+    losePolicyCreate: () => { losePolicyCreate = true },
+    stalePolicyEdit: () => { stalePolicyEdit = true },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
@@ -1627,6 +1657,66 @@ describe('first Mac feedback', () => {
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
     expect(second.get('.find-workspaces').text()).toContain('Crafts')
     second.unmount()
+  })
+
+  it('manages shareable warranty policy settings with safe create retry and stale edit review', async () => {
+    const f = fixture()
+    f.signIn()
+    f.losePolicyCreate()
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
+    await wrapper.get('[aria-label="Household settings"] button').trigger('click')
+    await flushPromises()
+    const parent = '#/groups/' + session.groupId + '/settings/warranty-policies'
+    expect(window.location.hash).toBe(parent)
+    const section = () => wrapper.get('[aria-label="Warranty policies"]')
+    expect(section().text()).toContain('No warranty policies')
+    await section().get('button.local-primary').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + '/new')
+    const form = () => wrapper.get('form[aria-label="Warranty policy details"]')
+    await form().get('#policy-name').setValue('Example card')
+    await form().get('#policy-cap-basis').setValue('additional')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(form().text()).toContain('Retry same creation')
+    expect(form().get('fieldset').attributes('disabled')).toBeDefined()
+    await form().trigger('submit')
+    await flushPromises()
+    const id = '018f0000-0000-7000-8000-000000000995'
+    expect(window.location.hash).toBe(parent + '/' + id)
+    expect(section().text()).toContain('Example card')
+    const posts = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST' && new URL(request.url).pathname.endsWith('/warranty-policies'))
+    expect(posts).toHaveLength(2)
+    expect(posts[0].headers.get('Idempotency-Key')).toBe(posts[1].headers.get('Idempotency-Key'))
+    expect(await posts[0].clone().json()).toEqual(await posts[1].clone().json())
+    await section().findAll('button').find(button => button.text() === 'Edit policy')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + '/' + id + '/edit')
+    await form().get('#policy-mode').setValue('fixed')
+    await form().get('#policy-fixed-duration').setValue('6')
+    await form().get('#policy-fixed-unit').setValue('months')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(section().text()).toContain('Add 6 months')
+    await section().findAll('button').find(button => button.text() === 'Edit policy')!.trigger('click')
+    await flushPromises()
+    f.stalePolicyEdit()
+    await form().get('#policy-name').setValue('Stale draft')
+    await form().trigger('submit')
+    await flushPromises()
+    expect(section().text()).toContain('Review the current policy')
+    await section().findAll('button').find(button => button.text() === 'Review current policies')!.trigger('click')
+    await flushPromises()
+    expect(section().text()).toContain('Changed elsewhere')
+    wrapper.unmount()
+    const count = f.fetcher.mock.calls.length
+    const reload = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(reload.get('[aria-label="Warranty policies"]').text()).toContain('Changed elsewhere')
+    expect(f.fetcher.mock.calls.slice(count).every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    reload.unmount()
   })
 
   it('records exact purchase facts directly for a single unit', async () => {

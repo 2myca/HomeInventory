@@ -4,34 +4,33 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #107 squash-merged at
-`f6f4ea7ee9564bf89cf641b3d9beac8eae9e13d4`.
-All nine workflows passed on `26acd5250fe66107ce61bf857e29b36ae66e63da`
-including both persistence engines, local HTTP, Vue and runtime.
-No open PRs at start. Issue #105 implementation merged; keep open
-pending owner visual/device acceptance.
+**Verified base:** PR #108 squash-merged at
+`c7838d4f91dc2df5efef160361deeed166b2fbec`.
+All six applicable workflows passed on
+`ab2c9e3710685f1d3bacfefcfeac87b911b98e45`.
+No open PR at start. Issue #105 implementation merged; owner acceptance
+still outstanding.
 
-**Current candidate:** `named-warranty-policy-domain`.
-Internal named household definitions in additive 0021 migration.
-Shared fixed/double and explicit total/additional cap validation,
-scoped paged/exact reads, versioned edits, create receipts and
-minimized transactional activity. No deletion, automatic applicability,
-purchase association or changed coverage. No HTTP/UI, hosted or auth
-contract changes: local draft.27/auth draft.1, hosted draft.8,
-shared 0021/auth 0003. Unit and real-engine tests authored; CI
-pending, no independently executed full stack or browser run.
+**Current candidate:** `local-warranty-policy-management`.
+Local draft.28 list/exact read/create/versioned edit endpoints and
+addressable Settings UI; fixed/double, optional explicit total or
+additional cap. Existing authorization, create receipt, strong version
+and contextual modal navigation guards. Exact request retry on uncertain
+creation and review on stale edit. No delete/archive, purchase association,
+eligibility, historical changes, additional migration or dependencies.
+Shared 0021/auth 0003, auth draft.1, hosted draft.8 unchanged.
+HTTP and Vue regressions authored; CI pending, no independent full-stack
+or real-browser run.
 
-**Next concrete slice:** local versioned warranty policy management
-API and addressable Settings UI (create, list, exact read, edit),
-reusing existing scoped create/update/read services. Read
-ASSET-STOCK-METADATA.md, warranty_policy.py, warranty.py,
-test_warranty_policy.py, 0021_warranty_policies.py, local draft.27,
-local HTTP adapters, routes, settings and generated-client patterns.
-Purchase association remains separate: recommend immutable
-purchase-time snapshot and explicit correction, both cap bases;
-owner review required before locking snapshot/retroactivity, actual
-start/expiry override and legacy mapping. Shared receipts/default
-currency, lots/expiry and reversible allocation subsequent.
+**Next concrete slice:** purchase association requires owner review
+before locking immutable purchase-time snapshot vs retroactive edits,
+explicit historical correction, actual start/expiry and legacy cap
+mapping. Recommend frozen selected policy terms and version, explicit
+correction, both cap bases. Then implement scoped association and
+derived extended estimate on the exact purchase, with both-engine,
+HTTP and Vue tests. Read ASSET-STOCK-METADATA.md, warranty_policy.py,
+warranty.py, existing purchase services and draft.28. Shared receipts
+and default currency, lots/expiry and reversible allocation follow.
 No legacy promotion, deployment or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven

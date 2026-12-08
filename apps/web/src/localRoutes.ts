@@ -17,7 +17,9 @@ export type LocalTaskRoute =
   | { kind: 'task'; action: 'location-action'; operation: LocationAction; groupId: string; id: string }
   | { kind: 'task'; action: 'item-action'; operation: ItemAction; groupId: string; id: string }
   | { kind: 'task'; action: PlacementTask; groupId: string }
+export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; policyId?: string; operation?: 'new' | 'edit' }
 export type LocalRoute =
+  | WarrantyPolicyRoute
   | { kind: 'workspace'; page: Workspace }
   | { kind: 'resource'; resource: Resource; groupId: string; id: string }
   | { kind: 'create'; resource: Resource; groupId: string }
@@ -28,6 +30,7 @@ export type LocalRoute =
   | LocalTaskRoute
 
 const uuid7 = '[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+const warrantyPolicyPattern = new RegExp('^#/groups/(' + uuid7 + ')/settings/warranty-policies(?:/(new|(' + uuid7 + ')(?:/(edit))?))?$')
 const resourcePattern = new RegExp('^#/groups/(' + uuid7 + ')/(boxes|locations|items)/(' + uuid7 + ')$')
 const itemSectionPattern = new RegExp('^#/groups/(' + uuid7 + ')/items/(' + uuid7 + ')/(history|details)$')
 const boxSectionPattern = new RegExp('^#/groups/(' + uuid7 + ')/boxes/(' + uuid7 + ')/activity$')
@@ -45,6 +48,10 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (/\s/.test(hash)) return null
   const workspace = /^#\/(find|pack|locations|items|labels|settings)$/.exec(hash)
   if (workspace) return { kind: 'workspace', page: workspace[1] as Workspace }
+  const warranty = warrantyPolicyPattern.exec(hash)
+  if (warranty) return { kind: 'warranty-policy', groupId: warranty[1]!,
+    ...(warranty[3] ? { policyId: warranty[3] } : {}),
+    ...(warranty[2] === 'new' ? { operation: 'new' as const } : warranty[4] ? { operation: 'edit' as const } : {}) }
   const itemSection = itemSectionPattern.exec(hash)
   if (itemSection) return { kind: 'section', resource: 'items', groupId: itemSection[1]!, id: itemSection[2]!, section: itemSection[3] as Exclude<ItemSection, 'stock'> }
   const boxSection = boxSectionPattern.exec(hash)
@@ -74,6 +81,8 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
 export function localRouteHash(route: LocalRoute): string {
   if (route.kind === 'workspace') return '#/' + route.page
   const prefix = '#/groups/' + route.groupId
+  if (route.kind === 'warranty-policy') return prefix + '/settings/warranty-policies' +
+    (route.policyId ? '/' + route.policyId : '') + (route.operation ? '/' + route.operation : '')
   if (route.kind === 'section') return prefix + '/' + route.resource + '/' + route.id + '/' + route.section
   if (route.kind === 'scanner') return prefix + '/' + route.page + '/scan'
   if (route.kind === 'create') return prefix + '/' + route.resource + '/new'
