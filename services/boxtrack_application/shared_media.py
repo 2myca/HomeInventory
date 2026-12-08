@@ -1,9 +1,10 @@
 """One media library with system, household and owner-private visibility."""
 import base64
+import re
 from contextlib import contextmanager
 from uuid import UUID
 from uuid6 import uuid7
-from sqlalchemy import select, func, or_, and_, text
+from sqlalchemy import select, func, or_, and_, text, case
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
@@ -118,9 +119,22 @@ class SharedMediaService:
             raise InventoryNotFound("Inventory not found")
         return self._transaction(account_id, group_id)
 
-    def list(self, *, account_id, group_id, page, page_size):
+    def list(self, *, account_id, group_id, page, page_size, query=None):
         with self._read(account_id, group_id) as session:
-            statement = select(MediaAsset).where(visible_assets(group_id, account_id)).order_by(MediaAsset.id.desc())
+            statement = select(MediaAsset).where(visible_assets(group_id, account_id))
+            if query:
+                value = query.strip().lower()
+                title = func.lower(MediaAsset.title)
+                terms = [word for word in re.findall(r'[a-z0-9]+', value) if len(word) > 2]
+                conditions = [(title == value, 100), (title.icontains(value, autoescape=True), 80)]
+                room_terms = ('garage', 'bedroom', 'bathroom', 'kitchen', 'pantry', 'storage', 'office', 'laundry', 'basement', 'ensuite', 'living')
+                for term in room_terms:
+                    if term in terms:
+                        conditions.append((title.icontains(term, autoescape=True), 70))
+                if terms:
+                    conditions.append((or_(*(title.icontains(term, autoescape=True) for term in terms)), 30))
+                statement = statement.order_by(case(*conditions, else_=0).desc())
+            statement = statement.order_by(MediaAsset.id.desc())
             return page_rows(session, statement, page, page_size)
 
     def image(self, media_id, *, account_id, group_id):
