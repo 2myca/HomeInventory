@@ -225,6 +225,11 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
                 _path_id(location_id, "locationId", protocol), **list_args(group_id)))
 
     if packing_continuation is not None:
+        @blueprint.get('/groups/<group_id>/packing-continuation/<session_id>/additions', provide_automatic_options=False)
+        def packing_additions(group_id, session_id):
+            return list_response(packing_continuation.additions(
+                _path_id(session_id, 'sessionId', protocol), **list_args(group_id)))
+
         @blueprint.get("/groups/<group_id>/packing-continuation", provide_automatic_options=False)
         def get_packing_continuation(group_id):
             _query(protocol, paging=False)

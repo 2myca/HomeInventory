@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory API",
-    "version": "1.0.0-draft.17",
+    "version": "1.0.0-draft.18",
     "description": "Isolated dedicated HTTPS origin only. Local cookie authentication and live household authorization. Creates, metadata edits and counted-stock movement require exact Origin, X-CSRF and live operation permission. Shared domain schemas reference the generated hosted inventory contract, not its security scheme. No deployed runtime or hosted token. Explicit physical confirmation is available locally; not a generic activity feed."
   },
   "servers": [
@@ -999,7 +999,7 @@
       },
       "post": {
         "operationId": "createPackedPlacement",
-        "description": "Record newly counted stock, never move existing stock by adding it again. Live add permission; distinct placement. No If-Match. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes.",
+        "description": "Record newly counted stock, never move existing stock by adding it again. Live add permission; distinct placement. No If-Match. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation.",
         "parameters": [
           {
             "name": "groupId",
@@ -2067,7 +2067,7 @@
     "/groups/{groupId}/placements/{placementId}/transfer": {
       "post": {
         "operationId": "transferPlacement",
-        "description": "Move existing positive counted quantity to exactly one authorized box or physical location. Live update permission. Full transfer retains ID; partial transfer splits a new placement. Total quantity conserved. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes.",
+        "description": "Move existing positive counted quantity to exactly one authorized box or physical location. Live update permission. Full transfer retains ID; partial transfer splits a new placement. Total quantity conserved. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation.",
         "parameters": [
           {
             "name": "groupId",
@@ -5441,6 +5441,133 @@
           }
         }
       }
+    },
+    "/groups/{groupId}/packing-continuation/{sessionId}/additions": {
+      "get": {
+        "operationId": "listPackingAdditions",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingAdditionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "description": "Personal current packing session additions, newest first. Historical confirmed receipt events, not a current quantity or undo guarantee. Stale or inaccessible session is 404."
+      }
     }
   },
   "components": {
@@ -5728,10 +5855,82 @@
         "$ref": "boxtrack-cloud-openapi.yaml#/components/schemas/UpdateContainerDetails"
       },
       "CreatePackedPlacement": {
-        "$ref": "boxtrack-cloud-openapi.yaml#/components/schemas/CreatePackedPlacement"
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "itemId",
+          "quantity"
+        ],
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          },
+          "packingSessionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional active packing session UUIDv7. Requires Idempotency-Key. Fresh writes must match the current account's active target; replay returns original receipt."
+          }
+        }
       },
       "TransferPlacement": {
-        "$ref": "boxtrack-cloud-openapi.yaml#/components/schemas/TransferPlacement"
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quantity",
+              "containerId"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "containerId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "packingSessionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Optional active packing session UUIDv7. Requires Idempotency-Key. Fresh writes must match the current account's active target; replay returns original receipt."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quantity",
+              "locationId"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "locationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
       },
       "PlacementTransferResult": {
         "$ref": "boxtrack-cloud-openapi.yaml#/components/schemas/PlacementTransferResult"
@@ -6719,6 +6918,66 @@
             }
           }
         ]
+      },
+      "PackingAddition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "itemId",
+          "itemName",
+          "quantity",
+          "occurredAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "acquire",
+              "transfer"
+            ]
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PackingAdditionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackingAddition"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
       }
     }
   }

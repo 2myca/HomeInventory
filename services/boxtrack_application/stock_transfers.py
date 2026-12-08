@@ -19,12 +19,29 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid)
 
 from .activity import append_activity, optional_id
+from .packing_history import lock_active_packing, record_addition
 
 MAX_QUANTITY = 2_147_483_647
 
 
 class StockConflict(ValueError):
     """The requested stock transition cannot be applied."""
+
+
+def _packing_session(payload, key, container_id):
+    if "packingSessionId" not in payload:
+        return None
+    if key is None or container_id is None:
+        raise ValueError("Packing session requires a box destination and receipt key")
+    return parse_body_uuid(payload["packingSessionId"], "packingSessionId")
+
+
+def _check_packing(session, group_id, account_id, session_id, container_id):
+    if session_id is None:
+        return
+    row = lock_active_packing(session, group_id, account_id)
+    if row is None or row.session_id != session_id or row.container_id != container_id:
+        raise StockConflict("Packing continuation changed")
 
 
 def _quantity(value):
@@ -60,17 +77,21 @@ class StockTransferService:
                         ADD_PERMISSION)
         _require_uuidv7(container_id, "container ID")
         if (not isinstance(payload, Mapping)
-                or set(payload) - {"itemId", "quantity", "notes"}
+                or set(payload) - {"itemId", "quantity", "notes", "packingSessionId"}
                 or not {"itemId", "quantity"} <= set(payload)):
             raise ValueError("Invalid packed-stock body")
         item_id = parse_body_uuid(payload["itemId"], "itemId")
         quantity = _quantity(payload["quantity"])
         notes = normalize_text(payload.get("notes"), "notes", 2000, optional=True)
         key = normalize_idempotency_key(idempotency_key)
+        packing_id = _packing_session(payload, key, container_id)
         normalized = {"containerId": str(container_id), "itemId": str(item_id),
                       "quantity": quantity, "notes": notes}
+        if packing_id is not None:
+            normalized["packingSessionId"] = str(packing_id)
         with inventory_session(self._engine, authorized_group_id=group_id) as session:
             def create():
+                _check_packing(session, group_id, account_id, packing_id, container_id)
                 _require_record(session, Container, group_id, container_id)
                 _require_record(session, CatalogueItem, group_id, item_id)
                 placement = Placement(group_id=group_id, id=uuid7(), item_id=item_id,
@@ -82,7 +103,11 @@ class StockTransferService:
                                 details={"operation": "acquire", "itemId": str(item_id),
                                          "containerId": str(container_id), "quantity": quantity,
                                          "version": placement.version})
-                return placement_record(placement)
+                result = placement_record(placement)
+                if packing_id is not None:
+                    record_addition(session, group_id=group_id, account_id=account_id, session_id=packing_id,
+                        container_id=container_id, item_id=item_id, quantity=quantity, kind="acquire", result=result)
+                return result
             return create_once(session, account_id=account_id, operation="createPackedPlacement",
                                key=key, payload=normalized, create=create)
 
@@ -94,19 +119,23 @@ class StockTransferService:
         _require_uuidv7(placement_id, "placement ID")
         require_expected_version(expected_version)
         if not isinstance(payload, Mapping) or set(payload) not in (
-            {"quantity", "containerId"}, {"quantity", "locationId"}
+            {"quantity", "containerId"}, {"quantity", "locationId"}, {"quantity", "containerId", "packingSessionId"}
         ):
             raise ValueError("Specify quantity and exactly one destination")
         quantity = _quantity(payload["quantity"])
         container = parse_body_uuid(payload["containerId"], "containerId") if "containerId" in payload else None
         location = parse_body_uuid(payload["locationId"], "locationId") if "locationId" in payload else None
         key = normalize_idempotency_key(idempotency_key)
+        packing_id = _packing_session(payload, key, container)
         normalized = {"placementId": str(placement_id), "expectedVersion": expected_version,
                       "quantity": quantity, "containerId": str(container) if container else None,
                       "locationId": str(location) if location else None}
+        if packing_id is not None:
+            normalized["packingSessionId"] = str(packing_id)
         try:
             with inventory_session(self._engine, authorized_group_id=group_id) as session:
                 def transfer():
+                    _check_packing(session, group_id, account_id, packing_id, container)
                     source = session.scalar(select(Placement).where(
                         Placement.group_id == group_id, Placement.id == placement_id,
                     ))
@@ -130,6 +159,13 @@ class StockTransferService:
                     origin = {"containerId": optional_id(source.container_id),
                               "locationId": optional_id(source.location_id) if source.container_id is None else None}
                     target = {"containerId": optional_id(container), "locationId": optional_id(location)}
+                    before = placement_record(source) if packing_id is not None else None
+                    def recorded(result):
+                        if packing_id is not None:
+                            record_addition(session, group_id=group_id, account_id=account_id, session_id=packing_id,
+                                container_id=container, item_id=source.item_id, quantity=quantity,
+                                kind="transfer", result=result, source_before=before)
+                        return result
                     source.version += 1
                     if quantity == source.quantity:
                         source.container_id = container
@@ -142,7 +178,7 @@ class StockTransferService:
                                                  "from": origin, "to": target,
                                                  "destinationPlacementId": str(source.id),
                                                  "version": source.version})
-                        return {"remaining": None, "destination": placement_record(source)}
+                        return recorded({"remaining": None, "destination": placement_record(source)})
                     # Update source with its version predicate before inserting
                     # the split row. A stale update rolls back the receipt too.
                     source.quantity -= quantity
@@ -158,8 +194,8 @@ class StockTransferService:
                                              "from": origin, "to": target,
                                              "destinationPlacementId": str(destination.id),
                                              "version": source.version})
-                    return {"remaining": placement_record(source),
-                            "destination": placement_record(destination)}
+                    return recorded({"remaining": placement_record(source),
+                            "destination": placement_record(destination)})
                 return create_once(session, account_id=account_id, operation="transferPlacement",
                                    key=key, payload=normalized, create=transfer)
         except StaleDataError:

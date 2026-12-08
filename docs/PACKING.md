@@ -124,3 +124,32 @@ This is not atomic create+photo+stock, and no new API or migration.
 Existing JPEG/PNG size limit remains; native capture/resize and HEIC
 are deferred. CI and device acceptance pending. Next: persistent packing
 additions and safe undo design with actual receipt/version semantics.
+
+## 2026-12-08 — Persistent personal packing additions (local draft.18)
+
+Explicit active packing session token is optional on ordinary acquisition
+and box-directed transfer, mandatory in quick packing and requires an
+idempotency key. Fresh writes lock and validate the current account's
+continuation and matching box inside the inventory transaction. Finish and
+switch use the same row lock; a stale token cannot write to a different
+session. Session ID is included in the receipt fingerprint only when
+provided, preserving ordinary request compatibility. Exact authorized
+same-key replay returns the original receipt even after finish, with no
+new stock or history event. No session token on loose-location transfers.
+
+Additive 0016 records one immutable personal packing addition in the same
+transaction as stock, domain activity and creation receipt. Internal
+before/after placement snapshots preserve source provenance and versions
+for future undo design; read projection exposes only action ID, kind,
+item ID/name snapshot, amount and server time. No session data in ordinary
+shared activity. PostgreSQL account-scoped forced RLS; MariaDB explicit
+account/household/session predicates. Current active session history only,
+paginated newest first. Pause/reopen/sign-in restores it; finish or switch
+hides prior session, not a stock reset. Retain historic rows pending an
+explicit retention policy. History is confirmed historical actions, not
+current contents or proof that an action remains reversible. No undo UI or
+mutation yet; must verify live permissions, active session, exact current
+source/destination versions and complete stock state before compensating;
+partial transfer restoration, rollback, idempotency and conflict tests
+required. Never reverse a historical receipt blindly. No production
+migration or hosted contract changes. CI and browser acceptance pending.

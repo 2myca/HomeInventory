@@ -120,7 +120,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         payload, key = _body(), _key()
         try:
             result = operation(*resource_ids, payload, **scope, idempotency_key=key)
-        except (CreationConflict, NumberSequenceExhausted):
+        except (CreationConflict, NumberSequenceExhausted, StockConflict):
             raise
         except ValueError:
             # Domain validation messages can contain user input; do not reflect them.

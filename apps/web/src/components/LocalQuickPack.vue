@@ -12,6 +12,7 @@ type Match = LocalInventory['SearchMatch']
 type Box = LocalInventory['Container']
 const props = defineProps<{
   box: Box
+  sessionId: string | null
   inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
   locations: LocalInventory['Location'][]
   finishing: boolean
@@ -36,11 +37,16 @@ const busy = ref(false)
 const blocked = ref(false)
 const error = ref('')
 const notice = ref('')
+const history = shallowRef<LocalInventory['PackingAdditionPage'] | null>(null)
+const historyLoading = ref(false)
+const historyError = ref('')
+const sessionUnavailable = ref(false)
+let historyGeneration = 0
 const creating = ref(false)
 const photosOpen = ref(false)
 const photoEditing = ref(false)
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string } | null>(null)
-const locked = computed(() => busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value)
+const locked = computed(() => !props.sessionId || sessionUnavailable.value || busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value)
 const options = computed(() => {
   const rows = catalogue.value?.data ?? []
   return item.value && !rows.some(row => row.id === item.value?.id) ? [item.value, ...rows] : rows
@@ -64,6 +70,24 @@ function expired(cause: unknown) {
     return true
   }
   return false
+}
+async function loadHistory(page = 1) {
+  const token = props.sessionId
+  if (!token) return
+  const request = ++historyGeneration
+  historyLoading.value = true
+  historyError.value = ''
+  history.value = null
+  try {
+    const result = await props.inventory.packingAdditions(token, { page, pageSize: 10 })
+    if (active && request === historyGeneration && token === props.sessionId) history.value = result
+  } catch (cause) {
+    if (!active || expired(cause) || request !== historyGeneration) return
+    if (cause instanceof LocalApiError && cause.status === 404) {
+      sessionUnavailable.value = true
+      historyError.value = 'Packing session changed. Review the current active box.'
+    } else historyError.value = 'Packing history unavailable. Retry to refresh.'
+  } finally { if (active && request === historyGeneration) historyLoading.value = false }
 }
 function resetSelection() {
   ++sourceGeneration
@@ -190,19 +214,21 @@ function makeAction() {
   if (!/^[0-9]+$/.test(quantity.value) || !Number.isSafeInteger(amount) || amount < 1 || amount > maximum.value) {
     throw new Error('Enter a positive whole quantity within the available amount.')
   }
+  const packingSessionId = props.sessionId
+  if (!packingSessionId || sessionUnavailable.value) throw new Error('Review the active packing session.')
   const key = newActionKey()
   const destination = props.box.id
   if (mode.value === 'add') {
-    const body: LocalInventory['CreatePackedPlacement'] = { itemId: selected.id, quantity: amount, notes: notes.value.trim() || null }
+    const body: LocalInventory['CreatePackedPlacement'] = { itemId: selected.id, quantity: amount, notes: notes.value.trim() || null, packingSessionId }
     return { send: () => props.inventory.pack(destination, body, key), label: 'Added ' + amount + ' × ' + selected.name }
   }
   const placement = source.value?.placement
   if (!placement || placement.itemId !== selected.id || placement.containerId === destination) throw new Error('Choose recorded stock outside this box.')
-  const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination }
+  const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
   return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
 }
 async function save() {
-  if (busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value) return
+  if (!props.sessionId || sessionUnavailable.value || busy.value || blocked.value || props.finishing || props.packingError || creating.value || photosOpen.value) return
   error.value = ''
   const priorUncertain = !!pending.value
   if (pending.value) {
@@ -227,7 +253,7 @@ async function save() {
     query.value = ''
     resetSelection()
     busy.value = false
-    await search()
+    await Promise.all([search(), loadHistory()])
     await nextTick()
     if (active && !locked.value) searchInput.value?.focus()
   } catch (cause) {
@@ -244,8 +270,8 @@ async function save() {
     }
   } finally { if (active) busy.value = false }
 }
-onMounted(() => { void search(); searchInput.value?.focus() })
-onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration })
+onMounted(() => { void search(); void loadHistory(); searchInput.value?.focus() })
+onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration; ++historyGeneration })
 </script>
 
 <template>
@@ -310,6 +336,24 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
         @editing="photoEditing = $event" @expired="emit('expired')" />
       <button type="button" class="local-primary" :disabled="photoEditing" @click="closePhotos">Back to packing</button>
     </section>
+    <section class="quick-pack-history" aria-label="Packing additions">
+      <h3>Recent additions <span v-if="history" class="subtle">· {{ history.meta.totalCount }} actions</span></h3>
+      <p class="subtle">Confirmed actions in this session, not current box contents.</p>
+      <p v-if="historyLoading" role="status">Loading packing history…</p>
+      <p v-if="historyError" role="alert">{{ historyError }}
+        <button v-if="sessionUnavailable" type="button" class="small-action" :disabled="busy" @click="emit('review')">Review current inventory</button>
+        <button v-else type="button" class="small-action" :disabled="busy" @click="loadHistory()">Retry history</button>
+      </p>
+      <p v-if="history && !history.data.length" class="subtle">No confirmed additions in this session yet.</p>
+      <ul v-if="history?.data.length" class="results-list">
+        <li v-for="row in history.data" :key="row.id">
+          <div class="result-info"><strong>{{ row.itemName }} × {{ row.quantity }}</strong>
+            <span>{{ row.kind === 'acquire' ? 'Added unrecorded stock' : 'Moved existing stock' }}</span></div>
+          <time :datetime="row.occurredAt">{{ new Date(row.occurredAt).toLocaleString() }}</time>
+        </li>
+      </ul>
+      <LocalPageNav v-if="history" :meta="history.meta" label="Packing history" :busy="historyLoading || busy" @page="loadHistory" />
+    </section>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <div class="local-form-actions" v-if="pending || blocked">
       <button v-if="!blocked" type="button" class="local-primary" :disabled="busy" @click="save">{{ busy ? 'Saving…' : 'Retry same request' }}</button>
@@ -318,7 +362,7 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
     <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review inventory before repeating an uncertain action.</p>
     <div v-else class="local-form-actions quick-pack-footer">
       <button type="button" class="small-action" :disabled="busy || finishing || creating || photosOpen" @click="emit('cancel')">Cancel</button>
-      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
+      <button type="button" class="small-action" :disabled="busy || finishing || !!packingError || creating || photosOpen || sessionUnavailable" @click="emit('finish')">{{ finishing ? 'Finishing…' : 'Finish packing' }}</button>
       <span class="subtle">Cancel pauses packing. Saved stock stays in the box.</span>
     </div>
   </section>
