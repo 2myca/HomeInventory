@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
 import { labelCode } from './labelCode'
+import { roomGallery, rankedRoomGallery } from './roomGallery'
 import { createLocalApi, type LocalInventory, type LocalSession } from './localApi'
 
 const session: LocalSession = {
@@ -45,7 +46,11 @@ function fixture() {
   let showContents = false
   let sighting: LocalInventory['LocationConfirmation'] | null = null
   let failConfirmation = false
-  const media = new Map<string, LocalInventory['MediaEntry'] & { image: string }>()
+  const media = new Map<string, LocalInventory['MediaEntry'] & { image: string | null }>()
+  for (const [index, row] of roomGallery.entries()) {
+    const id = '018f0000-0000-7000-8000-' + String(index + 1).padStart(12, '0')
+    media.set(id, { id, category: 'location', title: row.name, visibility: 'system', systemKey: row.id, thumbnail: null, image: null })
+  }
   const mediaLinks = new Map<string, string[]>()
   let nextMedia = 1000
   const customImages = new Map<string, string | null>()
@@ -141,18 +146,25 @@ function fixture() {
     }
     const mediaEntry = (id: string) => {
       const asset = media.get(id)!
-      return { id: asset.id, title: asset.title, category: asset.category, thumbnail: asset.thumbnail }
+      return { id: asset.id, title: asset.title, category: asset.category, thumbnail: asset.thumbnail, visibility: asset.visibility, systemKey: asset.systemKey }
     }
-    const newMedia = (category: LocalInventory['MediaEntry']['category'], title: string, image: string) => {
+    const newMedia = (category: LocalInventory['MediaEntry']['category'], title: string, image: string, visibility: 'household' | 'private' = 'household') => {
       const id = '018f0000-0000-7000-8000-' + String(nextMedia++).padStart(12, '0')
-      media.set(id, { id, category, title, image, thumbnail: image })
+      media.set(id, { id, category, title, image, thumbnail: image, visibility, systemKey: null })
       return id
     }
-    if (path === base + '/media') return json(page([...media.keys()].reverse().map(mediaEntry), url))
+    if (path === base + '/media') {
+      const ranked = rankedRoomGallery(url.searchParams.get('q') ?? '')
+      const entries = [...media.keys()].reverse().map(mediaEntry)
+      const system = ranked.flatMap(row => entries.filter(entry => entry.systemKey === row.id))
+      const all = [...system, ...entries.filter(entry => !entry.systemKey)]
+      const result = page(all, url)
+      return json({ ...result, data: all.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize) })
+    }
     if (path.startsWith(base + '/media/')) {
       const id = path.split('/').at(-1)!
       const asset = media.get(id)
-      return asset ? json({ data: { id, image: asset.image }, meta: { requestId: 'fixture' } }) : json({ code: 'NOT_FOUND' }, 404)
+      return asset ? json({ data: { id, image: asset.image, systemKey: asset.systemKey }, meta: { requestId: 'fixture' } }) : json({ code: 'NOT_FOUND' }, 404)
     }
     if (path.startsWith(base + '/media-links/')) {
       const [kind, id] = path.slice((base + '/media-links/').length).split('/')
@@ -165,7 +177,8 @@ function fixture() {
         const body = await request.clone().json() as LocalInventory['MediaChange']
         let mediaId: string
         if (body.action === 'upload' || body.action === 'replace') {
-          mediaId = newMedia(kind as LocalInventory['MediaEntry']['category'], body.title, body.image)
+          mediaId = newMedia(kind as LocalInventory['MediaEntry']['category'], body.title, body.image,
+            body.action === 'upload' ? body.visibility ?? 'household' : media.get(body.mediaId)?.visibility === 'private' ? 'private' : 'household')
           links = body.action === 'replace' ? links.map(value => value === body.mediaId ? mediaId : value) : [...links, mediaId]
         } else {
           mediaId = body.mediaId
@@ -174,16 +187,16 @@ function fixture() {
           else if (body.action === 'select') {
             links = [mediaId, ...links.slice(1).filter(value => value !== mediaId)]
             customImages.set(id, media.get(mediaId)!.image)
-            gallerySelections.set(id, null)
+            gallerySelections.set(id, (media.get(mediaId)!.systemKey ?? null) as LocalInventory['RoomGalleryImageId'] | null)
           } else if (!links.includes(mediaId)) links = [...links, mediaId]
           else return json({ data: { version: record.version, mediaId }, meta: { requestId: 'fixture' } })
         }
         mediaLinks.set(key, links)
-        record.version++
+        if (media.get(mediaId)?.visibility !== 'private') record.version++
         return json({ data: { version: record.version, mediaId }, meta: { requestId: 'fixture' } })
       }
       const result = page(links.map(mediaEntry), url)
-      return json({ data: { version: record.version, photos: result.data }, meta: result.meta })
+      return json({ data: { version: record.version, photos: result.data.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize) }, meta: result.meta })
     }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
@@ -674,10 +687,10 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const roomPanel = () => wrapper.get('[aria-label="Room image"]')
     await roomPanel().findAll('button').find(button => button.text() === 'Choose room image')!.trigger('click')
-    expect(roomPanel().findAll('.room-gallery-grid label')[1].text()).toContain('Garage')
-    await roomPanel().findAll('button').find(button => button.text() === 'Choose from library')!.trigger('click')
     await flushPromises()
+    expect(roomPanel().findAll('.shared-media-grid button')[0].text()).toContain('Garage')
     await roomPanel().findAll('.shared-media-grid button').find(button => button.text().includes('Photo 1'))!.trigger('click')
+    await roomPanel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
     await flushPromises()
     expect(roomPanel().get('img.room-gallery-hero').attributes('src')).toBe(first)
     await nav('Pack')
@@ -754,7 +767,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Custom location photograph')
     await openPicker()
-    await panel().findAll('.room-gallery-grid input')[0].setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'No image')!.trigger('click')
     await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
     await flushPromises()
     expect(panel().text()).toContain('No room image selected.')
@@ -779,8 +792,8 @@ describe('first Mac feedback', () => {
       await flushPromises()
     }
     await openPicker()
-    expect(panel().findAll('.room-gallery-grid img')).toHaveLength(16)
-    await panel().get('input[value="kitchen"]').setValue(true)
+    expect(panel().findAll('.shared-media-grid img')).toHaveLength(16)
+    await panel().findAll('.shared-media-grid button').find(button => button.text().includes('Kitchen'))!.trigger('click')
     await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
     await flushPromises()
     expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Representative Kitchen')
@@ -789,7 +802,7 @@ describe('first Mac feedback', () => {
     await openRoom()
     expect(panel().get('img.room-gallery-hero').attributes('alt')).toBe('Representative Kitchen')
     await openPicker()
-    await panel().findAll('.room-gallery-grid input')[0].setValue(true)
+    await panel().findAll('button').find(button => button.text() === 'No image')!.trigger('click')
     await panel().findAll('button').find(button => button.text() === 'Save image')!.trigger('click')
     await flushPromises()
     expect(panel().text()).toContain('No room image selected.')
