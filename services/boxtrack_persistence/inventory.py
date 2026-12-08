@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, ItemPhoto
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink
 
 T = TypeVar("T")
 
@@ -76,16 +76,23 @@ class InventoryReader:
     def catalogue_items(self, *, page: int = 1, page_size: int = 50) -> Page[CatalogueItem]:
         return self._list(CatalogueItem, page, page_size)
 
-    def item_photo_gallery(self, item_id: UUID):
+    def legacy_media(self, resource_id: UUID, *, item: bool):
         self._check_scope()
-        rows = self._session.execute(select(CatalogueItem, ItemPhoto)
-            .outerjoin(ItemPhoto, and_(ItemPhoto.group_id == CatalogueItem.group_id,
-                                      ItemPhoto.item_id == CatalogueItem.id))
-            .where(CatalogueItem.group_id == self._group, CatalogueItem.id == item_id)
-            .order_by(ItemPhoto.slot)).all()
+        model = CatalogueItem if item else Location
+        target = MediaLink.item_id if item else MediaLink.location_id
+        rows = self._session.execute(select(model, MediaAsset, MediaLink.position)
+            .outerjoin(MediaLink, and_(MediaLink.group_id == model.group_id,
+                                      target == model.id, MediaLink.audience_id == UUID(int=0),
+                                      MediaLink.position <= (4 if item else 1)))
+            .outerjoin(MediaAsset, and_(MediaAsset.group_id == MediaLink.asset_group_id,
+                                       MediaAsset.id == MediaLink.media_id,
+                                       MediaAsset.visibility.in_(('household', 'system')),
+                                       MediaAsset.system_key.is_(None)))
+            .where(model.group_id == self._group, model.id == resource_id)
+            .order_by(MediaLink.position)).all()
         if not rows:
             return None
-        return rows[0][0], tuple(photo for _, photo in rows if photo is not None)
+        return rows[0][0], tuple((asset, position) for _, asset, position in rows if asset is not None)
 
     def item_information(self, item_id: UUID):
         self._check_scope()

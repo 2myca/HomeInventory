@@ -74,7 +74,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -275,6 +275,14 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             except (ValueError, UnicodeError, RecursionError):
                 raise LocalValidation("body", "Invalid custom image.") from None
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+        if shared_media is not None:
+            @blueprint.patch("/groups/<group_id>/media-links/<kind>/<resource_id>", provide_automatic_options=False)
+            def change_media(group_id, kind, resource_id):
+                if kind not in ("item", "location", "box"):
+                    raise LocalValidation("kind", "Invalid media resource kind.")
+                return update_image(group_id, resource_id, "resourceId",
+                    lambda resource, payload, **scope: shared_media.change(kind, resource, payload, **scope))
 
         @blueprint.patch("/groups/<group_id>/locations/<location_id>/custom-image", provide_automatic_options=False)
         def set_custom_location_image(group_id, location_id):

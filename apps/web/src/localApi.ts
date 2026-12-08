@@ -134,6 +134,18 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async containers(query?: InventoryPaths['/groups/{groupId}/containers']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/containers', { params: { path: { groupId }, query } }))
         },
+        async mediaLibrary(query?: InventoryPaths['/groups/{groupId}/media']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/media', { params: { path: { groupId }, query } }))
+        },
+        async mediaImage(mediaId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/media/{mediaId}', { params: { path: { groupId, mediaId } } }))
+        },
+        async mediaGallery(kind: LocalInventory['MediaEntry']['category'], resourceId: string, query?: InventoryPaths['/groups/{groupId}/media-links/{kind}/{resourceId}']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/media-links/{kind}/{resourceId}', { params: { path: { groupId, kind, resourceId }, query } }))
+        },
+        async changeMedia(kind: LocalInventory['MediaEntry']['category'], resourceId: string, body: LocalInventory['MediaChange'], version: number) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/media-links/{kind}/{resourceId}', { params: { path: { groupId, kind, resourceId }, header: editHeaders(version) }, body }))
+        },
         async itemPhotos(itemId: string) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/photos', { params: { path: { groupId, itemId } } }))
         },

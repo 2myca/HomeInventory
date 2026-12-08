@@ -46,3 +46,12 @@ def normalize_custom_image(payload):
 def custom_image_state(row):
     return {"image": base64.b64encode(row.custom_image).decode("ascii") if row.custom_image else None,
             "version": row.version}
+
+
+def media_thumbnail(image):
+    """Small independently stored JPEG for scrolling library/attachment pages."""
+    with Image.open(BytesIO(image), formats=["JPEG"]) as source:
+        source.thumbnail((160, 160))
+        output = BytesIO()
+        source.convert("RGB").save(output, format="JPEG", quality=65)
+        return output.getvalue()

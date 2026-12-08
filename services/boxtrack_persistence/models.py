@@ -185,3 +185,60 @@ class ItemPhoto(Base):
             ondelete="CASCADE"),
         CheckConstraint("slot >= 1 AND slot <= 4", name="ck_item_photo_slot"),
     )
+
+
+class MediaAsset(HouseholdRecord, Base):
+    """Household-owned photograph; origin category is descriptive, not a grant."""
+    __tablename__ = "media_assets"
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(16))
+    visibility: Mapped[str] = mapped_column(String(16))
+    owner_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    audience_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    system_key: Mapped[str | None] = mapped_column(String(32), unique=True)
+    thumbnail: Mapped[bytes | None] = mapped_column(LargeBinary())
+    image: Mapped[bytes | None] = mapped_column(
+        LargeBinary().with_variant(MEDIUMBLOB(), "mysql", "mariadb"), deferred=True)
+    __table_args__ = (
+        CheckConstraint("category IN ('item', 'location', 'box')", name="ck_media_category"),
+        CheckConstraint("visibility IN ('system', 'household', 'private')", name="ck_media_visibility"),
+        CheckConstraint("(visibility = 'private' AND owner_id IS NOT NULL) OR (visibility <> 'private' AND owner_id IS NULL)", name="ck_media_owner"),
+        CheckConstraint("(visibility = 'system' AND group_id = '00000000000000000000000000000000') OR (visibility <> 'system' AND group_id <> '00000000000000000000000000000000')", name="ck_media_scope"),
+        CheckConstraint("(system_key IS NOT NULL AND visibility = 'system') OR (system_key IS NULL AND image IS NOT NULL AND thumbnail IS NOT NULL)", name="ck_media_content"),
+        UniqueConstraint("id", name="uq_media_global_identity"),
+        UniqueConstraint("group_id", "id", "audience_id", name="uq_media_asset_audience"),
+        CheckConstraint("(visibility = 'private' AND audience_id = owner_id AND audience_id <> '00000000000000000000000000000000') OR (visibility <> 'private' AND audience_id = '00000000000000000000000000000000')", name="ck_media_audience"),
+    )
+
+
+class MediaLink(HouseholdRecord, Base):
+    """A reusable asset linked to exactly one real resource; no photo-count cap."""
+    __tablename__ = "media_links"
+    media_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    asset_group_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    audience_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    item_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    container_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    position: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_group_id", "media_id", "audience_id"],
+            [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id", f"{SCHEMA}.media_assets.audience_id"]),
+        ForeignKeyConstraint(["group_id", "item_id"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["group_id", "location_id"],
+            [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["group_id", "container_id"],
+            [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"], ondelete="CASCADE"),
+        CheckConstraint("(CASE WHEN item_id IS NULL THEN 0 ELSE 1 END + "
+                        "CASE WHEN location_id IS NULL THEN 0 ELSE 1 END + "
+                        "CASE WHEN container_id IS NULL THEN 0 ELSE 1 END) = 1", name="ck_media_link_target"),
+        CheckConstraint("position > 0", name="ck_media_link_position"),
+        CheckConstraint("asset_group_id = group_id OR asset_group_id = '00000000000000000000000000000000'", name="ck_media_link_scope"),
+        UniqueConstraint("group_id", "item_id", "media_id", name="uq_item_media"),
+        UniqueConstraint("group_id", "location_id", "media_id", name="uq_location_media"),
+        UniqueConstraint("group_id", "container_id", "media_id", name="uq_container_media"),
+        UniqueConstraint("group_id", "item_id", "audience_id", "position", name="uq_item_media_position"),
+        UniqueConstraint("group_id", "location_id", "audience_id", "position", name="uq_location_media_position"),
+        UniqueConstraint("group_id", "container_id", "audience_id", "position", name="uq_container_media_position"),
+    )

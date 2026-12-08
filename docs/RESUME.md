@@ -71,6 +71,7 @@ guess private repository state.
 | Product and UX | [DESIGN.md](DESIGN.md), [REQUIREMENTS.md](REQUIREMENTS.md), [UX.md](UX.md), [DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md) |
 | Local auth and security | [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md), `services/boxtrack_local_auth/`, `tests/integration_local_identity.py`, `tests/test_local_identity.py`, `.github/workflows/local-identity.yml` |
 | Shared inventory | [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md), [INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md), [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md), `services/boxtrack_application/`, `services/boxtrack_persistence/`, `tests/integration_shared_persistence.py` |
+| Shared system/household/private media | [MEDIA-LIBRARY.md](MEDIA-LIBRARY.md), [PRESENTS.md](PRESENTS.md), `services/boxtrack_application/shared_media.py`, migration 0015 and both-engine/HTTP/Vue regressions |
 | HTTP and API contracts | [INVENTORY-HTTP.md](INVENTORY-HTTP.md), [API-VERSIONING.md](API-VERSIONING.md), `services/boxtrack_http/`, `spec/gen_boxtrack.py`, `spec/boxtrack-cloud-openapi.yaml`, `spec/test_cloud_spec.py`, `tests/integration_inventory_http.py` |
 | Modern Mac testing and UI design | [MODERN-MAC.md](MODERN-MAC.md), [UI-DESIGN.md](UI-DESIGN.md), [VUE-DEV.md](VUE-DEV.md), `apps/web/`, `modern-dev.sh` |
 | Legacy/disposable Mac development | [LOCAL-START.md](LOCAL-START.md), [MAC-DEV.md](MAC-DEV.md), `dev.sh` |
