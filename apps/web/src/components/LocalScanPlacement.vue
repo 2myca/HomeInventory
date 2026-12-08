@@ -82,7 +82,7 @@ onBeforeUnmount(() => { active = false; ++generation })
     <p v-if="destination"><strong>Destination: {{ locationPath(destination.id, allLocations) }}</strong></p>
     <LocalMovementForm v-if="ready && box && destination" :action="{ kind: 'relocate', box }"
       :inventory="inventory" :locations="allLocations" :catalogue="[]" :lookup-warning="lookupWarning"
-      :initial-location-id="destination.id" @saved="saved" @cancel="cancelMove" @review="emit('done')" @expired="emit('expired')" />
+      inline :initial-location-id="destination.id" @saved="saved" @cancel="cancelMove" @review="emit('done')" @expired="emit('expired')" />
     <template v-else>
       <p v-if="notice" role="status">{{ notice }}</p>
       <h3>{{ expected === 'container' ? 'Select a box' : 'Select a location' }}</h3>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, shallowRef, computed } from 'vue'
+import { onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemActivity from './LocalItemActivity.vue'
@@ -14,7 +14,7 @@ import { LocalApiError, type LocalInventory, type createLocalApi } from '../loca
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean }>()
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number }>()
 const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
@@ -145,6 +145,7 @@ function moved() {
   emit('changed')
   void load()
 }
+watch(() => props.refreshKey, () => void load())
 onMounted(() => void load(true))
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
@@ -161,7 +162,7 @@ onBeforeUnmount(() => { active = false; ++generation })
     <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
-    <template v-else>
+    <template>
       <div class="local-form-actions">
         <button type="button" class="text-button" @click="emit('back')">← Items</button>
         <button v-if="item" type="button" class="small-action" @click="emit('edit', item)">Edit item details</button>

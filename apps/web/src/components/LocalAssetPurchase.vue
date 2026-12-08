@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LocalModal from './LocalModal.vue'
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
@@ -93,6 +94,7 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
+  <LocalModal :title="'Purchase &amp; warranty — ' + itemName" :close-blocked="busy || blocked" @close="emit('cancel')">
   <section class="detail local-container-form">
     <h2>Purchase &amp; warranty — {{ itemName }}</h2>
     <p class="subtle">For this individual unit, not the catalogue or every unit. Ordinary household information only; do not enter card numbers or payment credentials.</p>
@@ -126,4 +128,5 @@ onBeforeUnmount(() => { active = false })
     <button v-if="blocked" type="button" class="small-action" :disabled="busy" @click="emit('review')">Review current stock</button>
     <button v-else type="button" class="small-action" :disabled="busy" @click="emit('cancel')">Cancel</button>
   </section>
+  </LocalModal>
 </template>

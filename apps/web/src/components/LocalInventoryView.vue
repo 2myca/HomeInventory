@@ -206,6 +206,7 @@ const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const editingItem = shallowRef<CatalogueItem | null>(null)
+const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
 const initialItemId = ref('')
 const managerInstance = ref(0)
@@ -216,7 +217,7 @@ let acceptedHash = ''
 let routeGeneration = 0
 
 function blockedNavigation() {
-  return !!form.value || !!movement.value || !!scanPlacement.value || managerEditing.value ||
+  return !!form.value || !!movement.value || !!scanPlacement.value || !!boxItemEditor.value || managerEditing.value ||
     preferencesSaving.value || !!packingSwitch.value || (packingBusy.value && packing.value !== null)
 }
 function setRoute(route: LocalRoute, replace = false) {
@@ -445,7 +446,12 @@ function viewItem(id: string) {
 }
 function editItem(id: string) {
   const item = catalogue.value.find(record => record.id === id)
-  if (item) openManager('catalogue', item)
+  if (item && !blockedNavigation()) boxItemEditor.value = item
+}
+async function refreshEditedBoxItem() {
+  boxItemEditor.value = null
+  await loadLookups()
+  if (active && selected.value) await openBox(selected.value.id)
 }
 function closeManager(restore = true, refresh = true) {
   const id = returnBoxId.value
@@ -674,27 +680,27 @@ onBeforeUnmount(() => {
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: !manager && task === 'find' }"
           :aria-current="!manager && task === 'find' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('search')">
+          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('search')">
           <LocalIcon name="search" /> Find</button>
         <button class="nav-link" :class="{ active: manager === 'locations' }"
           :aria-current="manager === 'locations' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('locations')">
+          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('locations')">
           <LocalIcon name="location" /> Locations</button>
         <button class="nav-link" :class="{ active: !manager && task === 'pack' }"
           :aria-current="!manager && task === 'pack' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('boxes')">
+          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('boxes')">
           <LocalIcon name="box" /> Pack</button>
         <button class="nav-link" :class="{ active: !manager && task === 'labels' }"
           :aria-current="!manager && task === 'labels' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('labels')">
+          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('labels')">
           <LocalIcon name="box" /> Labels</button>
         <button class="nav-link" :class="{ active: manager === 'catalogue' }"
           :aria-current="manager === 'catalogue' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || managerEditing" type="button" @click="navigate('catalogue')">
+          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('catalogue')">
           <LocalIcon name="items" /> Items</button>
-        <button class="nav-link" :class="{ active: !manager && task === 'settings' }" :aria-current="!manager && task === 'settings' ? 'page' : undefined" :disabled="!!form || !!movement || !!scanPlacement || managerEditing || preferencesSaving" type="button" @click="navigate('settings')"><LocalIcon name="settings" /> Settings</button>
+        <button class="nav-link" :class="{ active: !manager && task === 'settings' }" :aria-current="!manager && task === 'settings' ? 'page' : undefined" :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing || preferencesSaving" type="button" @click="navigate('settings')"><LocalIcon name="settings" /> Settings</button>
       </nav>
-      <p v-if="form || movement || scanPlacement || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
+      <p v-if="form || movement || scanPlacement || boxItemEditor || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
       <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
         <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
@@ -727,7 +733,7 @@ onBeforeUnmount(() => {
           @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       </section>
       <template v-else>
-      <template v-if="!form && !movement && !scanPlacement">
+      <template v-if="movement?.kind !== 'pack'">
       <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner">
         <div class="welcome">
           <h1>{{ task === 'pack' ? 'Find a box to pack' : 'Find anything in BoxTrack' }}</h1>
@@ -763,10 +769,10 @@ onBeforeUnmount(() => {
           <button type="button" class="small-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)">Add items to box</button></div>
         <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="loadPacking">Refresh packing status</button></p>
         <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="finishPacking">Finish packing</button></div>
-        <LocalModal v-if="packingSwitch" title="Switch packing box?" @close="packingSwitch = null">
+        <LocalModal v-if="packingSwitch" title="Switch packing box?" :close-blocked="packingBusy" @close="packingSwitch = null">
           <p>Your active packing box will change to Box {{ packingSwitch.number }}. Previously saved items remain in their boxes.</p>
-          <button type="button" class="local-primary" @click="switchPacking">Switch packing box</button>
-          <button type="button" class="small-action" @click="packingSwitch = null">Cancel</button>
+          <button type="button" class="local-primary" :disabled="packingBusy" @click="switchPacking">Switch packing box</button>
+          <button type="button" class="small-action" :disabled="packingBusy" @click="packingSwitch = null">Cancel</button>
         </LocalModal>
         <div class="detail-heading">
           <div class="box-number-large" aria-label="Box number">{{ selected.number }}</div>
@@ -866,14 +872,17 @@ onBeforeUnmount(() => {
       <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :session-id="packing?.sessionId ?? null" :inventory="inventory" :locations="locations"
         :finishing="packingBusy" :packing-error="packingError" @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking"
         @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
+      <LocalMovementForm v-if="movement && movement.kind !== 'pack'" :action="movement" :inventory="inventory"
         :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
         @saved="refreshMovement" @review="refreshMovement" @cancel="cancelMovement"
         @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalContainerForm v-else-if="form" :container="form.container" :inventory="inventory"
+      <LocalContainerForm v-if="form" :container="form.container" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         @saved="saved" @cancel="cancelForm" @review="review"
         @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalReferenceManager v-if="boxItemEditor" kind="catalogue" editor-only :initial-item="boxItemEditor"
+        :inventory="inventory" :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
+        @changed="refreshEditedBoxItem" @close="boxItemEditor = null" @expired="failed(new LocalApiError(401, undefined, null))" />
       </template>
       <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
