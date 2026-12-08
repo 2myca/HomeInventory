@@ -424,6 +424,62 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == subject))
                 session.execute(delete(Location).where(Location.group_id == GROUP, Location.id == subject))
 
+    def test_media_library_system_relevance_and_private_upload_contract(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from sqlalchemy import delete
+        from services.boxtrack_persistence.models import MediaAsset, MediaLink
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        subject = identifier(994)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=subject, name="Private fixture"))
+        path = f"/media-links/item/{subject}"
+        template = "/media-links/{kind}/{resourceId}"
+        private_id = None
+        try:
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            library = self.validate(browser.get(BASE + "/media?q=Garage&pageSize=200", base_url=ORIGIN), "/media")
+            systems = [row for row in library["data"] if row["visibility"] == "system"]
+            self.assertEqual(len(systems), 16)
+            self.assertEqual(systems[0]["systemKey"], "garage")
+            system = self.validate(browser.get(BASE + "/media/" + systems[0]["id"], base_url=ORIGIN),
+                                   "/media/{mediaId}")["data"]
+            self.assertIsNone(system["image"])
+            self.assertEqual(system["systemKey"], "garage")
+            bedrooms = self.validate(browser.get(BASE + "/media?q=Bedroom&pageSize=200", base_url=ORIGIN), "/media")
+            self.assertIn("bedroom", bedrooms["data"][0]["systemKey"])
+            stream = BytesIO()
+            Image.new("RGB", (32, 32), "blue").save(stream, format="PNG")
+            payload = {"action": "upload", "title": "Private fixture photo",
+                       "image": base64.b64encode(stream.getvalue()).decode("ascii"),
+                       "visibility": "private"}
+            result = self.validate(browser.patch(BASE + path, base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": '"1"'}, json=payload), template, method="patch")["data"]
+            private_id = UUID(result["mediaId"])
+            self.assertEqual(result["version"], 1)
+            gallery = self.validate(browser.get(BASE + path, base_url=ORIGIN), template)
+            self.assertEqual(gallery["meta"]["totalCount"], 1)
+            self.assertEqual(gallery["data"]["photos"][0]["visibility"], "private")
+            legacy = self.validate(browser.get(BASE + f"/catalogue-items/{subject}/photos", base_url=ORIGIN),
+                                   "/catalogue-items/{itemId}/photos")["data"]
+            self.assertEqual(legacy, {"version": 1, "photos": []})
+            private = self.validate(browser.get(BASE + f"/media/{private_id}", base_url=ORIGIN),
+                                    "/media/{mediaId}")["data"]
+            self.assertIsNotNone(private["image"])
+            self.assertIsNone(private["systemKey"])
+            self.validate(browser.patch(BASE + f"/media-links/location/{ROOM}", base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": '"1"'}, json={"action": "select", "mediaId": str(private_id)}),
+                template, 400, method="patch")
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(MediaLink).where(MediaLink.group_id == GROUP, MediaLink.item_id == subject))
+                if private_id is not None:
+                    session.execute(delete(MediaAsset).where(MediaAsset.group_id == GROUP, MediaAsset.id == private_id))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
+
     def test_shared_media_reuse_unlimited_links_and_scope(self):
         import base64
         from io import BytesIO
