@@ -18,7 +18,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type Workspace } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type Workspace } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -168,11 +168,22 @@ function submitSearch() {
   } else void search()
 }
 const searchScanner = ref(false)
+const scannerAutoStart = ref(false)
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchTrigger = ref<HTMLButtonElement | null>(null)
 function openSearchScanner() {
+  if (blockedNavigation() || (task.value !== 'find' && task.value !== 'pack')) return
   searchTrigger.value?.focus()
+  ++routeGeneration
+  setRoute({ kind: 'scanner', groupId: props.groupId, page: task.value })
+  scannerAutoStart.value = true
   searchScanner.value = true
+}
+function closeSearchScanner() {
+  if (!searchScanner.value) return
+  searchScanner.value = false
+  scannerAutoStart.value = false
+  if (task.value === 'find' || task.value === 'pack') workspace(task.value)
 }
 function focusSearch(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value && !document.querySelector('dialog[open]')) {
@@ -181,7 +192,7 @@ function focusSearch(event: KeyboardEvent) {
   }
 }
 function searchResolved(value: LocalInventory['LabelResolution']) {
-  searchScanner.value = false
+  closeSearchScanner()
   if (value.kind === 'container') {
     if (task.value === 'pack') void openBox(value.container.id)
     else openLabelBox(value.container.id)
@@ -216,6 +227,7 @@ const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
 const initialItemId = ref('')
 const initialStockId = ref('')
+const initialItemSection = ref<ItemSection>('stock')
 const initialStockAction = ref<StockAction | undefined>()
 const initialReferenceAction = ref<ReferenceAction | undefined>()
 const initialCreate = ref(false)
@@ -251,6 +263,7 @@ function workspace(page: Workspace) {
   setRoute({ kind: 'workspace', page })
 }
 function resource(kind: Resource, id: string) {
+  activityOpen.value = false
   referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
@@ -263,6 +276,7 @@ function packingLink(id: string) {
   return localRouteHash({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
 }
 function packingRoute(id: string) {
+  activityOpen.value = false
   boxAction.value = null
   ++routeGeneration
   routeError.value = ''
@@ -280,7 +294,9 @@ function boxActionRoute(id: string, operation: BoxAction) {
   setRoute({ kind: 'task', action: 'box-action', operation, groupId: props.groupId, id })
 }
 function closeBoxAction() {
-  if (boxAction.value && selected.value) resource('boxes', selected.value.id)
+  if (!boxAction.value || !selected.value) return
+  if (activityOpen.value) boxActivityRoute(selected.value.id)
+  else resource('boxes', selected.value.id)
 }
 function labelOpenChanged(open: boolean) {
   if (open && selected.value && !blockedNavigation()) boxActionRoute(selected.value.id, 'print-label')
@@ -338,7 +354,35 @@ function stockActionRoute(itemId: string, placementId: string, operation: StockA
   }
   setRoute(route)
 }
+function itemSectionRoute(itemId: string, section: ItemSection) {
+  initialItemSection.value = section
+  initialStockId.value = ''
+  initialStockAction.value = undefined
+  if (section === 'stock') resource('items', itemId)
+  else setRoute({ kind: 'section', groupId: props.groupId, resource: 'items', id: itemId, section })
+}
+function boxActivityRoute(id: string) {
+  ++routeGeneration
+  packingEntry.value = false
+  boxAction.value = null
+  activityOpen.value = true
+  setRoute({ kind: 'section', groupId: props.groupId, resource: 'boxes', id, section: 'activity' })
+}
+function selectBoxSection(open: boolean) {
+  const box = selected.value
+  if (!box || blockedNavigation()) return
+  if (open) boxActivityRoute(box.id)
+  else resource('boxes', box.id)
+}
+async function refreshBoxInSection(id: string, activity: boolean) {
+  const hash = acceptedHash
+  await openBox(id, 1, !activity)
+  if (activity && active && acceptedHash === hash && selected.value?.id === id && !routeError.value) {
+    activityOpen.value = true
+  }
+}
 function stockRoute(itemId: string, placementId: string) {
+  initialItemSection.value = 'stock'
   if (placementId) setRoute({ kind: 'stock', groupId: props.groupId, itemId, placementId })
   else {
     initialStockId.value = ''
@@ -346,6 +390,7 @@ function stockRoute(itemId: string, placementId: string) {
   }
 }
 function managerRoute(id: string) {
+  initialItemSection.value = 'stock'
   initialStockAction.value = undefined
   initialStockId.value = ''
   initialReferenceAction.value = undefined
@@ -377,6 +422,7 @@ async function restoreRoute(force = false) {
   packingEntry.value = false
   boxAction.value = null
   searchScanner.value = false
+  scannerAutoStart.value = false
   ++viewGeneration
   loading.value = false
   closeManager(false, false)
@@ -403,6 +449,23 @@ async function restoreRoute(force = false) {
   }
   if (route.groupId !== props.groupId) {
     routeError.value = 'This link belongs to a different household.'
+    return
+  }
+  if (route.kind === 'scanner') {
+    task.value = route.page
+    scannerAutoStart.value = false
+    searchScanner.value = true
+    if (route.page === 'pack') void browse()
+    return
+  }
+  if (route.kind === 'section') {
+    if (route.resource === 'items') {
+      openManager('catalogue', null, null, true, false, route.id,
+        undefined, '', undefined, false, route.section)
+    } else {
+      await openBox(route.id, 1, false)
+      if (active && request === routeGeneration && selected.value?.id === route.id && !routeError.value) activityOpen.value = true
+    }
     return
   }
   if (route.kind === 'create') {
@@ -585,7 +648,7 @@ function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
 }
 
-function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction, stockId = '', stockAction?: StockAction, create = false) {
+function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction, stockId = '', stockAction?: StockAction, create = false, itemSection: ItemSection = 'stock') {
   if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
   ++viewGeneration
   returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
@@ -597,6 +660,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   initialItemDetails.value = details
   initialItemId.value = details ? item?.id ?? detailId : ''
   initialStockId.value = stockId
+  initialItemSection.value = itemSection
   initialStockAction.value = stockAction
   initialReferenceAction.value = action
   initialCreate.value = create
@@ -636,6 +700,7 @@ function closeManager(restore = true, refresh = true) {
   initialItemDetails.value = false
   initialItemId.value = ''
   initialStockId.value = ''
+  initialItemSection.value = 'stock'
   initialStockAction.value = undefined
   initialReferenceAction.value = undefined
   initialCreate.value = false
@@ -707,10 +772,14 @@ async function refreshMovement() {
   const detailId = selected.value?.id
   const term = submitted.value
   const wasSearch = view.value === 'search'
+  const wasActivity = activityOpen.value
   movement.value = null
   if (!active || !current) return
   if (current.kind === 'transfer') closeReferenceAction()
-  if (detailId && (current.kind === 'pack' || current.kind === 'relocate' || current.kind === 'confirm')) resource('boxes', detailId)
+  if (detailId && (current.kind === 'pack' || current.kind === 'relocate' || current.kind === 'confirm')) {
+    if (wasActivity && current.kind !== 'pack') boxActivityRoute(detailId)
+    else resource('boxes', detailId)
+  }
   // Replay snapshots are historical, not necessarily the current state.
   // Read current records instead of treating mutation response as a list.
   const refresh = wasSearch ? search(1, 1, term) : browse()
@@ -718,7 +787,7 @@ async function refreshMovement() {
   const detail = detailGeneration
   await refresh
   if (active && !movement.value && !manager.value && !form.value && request === viewGeneration && detail === detailGeneration && detailId) {
-    await openBox(detailId)
+    await refreshBoxInSection(detailId, wasActivity && current.kind !== 'pack')
   }
 }
 function cancelMovement() {
@@ -740,6 +809,7 @@ function startForm(container: Container | null) {
 
 async function saved(box: Container) {
   if (!active) return
+  const wasActivity = activityOpen.value
   if (form.value && !form.value.container) closeReferenceAction()
   form.value = null
   closeBoxAction()
@@ -748,7 +818,7 @@ async function saved(box: Container) {
   const request = viewGeneration
   const detail = detailGeneration
   await refreshing
-  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await openBox(box.id)
+  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await refreshBoxInSection(box.id, wasActivity)
 }
 function cancelForm() {
   if (form.value && !form.value.container) closeReferenceAction()
@@ -801,7 +871,7 @@ async function browse(page = 1) {
 }
 
 async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
-  searchScanner.value = false
+  closeSearchScanner()
   if (!term) { await browse(); return }
   if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
   closeBox()
@@ -829,7 +899,7 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
 }
 
 async function openBox(id: string, page = 1, syncRoute = true) {
-  if (syncRoute && !((packingEntry.value || boxAction.value) && selected.value?.id === id)) resource('boxes', id)
+  if (syncRoute && !((packingEntry.value || boxAction.value || activityOpen.value) && selected.value?.id === id)) resource('boxes', id)
   const request = ++detailGeneration
   selected.value = null
   placements.value = null
@@ -919,7 +989,7 @@ onBeforeUnmount(() => {
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
@@ -951,8 +1021,8 @@ onBeforeUnmount(() => {
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
       </form>
       </div>
-      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR code'" @close="searchScanner = false">
-        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :selection-kind="task === 'pack' ? 'container' : undefined" @selected="searchResolved" @close="searchScanner = false" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR code'" @close="closeSearchScanner">
+        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
@@ -993,8 +1063,8 @@ onBeforeUnmount(() => {
             <h2>{{ selected.label || 'Untitled box' }}</h2><p>{{ selected.description || 'No summary recorded.' }}</p></div>
         </div>
         <div class="local-detail-tabs" aria-label="Box detail sections">
-          <button type="button" :aria-pressed="!activityOpen" @click="activityOpen = false">Details &amp; contents</button>
-          <button type="button" :aria-pressed="activityOpen" @click="activityOpen = true">Activity</button>
+          <button type="button" :aria-pressed="!activityOpen" @click="selectBoxSection(false)">Details &amp; contents</button>
+          <button type="button" :aria-pressed="activityOpen" @click="selectBoxSection(true)">Activity</button>
         </div>
         <LocalBoxActivity v-if="activityOpen" :key="selected.id + ':' + selected.version" :box-id="selected.id" :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" />
         <template v-else>

@@ -11,7 +11,7 @@ import LocalLocationGallery from './LocalLocationGallery.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemInformation from './LocalItemInformation.vue'
 import LocalLocationContents from './LocalLocationContents.vue'
-import type { ReferenceAction, StockAction } from '../localRoutes'
+import type { ItemSection, ReferenceAction, StockAction } from '../localRoutes'
 
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
@@ -28,6 +28,7 @@ const props = defineProps<{
   initialItemDetails?: boolean
   initialItemId?: string
   initialStockId?: string
+  initialItemSection?: ItemSection
   initialStockAction?: StockAction
   initialLocation?: Location | null
   editorOnly?: boolean
@@ -35,7 +36,7 @@ const props = defineProps<{
   initialCreate?: boolean
   groupId?: string
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; stockAction: [string, string, StockAction]; routeAction: [Kind, string, ReferenceAction]; routeCreate: [Kind]; actionClosed: [] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; itemSection: [string, ItemSection]; stockAction: [string, string, StockAction]; routeAction: [Kind, string, ReferenceAction]; routeCreate: [Kind]; actionClosed: [] }>()
 const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
@@ -264,9 +265,9 @@ onBeforeUnmount(() => { active = false; ++generation })
 <template>
   <section class="local-reference-manager" :aria-label="title">
     <LocalItemInformation v-if="!editorOnly && kind === 'catalogue' && selectedItemId"
-      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
+      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-section="initialItemSection" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
       @back="selectedItemId = ''; load()" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
-      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" @stock-selection="emit('stockSelection', selectedItemId, $event)" @stock-action="(id, operation) => emit('stockAction', selectedItemId, id, operation)" @stock-action-closed="emit('actionClosed')" />
+      @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" @section-selection="emit('itemSection', selectedItemId, $event)" @stock-selection="emit('stockSelection', selectedItemId, $event)" @stock-action="(id, operation) => emit('stockAction', selectedItemId, id, operation)" @stock-action-closed="emit('actionClosed')" />
     <template v-else-if="!editorOnly">
       <div class="local-form-actions">
         <button type="button" class="text-button" :disabled="busy" @click="emit('close')">← Back to inventory</button>

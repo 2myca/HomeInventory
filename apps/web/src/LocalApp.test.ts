@@ -1673,6 +1673,38 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('restores item history and details sections from exact links and publishes tab changes', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    window.history.replaceState(null, '', parent + '/history')
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    const detail = () => wrapper.get('[aria-label="Item information"]')
+    expect(detail().get('[aria-label="Catalogue notes and history"]').isVisible()).toBe(true)
+    expect(detail().get('[aria-label="Item activity"]').text()).toContain('Stock moved')
+    await detail().findAll('button').find(button => button.text() === 'Details')!.trigger('click')
+    expect(window.location.hash).toBe(parent + '/details')
+    expect(detail().get('[aria-label="Item definition details"]').isVisible()).toBe(true)
+    wrapper.unmount()
+    const reload = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    expect(reload.get('[aria-label="Item definition details"]').isVisible()).toBe(true)
+    await reload.findAll('button').find(button => button.text() === 'Edit catalogue definition')!.trigger('click')
+    expect(window.location.hash).toBe(parent + '/edit')
+    await reload.get('dialog[open]').trigger('cancel')
+    expect(window.location.hash).toBe(parent + '/details')
+    expect(reload.get('[aria-label="Item definition details"]').isVisible()).toBe(true)
+    window.history.replaceState(null, '', parent + '/history')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(reload.get('[aria-label="Catalogue notes and history"]').isVisible()).toBe(true)
+    await reload.findAll('button').find(button => button.text() === 'Stock & locations')!.trigger('click')
+    expect(window.location.hash).toBe(parent)
+    expect(reload.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+    reload.unmount()
+  })
+
   it('loads paginated item history on demand and retries a failed read without fabricated events', async () => {
     const f = fixture()
     f.signIn()
@@ -1716,8 +1748,10 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const path = base + '/containers/' + box.id + '/activity'
     expect(f.fetcher.mock.calls.some(([request]) => new URL((request as Request).url).pathname === path)).toBe(false)
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
     await wrapper.findAll('.local-detail-tabs button').find(button => button.text() === 'Activity')!.trigger('click')
     await flushPromises()
+    expect(window.location.hash).toBe(parent + '/activity')
     const timeline = wrapper.get('[aria-label="Box activity"]')
     expect(timeline.text()).toContain('Location confirmed')
     expect(timeline.text()).toContain('Box moved')
@@ -1726,7 +1760,23 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('.local-detail-tabs button')[0].trigger('click')
     expect(wrapper.find('[aria-label="Box activity"]').exists()).toBe(false)
     expect(wrapper.find('.detail-meta').exists()).toBe(true)
+    expect(window.location.hash).toBe(parent)
     wrapper.unmount()
+    window.history.replaceState(null, '', parent + '/activity')
+    const reload = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    expect(reload.get('[aria-label="Box activity"]').isVisible()).toBe(true)
+    expect(reload.get('[aria-label="Box activity"]').text()).toContain('Location confirmed')
+    await reload.findAll('button').find(button => button.text() === 'Edit details')!.trigger('click')
+    expect(window.location.hash).toBe(parent + '/edit')
+    expect(reload.find('[aria-label="Box activity"]').exists()).toBe(true)
+    await reload.get('dialog[open]').trigger('cancel')
+    expect(window.location.hash).toBe(parent + '/activity')
+    expect(reload.get('[aria-label="Box activity"]').isVisible()).toBe(true)
+    await reload.findAll('.local-detail-tabs button')[0].trigger('click')
+    expect(window.location.hash).toBe(parent)
+    expect(reload.get('.detail-meta').isVisible()).toBe(true)
+    reload.unmount()
   })
 
   it('shows the dashboard reference layout without fabricated recents and remembers real box visits', async () => {
@@ -1765,6 +1815,7 @@ describe('first Mac feedback', () => {
       expect(wrapper.find('dialog[open]').exists()).toBe(true)
       await wrapper.get('dialog').trigger('cancel')
       expect(wrapper.find('dialog').exists()).toBe(false)
+      expect(window.location.hash).toBe('#/find')
       expect(document.activeElement).toBe(trigger.element)
       expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' || new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
     } finally { wrapper.unmount() }
@@ -2081,6 +2132,59 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('opens shared scanner entries without requesting camera access or restoring a scan', async () => {
+    const f = fixture()
+    const prefix = '#/groups/' + session.groupId
+    for (const [index, page] of ['find', 'pack'].entries()) {
+      const link = prefix + '/' + page + '/scan'
+      window.history.replaceState(null, '', link)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      if (index === 0) {
+        expect(wrapper.find('dialog[open]').exists()).toBe(false)
+        await wrapper.get('#local-username').setValue('owner')
+        await wrapper.get('#local-password').setValue('fixture password')
+        await wrapper.get('.local-login').trigger('submit')
+        await flushPromises()
+      }
+      expect(wrapper.find('dialog[open]').exists()).toBe(true)
+      expect(wrapper.getComponent(LocalCameraScanner).props('autoStart')).toBe(false)
+      expect((wrapper.get('#local-qr-code').element as HTMLInputElement).value).toBe('')
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('#local-qr-code').setValue('Private unsubmitted label')
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('dialog[open]').trigger('cancel')
+      expect(window.location.hash).toBe('#/' + page)
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      wrapper.unmount()
+      window.history.replaceState(null, '', link)
+      const reload = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect((reload.get('#local-qr-code').element as HTMLInputElement).value).toBe('')
+      expect(reload.getComponent(LocalCameraScanner).props('autoStart')).toBe(false)
+      reload.unmount()
+    }
+    expect(f.fetcher.mock.calls.every(([request]) => {
+      const url = new URL((request as Request).url)
+      return (request as Request).method === 'GET' || !url.pathname.startsWith(base)
+    })).toBe(true)
+  })
+
+  it('rejects foreign scoped detail and scanner links without opening their views', async () => {
+    const f = fixture()
+    f.signIn()
+    for (const suffix of ['/find/scan', '/pack/scan', '/items/' + item.id + '/history', '/boxes/' + box.id + '/activity']) {
+      window.history.replaceState(null, '', '#/groups/' + room.id + suffix)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      await flushPromises()
+      expect(wrapper.text()).toContain('different household')
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(wrapper.find('[aria-label="Item activity"]').exists()).toBe(false)
+      expect(wrapper.find('[aria-label="Box activity"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
   it('opens a scoped QR search directly from the Find search bar', async () => {
     const f = fixture()
     f.signIn()
@@ -2089,6 +2193,7 @@ describe('first Mac feedback', () => {
     await wrapper.get('form[role="search"] [aria-label="Scan QR to search"]').trigger('click')
     expect(wrapper.get('dialog[aria-modal="true"]').attributes('open')).toBeDefined()
     expect(wrapper.getComponent(LocalCameraScanner).props('autoStart')).toBe(true)
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/find/scan')
     wrapper.getComponent(LocalCameraScanner).vm.$emit('code', labelCode('container', box))
     await flushPromises()
     expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')

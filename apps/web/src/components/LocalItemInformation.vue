@@ -9,14 +9,14 @@ import LocalAssetPurchase from './LocalAssetPurchase.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
-import type { ItemAction, StockAction } from '../localRoutes'
+import type { ItemAction, ItemSection, StockAction } from '../localRoutes'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction }>()
-const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; stockAction: [string, StockAction]; stockActionClosed: [] }>()
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: [] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
 const loading = ref(false)
@@ -29,7 +29,7 @@ const stockLoading = ref(false)
 const stockError = ref('')
 const stockActionError = ref('')
 let stockGeneration = 0
-const tab = ref<'stock' | 'details' | 'history'>('stock')
+const tab = ref<ItemSection>(props.initialSection ?? 'stock')
 const moving = shallowRef<Match | null>(null)
 const textOriginal = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const assetPlacement = shallowRef<Match | null>(null)
@@ -97,6 +97,14 @@ function selectStock(id: string) {
   selectedStockId.value = id
   tab.value = 'stock'
   emit('stockSelection', id)
+  void loadSelectedStock()
+}
+function selectSection(section: ItemSection) {
+  if (section === tab.value) return
+  pendingStockAction = undefined
+  selectedStockId.value = ''
+  tab.value = section
+  emit('sectionSelection', section)
   void loadSelectedStock()
 }
 async function load(recordView = false) {
@@ -269,9 +277,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
         </div>
       </div>
       <div class="item-tab-bar" aria-label="Item information sections">
-        <button type="button" :aria-pressed="tab === 'stock'" @click="tab = 'stock'">Stock & locations</button>
-        <button type="button" :aria-pressed="tab === 'history'" @click="selectedStockId && selectStock(''); tab = 'history'">Notes &amp; history</button>
-        <button type="button" :aria-pressed="tab === 'details'" @click="selectedStockId && selectStock(''); tab = 'details'">Details</button>
+        <button type="button" :aria-pressed="tab === 'stock'" @click="selectSection('stock')">Stock & locations</button>
+        <button type="button" :aria-pressed="tab === 'history'" @click="selectSection('history')">Notes &amp; history</button>
+        <button type="button" :aria-pressed="tab === 'details'" @click="selectSection('details')">Details</button>
       </div>
       <section v-if="tab === 'stock' && selectedStockId" aria-label="Selected stock record">
         <div class="local-form-actions">
