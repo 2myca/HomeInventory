@@ -353,3 +353,11 @@ Edit/Move/Print modal links and physical confirmation status; no write
 or printing on opening a link. Activity remains addressable and returns
 to Details & contents. Verify actual browser visibility for both box and
 item details. No reset, real HA deployment or device acceptance claimed.
+
+### Box detail regression CI correction (PR #102)
+
+All three initial jobs failed before execution at LocalApp.test.ts:1920
+(TS2339): Vue Test Utils get() excludes exists() from its return type.
+Use find().exists() for an existence assertion; get() throws for absent
+nodes. Keep all checks and assertions. This is a test compilation fix,
+not an HA or inventory migration issue. Replacement CI pending.

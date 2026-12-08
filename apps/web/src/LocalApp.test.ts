@@ -1917,7 +1917,7 @@ describe('first Mac feedback', () => {
     await actions.findAll('button').find(button => button.text() === 'Print QR label')!.trigger('click')
     await flushPromises()
     expect(window.location.hash).toBe(parent + '/print-label')
-    expect(detail.get('[aria-label="QR label preview"]').exists()).toBe(true)
+    expect(detail.find('[aria-label="QR label preview"]').exists()).toBe(true)
     await wrapper.get('dialog[open]').trigger('cancel')
     expect(window.location.hash).toBe(parent)
     expect(overview.get('h2').isVisible()).toBe(true)

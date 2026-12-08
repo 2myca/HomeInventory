@@ -26,7 +26,11 @@ Alembic 0020/auth 0003, hosted draft.8. New component regressions for
 visible heading, known vs unknown fields, missing photograph, actual
 placement count vs quantity, label modal route and no implicit writes;
 existing shared-photo regression also checks actual box photo count.
-CI pending; local full test/build and real-browser smoke not run.
+Initial PR #102 CI failed all three jobs on the same TS2339 test error:
+Vue Test Utils get() excludes exists(); use find() for the existence
+assertion. Corrected on the same branch without changing behavior or
+weakening the assertion. Replacement CI pending; local full test/build
+and real-browser smoke not run.
 Owner visual comparison of both detail pages and device acceptance
 remain release gates; no pixel-perfect claim.
 
