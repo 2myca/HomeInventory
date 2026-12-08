@@ -9,14 +9,14 @@ import LocalAssetPurchase from './LocalAssetPurchase.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
-import type { ItemAction } from '../localRoutes'
+import type { ItemAction, StockAction } from '../localRoutes'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string }>()
-const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string] }>()
+const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; stockAction: [string, StockAction]; stockActionClosed: [] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
 const loading = ref(false)
@@ -27,6 +27,7 @@ const selectedStockId = ref(props.initialStockId ?? '')
 const selectedStock = shallowRef<Match | null>(null)
 const stockLoading = ref(false)
 const stockError = ref('')
+const stockActionError = ref('')
 let stockGeneration = 0
 const tab = ref<'stock' | 'details' | 'history'>('stock')
 const moving = shallowRef<Match | null>(null)
@@ -38,6 +39,7 @@ const hasLocations = computed(() => (placements.value?.data ?? []).some(row => !
 let active = true
 let generation = 0
 let pendingInitialAction = props.initialAction
+let pendingStockAction = props.initialStockAction
 
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -68,6 +70,7 @@ async function loadSelectedStock() {
   const request = ++stockGeneration
   selectedStock.value = null
   stockError.value = ''
+  stockActionError.value = ''
   stockLoading.value = !!id
   if (!id) return
   try {
@@ -90,6 +93,7 @@ async function loadSelectedStock() {
   }
 }
 function selectStock(id: string) {
+  pendingStockAction = undefined
   selectedStockId.value = id
   tab.value = 'stock'
   emit('stockSelection', id)
@@ -112,6 +116,21 @@ async function load(recordView = false) {
   } catch (cause) {
     if (active && !expired(cause)) error.value = 'Item information could not be loaded.'
   } finally { if (active) loading.value = false }
+  if (active && pendingStockAction) {
+    const operation = pendingStockAction
+    pendingStockAction = undefined
+    const row = selectedStock.value
+    if (information.value && row && row.placement.id === selectedStockId.value) {
+      if (operation === 'move' && row.placement.quantity > 0) move(row)
+      else if (operation === 'asset' && row.placement.quantity === 1) openAsset(row)
+      else if (operation === 'purchase' && row.placement.quantity === 1) openPurchase(row)
+      else {
+        stockActionError.value = operation === 'move' ? 'Moving requires a positive recorded quantity.'
+          : 'This action requires one recorded unit.'
+        emit('stockActionClosed')
+      }
+    } else emit('stockActionClosed')
+  }
   if (active && information.value && pendingInitialAction) {
     const action = pendingInitialAction
     pendingInitialAction = undefined
@@ -124,11 +143,14 @@ function placeName(row: Match) {
   return row.container ? 'Box ' + row.container.number + (row.container.label ? ' · ' + row.container.label : '') + ' · ' + path : path
 }
 function move(row: Match) {
+  if (row.placement.quantity <= 0) return
   moving.value = row
+  emit('stockAction', row.placement.id, 'move')
   emit('editing', true)
 }
 function cancelMove() {
   moving.value = null
+  emit('stockActionClosed')
   emit('editing', false)
 }
 function photoChanged(before: number, after: number) {
@@ -160,15 +182,19 @@ async function reloadText() {
   }
 }
 function openAsset(row: Match) {
+  if (row.placement.quantity !== 1) return
   assetPlacement.value = row
+  emit('stockAction', row.placement.id, 'asset')
   emit('editing', true)
 }
 function closeAsset() {
   assetPlacement.value = null
+  emit('stockActionClosed')
   emit('editing', false)
 }
 async function reloadAsset() {
   assetPlacement.value = null
+  emit('stockActionClosed')
   await load()
   if (active) {
     emit('changed')
@@ -176,15 +202,19 @@ async function reloadAsset() {
   }
 }
 function openPurchase(row: Match) {
+  if (row.placement.quantity !== 1) return
   purchasePlacement.value = row
+  emit('stockAction', row.placement.id, 'purchase')
   emit('editing', true)
 }
 function closePurchase() {
   purchasePlacement.value = null
+  emit('stockActionClosed')
   emit('editing', false)
 }
 async function reloadPurchase() {
   purchasePlacement.value = null
+  emit('stockActionClosed')
   await load()
   if (active) {
     emit('changed')
@@ -248,6 +278,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           <button type="button" class="text-button" aria-label="Back to all stock" @click="selectStock('')">← All stock locations</button>
         </div>
         <h2>Selected stock record</h2>
+        <p v-if="stockActionError" role="alert">{{ stockActionError }}</p>
         <p v-if="stockLoading" role="status">Loading stock record…</p>
         <p v-if="stockError" role="alert">{{ stockError }} <button type="button" class="small-action" @click="loadSelectedStock">Retry</button></p>
         <template v-if="selectedStock">

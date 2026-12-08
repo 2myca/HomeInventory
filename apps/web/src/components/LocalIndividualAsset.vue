@@ -34,6 +34,7 @@ async function load() {
   try {
     const result = await props.inventory.placementAsset(props.placementId)
     if (!active) return
+    if (result.data.placementId !== props.placementId) throw new Error('Unexpected placement')
     state.value = result.data
     serial.value = result.data.asset?.serialNumber ?? ''
     model.value = result.data.asset?.modelNumber ?? ''
