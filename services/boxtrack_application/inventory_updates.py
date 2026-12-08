@@ -7,7 +7,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, ItemPhoto
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, location_record, container_record, container_snapshot,
@@ -18,6 +18,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 from .activity import append_activity, activity_record, optional_id
 from .room_gallery import normalize_gallery_image
 from .custom_images import normalize_custom_image, custom_image_state
+from .item_photos import item_photo_state
 
 UPDATE_PERMISSION = "boxtrack.inventory.update"
 MAX_VERSION = 2_147_483_647
@@ -80,6 +81,41 @@ class InventoryUpdateService:
         fields = {"custom_image": normalize_custom_image(payload), "gallery_image_id": None}
         return self._update(Location, location_id, group_id, expected_version, fields,
                             custom_image_state, account_id, "location")
+
+    def set_item_photo(self, item_id: UUID, slot: int, payload: Mapping, *, account_id: UUID,
+                       group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, item_id, expected_version)
+        if type(slot) is not int or not 1 <= slot <= 4:
+            raise ValueError("Invalid photo slot")
+        image = normalize_custom_image(payload)
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                item = session.scalar(select(CatalogueItem).where(
+                    CatalogueItem.group_id == group_id, CatalogueItem.id == item_id,
+                ).with_for_update())
+                if item is None:
+                    raise InventoryNotFound("Inventory not found")
+                if item.version != expected_version:
+                    raise InventoryVersionMismatch("Inventory version changed")
+                if item.version == MAX_VERSION:
+                    raise OverflowError("Inventory version exhausted")
+                item.version += 1
+                session.flush()
+                photo = session.get(ItemPhoto, (group_id, item_id, slot))
+                if image is None:
+                    if photo is not None:
+                        session.delete(photo)
+                elif photo is None:
+                    session.add(ItemPhoto(group_id=group_id, item_id=item_id, slot=slot, image=image))
+                else:
+                    photo.image = image
+                session.flush()
+                append_activity(session, account_id=account_id, kind="metadata_changed",
+                                subject_type="catalogueItem", subject_id=item_id,
+                                details={"version": item.version, "fields": ["photos"]})
+                return item_photo_state(session, item)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
 
     def update_catalogue_item(self, item_id: UUID, payload: Mapping, *, account_id: UUID,
                               group_id: UUID, expected_version: int | None = None) -> dict:
