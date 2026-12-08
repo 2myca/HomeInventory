@@ -44,6 +44,23 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute('#/groups/' + groupId + '/boxes/' + id + '/' + suffix)).toBeNull()
     }
   })
+  it('round trips only the allowed location and catalogue operations', () => {
+    for (const operation of ['edit', 'print-label'] as const) {
+      const route = { kind: 'task', action: 'location-action', groupId, id, operation } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/locations/' + id + '/' + operation)
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const operation of ['edit', 'edit-text'] as const) {
+      const route = { kind: 'task', action: 'item-action', groupId, id, operation } as const
+      expect(localRouteHash(route)).toBe('#/groups/' + groupId + '/items/' + id + '/' + operation)
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const suffix of ['/locations/' + id + '/edit-text', '/items/' + id + '/print-label',
+      '/items/' + id + '/edit?name=private', '/locations/' + id + '/move',
+      '/items/' + id + '/edit-text/save']) {
+      expect(parseLocalRoute('#/groups/' + groupId + suffix)).toBeNull()
+    }
+  })
   it('rejects malformed and unscoped links, arbitrary URLs and secrets', () => {
     for (const hash of ['#/boxes/' + id, '#/groups/' + groupId + '/boxes/42',
       '#/groups/' + groupId + '/boxes/' + id + '?token=secret', '#/find\n',
