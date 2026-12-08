@@ -641,8 +641,11 @@ class PersistenceTests(unittest.TestCase):
     def test_packing_history_account_scope_and_atomic_replay(self):
         from services.boxtrack_application.packing_history import list_additions, scope_history
         from services.boxtrack_persistence.models import PackingAddition, PackingContinuation
-        group, owner, peer = (identifier(n) for n in (860, 861, 862))
-        item, box, other_box, token, peer_token = (identifier(n) for n in (863, 864, 865, 866, 867))
+        from uuid6 import uuid7
+        # This suite shares its database across tests. Allocate a unique
+        # household rather than reusing another test's numeric fixture range.
+        group, owner, peer = (uuid7() for _ in range(3))
+        item, box, other_box, token, peer_token = (uuid7() for _ in range(5))
         scope = {"group_id": group, "account_id": owner}
         service = StockTransferService(self.engine, check_access=lambda *_: True,
                                        check_permission=lambda *_: True)
