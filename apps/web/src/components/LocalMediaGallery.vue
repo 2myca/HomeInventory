@@ -63,7 +63,7 @@ async function select(entry: Entry) {
     if (active && request === generation && !expired(cause)) imageError.value = 'Full photograph unavailable.'
   } finally { if (active && request === generation) imageLoading.value = false }
 }
-async function load(page = 1, preferred = selectedId.value) {
+async function load(page = 1, preferred = selectedId.value, edge: 'first' | 'last' = 'first') {
   busy.value = true
   error.value = ''
   ++generation
@@ -77,7 +77,7 @@ async function load(page = 1, preferred = selectedId.value) {
     }
     if (!active) return
     gallery.value = result
-    const target = result.data.photos.find(row => row.id === preferred) ?? result.data.photos[0]
+    const target = result.data.photos.find(row => row.id === preferred) ?? (edge === 'last' ? result.data.photos.at(-1) : result.data.photos[0])
     selectedId.value = target?.id ?? ''
     if (target) void select(target)
   } catch (cause) {
@@ -86,6 +86,15 @@ async function load(page = 1, preferred = selectedId.value) {
     selectedId.value = ''
     if (!expired(cause)) error.value = 'Photographs could not be loaded.'
   } finally { if (active) busy.value = false }
+}
+function stepPhoto(direction: -1 | 1) {
+  const value = gallery.value
+  if (!value || busy.value || editing.value || !current.value) return
+  const index = value.data.photos.findIndex(row => row.id === selectedId.value)
+  const target = value.data.photos[index + direction]
+  if (target) void select(target)
+  else if (direction === -1 && photoPosition.value > 1) void load(value.meta.page - 1, '', 'last')
+  else if (direction === 1 && photoPosition.value < value.meta.totalCount) void load(value.meta.page + 1, '')
 }
 function open(mode: 'add' | 'manage') {
   if (busy.value || !gallery.value || mode === 'manage' && !current.value) return
@@ -166,6 +175,9 @@ onBeforeUnmount(() => { active = false; ++generation })
   <section class="item-photo-gallery" :aria-label="label">
     <div v-if="current" class="item-photo-main">
       <img v-if="mediaPreview(current, full)" :src="mediaPreview(current, full)" :alt="current.title" /><p v-else>Artwork unavailable</p>
+      <button type="button" class="photo-overlay-control photo-edit" aria-label="Edit selected photo" title="Edit selected photo" :disabled="busy || !!editing" @click="open('manage')"><LocalIcon name="edit" /></button>
+      <button v-if="photoPosition > 1" type="button" class="photo-overlay-control photo-prev" aria-label="Previous photo" title="Previous photo" :disabled="busy || !!editing" @click="stepPhoto(-1)"><LocalIcon name="chevron-left" /></button>
+      <button v-if="gallery && photoPosition < gallery.meta.totalCount" type="button" class="photo-overlay-control photo-next" aria-label="Next photo" title="Next photo" :disabled="busy || !!editing" @click="stepPhoto(1)"><LocalIcon name="chevron-right" /></button>
       <span v-if="current.visibility === 'private'" class="item-photo-visibility">Private</span>
       <span class="item-photo-count" :aria-label="'Photo ' + photoPosition + ' of ' + gallery?.meta.totalCount + ' photos'">{{ photoPosition }} / {{ gallery?.meta.totalCount }}</span>
     </div>
@@ -182,10 +194,6 @@ onBeforeUnmount(() => { active = false; ++generation })
         <button type="button" :disabled="busy" aria-label="Add photo" @click="open('add')">+</button>
       </div>
       <LocalPageNav :meta="gallery.meta" label="Attached photographs" :busy="busy" @page="load" />
-      <div class="local-form-actions">
-        <button type="button" class="small-action" :disabled="busy" @click="open('add')">Add photograph</button>
-        <button v-if="current" type="button" class="small-action" :disabled="busy" @click="open('manage')">Manage selected photo</button>
-      </div>
     </template>
     <LocalModal v-if="editing" :title="editing === 'add' ? 'Add photograph' : 'Manage photograph'" :close-blocked="busy" @close="!busy && (editing = null)">
       <p class="subtle">Take a photo or choose a JPEG or PNG up to 25 MiB. Photos are resized on this device before upload. HEIC is not supported. New uploads appear in your library; household sharing is the default.</p>

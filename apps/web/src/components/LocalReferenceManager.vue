@@ -28,6 +28,7 @@ const props = defineProps<{
   initialItemDetails?: boolean
   initialItemId?: string
   initialStockId?: string
+  returnLabel?: string
   initialItemSection?: ItemSection
   initialStockAction?: StockAction
   initialLocation?: Location | null
@@ -265,8 +266,8 @@ onBeforeUnmount(() => { active = false; ++generation })
 <template>
   <section class="local-reference-manager" :aria-label="title">
     <LocalItemInformation v-if="!editorOnly && kind === 'catalogue' && selectedItemId"
-      :key="selectedItemId" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-section="initialItemSection" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
-      @back="selectedItemId = ''; load()" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
+      :key="selectedItemId" :back-label="returnLabel" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-section="initialItemSection" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
+      @back="returnLabel ? emit('close') : (selectedItemId = '', load())" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
       @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" @section-selection="emit('itemSection', selectedItemId, $event)" @stock-selection="emit('stockSelection', selectedItemId, $event)" @stock-action="(id, operation) => emit('stockAction', selectedItemId, id, operation)" @stock-action-closed="emit('actionClosed')" />
     <template v-else-if="!editorOnly">
       <div class="local-form-actions">

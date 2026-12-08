@@ -76,9 +76,9 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
-  <LocalModal :title="'Individual asset — ' + itemName" :close-blocked="closeBlocked" @close="emit('cancel')">
+  <LocalModal :title="'Serial & model — ' + itemName" :close-blocked="closeBlocked" @close="emit('cancel')">
   <section class="detail local-container-form">
-    <h2>Individual asset — {{ itemName }}</h2>
+    <h2>Serial &amp; model — {{ itemName }}</h2>
     <p class="subtle">Track this particular physical unit, not every item in the catalogue. No quantity or location change. Ordinary household information only.</p>
     <p v-if="busy && !state" role="status">Loading asset details…</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -93,7 +93,7 @@ onBeforeUnmount(() => { active = false })
         <input id="asset-model" v-model="model" maxlength="200" />
         <p class="subtle">Clearing a field does not remove the asset identity. Both fields may be blank.</p>
       </fieldset>
-      <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Saving…' : state.asset ? 'Save asset details' : 'Track this unit' }}</button>
+      <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Saving…' : state.asset ? 'Save details' : 'Save details for this unit' }}</button>
     </form>
     <button v-if="blocked || (state && state.quantity !== 1)" type="button" class="small-action" :disabled="busy" @click="emit('review')">Review current stock</button>
     <button v-else type="button" class="small-action" :disabled="busy" @click="emit('cancel')">Cancel</button>

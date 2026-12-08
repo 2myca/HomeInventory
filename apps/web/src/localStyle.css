@@ -433,3 +433,14 @@
 @container (max-width:340px) {
   .box-information .item-stock-row-actions { margin-left:0; }
 }
+
+/* Photo controls stay visible on touch screens and use the exact selected image. */
+.photo-overlay-control { position:absolute; z-index:2; width:40px; height:40px; display:grid; place-items:center; padding:0; border:1px solid #fff9; border-radius:50%; background:#203329d9; color:white; cursor:pointer; }
+.photo-overlay-control:focus-visible { outline:3px solid #e8b14f; outline-offset:2px; }
+.photo-overlay-control:disabled { opacity:.55; cursor:default; }
+.photo-edit { top:10px; right:10px; }
+.photo-prev { left:10px; top:50%; transform:translateY(-50%); }
+.photo-next { right:10px; top:50%; transform:translateY(-50%); }
+.physical-item-link { text-align:left; font-weight:650; }
+.item-unit-details { margin:14px 0; }
+.item-unit-details h3 { font-size:14px; margin:0 0 8px; }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'box' | 'search' | 'location' | 'items' | 'qr' | 'settings' | 'move' | 'tag' | 'receipt' }>()
+defineProps<{ name: 'box' | 'search' | 'location' | 'items' | 'qr' | 'settings' | 'move' | 'tag' | 'receipt' | 'edit' | 'chevron-left' | 'chevron-right' }>()
 </script>
 <template>
   <svg class="local-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -11,6 +11,9 @@ defineProps<{ name: 'box' | 'search' | 'location' | 'items' | 'qr' | 'settings' 
     <template v-else-if="name === 'move'"><path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/></template>
     <template v-else-if="name === 'tag'"><path d="M3 3h8l10 10-8 8L3 11Z"/><circle cx="7.5" cy="7.5" r="1"/></template>
     <template v-else-if="name === 'receipt'"><path d="M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2Z M9 9h6m-6 4h6m-6 4h3"/></template>
+    <template v-else-if="name === 'edit'"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M15 5l4 4M10 14l1-5 7-7 4 4-7 7-5 1Z"/></template>
+    <template v-else-if="name === 'chevron-left'"><path d="m15 5-7 7 7 7"/></template>
+    <template v-else-if="name === 'chevron-right'"><path d="m9 5 7 7-7 7"/></template>
     <template v-else><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></template>
   </svg>
 </template>
