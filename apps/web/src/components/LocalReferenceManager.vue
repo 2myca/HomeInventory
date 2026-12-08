@@ -23,10 +23,11 @@ const props = defineProps<{
   locationWarning: boolean
   initialItem?: Item | null
   initialItemDetails?: boolean
+  initialItemId?: string
   initialLocation?: Location | null
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item] }>()
-const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? '' : '')
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string] }>()
+const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
 const hierarchy = computed(() => {
   const records = new Map(props.locations.map(row => [row.id, row]))
@@ -193,7 +194,11 @@ function recordContext(record: Location | Item) {
   return [item.category, item.upc ? 'UPC ' + item.upc : null].filter(Boolean).join(' · ') || 'No category or UPC'
 }
 
-watch(selectedLocationId, () => { if (selectedLocation.value) emit('locationViewed', selectedLocation.value) })
+watch(selectedLocationId, id => {
+  emit('routeSelection', id)
+  if (selectedLocation.value) emit('locationViewed', selectedLocation.value)
+})
+watch(selectedItemId, id => emit('routeSelection', id))
 watch(() => !!editor.value || busy.value, value => emit('editing', value), { flush: 'sync' })
 onMounted(() => {
   void load(1)

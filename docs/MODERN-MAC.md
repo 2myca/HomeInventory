@@ -211,3 +211,15 @@ native file-input hint; a Mac browser may present a file picker. Do not
 expose the loopback preview on the LAN to test a phone. Actual iOS/Android
 camera behavior and orientation need an approved isolated device setup;
 CI container smoke is not device acceptance. No production HA changes.
+
+## Shareable navigation and Pack finder acceptance
+
+After merging, use git pull and bash modern-dev.sh (existing volume
+and CA unchanged). Open a box, copy its full URL, paste it in a second
+browser tab, refresh and sign in if required. Repeat for Locations and
+Items; try browser Back/Forward; during edit verify Back retains draft.
+From Pack search for a box, use QR modal manual or camera selection,
+reject a location QR, and open box without starting packing until
+explicit action. Loopback links work only on that Mac; no remote/LAN
+exposure or real HA access changes. Actual browser/phone acceptance
+not yet performed.
