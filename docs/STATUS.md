@@ -11,38 +11,42 @@ on corrected head `616ab0f4e6f0e0cee0befdf5f7c50572e47a757a`, including
 and [local HTTP](https://github.com/2myca/HomeInventory/actions/runs/47986279591).
 Candidate `shared-media-library` awaits CI and owner review.
 
-**Current implementation:** owner explicitly rejected fixed photo count
-and separate photo silos. Local draft.16/auth draft.1, additive 0015/auth
-0003, hosted draft.8 unchanged. One household-scoped media_assets table
-with stable UUIDv7, title, origin category, normalized JPEG and 160px
-thumbnail; media_links with composite FKs to real item/location/box,
-unbounded count and positive ordering, both new tables forced RLS on
-PostgreSQL. Explicit upload/attach/replace/unlink/select room hero,
-versioned target updates and live permissions, no category restriction.
-Metadata/thumbnail pages; full JPEG retrieved separately. Four visible
-scrolling thumbnails are UI only. Common library picker across items,
-rooms and boxes. Representative room art ranked by exact/phrase/type
-match (Garage, Bedroom, etc.) without auto-assignment or filtering.
-Migration copies exact existing normalized location/item bytes and
-associations; old source columns/table retained as read-only archival
-data pending verification, old slot endpoints deprecated compatibility
-projections now read/write common library. No new live writes to old
-photo storage. Existing representative image choices preserved.
-Unlink never globally deletes a photograph. Permanent library deletion,
-retention/archival cleanup, persisted primary/reorder, broader phone
-preprocessing, HEIC, legacy HA photo archive import and device visual
-acceptance separate. No global photo-count setting imposed.
-Both-engine upgrade fixture, HTTP >4/reuse/isolation and Vue cross-resource
-reuse/relevance regressions added; CI pending. Original reference images
-still need durable repository copies.
+**Current implementation:** owner rejected fixed photo count and category
+silos, then specified system-wide images stored once, household sharing
+by default and private photos for personal or restricted records.
+Local draft.16/auth draft.1, additive 0015/auth 0003, hosted draft.8 unchanged.
+One media_assets table with stable UUIDv7, title, origin category,
+visibility, owner/audience, normalized JPEG and 160px thumbnail or
+global bundled artwork key. System scope reserved all-zero UUID (not
+valid household ID); seeded once per installation, no per-household
+copies. Shared media links across items/rooms/boxes use composite FK
+including asset audience; no count cap. Authorized library pages mix
+system/household/own private with name relevance ranking, separate
+full-image retrieval. Household default, explicit owner-private
+uploads; private attachment changes do not alter shared versions or
+activity, private assets excluded from other members' lists/counts,
+legacy routes and shared room hero. PostgreSQL forced RLS includes
+account scope; MariaDB explicit predicates. Gift/personal-record ACL
+inheritance is mandatory before enabling those not-yet-mounted targets.
+Household owner is not a system admin; authenticated system-admin
+upload management remains a separate reviewed capability.
+Existing media migrated without losing old source bytes, compatibility
+routes project the common library. Global art choices become references.
+Four visible thumbnails scroll; item/box/location attachment galleries
+share a picker. Room-name relevance never auto-selects. Unlink retains
+asset, including private ones. Permanent deletion, retention, primary/
+reorder, larger phone preprocessing, HEIC, legacy HA archive import and
+actual device acceptance remain separate. Tests for >4 images, cross-
+resource reuse, system identity/relevance, owner-vs-peer privacy,
+migration and legacy non-disclosure added; new CI pending.
+Original visual reference files still need durable repository copies.
 
-**Next concrete slice:** after shared-media CI/merge, resume fast packing.
-Read PACKING.md, UI-DESIGN.md, LocalInventoryView.vue, LocalMovementForm.vue,
-stock_transfers.py and local draft.16. Persistent active box, quick
-name/selection and quantity, explicit add vs transfer, idempotent
-receipt/review semantics; no fabricated recents/undo or barcode support.
-Barcode issue remains backlogged. No production migration, hosted
-activation or GroundCore changes.
+**Next concrete slice:** complete shared-media validation and review,
+including explicit system-admin authorization path and gift/personal
+visibility design gates; then resume fast packing. Read MEDIA-LIBRARY.md,
+PACKING.md, UI-DESIGN.md, LocalInventoryView.vue, LocalMovementForm.vue,
+stock_transfers.py and local draft.16. Barcode issue remains backlogged.
+No production migration, hosted activation or GroundCore changes.
 
 **Mac and UX handoff:** [MODERN-MAC.md](MODERN-MAC.md) records
 operator gotchas and safe recovery. [UI-DESIGN.md](UI-DESIGN.md)
