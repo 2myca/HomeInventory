@@ -238,7 +238,7 @@ onBeforeUnmount(() => { active = false; ++generation })
           <section v-if="selectedLocation" class="detail" aria-label="Location details">
             <h3>{{ selectedLocation.name }}</h3>
             <p>{{ locationPath(selectedLocation.id, hierarchy.map(row => row.location)) }}</p>
-            <LocalLocationGallery :key="selectedLocation.id" :location-id="selectedLocation.id" :inventory="inventory" @changed="emit('changed'); load()" @expired="emit('expired')" />
+            <LocalLocationGallery :key="selectedLocation.id" :location-id="selectedLocation.id" :location-name="selectedLocation.name" :inventory="inventory" @changed="emit('changed'); load()" @expired="emit('expired')" />
             <h4>Child locations</h4>
             <button v-for="child in hierarchy.filter(row => row.location.parentId === selectedLocation?.id)" :key="child.location.id" type="button" class="small-action" @click="selectedLocationId = child.location.id">{{ child.location.name }}</button>
             <p v-if="!hierarchy.some(row => row.location.parentId === selectedLocation?.id)" class="subtle">{{ locationWarning ? 'Child locations may be unavailable.' : 'No recorded child locations.' }}</p>
