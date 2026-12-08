@@ -17,17 +17,30 @@ def _term(value, unit):
     return CalendarTerm(value, unit)
 
 
-def normalize_warranty_policy(payload):
-    """Require explicit paired terms; never infer a card's coverage or eligibility."""
-    if not isinstance(payload, Mapping) or set(payload) != set(POLICY_FIELDS):
-        raise ValueError("All warranty policy fields are required")
-    name = normalize_text(payload["name"], "name", 200)
-    terms = ExtensionTerms(
+def policy_extension_terms(payload):
+    """Convert explicit policy fields to independent immutable calculation inputs.
+
+    A definition or its read projection may supply the fields. Identity, name,
+    version and other metadata do not affect the calculation. This function
+    neither chooses a policy nor asserts that it applies to a purchase.
+    """
+    required = set(POLICY_FIELDS) - {"name"}
+    if not isinstance(payload, Mapping) or not required <= set(payload):
+        raise ValueError("All warranty extension fields are required")
+    return ExtensionTerms(
         mode=payload["mode"],
         fixed=_term(payload["fixedDuration"], payload["fixedUnit"]),
         cap=_term(payload["capDuration"], payload["capUnit"]),
         cap_basis=payload["capBasis"],
     )
+
+
+def normalize_warranty_policy(payload):
+    """Require explicit paired terms; never infer a card's coverage or eligibility."""
+    if not isinstance(payload, Mapping) or set(payload) != set(POLICY_FIELDS):
+        raise ValueError("All warranty policy fields are required")
+    name = normalize_text(payload["name"], "name", 200)
+    terms = policy_extension_terms(payload)
     return {**dict(payload), "name": name, "mode": terms.mode}
 
 
