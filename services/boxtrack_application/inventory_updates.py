@@ -114,7 +114,6 @@ class InventoryUpdateService:
                     asset = create_asset(session, group_id, kind, parent.name, image)
                     add_link(session, group_id, kind, resource, asset.id, position)
                 if kind == "location":
-                    parent.gallery_image_id = gallery_id
                     if gallery_id is not None:
                         system_asset = session.scalar(select(MediaAsset).where(
                             MediaAsset.group_id == GLOBAL, MediaAsset.visibility == 'system',
@@ -122,6 +121,9 @@ class InventoryUpdateService:
                         if system_asset is None:
                             raise InventoryNotFound('Inventory not found')
                         add_link(session, group_id, kind, resource, system_asset.id, position, asset_group=GLOBAL)
+                    # Link helpers flush; defer parent changes until after them
+                    # so SQLAlchemy's version counter advances exactly once.
+                    parent.gallery_image_id = gallery_id
                 parent.version += 1
                 session.flush()
                 append_activity(session, account_id=account_id, kind="metadata_changed",
