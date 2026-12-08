@@ -80,3 +80,13 @@ GET/POST /groups/{groupId}/warranty-policies and GET/PATCH
 Bounded list, exact scope, complete explicit terms, existing create
 receipt and strong versioned edit contract. No delete or purchase
 association. Shared 0021/auth 0003, auth draft.1, hosted draft.8 unchanged.
+
+## Local draft.29 — Scan-aware read-only lookup
+
+GET /groups/{groupId}/catalogue-items/by-barcode?q={numericCode}
+returns exact stored code definitions, paged including duplicates and
+unplaced definitions, preserving leading zeros. ASCII digits 1–64;
+not a GTIN validity assertion. GET /groups/{groupId}/containers/
+{containerId}/stock returns paged SearchMatchPage of positive placements
+with item/container context in exact authorized box. Existing fuzzy
+search and container placement endpoints unchanged. Both local-only.

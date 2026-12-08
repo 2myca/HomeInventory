@@ -452,3 +452,31 @@ scan-aware selection and no filter feeding a separate dropdown.
 First slice shared components and quick packing/warranty controls;
 remaining migration and actual UPC/EAN/QR scoping tracked in #111/#75.
 No database or API change. CI and device acceptance pending.
+
+## 2026-12-08 — Scan-aware packing selection (local draft.29)
+
+Exact stored numeric code lookup (including legacy non-GTIN codes) and
+paged positive placements for an exact authorized box are independent
+read-only endpoints; preserve leading zeros, list duplicates, never
+substring match a scanned barcode. No inventory write or implicit
+selection of stock on scan. Quick packing shares the record-picker scan
+icon and contextual code modal: unique barcode selects definition,
+duplicates remain selectable, unknown can explicitly create a definition
+with code prefilled in add mode. Box QR in move mode scopes actual
+positive stock to the resolved source box, rejects destination box,
+requires explicit placement choice and exposes clear scope. Existing
+versioned transfer and replay protections unchanged. No item-specific
+QR format or global search fallback.
+
+Existing jsQR camera remains. Optional browser-native BarcodeDetector
+progressive enhancement for supported UPC-A, EAN-8 and EAN-13 formats,
+checksum validation, no upload and no arbitrary QR navigation. Other
+browsers use manual or keyboard-scanner entry; UPC-E, Code 128 and
+cross-browser software decoder still outstanding. Registry DNS failure
+(EAI_AGAIN) prevented retrieving/verifying an npm dependency and
+regenerating lockfile; no fabricated lockfile or unverified package.
+Native detector adapter tested with mocked format/results, not a real
+encoded image/device. Keep #75/#111 open; next evaluate pinned maintained
+cross-browser library and real encoded fixtures, then universal Find
+and other selectors, actual device testing. Local draft.29, shared
+0021/auth 0003, hosted draft.8 unchanged; no migration or dependency.

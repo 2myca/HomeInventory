@@ -4,33 +4,32 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #110 squash-merged at
-`ce56e7fbb67cc96b59ecec5020a3d42168a98c35`.
-All six applicable workflows passed on
-`0869c5e66814df3bbf7cbaba7c9fdd5c086dcdd3`. No open PR at start.
-Owner reprioritized consistent form design and scan-aware selection.
+**Verified base:** PR #112 squash-merged at
+`fc35175d580380b50b967910ddd4a0f8947ab3b4`.
+Both Vue and runtime workflows passed on
+`a0ee9a8a30641c098d562d1f1e091925c4425c2f`. No open PR at start.
 
-**Current candidate:** `ui-control-standards-first-slice`.
-[UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md) is the required
-cross-workspace standard. Shared choice buttons, compact editable
-integer stepper, reusable switch styling and searchable record picker.
-First use in quick packing (one input/direct results/contextual New
-item), warranty policies and purchase term, movement quantity and
-workspace settings. Existing API and write/receipt guards retained.
-Local draft.28/shared 0021/auth 0003/hosted draft.8 unchanged.
-Tests authored; CI pending, no independent full build/browser run.
+**Current candidate:** `scan-aware-stock-lookup`.
+Local draft.29 exact numeric barcode and exact positive box-stock
+paged reads; scoped live authorization, leading zeros, duplicates.
+Packing shared scan modal, unique/ambiguous/unknown lookup, explicit
+new definition with code prefill; box QR in move mode limits actual
+source placements, rejects destination, clear scope. No scan writes.
+Optional native BarcodeDetector UPC-A/EAN-8/EAN-13 with validated
+check digit; existing jsQR and manual/keyboard fallback. Registry DNS
+EAI_AGAIN blocked safe maintained software-decoder dependency lock.
+No new dependency or migration; shared 0021/auth 0003/hosted draft.8.
+Both-engine, HTTP and Vue regressions authored; full CI pending.
+Native results mocked; no encoded image or actual device verification.
 
-**Next concrete slice:** #111/#75 scan-aware selection, prioritize real
-UPC/EAN local decoder and exact barcode/QR lookup. Current canonical
-QR is container/location only; stock picker box QR must scope to
-authorized actual positive placements within box, not global catalogue.
-Review maintained decoder/library and tests, scoped server paging and
-identity, exact unique vs ambiguous handling, manual fallback. Then
-convert remaining record selectors and static choices/switches/numbers
-under UI-CONTROL-STANDARDS.md. Keep #105 owner acceptance open.
-Return to purchase association after UI rollout; explicit owner review
-of frozen terms, actual date override and legacy mapping still pending
-(WARRANTY-POLICY-ASSOCIATION.md). Shared receipts/default currency,
+**Next concrete slice:** #75/#111 cross-browser local software decoder
+using verified pinned library/lock and real encoded fixtures (UPC/EAN,
+evaluate UPC-E/Code 128). Integrate exact scan-aware Find and other
+record selectors, remaining switch/static/quantity migration.
+Apply UI-CONTROL-STANDARDS.md. Device acceptance on Mac/iOS/Android
+outstanding; keep #105 open. Return to warranty association only
+after UI rollout; owner historical policy/date/legacy decisions
+remain pending (WARRANTY-POLICY-ASSOCIATION.md). Shared receipts,
 lots/expiry and reversible allocation follow. No production or
 GroundCore changes.
 

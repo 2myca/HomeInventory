@@ -656,6 +656,46 @@ class PersistenceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 reader.locations()
 
+    def test_scan_lookups_exact_codes_and_positive_box_scope(self):
+        from uuid6 import uuid7
+        group, other, account, item, duplicate, substring, box, elsewhere, pid, zero, outside = (uuid7() for _ in range(11))
+        for household in (group, other):
+            with inventory_session(self.engine, authorized_group_id=household) as session:
+                session.add_all([CatalogueItem(group_id=household, id=item, name="Cable", upc="000123"),
+                    CatalogueItem(group_id=household, id=duplicate, name="Second", upc="000123"),
+                    CatalogueItem(group_id=household, id=substring, name="000123", upc="1000123"),
+                    Container(group_id=household, id=box, number=1),
+                    Container(group_id=household, id=elsewhere, number=2)])
+                session.flush()
+                session.add_all([Placement(group_id=household, id=pid, item_id=item, container_id=box, quantity=2),
+                    Placement(group_id=household, id=zero, item_id=duplicate, container_id=box, quantity=0),
+                    Placement(group_id=household, id=outside, item_id=substring, container_id=elsewhere, quantity=1)])
+        allowed = {group}
+        service = InventoryReadService(self.engine, check_access=lambda a, g: a == account and g in allowed)
+        scope = {"account_id": account, "group_id": group}
+        first = service.catalogue_by_barcode("000123", **scope, page_size=1)
+        second = service.catalogue_by_barcode("000123", **scope, page=2, page_size=1)
+        self.assertEqual(first.total_count, 2)
+        self.assertEqual({row["id"] for row in first.items + second.items}, {str(item), str(duplicate)})
+        self.assertTrue(all(row["groupId"] == str(group) for row in first.items + second.items))
+        self.assertEqual(service.catalogue_by_barcode("123", **scope).total_count, 0)
+        for code in ("", " 000123", "１２３", "https://example.invalid", "1" * 65):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                service.catalogue_by_barcode(code, **scope)
+        stock = service.container_stock(box, **scope, page_size=1)
+        self.assertEqual(stock.total_count, 1)
+        self.assertEqual(stock.items[0]["placement"]["id"], str(pid))
+        self.assertEqual(stock.items[0]["item"]["id"], str(item))
+        self.assertEqual(stock.items[0]["container"]["id"], str(box))
+        self.assertEqual(service.container_stock(box, **scope, page=2, page_size=1).items, ())
+        with self.assertRaises(InventoryNotFound):
+            service.container_stock(uuid7(), **scope)
+        allowed.clear()
+        for call in (lambda: service.catalogue_by_barcode("000123", **scope),
+                     lambda: service.container_stock(box, **scope)):
+            with self.assertRaises(InventoryNotFound):
+                call()
+
     def test_paging_and_literal_search_on_both_engines(self):
         # Separate household fixtures preserve the original constraint tests.
         # Identical IDs across households expose missing tenant join predicates

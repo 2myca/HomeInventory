@@ -73,6 +73,34 @@ class InventoryReader:
         ).order_by(Container.id)
         return self._page(statement, page, page_size)
 
+    def catalogue_by_barcode(self, code: str, *, page: int = 1,
+                             page_size: int = 50) -> Page[CatalogueItem]:
+        self._check_scope()
+        if not isinstance(code, str) or not 1 <= len(code) <= 64 or not code.isascii() or not code.isdecimal():
+            raise ValueError("Barcode must be 1 to 64 ASCII digits")
+        statement = select(CatalogueItem).where(
+            CatalogueItem.group_id == self._group,
+            CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code),
+        ).order_by(CatalogueItem.id)
+        return self._page(statement, page, page_size)
+
+    def container_stock(self, container_id: UUID, *, page: int = 1,
+                        page_size: int = 50) -> Page[SearchMatch] | None:
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if self.container(container_id) is None:
+            return None
+        statement = (select(CatalogueItem, Placement, Container)
+            .select_from(Placement)
+            .join(CatalogueItem, and_(CatalogueItem.group_id == Placement.group_id,
+                                    CatalogueItem.id == Placement.item_id))
+            .join(Container, and_(Container.group_id == Placement.group_id,
+                                 Container.id == Placement.container_id))
+            .where(Placement.group_id == self._group, Placement.container_id == container_id,
+                   Placement.quantity > 0)
+            .order_by(Placement.id))
+        return self._page(statement, page, page_size, search=True)
+
     def catalogue_items(self, *, page: int = 1, page_size: int = 50,
                         query: str | None = None) -> Page[CatalogueItem]:
         if query is None:

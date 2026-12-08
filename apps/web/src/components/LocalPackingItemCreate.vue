@@ -6,10 +6,11 @@ import LocalModal from './LocalModal.vue'
 const props = defineProps<{
   inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
   initialName: string
+  initialUpc?: string
 }>()
 const emit = defineEmits<{ created: [LocalInventory['CatalogueItem']]; cancel: []; review: [string]; expired: [] }>()
 const name = ref(props.initialName)
-const upc = ref('')
+const upc = ref(props.initialUpc ?? '')
 const category = ref('')
 const busy = ref(false)
 const blocked = ref(false)

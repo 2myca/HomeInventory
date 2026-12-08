@@ -5,6 +5,7 @@ export interface CameraDependencies {
   decode: (video: HTMLVideoElement) => Promise<string | null>
   schedule: (callback: () => void) => number
   cancel: (id: number) => void
+  acceptCode?: (code: string) => boolean
 }
 
 /** One-shot scanner. All async operations belong to a single generation. */
@@ -44,7 +45,7 @@ export function createCameraScanner(
       try {
         const value = await deps.decode(video)
         if (current !== generation) return
-        if (value && isLabelCode(value)) {
+        if (value && (deps.acceptCode ?? isLabelCode)(value)) {
           stop()
           found(value)
         } else schedule()
