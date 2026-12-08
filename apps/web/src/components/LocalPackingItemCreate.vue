@@ -7,6 +7,7 @@ const props = defineProps<{
   inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
   initialName: string
   initialUpc?: string
+  lockUpc?: boolean
 }>()
 const emit = defineEmits<{ created: [LocalInventory['CatalogueItem']]; cancel: []; review: [string]; expired: [] }>()
 const name = ref(props.initialName)
@@ -63,14 +64,14 @@ async function save() {
 onBeforeUnmount(() => { active = false })
 </script>
 <template>
-  <LocalModal title="Create catalogue item" @close="cancel">
-    <p class="subtle">Create a definition only. Choose an existing match instead if this item is already defined. No quantity is added until you explicitly pack it.</p>
+  <LocalModal title="Create catalogue item" :close-blocked="locked" @close="cancel">
+    <p class="subtle">Create a definition only. Choose an existing match instead if this item is already defined. No inventory quantity is added by creating a definition.</p>
     <form class="quick-pack-create-form" @submit.prevent="save">
       <fieldset :disabled="locked">
         <label for="pack-create-name">Item name</label>
         <input id="pack-create-name" v-model="name" maxlength="200" required />
         <label for="pack-create-upc">UPC / barcode (optional)</label>
-        <input id="pack-create-upc" v-model="upc" maxlength="64" autocomplete="off" />
+        <input id="pack-create-upc" v-model="upc" :readonly="lockUpc" maxlength="64" autocomplete="off" />
         <label for="pack-create-category">Category (optional)</label>
         <input id="pack-create-category" v-model="category" maxlength="200" />
       </fieldset>
