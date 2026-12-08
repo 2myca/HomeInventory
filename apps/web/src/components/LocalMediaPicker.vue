@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import LocalPageNav from './LocalPageNav.vue'
+import { mediaPreview } from '../mediaPreview'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; disabled?: boolean }>()
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; disabled?: boolean; contextName?: string; selectedId?: string; sharedOnly?: boolean }>()
 const emit = defineEmits<{ selected: [LocalInventory['MediaEntry']]; expired: [] }>()
 const page = shallowRef<LocalInventory['MediaPage'] | null>(null)
 const loading = ref(false)
@@ -15,7 +16,7 @@ async function load(number = 1) {
   loading.value = true
   error.value = ''
   try {
-    const result = await props.inventory.mediaLibrary({ page: number, pageSize: 12 })
+    const result = await props.inventory.mediaLibrary({ page: number, pageSize: 24, q: props.contextName?.trim().slice(0, 200) || undefined })
     if (active && request === generation) page.value = result
   } catch (cause) {
     if (!active || request !== generation) return
@@ -30,16 +31,17 @@ onMounted(() => void load())
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
 <template>
-  <section class="shared-media-picker" aria-label="Household photo library">
-    <p class="subtle">Choose any household photograph, regardless of where it was originally uploaded.</p>
+  <section class="shared-media-picker" aria-label="Photo library">
+    <p class="subtle">System, household and your private photographs appear together. Origin category does not restrict reuse.</p>
     <p v-if="loading" role="status">Loading photo library…</p>
     <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load()">Retry</button></p>
-    <p v-if="page && !page.data.length" class="subtle">No photographs in the library.</p>
+    <p v-if="page && !page.data.length" class="subtle">No available photographs in the library.</p>
     <div v-if="page" class="shared-media-grid">
-      <button v-for="entry in page.data" :key="entry.id" type="button" :disabled="disabled || loading" @click="emit('selected', entry)">
-        <img :src="'data:image/jpeg;base64,' + entry.thumbnail" alt="" loading="lazy" />
+      <button v-for="entry in page.data" :key="entry.id" type="button" :aria-pressed="selectedId === entry.id" :disabled="disabled || loading || !mediaPreview(entry) || (sharedOnly && entry.visibility === 'private')" @click="emit('selected', entry)">
+        <img v-if="mediaPreview(entry)" :src="mediaPreview(entry)" alt="" loading="lazy" /><span v-else>Artwork unavailable</span>
         <strong>{{ entry.title }}</strong>
-        <small>{{ categoryName(entry.category) }}</small>
+        <small>{{ categoryName(entry.category) }} · {{ entry.visibility === 'system' ? 'System' : entry.visibility === 'private' ? 'Private — only you' : 'Household' }}</small>
+        <small v-if="sharedOnly && entry.visibility === 'private'">Not available as a shared image</small>
       </button>
     </div>
     <LocalPageNav v-if="page" :meta="page.meta" label="Library photographs" :busy="disabled || loading" @page="load" />
