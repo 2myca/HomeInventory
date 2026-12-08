@@ -185,3 +185,45 @@ class ItemPhoto(Base):
             ondelete="CASCADE"),
         CheckConstraint("slot >= 1 AND slot <= 4", name="ck_item_photo_slot"),
     )
+
+
+class MediaAsset(HouseholdRecord, Base):
+    """Household-owned photograph; origin category is descriptive, not a grant."""
+    __tablename__ = "media_assets"
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(16))
+    image: Mapped[bytes] = mapped_column(
+        LargeBinary().with_variant(MEDIUMBLOB(), "mysql", "mariadb"), deferred=True)
+    __table_args__ = (
+        CheckConstraint("category IN ('item', 'location', 'box')", name="ck_media_category"),
+    )
+
+
+class MediaLink(HouseholdRecord, Base):
+    """A reusable asset linked to exactly one real resource; no photo-count cap."""
+    __tablename__ = "media_links"
+    media_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    item_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    container_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    position: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "media_id"],
+            [f"{SCHEMA}.media_assets.group_id", f"{SCHEMA}.media_assets.id"]),
+        ForeignKeyConstraint(["group_id", "item_id"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["group_id", "location_id"],
+            [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["group_id", "container_id"],
+            [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"], ondelete="CASCADE"),
+        CheckConstraint("(CASE WHEN item_id IS NULL THEN 0 ELSE 1 END + "
+                        "CASE WHEN location_id IS NULL THEN 0 ELSE 1 END + "
+                        "CASE WHEN container_id IS NULL THEN 0 ELSE 1 END) = 1", name="ck_media_link_target"),
+        CheckConstraint("position > 0", name="ck_media_link_position"),
+        UniqueConstraint("group_id", "item_id", "media_id", name="uq_item_media"),
+        UniqueConstraint("group_id", "location_id", "media_id", name="uq_location_media"),
+        UniqueConstraint("group_id", "container_id", "media_id", name="uq_container_media"),
+        UniqueConstraint("group_id", "item_id", "position", name="uq_item_media_position"),
+        UniqueConstraint("group_id", "location_id", "position", name="uq_location_media_position"),
+        UniqueConstraint("group_id", "container_id", "position", name="uq_container_media_position"),
+    )
