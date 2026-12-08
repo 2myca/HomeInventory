@@ -115,15 +115,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -375,7 +375,31 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(second.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
                 json={"username": "owner", "password": PASSWORD}).status_code, 200)
             self.assertEqual(history(client=second)["meta"]["totalCount"], 2)
+            addition = history(client=second)["data"][0]
+            undo_path = BASE + f"/packing-additions/{addition['id']}/undo"
+            undo_template = "/packing-additions/{additionId}/undo"
+            undo_body = {"packingSessionId": token}
+            self.validate(second.post(undo_path, base_url=ORIGIN, headers=HEADERS,
+                json=undo_body), undo_template, 400, method="post")
+            undo_headers = {**HEADERS, "Idempotency-Key": "packing-history-undo"}
+            self.assertEqual(second.post(undo_path, base_url=ORIGIN,
+                headers={"Origin": ORIGIN, "Idempotency-Key": "packing-history-undo"},
+                json=undo_body).status_code, 403)
+            reversed_action = self.validate(second.post(undo_path, base_url=ORIGIN,
+                headers=undo_headers, json=undo_body), undo_template, method="post")["data"]
+            self.assertEqual(reversed_action["additionId"], addition["id"])
+            self.assertEqual(self.validate(second.post(undo_path, base_url=ORIGIN,
+                headers=undo_headers, json=undo_body), undo_template, method="post")["data"], reversed_action)
+            self.validate(second.post(undo_path, base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "packing-history-undo-other"},
+                json=undo_body), undo_template, 409, method="post")
+            self.assertEqual(history(client=second)["data"][0]["undoneAt"], reversed_action["undoneAt"])
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                self.assertEqual(session.get(Placement, (GROUP, source_id)).quantity, 5)
+                self.assertIsNone(session.get(Placement, (GROUP, UUID(result["destination"]["id"]))))
             start(None, token, client=second)
+            self.assertEqual(self.validate(second.post(undo_path, base_url=ORIGIN,
+                headers=undo_headers, json=undo_body), undo_template, method="post")["data"], reversed_action)
             history(404, client=second)
             next_token = start(BOX, None, client=second)["sessionId"]
             self.assertNotEqual(next_token, token)
