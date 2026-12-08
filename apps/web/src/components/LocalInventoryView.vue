@@ -286,7 +286,6 @@ function packingRoute(id: string) {
   setRoute({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
 }
 function boxActionRoute(id: string, operation: BoxAction) {
-  activityOpen.value = false
   ++routeGeneration
   routeError.value = ''
   routeLoading.value = false
@@ -295,7 +294,9 @@ function boxActionRoute(id: string, operation: BoxAction) {
   setRoute({ kind: 'task', action: 'box-action', operation, groupId: props.groupId, id })
 }
 function closeBoxAction() {
-  if (boxAction.value && selected.value) resource('boxes', selected.value.id)
+  if (!boxAction.value || !selected.value) return
+  if (activityOpen.value) boxActivityRoute(selected.value.id)
+  else resource('boxes', selected.value.id)
 }
 function labelOpenChanged(open: boolean) {
   if (open && selected.value && !blockedNavigation()) boxActionRoute(selected.value.id, 'print-label')
@@ -360,16 +361,24 @@ function itemSectionRoute(itemId: string, section: ItemSection) {
   if (section === 'stock') resource('items', itemId)
   else setRoute({ kind: 'section', groupId: props.groupId, resource: 'items', id: itemId, section })
 }
+function boxActivityRoute(id: string) {
+  ++routeGeneration
+  packingEntry.value = false
+  boxAction.value = null
+  activityOpen.value = true
+  setRoute({ kind: 'section', groupId: props.groupId, resource: 'boxes', id, section: 'activity' })
+}
 function selectBoxSection(open: boolean) {
   const box = selected.value
   if (!box || blockedNavigation()) return
-  if (!open) resource('boxes', box.id)
-  else {
-    ++routeGeneration
-    packingEntry.value = false
-    boxAction.value = null
+  if (open) boxActivityRoute(box.id)
+  else resource('boxes', box.id)
+}
+async function refreshBoxInSection(id: string, activity: boolean) {
+  const hash = acceptedHash
+  await openBox(id, 1, !activity)
+  if (activity && active && acceptedHash === hash && selected.value?.id === id && !routeError.value) {
     activityOpen.value = true
-    setRoute({ kind: 'section', groupId: props.groupId, resource: 'boxes', id: box.id, section: 'activity' })
   }
 }
 function stockRoute(itemId: string, placementId: string) {
@@ -763,10 +772,14 @@ async function refreshMovement() {
   const detailId = selected.value?.id
   const term = submitted.value
   const wasSearch = view.value === 'search'
+  const wasActivity = activityOpen.value
   movement.value = null
   if (!active || !current) return
   if (current.kind === 'transfer') closeReferenceAction()
-  if (detailId && (current.kind === 'pack' || current.kind === 'relocate' || current.kind === 'confirm')) resource('boxes', detailId)
+  if (detailId && (current.kind === 'pack' || current.kind === 'relocate' || current.kind === 'confirm')) {
+    if (wasActivity && current.kind !== 'pack') boxActivityRoute(detailId)
+    else resource('boxes', detailId)
+  }
   // Replay snapshots are historical, not necessarily the current state.
   // Read current records instead of treating mutation response as a list.
   const refresh = wasSearch ? search(1, 1, term) : browse()
@@ -774,7 +787,7 @@ async function refreshMovement() {
   const detail = detailGeneration
   await refresh
   if (active && !movement.value && !manager.value && !form.value && request === viewGeneration && detail === detailGeneration && detailId) {
-    await openBox(detailId)
+    await refreshBoxInSection(detailId, wasActivity && current.kind !== 'pack')
   }
 }
 function cancelMovement() {
@@ -796,6 +809,7 @@ function startForm(container: Container | null) {
 
 async function saved(box: Container) {
   if (!active) return
+  const wasActivity = activityOpen.value
   if (form.value && !form.value.container) closeReferenceAction()
   form.value = null
   closeBoxAction()
@@ -804,7 +818,7 @@ async function saved(box: Container) {
   const request = viewGeneration
   const detail = detailGeneration
   await refreshing
-  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await openBox(box.id)
+  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await refreshBoxInSection(box.id, wasActivity)
 }
 function cancelForm() {
   if (form.value && !form.value.container) closeReferenceAction()
