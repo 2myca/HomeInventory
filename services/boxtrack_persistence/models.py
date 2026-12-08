@@ -202,6 +202,9 @@ class MediaAsset(HouseholdRecord, Base):
         CheckConstraint("category IN ('item', 'location', 'box')", name="ck_media_category"),
         CheckConstraint("visibility IN ('system', 'household', 'private')", name="ck_media_visibility"),
         CheckConstraint("(visibility = 'private' AND owner_id IS NOT NULL) OR (visibility <> 'private' AND owner_id IS NULL)", name="ck_media_owner"),
+        CheckConstraint("(visibility = 'system' AND group_id = '00000000000000000000000000000000') OR (visibility <> 'system' AND group_id <> '00000000000000000000000000000000')", name="ck_media_scope"),
+        CheckConstraint("(system_key IS NOT NULL AND visibility = 'system') OR (system_key IS NULL AND image IS NOT NULL AND thumbnail IS NOT NULL)", name="ck_media_content"),
+        UniqueConstraint("id", name="uq_media_global_identity"),
     )
 
 
@@ -228,6 +231,7 @@ class MediaLink(HouseholdRecord, Base):
                         "CASE WHEN location_id IS NULL THEN 0 ELSE 1 END + "
                         "CASE WHEN container_id IS NULL THEN 0 ELSE 1 END) = 1", name="ck_media_link_target"),
         CheckConstraint("position > 0", name="ck_media_link_position"),
+        CheckConstraint("asset_group_id = group_id OR asset_group_id = '00000000000000000000000000000000'", name="ck_media_link_scope"),
         UniqueConstraint("group_id", "item_id", "media_id", name="uq_item_media"),
         UniqueConstraint("group_id", "location_id", "media_id", name="uq_location_media"),
         UniqueConstraint("group_id", "container_id", "media_id", name="uq_container_media"),
