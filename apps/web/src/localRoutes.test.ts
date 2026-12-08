@@ -28,6 +28,16 @@ describe('local shareable routes', () => {
     expect(parseLocalRoute(parent + '/new/edit')).toBeNull()
     expect(parseLocalRoute(parent + '/' + id + '?save=true')).toBeNull()
   })
+  it('round trips scoped exact barcode lookup and explicit create entry, preserving zeros', () => {
+    for (const route of [{ kind: 'barcode', groupId, code: '000123' },
+      { kind: 'barcode', groupId, code: '000123', create: true }] as const) {
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    const prefix = '#/groups/' + groupId + '/find/barcode/'
+    for (const invalid of ['', 'abc', '１２３', '1'.repeat(65), '000123/save', '000123?save=true', '000123\n']) {
+      expect(parseLocalRoute(prefix + invalid)).toBeNull()
+    }
+  })
   it('round trips only allowlisted workflow entry routes with household scope', () => {
     const packing = { kind: 'task', action: 'pack-box', groupId, id } as const
     expect(localRouteHash(packing)).toBe('#/groups/' + groupId + '/boxes/' + id + '/pack')

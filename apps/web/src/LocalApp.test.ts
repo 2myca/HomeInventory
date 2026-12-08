@@ -223,6 +223,14 @@ function fixture() {
       }
       return json(page(rooms, url))
     }
+    if (path === base + '/catalogue-items/by-barcode') {
+      return json(page(items.filter(row => row.upc === url.searchParams.get('q')), url))
+    }
+    if (path === base + '/stock/by-barcode') {
+      const record = items.find(row => row.id === placement.itemId)
+      const rows = record && record.upc === url.searchParams.get('q') ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
+      return json(page(rows, url))
+    }
     if (path === base + '/catalogue-items') {
       if (request.method === 'POST') {
         const key = request.headers.get('Idempotency-Key')!
@@ -530,6 +538,7 @@ function fixture() {
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
     showContents: () => { showContents = true },
+    barcodeItems: () => { items = [{ ...item, upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000994', name: 'Second matching product', upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000993', name: 'Substring only', upc: '1000123' }] },
     addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
     losePack: () => { losePack = true },
     loseUndo: () => { loseUndo = true },
@@ -2500,6 +2509,84 @@ describe('first Mac feedback', () => {
     expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' || new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
     wrapper.unmount()
   })
+  it('finds exact scanned barcode stock and duplicate product definitions, with a shareable read-only route', async () => {
+    const f = fixture()
+    f.signIn()
+    f.barcodeItems()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('[aria-label="Scan QR to search"]').trigger('click')
+    expect(wrapper.getComponent(LocalCameraScanner).props('productCodes')).toBe(true)
+    wrapper.getComponent(LocalCameraScanner).vm.$emit('code', '000123')
+    await flushPromises()
+    const link = '#/groups/' + session.groupId + '/find/barcode/000123'
+    expect(window.location.hash).toBe(link)
+    expect(wrapper.get('[aria-label="Item results"]').text()).toContain('Stock with exact barcode 000123')
+    const products = wrapper.get('[aria-label="Exact barcode product matches"]')
+    expect(products.text()).toContain('Second matching product')
+    expect(products.text()).not.toContain('Substring only')
+    expect(wrapper.find('[aria-label="Descriptive box results"]').exists()).toBe(false)
+    const paths = f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url))
+    expect(paths.some(url => url.pathname.endsWith('/stock/by-barcode') && url.searchParams.get('q') === '000123')).toBe(true)
+    expect(paths.some(url => url.pathname === base + '/search')).toBe(false)
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    await wrapper.get('[aria-label="Item results"] .physical-item-link').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id)
+    await wrapper.findAll('button').find(button => button.text().includes('Back to search results'))!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(link)
+    expect(wrapper.get('[aria-label="Exact barcode product matches"]').text()).toContain('Second matching product')
+    wrapper.unmount()
+    const reload = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(reload.get('[aria-label="Item results"]').text()).toContain('Stock with exact barcode 000123')
+    reload.unmount()
+  })
+
+  it('offers explicit creation for an unknown scanned barcode, prefills the exact code and cancels without writing', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('[aria-label="Scan QR to search"]').trigger('click')
+    await wrapper.get('#local-qr-code').setValue('000999')
+    await wrapper.get('.local-label-lookup form').trigger('submit')
+    await flushPromises()
+    const link = '#/groups/' + session.groupId + '/find/barcode/000999'
+    expect(window.location.hash).toBe(link)
+    await wrapper.get('[aria-label="Exact barcode product matches"] .local-primary').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(link + '/new')
+    expect((wrapper.get('#pack-create-upc').element as HTMLInputElement).value).toBe('000999')
+    expect(wrapper.get('#pack-create-upc').attributes('readonly')).toBeDefined()
+    await wrapper.findAll('button').find(button => button.text() === 'Cancel creation')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(link)
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('opens the unknown barcode creation link read-only, and refuses creation from a known barcode link', async () => {
+    const f = fixture()
+    f.signIn()
+    f.barcodeItems()
+    const parent = '#/groups/' + session.groupId + '/find/barcode/'
+    window.history.replaceState(null, '', parent + '000999/new')
+    const unknown = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect((unknown.get('#pack-create-upc').element as HTMLInputElement).value).toBe('000999')
+    unknown.unmount()
+    window.history.replaceState(null, '', parent + '000123/new')
+    const known = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(known.find('#pack-create-upc').exists()).toBe(false)
+    expect(window.location.hash).toBe(parent + '000123')
+    expect(known.text()).toContain('already has matching records')
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    known.unmount()
+  })
+
   it('opens a location from Find QR with manual fallback', async () => {
     const f = fixture()
     f.signIn()

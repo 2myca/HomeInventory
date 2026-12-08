@@ -2,11 +2,12 @@
 import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import { isLabelCode } from '../labelCode'
+import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean; autoStartCamera?: boolean }>()
-const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; close: []; selected: [LocalInventory['LabelResolution']] }>()
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean; autoStartCamera?: boolean; productCodes?: boolean }>()
+const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; close: []; selected: [LocalInventory['LabelResolution']]; barcode: [string] }>()
 const expanded = ref(!!props.selectionKind || !!props.searchMode)
 const input = ref('')
 const result = shallowRef<LocalInventory['LabelResolution'] | null>(null)
@@ -39,8 +40,14 @@ async function lookup() {
   clear()
   autoCamera.value = false
   const code = input.value.trim()
+  if (props.productCodes && !props.selectionKind && isStoredBarcode(code)) {
+    emit('barcode', code)
+    return
+  }
   if (!isLabelCode(code)) {
-    error.value = 'Enter a BoxTrack QR code. Legacy URLs, UPCs and other labels are not supported here yet.'
+    error.value = props.productCodes && !props.selectionKind
+      ? 'Enter a BoxTrack QR code or numeric product barcode. Legacy URLs and other labels are not supported.'
+      : 'Enter a BoxTrack QR code. Legacy URLs, UPCs and other labels are not supported here.'
     return
   }
   const request = generation
@@ -70,11 +77,11 @@ onBeforeUnmount(() => { ++generation })
     <button v-else-if="!searchMode" type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
     <template v-if="expanded">
       <form class="local-form-actions" @submit.prevent="lookup">
-        <label for="local-qr-code">Paste or scan a BoxTrack label code</label>
+        <label for="local-qr-code">{{ productCodes && !selectionKind ? 'Paste or scan a QR code or product barcode' : 'Paste or scan a BoxTrack label code' }}</label>
         <input id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
         <button type="submit" class="small-action" :disabled="busy">Find label</button>
       </form>
-      <LocalCameraScanner v-if="!busy" :auto-start="autoCamera" @code="scanned" />
+      <LocalCameraScanner v-if="!busy" :auto-start="autoCamera" :product-codes="productCodes && !selectionKind" @code="scanned" />
       <p class="subtle">Camera, manual entry or keyboard scanner. Lookup never moves or confirms anything.</p>
       <p v-if="busy" role="status">Finding label…</p>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>

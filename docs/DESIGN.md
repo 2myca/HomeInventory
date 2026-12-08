@@ -480,3 +480,32 @@ encoded image/device. Keep #75/#111 open; next evaluate pinned maintained
 cross-browser library and real encoded fixtures, then universal Find
 and other selectors, actual device testing. Local draft.29, shared
 0021/auth 0003, hosted draft.8 unchanged; no migration or dependency.
+
+## 2026-12-08 — Exact barcode Universal Find (local draft.30)
+
+Universal Find's existing QR scan dialog also accepts numeric product
+codes via camera (native supported formats), manual or keyboard scanner.
+Pack's top-level scanner remains box-only; label and placement QR
+flows remain typed. Find uses exact stock-by-barcode (positive
+placements) and catalogue-by-barcode (including unplaced definitions)
+with independent server paging, no global substring or box-name
+fallback, leading zeros preserved. Results distinguish physical stock
+from shared definitions; physical links open exact placement and
+return to barcode results, definition links open all owned copies.
+Multiple matches remain selectable; never assume a barcode identifies
+one physical copy. No inventory write on lookup or direct route.
+Scoped fragment /groups/{groupId}/find/barcode/{code} and /new for
+explicit unknown-code creation; revalidate exact zero matches on
+direct creation entry, prefill fixed barcode and require actual
+save in existing receipt-backed form. Cancel/review return to exact
+lookup; do not create inventory quantities. Reject foreign or
+malformed links and mismatched returned records.
+
+Registry recheck still failed with EAI_AGAIN for @zxing/library@0.21.3;
+no unverified dependency or lockfile. Native camera compatibility
+unchanged; #75 remains open for a maintained cross-browser decoder,
+real encoded fixtures and Mac/iOS/Android acceptance. #111 remains
+open for other selectors and control rollout. Local draft.30, shared
+0021/auth 0003, hosted draft.8 unchanged otherwise; no migration.
+Both-engine, local HTTP, route and Vue regressions authored; CI
+pending, no independently executed full build or real devices.

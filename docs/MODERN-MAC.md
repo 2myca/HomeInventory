@@ -455,3 +455,16 @@ explicit save. Verify actual camera QR and supported native barcode
 formats on secure origins. Safari/other browsers without native
 BarcodeDetector still require manual/keyboard-scanner entry until
 software decoder lands; don't treat mocked native results as device proof.
+
+## Universal Find barcode acceptance
+
+After merge git pull and bash modern-dev.sh without resetting local data.
+Use Find's scan icon, scan or paste a numeric code with leading zeros.
+Verify exact positive stock and separate catalogue matches (including
+unplaced and duplicate definitions); open a physical result, return
+to exact results and reload the URL. Try an unknown code, explicit
+New item, cancel or save and verify no inventory quantity is added.
+Check known-code /new link only shows existing matches; foreign link
+must not query another household. Pack top-level remains box QR only.
+Native camera is still browser-dependent; manual fallback remains
+until software decoder is verified. No production or device proof.

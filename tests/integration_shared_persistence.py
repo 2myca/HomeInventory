@@ -682,6 +682,20 @@ class PersistenceTests(unittest.TestCase):
         for code in ("", " 000123", "１２３", "https://example.invalid", "1" * 65):
             with self.subTest(code=code), self.assertRaises(ValueError):
                 service.catalogue_by_barcode(code, **scope)
+        # Exact stock lookup also excludes zero and substring matches, but
+        # includes positive loose stock on duplicate catalogue definitions.
+        loose = uuid7()
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(Placement(group_id=group, id=loose, item_id=duplicate, quantity=3))
+        by_code = service.stock_by_barcode("000123", **scope, page_size=1)
+        next_code = service.stock_by_barcode("000123", **scope, page=2, page_size=1)
+        self.assertEqual(by_code.total_count, 2)
+        self.assertEqual({row["placement"]["id"] for row in by_code.items + next_code.items}, {str(pid), str(loose)})
+        self.assertTrue(all(row["placement"]["groupId"] == str(group) for row in by_code.items + next_code.items))
+        self.assertEqual(service.stock_by_barcode("123", **scope).total_count, 0)
+        for code in ("", "１２３", "1" * 65):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                service.stock_by_barcode(code, **scope)
         stock = service.container_stock(box, **scope, page_size=1)
         self.assertEqual(stock.total_count, 1)
         self.assertEqual(stock.items[0]["placement"]["id"], str(pid))
@@ -692,7 +706,8 @@ class PersistenceTests(unittest.TestCase):
             service.container_stock(uuid7(), **scope)
         allowed.clear()
         for call in (lambda: service.catalogue_by_barcode("000123", **scope),
-                     lambda: service.container_stock(box, **scope)):
+                     lambda: service.container_stock(box, **scope),
+                     lambda: service.stock_by_barcode("000123", **scope)):
             with self.assertRaises(InventoryNotFound):
                 call()
 

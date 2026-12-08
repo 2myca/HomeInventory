@@ -7,6 +7,8 @@ import LocalContainerForm from './LocalContainerForm.vue'
 import LocalReferenceManager from './LocalReferenceManager.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import LocalQuickPack from './LocalQuickPack.vue'
+import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
+import { isStoredBarcode } from '../productBarcode'
 import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
@@ -184,7 +186,8 @@ function closeSearchScanner() {
   if (!searchScanner.value) return
   searchScanner.value = false
   scannerAutoStart.value = false
-  if (task.value === 'find' || task.value === 'pack') workspace(task.value)
+  if (task.value === 'find' && barcodeCode.value) setRoute({ kind: 'barcode', groupId: props.groupId, code: barcodeCode.value })
+  else if (task.value === 'find' || task.value === 'pack') workspace(task.value)
 }
 function focusSearch(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value && !document.querySelector('dialog[open]')) {
@@ -200,7 +203,14 @@ function searchResolved(value: LocalInventory['LabelResolution']) {
   }
   else openManager('locations', null, value.location)
 }
+function barcodeScanned(code: string) {
+  if (task.value !== 'find' || !searchScanner.value || !isStoredBarcode(code)) return
+  void searchBarcode(code)
+}
 const submitted = ref('')
+const barcodeCode = ref('')
+const barcodeDefinitions = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
+const barcodeCreating = ref(false)
 const view = ref<'boxes' | 'search'>('boxes')
 const boxes = shallowRef<LocalInventory['ContainerPage'] | null>(null)
 const matches = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
@@ -242,7 +252,7 @@ let acceptedHash = ''
 let routeGeneration = 0
 
 function blockedNavigation() {
-  return !!form.value || !!movement.value || !!scanPlacement.value || !!boxItemEditor.value || managerEditing.value ||
+  return !!form.value || !!movement.value || !!scanPlacement.value || !!boxItemEditor.value || managerEditing.value || barcodeCreating.value ||
     preferencesSaving.value || !!packingSwitch.value || (packingBusy.value && packing.value !== null) ||
     !!document.querySelector('dialog[open][data-close-blocked="true"]')
 }
@@ -436,6 +446,9 @@ async function restoreRoute(force = false) {
   packQuery.value = ''
   boxFilter.value = ''
   submitted.value = ''
+  barcodeCode.value = ''
+  barcodeDefinitions.value = null
+  barcodeCreating.value = false
   boxes.value = null
   matches.value = null
   described.value = null
@@ -453,6 +466,10 @@ async function restoreRoute(force = false) {
   }
   if (route.groupId !== props.groupId) {
     routeError.value = 'This link belongs to a different household.'
+    return
+  }
+  if (route.kind === 'barcode') {
+    void searchBarcode(route.code, 1, 1, !!route.create)
     return
   }
   if (route.kind === 'warranty-policy') {
@@ -558,6 +575,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
+const returnBarcode = ref<string | null>(null)
 const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
 let lookupGeneration = 0
 let active = true
@@ -588,6 +606,9 @@ function failed(cause: unknown) {
     catalogue.value = []
     query.value = ''
     submitted.value = ''
+    barcodeCode.value = ''
+    barcodeDefinitions.value = null
+    barcodeCreating.value = false
     emit('expired')
   } else {
     error.value = cause instanceof LocalApiError ? cause.message : 'Inventory could not be loaded. Try again.'
@@ -651,7 +672,8 @@ function contentsPage(page: number) {
   if (selected.value) void openBox(selected.value.id, page)
 }
 function itemResultsPage(page: number) {
-  if (described.value) void search(page, described.value.meta.page, submitted.value)
+  if (barcodeCode.value) void searchBarcode(barcodeCode.value, page, barcodeDefinitions.value?.meta.page ?? 1)
+  else if (described.value) void search(page, described.value.meta.page, submitted.value)
 }
 function boxResultsPage(page: number) {
   if (matches.value) void search(matches.value.meta.page, page, submitted.value)
@@ -662,6 +684,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   ++viewGeneration
   returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
   returnSearch.value = (item || detailId) && view.value === 'search' ? submitted.value : null
+  returnBarcode.value = returnSearch.value && barcodeCode.value ? barcodeCode.value : null
   closeBox()
   loading.value = false
   if (location) rememberLocation(location)
@@ -705,6 +728,7 @@ function closeBoxItemEditor() {
 function closeManager(restore = true, refresh = true) {
   const id = returnBoxId.value
   const term = returnSearch.value
+  const code = returnBarcode.value
   manager.value = null
   editingItem.value = null
   initialItemDetails.value = false
@@ -718,10 +742,12 @@ function closeManager(restore = true, refresh = true) {
   managerEditing.value = false
   returnBoxId.value = null
   returnSearch.value = null
+  returnBarcode.value = null
   if (refresh) void loadLookups()
   if (restore) {
     if (!id) workspace(task.value === 'pack' ? 'pack' : 'find')
-    if (term) void search(1, 1, term)
+    if (code) void searchBarcode(code)
+    else if (term) void search(1, 1, term)
     else void browse()
     if (id) void openBox(id)
   }
@@ -735,6 +761,12 @@ function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
   if (blockedNavigation()) return
   searchScanner.value = false
+  if (barcodeCode.value) {
+    ++viewGeneration
+    loading.value = false
+  }
+  barcodeCode.value = ''
+  barcodeDefinitions.value = null
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
   else if (destination === 'settings') { workspace('settings'); closeBox(); task.value = 'settings'; void loadPreferences() }
@@ -798,7 +830,7 @@ async function refreshMovement() {
   }
   // Replay snapshots are historical, not necessarily the current state.
   // Read current records instead of treating mutation response as a list.
-  const refresh = wasSearch ? search(1, 1, term) : browse()
+  const refresh = wasSearch ? (barcodeCode.value ? searchBarcode(barcodeCode.value) : search(1, 1, term)) : browse()
   const request = viewGeneration
   const detail = detailGeneration
   await refresh
@@ -872,6 +904,8 @@ async function browse(page = 1) {
   const request = ++viewGeneration
   view.value = 'boxes'
   submitted.value = ''
+  barcodeCode.value = ''
+  barcodeDefinitions.value = null
   matches.value = null
   described.value = null
   boxes.value = null
@@ -888,6 +922,9 @@ async function browse(page = 1) {
 
 async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
   closeSearchScanner()
+  if (barcodeCode.value) workspace('find')
+  barcodeCode.value = ''
+  barcodeDefinitions.value = null
   if (!term) { await browse(); return }
   if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
   closeBox()
@@ -912,6 +949,76 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
   } finally {
     if (active && request === viewGeneration) loading.value = false
   }
+}
+
+async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, create = false) {
+  if (!isStoredBarcode(code) || !active) return
+  closeSearchScanner()
+  closeBox()
+  task.value = 'find'
+  const request = ++viewGeneration
+  ++routeGeneration
+  setRoute({ kind: 'barcode', groupId: props.groupId, code, ...(create ? { create: true as const } : {}) })
+  query.value = code
+  submitted.value = code
+  barcodeCode.value = code
+  barcodeDefinitions.value = null
+  barcodeCreating.value = false
+  view.value = 'search'
+  matches.value = null
+  described.value = null
+  boxes.value = null
+  loading.value = true
+  try {
+    const [stock, definitions] = await Promise.all([
+      props.inventory.stockByBarcode({ q: code, page: stockPage, pageSize: 24 }),
+      props.inventory.catalogueByBarcode({ q: code, page: definitionPage, pageSize: 24 }),
+    ])
+    if (active && request === viewGeneration) {
+      if (definitions.data.some(row => row.groupId !== props.groupId || row.upc !== code) ||
+          stock.data.some(row => row.item.groupId !== props.groupId || row.item.upc !== code ||
+            row.placement.groupId !== props.groupId || row.placement.itemId !== row.item.id ||
+            row.placement.quantity <= 0 || (row.container && row.container.groupId !== props.groupId))) {
+        throw new Error('Unexpected barcode matches')
+      }
+      matches.value = stock
+      barcodeDefinitions.value = definitions
+      if (create) {
+        if (definitions.meta.totalCount === 0 && stock.meta.totalCount === 0) barcodeCreating.value = true
+        else {
+          setRoute({ kind: 'barcode', groupId: props.groupId, code })
+          routeNotice.value = 'This barcode already has matching records. Choose an existing item.'
+        }
+      }
+    }
+  } catch (cause) {
+    if (active && (request === viewGeneration || cause instanceof LocalApiError && cause.status === 401)) failed(cause)
+  } finally {
+    if (active && request === viewGeneration) loading.value = false
+  }
+}
+function createBarcodeItem() {
+  if (blockedNavigation() || !barcodeCode.value || barcodeDefinitions.value?.meta.totalCount !== 0 ||
+      matches.value?.meta.totalCount !== 0) return
+  setRoute({ kind: 'barcode', groupId: props.groupId, code: barcodeCode.value, create: true })
+  barcodeCreating.value = true
+}
+function closeBarcodeCreation() {
+  barcodeCreating.value = false
+  if (barcodeCode.value) setRoute({ kind: 'barcode', groupId: props.groupId, code: barcodeCode.value })
+}
+function createdBarcodeItem(record: CatalogueItem) {
+  if (!active || !barcodeCreating.value) return
+  closeBarcodeCreation()
+  if (record.groupId !== props.groupId || record.upc !== barcodeCode.value) {
+    error.value = 'Creation response did not match this code. Review existing records before repeating.'
+    return
+  }
+  openManager('catalogue', record, null, true)
+}
+function reviewBarcodeCreation() {
+  closeBarcodeCreation()
+  if (barcodeCode.value) void searchBarcode(barcodeCode.value)
 }
 
 async function openBox(id: string, page = 1, syncRoute = true) {
@@ -943,7 +1050,8 @@ async function openBox(id: string, page = 1, syncRoute = true) {
 
 function backToResults() {
   closeBox()
-  workspace(task.value === 'pack' ? 'pack' : 'find')
+  if (task.value === 'find' && barcodeCode.value) void searchBarcode(barcodeCode.value)
+  else workspace(task.value === 'pack' ? 'pack' : 'find')
   if (task.value === 'pack' && !boxes.value) void browse()
 }
 onMounted(() => {
@@ -1034,12 +1142,12 @@ onBeforeUnmount(() => {
         <button type="submit" class="search-submit" aria-label="Search inventory"><LocalIcon name="search" /></button>
         <input ref="searchInput" id="modern-search" v-model="searchTerm" type="search" maxlength="200" autocomplete="off"
           :placeholder="task === 'pack' ? 'Search boxes by name, number or description…' : 'Search across your inventory by item, barcode, box or description…'" />
-        <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
+        <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :title="task === 'pack' ? 'Scan box QR' : 'Scan QR or product barcode'" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
       </form>
       </div>
-      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR code'" @close="closeSearchScanner">
-        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
+        <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
@@ -1049,7 +1157,7 @@ onBeforeUnmount(() => {
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
       </div>
-      <p v-if="error" role="alert" class="alert">{{ error }}</p>
+      <p v-if="error" role="alert" class="alert">{{ error }} <button v-if="barcodeCode && !loading && !selected && !detailLoading" type="button" class="small-action" @click="searchBarcode(barcodeCode)">Retry exact lookup</button></p>
       <p v-if="lookupError || lookupLimited" class="subtle" role="status">{{ lookupError || 'Some names are beyond the current lookup limit.' }}</p>
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
       <section v-else-if="selected && placements" class="detail box-information" aria-label="Selected box details">
@@ -1138,9 +1246,9 @@ onBeforeUnmount(() => {
       </section>
       <template v-else>
         <p v-if="loading" class="loading-card" role="status">Loading inventory…</p>
-        <template v-else-if="view === 'search' && matches && described">
+        <template v-else-if="view === 'search' && matches && (described || barcodeDefinitions)">
           <section aria-label="Item results">
-            <div class="section-heading"><h2>Items matching “{{ submitted }}”</h2><span class="subtle">{{ matches.meta.totalCount }} matches</span></div>
+            <div class="section-heading"><h2>{{ barcodeCode ? 'Stock with exact barcode ' + barcodeCode : 'Items matching “' + submitted + '”' }}</h2><span class="subtle">{{ matches.meta.totalCount }} matches</span></div>
             <p v-if="!matches.data.length" class="empty-note">No recorded item placements matched.</p>
             <ul v-else class="results-list">
               <li v-for="match in matches.data" :key="match.placement.id">
@@ -1157,7 +1265,23 @@ onBeforeUnmount(() => {
             </ul>
             <LocalPageNav :meta="matches.meta" label="Item results" @page="itemResultsPage" />
           </section>
-          <section class="local-result-section" aria-label="Descriptive box results">
+          <section v-if="barcodeDefinitions" class="local-result-section" aria-label="Exact barcode product matches">
+            <div class="section-heading"><h2>Matching catalogue items</h2><span class="subtle">{{ barcodeDefinitions.meta.totalCount }} matches</span></div>
+            <p class="subtle">These are shared product definitions, including items with no current stock. Open one to see all owned copies.</p>
+            <p v-if="!barcodeDefinitions.data.length" class="empty-note">No catalogue items match this exact barcode.</p>
+            <ul v-else class="results-list">
+              <li v-for="record in barcodeDefinitions.data" :key="record.id">
+                <span class="result-symbol"><LocalIcon name="items" /></span>
+                <div class="result-info"><button type="button" class="text-button" @click="openManager('catalogue', record, null, true)">{{ record.name }}</button><span>{{ record.upc }}{{ record.category ? ' · ' + record.category : '' }}</span></div>
+                <button type="button" class="small-action" @click="openManager('catalogue', record, null, true)">View all owned copies</button>
+              </li>
+            </ul>
+            <LocalPageNav :meta="barcodeDefinitions.meta" label="Barcode product results" @page="searchBarcode(barcodeCode, matches?.meta.page ?? 1, $event)" />
+            <button v-if="barcodeDefinitions.meta.totalCount === 0 && matches.meta.totalCount === 0" type="button" class="local-primary" @click="createBarcodeItem">+ New item</button>
+            <LocalPackingItemCreate v-if="barcodeCreating" :inventory="inventory" initial-name="" :initial-upc="barcodeCode" lock-upc
+              @created="createdBarcodeItem" @cancel="closeBarcodeCreation" @review="reviewBarcodeCreation" @expired="failed(new LocalApiError(401, undefined, null))" />
+          </section>
+          <section v-if="described" class="local-result-section" aria-label="Descriptive box results">
             <div class="section-heading"><h2>Matching boxes</h2><span class="subtle">{{ described.meta.totalCount }} matches</span></div>
             <p v-if="!described.data.length" class="empty-note">No descriptive boxes matched.</p>
             <div v-else class="box-grid">

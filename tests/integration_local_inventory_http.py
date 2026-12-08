@@ -152,6 +152,12 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(barcode["data"], [])
         for invalid in ("", "?q=", "?q=abc", "?q=123&q=123", "?q=%20123"):
             self.validate(get("/catalogue-items/by-barcode" + invalid), "/catalogue-items/by-barcode", 400)
+        exact_stock = self.validate(get("/stock/by-barcode?q=000123"), "/stock/by-barcode")
+        self.assertEqual(exact_stock["data"], [])
+        for invalid in ("", "?q=", "?q=abc", "?q=123&q=123", "?q=%20123"):
+            self.validate(get("/stock/by-barcode" + invalid), "/stock/by-barcode", 400)
+        self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/stock/by-barcode?q=000123", base_url=ORIGIN),
+                      "/stock/by-barcode", 404)
         stock = self.validate(get(f"/containers/{BOX}/stock?pageSize=1"), "/containers/{containerId}/stock")
         self.assertEqual(stock["meta"]["totalCount"], 1)
         self.assertEqual(stock["data"][0]["placement"]["id"], str(PLACEMENT))

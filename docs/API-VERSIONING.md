@@ -90,3 +90,13 @@ not a GTIN validity assertion. GET /groups/{groupId}/containers/
 {containerId}/stock returns paged SearchMatchPage of positive placements
 with item/container context in exact authorized box. Existing fuzzy
 search and container placement endpoints unchanged. Both local-only.
+
+## Local draft.30 — Exact positive stock by barcode
+
+GET /groups/{groupId}/stock/by-barcode?q={numericCode} returns paged
+SearchMatchPage for positive recorded placements with exact stored
+numeric catalogue code, including duplicate definitions and loose
+stock, preserving leading zeros. Same ASCII digits 1–64, authorization
+and paging as exact catalogue lookup. Zero quantity and substring
+matches excluded. Local only; no change to ordinary fuzzy search,
+hosted/auth contracts, schema or stock writes.

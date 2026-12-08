@@ -73,16 +73,33 @@ class InventoryReader:
         ).order_by(Container.id)
         return self._page(statement, page, page_size)
 
+    @staticmethod
+    def _barcode_predicate(code: str):
+        if not isinstance(code, str) or not 1 <= len(code) <= 64 or not code.isascii() or not code.isdecimal():
+            raise ValueError("Barcode must be 1 to 64 ASCII digits")
+        return and_(CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code))
+
     def catalogue_by_barcode(self, code: str, *, page: int = 1,
                              page_size: int = 50) -> Page[CatalogueItem]:
         self._check_scope()
-        if not isinstance(code, str) or not 1 <= len(code) <= 64 or not code.isascii() or not code.isdecimal():
-            raise ValueError("Barcode must be 1 to 64 ASCII digits")
         statement = select(CatalogueItem).where(
-            CatalogueItem.group_id == self._group,
-            CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code),
+            CatalogueItem.group_id == self._group, self._barcode_predicate(code),
         ).order_by(CatalogueItem.id)
         return self._page(statement, page, page_size)
+
+    def stock_by_barcode(self, code: str, *, page: int = 1,
+                         page_size: int = 50) -> Page[SearchMatch]:
+        self._check_scope()
+        statement = (select(CatalogueItem, Placement, Container)
+            .select_from(Placement)
+            .join(CatalogueItem, and_(CatalogueItem.group_id == Placement.group_id,
+                                    CatalogueItem.id == Placement.item_id))
+            .outerjoin(Container, and_(Container.group_id == Placement.group_id,
+                                      Container.id == Placement.container_id))
+            .where(Placement.group_id == self._group, Placement.quantity > 0,
+                   self._barcode_predicate(code))
+            .order_by(Placement.id))
+        return self._page(statement, page, page_size, search=True)
 
     def container_stock(self, container_id: UUID, *, page: int = 1,
                         page_size: int = 50) -> Page[SearchMatch] | None:

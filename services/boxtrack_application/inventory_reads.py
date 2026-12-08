@@ -133,6 +133,12 @@ class InventoryReadService:
             return _mapped_page(reader.catalogue_by_barcode(code, page=page, page_size=page_size),
                                 catalogue_record)
 
+    def stock_by_barcode(self, code: str, *, account_id: UUID, group_id: UUID,
+                         page: int = 1, page_size: int = 50) -> Page[dict]:
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            return _mapped_page(reader.stock_by_barcode(code, page=page, page_size=page_size),
+                                search_record)
+
     def container_stock(self, container_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
