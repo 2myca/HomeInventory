@@ -5,7 +5,7 @@ import { isLabelCode } from '../labelCode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean }>()
+const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean; autoStartCamera?: boolean }>()
 const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; close: []; selected: [LocalInventory['LabelResolution']] }>()
 const expanded = ref(!!props.selectionKind || !!props.searchMode)
 const input = ref('')
@@ -17,7 +17,7 @@ const resultPath = computed(() => {
   return locationPath(location.id, [...props.locations.filter(row => row.id !== location.id), location])
 })
 const busy = ref(false)
-const autoCamera = ref(!!props.searchMode)
+const autoCamera = ref(!!props.searchMode && props.autoStartCamera !== false)
 const error = ref('')
 let generation = 0
 function clear() {
