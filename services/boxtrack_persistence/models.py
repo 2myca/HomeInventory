@@ -192,6 +192,7 @@ class MediaAsset(HouseholdRecord, Base):
     __tablename__ = "media_assets"
     title: Mapped[str] = mapped_column(String(200))
     category: Mapped[str] = mapped_column(String(16))
+    thumbnail: Mapped[bytes] = mapped_column(LargeBinary())
     image: Mapped[bytes] = mapped_column(
         LargeBinary().with_variant(MEDIUMBLOB(), "mysql", "mariadb"), deferred=True)
     __table_args__ = (
