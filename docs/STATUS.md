@@ -23,8 +23,10 @@ shareable Purchase & warranty dialog, hides it when draft terms change.
 Existing version/permission, exact asset identity, stock and replay
 semantics retained. No schema/migration/dependency changes: shared
 0020/auth 0003, auth draft.1, hosted draft.8. Unit, both-engine,
-HTTP and Vue regression cases added; CI pending. No local full-stack
-execution or actual coverage/device acceptance claimed.
+HTTP and Vue regression cases added. Both calendar unit test methods
+(23 subcases) passed in an isolated local Python run using byte-identical
+copies verified against the committed Git blob SHA values. Full CI
+pending; no local full-stack execution or device acceptance claimed.
 
 **Next concrete slice:** reusable named warranty extension policy;
 read ASSET-STOCK-METADATA.md, legacy routes/metadata.py and current
