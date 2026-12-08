@@ -47,7 +47,15 @@ and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48
 with the same TS1005/TS1003 template parse error in LocalIndividualAsset.vue.
 Move the escaped logical expression into a typed computed close guard;
 retain the exact busy, unresolved and non-single-unit conditions.
-Corrected-head CI pending; no physical browser/device execution.
+Second head `16778e0dd66c1c76871b30d4c02bd390fb393fe9` passed the
+previous template parse stage but failed
+[Vue type-check](https://github.com/2myca/HomeInventory/actions/runs/48107942320)
+and [both runtime builds](https://github.com/2myca/HomeInventory/actions/runs/48107942544)
+with TS2339 on two new test assertions: Vue Test Utils get() deliberately
+omits exists(). Use find().exists() for the QR preview and underlying
+physical confirmation presence checks; preserve both assertions.
+No runtime or security change in this correction. Corrected-head CI
+pending; no physical browser/device execution.
 
 **Next concrete slice:** extend navigation to safe functional/task
 entry links for existing functions (including selected-box packing,
