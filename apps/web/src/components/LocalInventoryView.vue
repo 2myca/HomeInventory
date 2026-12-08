@@ -13,6 +13,7 @@ import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
 import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
 import LocalBoxActivity from './LocalBoxActivity.vue'
+import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 
@@ -410,6 +411,13 @@ async function review(id: string | null) {
   else await browse()
 }
 
+function boxPhotoChanged(before: number, after: number) {
+  if (!selected.value) return
+  if (selected.value.version === before) selected.value = { ...selected.value, version: after }
+  else void openBox(selected.value.id)
+  void loadLookups()
+}
+
 function closeBox() {
   packingSwitch.value = null
   activityOpen.value = false
@@ -605,6 +613,8 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
           <div><span class="meta-label">Contents knowledge</span><strong>{{ contentsDescription(selected) }}</strong></div>
           <div><span class="meta-label">Recorded placements</span><strong>{{ placements.meta.totalCount }}</strong></div>
         </div>
+        <LocalMediaGallery :key="selected.id" kind="box" :resource-id="selected.id" :resource-title="selected.label || 'Box ' + selected.number"
+          :inventory="inventory" @changed="boxPhotoChanged" @expired="failed(new LocalApiError(401, undefined, null))" />
         <LocalLabelPreview :key="selected.id" kind="container" :record="selected"
           :heading="'BOX ' + selected.number" :description="[selected.label, selected.description].filter(Boolean).join(' · ')" />
         <LocalConfirmationStatus :key="selected.id + ':' + selected.version" :box="selected" :locations="locations" :inventory="inventory"
