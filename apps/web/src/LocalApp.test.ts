@@ -280,7 +280,9 @@ function fixture() {
       if (request.method === 'PATCH') {
         if (request.headers.get('If-Match') !== '"' + assetState.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
         const body = await request.clone().json() as LocalInventory['SetAssetPurchase']
-        purchase = { id: purchase?.id ?? '018f0000-0000-7000-8000-000000000998', ...body }
+        // This fixture supplies the server projection for the known test case.
+        purchase = { id: purchase?.id ?? '018f0000-0000-7000-8000-000000000998', ...body,
+          estimatedManufacturerExpiry: body.purchaseDate === '2024-02-29' && body.warrantyDuration === 24 && body.warrantyUnit === 'months' ? '2026-02-28' : null }
         assetState = { ...assetState, version: assetState.version + 1 }
       }
       return json({ data: { placementId: placement.id, version: assetState.version, assetId: assetState.asset?.id ?? null, purchase }, meta: { requestId: 'fixture' } })
@@ -1611,17 +1613,25 @@ describe('first Mac feedback', () => {
     await flushPromises()
     await open('Purchase & warranty')
     const form = () => detail().get('form[aria-label="Asset purchase and warranty"]')
+    expect(form().get('[aria-label="Manufacturer warranty estimate"]').text()).toContain('Not calculable')
     await form().get('#purchase-amount').setValue('12345678.9012')
     await form().get('#purchase-currency').setValue('CAD')
     await form().get('#purchase-date').setValue('2024-02-29')
     await form().get('#warranty-duration').setValue('24')
     await form().get('#warranty-unit').setValue('months')
+    expect(form().get('[aria-label="Manufacturer warranty estimate"]').text()).toContain('Save the purchase details')
     await form().trigger('submit')
     await flushPromises()
     expect(window.location.hash).toBe(parent)
     expect(detail().text()).toContain('1 recorded')
     await open('Purchase & warranty')
     expect((form().get('#purchase-amount').element as HTMLInputElement).value).toBe('12345678.9012')
+    const estimate = () => form().get('[aria-label="Manufacturer warranty estimate"]')
+    expect(estimate().get('time').attributes('datetime')).toBe('2026-02-28')
+    expect(estimate().text()).toContain('not verified coverage')
+    await form().get('#warranty-duration').setValue('36')
+    expect(estimate().find('time').exists()).toBe(false)
+    expect(estimate().text()).toContain('Save the purchase details')
     const requests = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/purchase'))
     expect(requests).toHaveLength(1)
     expect(requests[0].headers.get('If-Match')).toBe('"2"')

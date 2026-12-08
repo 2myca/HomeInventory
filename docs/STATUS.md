@@ -4,48 +4,39 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #101 squash-merged at
-`92b8f714a7a49760ebfcc1691c0e139cf399492a`.
-Both workflows passed on head `900c053670947ebc8c1563bc3457f94fb18748ce`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48163563577),
-[Mac runtime AMD64 and ARM64](https://github.com/2myca/HomeInventory/actions/runs/48163563562).
-No open PR at start. Owner real-browser acceptance remains outstanding.
+**Verified base:** PR #102 squash-merged at
+`f9a08cd70fce0ba78c4ef390007ae9259408f6db`.
+All three replacement jobs passed on `4a21c754aadc26b17fa1b52129152cbac00cd67b`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48168021007),
+[AMD64 and ARM64 runtime](https://github.com/2myca/HomeInventory/actions/runs/48168021109).
+No open PRs at start. Item/box visual acceptance remains outstanding.
 
-**Current candidate:** `local-box-detail-visual-refinement`, awaiting review.
-Box detail adopts the item detail's responsive photo, structured fields,
-action cards and section tabs. Exact box number, expected location,
-recorded placement count, descriptive metadata, QR and contents knowledge
-remain separate; no inferred physical emptiness or sighting. Existing
-shared gallery, packing link and continuation, contextual edit/move/label
-modals, explicit physical confirmation and activity section remain.
-Primary Add items to box remains guarded; contents rows retain exact
-quantities and move/edit/view actions. Activity keeps the box identity and
-existing edit/move/pack controls without loading the gallery or contents.
-No API/schema/dependency changes: local draft.24/auth draft.1, shared
-Alembic 0020/auth 0003, hosted draft.8. New component regressions for
-visible heading, known vs unknown fields, missing photograph, actual
-placement count vs quantity, label modal route and no implicit writes;
-existing shared-photo regression also checks actual box photo count.
-Initial PR #102 CI failed all three jobs on the same TS2339 test error:
-Vue Test Utils get() excludes exists(); use find() for the existence
-assertion. Corrected on the same branch without changing behavior or
-weakening the assertion. Replacement CI pending; local full test/build
-and real-browser smoke not run.
-Owner visual comparison of both detail pages and device acceptance
-remain release gates; no pixel-perfect claim.
+**Current candidate:** `local-manufacturer-warranty-estimate`, awaiting review.
+Local draft.25 adds read-only nullable estimatedManufacturerExpiry to
+AssetPurchase response (GET and PATCH). Shared calendar helper adds
+the recorded days/months/years once from purchase date, clamps target
+month end, handles leap years and returns null for missing/invalid or
+out-of-range dates without losing valid stored facts. No assumed unit,
+actual coverage, inclusive last-day claim, timezone, policy extension
+or automatic write. Vue shows saved server estimate in existing
+shareable Purchase & warranty dialog, hides it when draft terms change.
+Existing version/permission, exact asset identity, stock and replay
+semantics retained. No schema/migration/dependency changes: shared
+0020/auth 0003, auth draft.1, hosted draft.8. Unit, both-engine,
+HTTP and Vue regression cases added; CI pending. No local full-stack
+execution or actual coverage/device acceptance claimed.
 
-**Next concrete slice:** warranty calculation and reusable extension
-policy. Read ASSET-STOCK-METADATA.md, DESIGN.md, DECISIONS.md, the local
-draft.24 contract, existing asset/purchase service and persistence
-models, migration lineage and both-engine/HTTP/Vue tests before editing.
-Resolve policy ambiguities with owner where needed (do not guess
-coverage terms or receipt sharing). Separate manufacturer warranty
-and extension policy; preserve existing asset purchase information
-and exact stock/asset identity. Follow with shared receipts, lot/expiry
-and reversible allocation. Continue shareable authorized entry points
-and capability-driven workspace design without cloned inventories.
-Search text privacy decision still unanswered; no query serialization.
-Dedicated gallery/linked tabs require further review.
+**Next concrete slice:** reusable named warranty extension policy;
+read ASSET-STOCK-METADATA.md, legacy routes/metadata.py and current
+asset purchase/estimate helpers, persistence, contract and tests.
+Owner decision needed on snapshot vs retroactive policy edits, start/
+expiry override and cap semantics (recommend not shortening manufacturer
+coverage). Legacy supports fixed addition/doubling/total cap but may
+shorten coverage; do not silently reproduce or map those rules. Continue
+independent approved work without locking ambiguous policy storage.
+Receipt allocations/default currency and lots/expiry remain subsequent.
+No automatic legacy promotion. Shareable authorized entry points,
+capability-driven workspaces and search query privacy remain open.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

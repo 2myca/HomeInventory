@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory API",
-    "version": "1.0.0-draft.24",
+    "version": "1.0.0-draft.25",
     "description": "Isolated dedicated HTTPS origin only. Local cookie authentication and live household authorization. Creates, metadata edits and counted-stock movement require exact Origin, X-CSRF and live operation permission. Shared domain schemas reference the generated hosted inventory contract, not its security scheme. No deployed runtime or hosted token. Explicit physical confirmation is available locally; not a generic activity feed."
   },
   "servers": [
@@ -8533,7 +8533,8 @@
           "currency",
           "store",
           "warrantyDuration",
-          "warrantyUnit"
+          "warrantyUnit",
+          "estimatedManufacturerExpiry"
         ],
         "properties": {
           "id": {
@@ -8586,6 +8587,15 @@
               "years",
               null
             ]
+          },
+          "estimatedManufacturerExpiry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "readOnly": true,
+            "description": "Purchase-date-based calendar anniversary estimate. Add recorded days/months/years once and clamp to target month end. Null when required facts are absent or the date exceeds the supported range. Not proof of coverage, actual start/end date or extended warranty."
           }
         }
       },

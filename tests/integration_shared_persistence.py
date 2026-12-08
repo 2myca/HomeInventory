@@ -211,7 +211,8 @@ class PersistenceTests(unittest.TestCase):
         self.assertIsNone(reads.asset_purchase(pid, **scope)["purchase"])
         saved = writes.set_asset_purchase(pid, payload, **scope, expected_version=2)
         purchase_id = saved["purchase"]["id"]
-        self.assertEqual(saved["purchase"], {"id": purchase_id, **payload, "store": "Fixture store"})
+        self.assertEqual(saved["purchase"], {"id": purchase_id, **payload, "store": "Fixture store",
+                                             "estimatedManufacturerExpiry": "2026-02-28"})
         self.assertEqual(saved["assetId"], asset["asset"]["id"])
         self.assertEqual(reads.asset_purchase(pid, **scope), saved)
         with self.assertRaises(InventoryVersionMismatch):
@@ -223,7 +224,8 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(moved["purchase"], saved["purchase"])
         self.assertEqual(moved["version"], 4)
         cleared = writes.set_asset_purchase(pid, dict.fromkeys(payload), **scope, expected_version=4)
-        self.assertEqual(cleared["purchase"], {"id": purchase_id, **dict.fromkeys(payload)})
+        self.assertEqual(cleared["purchase"], {"id": purchase_id, **dict.fromkeys(payload),
+                                               "estimatedManufacturerExpiry": None})
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 1)
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(AssetPurchase).where(AssetPurchase.group_id == group)), 1)

@@ -52,3 +52,11 @@ Household role candidates: view, add, update, manage. Presents require a separat
 - Both UI paths must show identical box identity, quantity and location for shared records.
 - Runtime auth tests verify that dev stubs cannot activate in production and that unauthorized households cannot read/write.
 - A migration rehearsal must verify read-back and QR-compatibility, not merely HTTP 200s.
+
+## Local draft.25 — manufacturer warranty estimate
+
+Add the response-only nullable estimatedManufacturerExpiry calendar date
+to AssetPurchase on existing GET/PATCH. SetAssetPurchase is unchanged
+and rejects the derived property. No persistence or hosted changes;
+regenerate local types via the existing npm api:generate gate. The date
+is an estimate, not coverage confirmation or policy eligibility.

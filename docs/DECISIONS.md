@@ -992,3 +992,31 @@ print, sighting or stock writes. New component assertions cover the
 visible detail, fields, photo empty state and existing attachment count,
 actual count vs unit quantity, modal return and no implicit mutations.
 Real-browser visual acceptance still outstanding; CI pending.
+
+## 2026-12-08 — Manufacturer warranty calendar estimate (local draft.25)
+
+First nonbinding calculation increment: derive nullable
+estimatedManufacturerExpiry in the existing AssetPurchase GET/PATCH
+response only, never accept it as input or store it. Add the full
+recorded day/month/year duration once from purchase date, clamp to
+target month end including leap years; no inferred unit or subtraction
+of a day. Dates outside supported range or missing facts yield null,
+without rejecting an otherwise valid saved purchase. This follows
+legacy manufacturer arithmetic for explicit terms but not legacy
+defaulting or extension behavior. Display as an estimate, not actual
+coverage/eligibility; hide stale saved estimate when unsaved terms
+change. No policy association, actual start/expiry override, reminders,
+database migration, legacy mapping, hosted activation or new write.
+Existing version, household scope and asset identity unchanged.
+Tests cover calendar boundaries, null/overflow, server-only derived
+field, scoped purchase and movement, and saved vs draft Vue display.
+
+Policy proposal for owner review: named reusable policy with immutable
+purchase-time terms snapshot (edits affect new associations only;
+explicit correction for old ones). Support fixed additional duration or
+doubling, with explicitly defined total duration cap that cannot
+shorten manufacturer coverage. Actual warranty start/expiry overrides
+should be separate documented facts. Legacy cap can shorten the base
+warranty; preserve raw legacy evidence and review mapping, do not
+automatically carry that behavior forward. Receipt sharing and household
+default currency still require owner decision. No policy contract locked.
