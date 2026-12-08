@@ -35,3 +35,12 @@
 - Offline queue with idempotency keys and explicit conflicts for competing location updates.
 - Tenant isolation, restricted gift ACLs, secure handling of location history and private photos.
 - Reversible migration with backups, compatibility contracts, staged releases and tests.
+
+### Phone photo acceptance
+
+Take a photo or choose a JPEG/PNG (up to 25 MiB) on a phone and explicitly
+upload a prepared JPEG within the existing 1 MiB/1280px envelope, including
+while packing. Unsupported HEIC and preparation failures must be clear,
+retryable and cause no write; existing sharing choice and active box stay
+intact. Verify real-device orientation, capture/file-picker fallback,
+private visibility and no automatic stock addition. No HEIC guarantee.

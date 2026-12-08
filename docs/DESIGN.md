@@ -82,3 +82,12 @@ Transactional minimal ordinary history and explicit versioned physical
 location confirmation are internal domain operations. See
 [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md); API visibility, retention,
 scan/digital-open events and offline observation semantics are separate.
+
+## Phone photograph intake (HA-local)
+
+Use the shared browser preparation utility for ordinary gallery and room
+hero writes, including packing. Native camera and file choice are two
+explicit inputs, not new media categories. Only prepared bounded JPEGs
+are transmitted by the modern UI; existing server authorization and
+normalization remain authoritative. See MEDIA-LIBRARY.md for limits,
+privacy and device acceptance. No hosted, contract or persistence change.

@@ -5,7 +5,7 @@ import LocalModal from './LocalModal.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMediaPicker from './LocalMediaPicker.vue'
 import { mediaPreview } from '../mediaPreview'
-import { validPhoto, encodePhoto } from '../imageUpload'
+import { validPhoto, encodePhoto, photoInputError, photoPreparationError } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 type Entry = LocalInventory['MediaEntry']
@@ -91,11 +91,13 @@ function open(mode: 'add' | 'manage') {
   inputError.value = ''
 }
 function choose(event: Event) {
-  const next = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const next = input.files?.[0]
+  input.value = ''
+  if (!next) return
   file.value = null
   inputError.value = ''
-  if (!next) return
-  if (!validPhoto(next)) { inputError.value = 'Choose a JPEG or PNG no larger than 1 MB.'; return }
+  if (!validPhoto(next)) { inputError.value = photoInputError; return }
   file.value = next
 }
 async function change(payload: LocalInventory['MediaChange']) {
@@ -137,7 +139,7 @@ async function upload() {
   busy.value = true
   let image: string
   try { image = await encodePhoto(chosen) }
-  catch { if (active) inputError.value = 'Could not read selected file.'; return }
+  catch { if (active) inputError.value = photoPreparationError; return }
   finally { if (active) busy.value = false }
   if (!active) return
   if (mode === 'manage') await change({ action: 'replace', mediaId, title: name, image })
@@ -180,7 +182,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       </div>
     </template>
     <LocalModal v-if="editing" :title="editing === 'add' ? 'Add photograph' : 'Manage photograph'" @close="!busy && (editing = null)">
-      <p class="subtle">JPEG or PNG, up to 1 MB and 12 megapixels. New uploads appear in your library. Household sharing is the default.</p>
+      <p class="subtle">Take a photo or choose a JPEG or PNG up to 25 MiB. Photos are resized on this device before upload. HEIC is not supported. New uploads appear in your library; household sharing is the default.</p>
       <template v-if="!showLibrary">
         <label for="media-title">Photo title</label>
         <input id="media-title" v-model="title" maxlength="200" :disabled="busy" />
@@ -188,6 +190,10 @@ onBeforeUnmount(() => { active = false; ++generation })
         <p v-else-if="privatePhoto" class="subtle">Replacement remains private.</p>
         <label for="media-file">Choose photograph</label>
         <input id="media-file" type="file" accept="image/jpeg,image/png" :disabled="busy" @change="choose" />
+        <label for="media-capture">Take a photograph (camera)</label>
+        <input id="media-capture" type="file" accept="image/jpeg,image/png" capture="environment" :disabled="busy" @change="choose" />
+        <p v-if="file" class="subtle">Selected: {{ file.name }}</p>
+        <p v-if="busy" role="status">Preparing or saving photo…</p>
         <div class="local-form-actions">
           <button type="button" class="local-primary" :disabled="busy || !file || !title.trim()" @click="upload">{{ editing === 'manage' ? 'Replace photo' : 'Upload photo' }}</button>
           <button v-if="editing === 'add'" type="button" class="small-action" :disabled="busy" @click="showLibrary = true">Choose from library</button>

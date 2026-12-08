@@ -200,3 +200,14 @@ connection. State directory and volume are a matched pair. Use diagnose
 before repair; only run repair-auth for an actual auth DB account failure.
 PR #61 revised frontend and both runtime checks green. Current design
 still does not match mockups; owner deferred design pass, not approval.
+
+### Phone photo preparation — synthetic acceptance
+
+On the modern preview, use an invented JPEG/PNG over 1 MiB in an item,
+box or room gallery. Choose the file, explicitly upload and inspect the
+result; try an unsupported format or invalid image and verify retry
+without an uncertain-write warning. The separate camera control is a
+native file-input hint; a Mac browser may present a file picker. Do not
+expose the loopback preview on the LAN to test a phone. Actual iOS/Android
+camera behavior and orientation need an approved isolated device setup;
+CI container smoke is not device acceptance. No production HA changes.
