@@ -4,81 +4,78 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #96 squash-merged at
-`bc960c7436d96228dc2151bccbede7a62f5f0df0`. Both workflows passed
-on head `5af72e23e1708a7855773775d3b2ff097c3cfbf5`:
-[Vue](https://github.com/2myca/HomeInventory/actions/runs/48131373954),
-[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48131373773).
-No open PR at start. Owner said continue; full owner-browser retest of
-the blank-page correction has not been reported. Keep that acceptance
-open, do not infer it from CI or owner merge.
+**Verified base:** PR #97 squash-merged at
+`6c0c4da997cf8f8eaf154b93dc3f8a38077b5772`. All nine workflows
+passed on head `3e3e6b1536a76558b4df799c0d42afb3ba6fbda0`:
+[Vue](https://github.com/2myca/HomeInventory/actions/runs/48152482849),
+[Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48152482876),
+[both-engine persistence](https://github.com/2myca/HomeInventory/actions/runs/48152482914),
+[local HTTP](https://github.com/2myca/HomeInventory/actions/runs/48152482802).
+No open PR at start. Owner said continue; #96 real-browser blank-page
+retest and #97 device acceptance still unreported. Do not infer
+acceptance from green CI or merge.
 
-**Current candidate:** `local-exact-stock-read`. Local draft.24 adds
-GET placements/{placementId} under existing authenticated local read
-composition, closed PlacementInformationEnvelope with existing
-SearchMatch projection (item, placement, nullable container,
-effectiveLocationId). One exact group-scoped query and composite
-same-household joins; fresh live access, UUIDv7, no paging/query,
-no-store and existing minimized missing/denied errors. Hosted
-draft.8 unchanged; shared schema Alembic 0020/auth 0003 unchanged.
-No new metadata, mutation or backfill. Tests cover both engines,
-identical IDs in different groups, zero stock, boxed/loose location,
-live access, exact HTTP read/schema, invalid/foreign/missing input.
-New UI route
-`#/groups/{groupId}/items/{itemId}/stock/{placementId}` selects
-one actual placement from item stock list or direct entry/reload.
-Exact read independent of current page, verify item/placement/group
-and optional container identities. Visible selected stock panel
-distinguishes placement quantity from catalogue aggregate, current
-location, optional notes and supported existing move/asset/purchase
-actions, refresh exact record after changes. No automatic write.
-Return to all stock goes to parent item URL. Missing/mismatched
-record shows error, no actionable substitute. Existing modal write
-guards remain. Selected stock action-specific suffixes are NOT
-implemented yet; other existing action entry points unchanged.
-Test-first real-engine/HTTP/Vue regressions authored; CI pending,
-no local execution or physical browser acceptance claimed.
+**Current candidate:** `local-shareable-stock-actions`. Canonical
+`#/groups/{groupId}/items/{itemId}/stock/{placementId}/{operation}`
+allows move, asset and purchase only. Direct entry uses existing
+exact scoped draft.24 placement read (independent of list page),
+checks group/item/placement/box identity and current quantity,
+opens corresponding existing modal once. Move requires positive
+recorded quantity; asset/purchase require one recorded unit.
+Purchase retains the existing tracked-asset requirement before
+saving. Missing, mismatched or ineligible link returns to stock
+detail with error, never substitutes another placement. No automatic
+mutation, session/draft/replay key or form data in URL. Existing
+asset and purchase reads also verify placement ID. Normal catalogue/
+stock actions set canonical URL and restore originating route on
+cancel/save/review. Box and Find transfer modals use same URL and
+return to original context; direct entry returns selected stock.
+Existing version/retry/permission/close guards retained. Existing
+modal entry from a rendered row uses that row's version (backend
+rejects stale writes); direct URL reads current exact stock first.
+No API, schema, dependency or hosted change. Local draft.24/auth
+draft.1, shared Alembic 0020/auth 0003, hosted draft.8 unchanged.
+New route and Vue regression tests authored; CI pending; no local
+application or real-device execution claimed.
 
 **Owner UX priorities:** every meaningful function addressable;
-shared typed/category/capability-driven domain across Inventory,
-RV, Belongings etc. wherever semantics match. No cloned quantity or
-authorization by category. Preserve modal context and retry/version
-guards. Pause warranty calculation for UX. Existing workspace,
-resource, packing, placement, box/location/catalogue action URLs
-remain. See DESIGN.md, UX.md, UI-DESIGN.md.
+common typed/category/capability-driven backend across RV,
+Inventory, Belongings and other workspaces where semantics match.
+No cloned inventory or authorization by category. Preserve modal
+parent and transaction safeguards. Pause warranty calculation
+until UX improvements. Existing workspace, resource, packing,
+placement and box/location/catalogue actions remain.
 
-**Next concrete slice:** add exact selected-stock action intents
-for move, individual asset and purchase/warranty via the new
-placement information read. Read localRoutes.ts/tests,
-LocalItemInformation.vue, LocalReferenceManager.vue,
-LocalInventoryView.vue, localApi.ts, LocalIndividualAsset.vue,
-LocalAssetPurchase.vue, LocalMovementForm.vue, local draft.24,
-and LocalApp.test.ts. Direct links must open the correct authorized
-placement with current eligibility/version; no action on entry,
-no draft/retry/session data. Restore originating item/stock/box/
-Find context on close, preserve unresolved guard, no arbitrary
-first-page selection. Include box and Find stock actions where
-appropriate in a reviewable increment. Then remaining functional
-entries and catalogue/selected-instance/box visual redesign toward
-owner's tomato sauce mockup; actual photos, real fields/actions,
-no fabricated lot or expiry. Browser visibility checks, owner
-acceptance and real-browser smoke consideration remain important.
-Ask owner on meaningful design tradeoffs.
+**Next concrete slice:** remaining functional entry routes,
+particularly create-box, create-location, create-catalogue,
+search state and settings/tab contexts. Review localRoutes.ts,
+LocalInventoryView.vue, LocalReferenceManager.vue,
+LocalItemInformation.vue, LocalWorkspaceSettings.vue,
+LocalContainerForm.vue, LocalApp.test.ts and UI-DESIGN.md. Use
+small reviewable increments, scoped allowlisted entry only,
+never serialize private searches/drafts without explicit design
+review or perform writes automatically. Decide safe search link
+semantics (potentially private search text) before locking them;
+owner welcomes meaningful questions. Then catalogue/selected
+instance and box visual redesign toward tomato sauce mockup:
+actual photo/field/actions only, avoid fake expiry/lot/consumption.
+Real-browser visibility checks remain important; consider
+browser-level smoke coverage for redesign. Not complete
+all-function routing or owner acceptance.
 
-**Deferred after UX:** warranty expiry and reusable extension
-policies, shared receipt/default currency questions in
-ASSET-STOCK-METADATA.md; then lots/expiry and reversible allocation
-(ten jars for sale -> nine sale + one pantry, ten total same lot).
-Asset unlink/archive, broader undo, history retention, system media,
-private gift ACLs, UPC/EAN camera, HEIC, capability-driven
-workspaces and HA-local release readiness outstanding.
+**Deferred after UX:** warranty expiry/reusable extension policy,
+shared receipt/default currency questions in ASSET-STOCK-METADATA.md,
+lots/expiry and reversible allocation (ten jars, nine sale + one
+pantry, ten total same lot), asset unlink/archive, broader undo,
+history retention, system media, private gift ACLs, UPC/EAN camera,
+HEIC, capability-driven workspaces, HA-local release readiness.
 No hosted activation or unapproved legacy mapping.
 
 **Mac/HA boundaries:** after merge git pull and bash modern-dev.sh
-preserve disposable data and CA. Legacy HA 3.6.9 and real data
-unchanged. Verify backup/restore, migration and old QR/printed
-numbers before approved cutover. No GroundCore changes, deployment
-or production migration.
+preserve existing disposable data and CA. Legacy HA 3.6.9 and
+real data unchanged. Verify backup/restore, migration and old
+QR/printed numbers before approved cutover. No GroundCore changes,
+deployment or production migration.
 
 **Historical log below:** earlier sections preserve evidence and may contain
 superseded next steps, package versions or proposed behavior. The current

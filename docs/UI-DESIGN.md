@@ -844,3 +844,28 @@ actionable fallback. Existing asset/purchase and move modals
 unchanged; their action-specific URLs and entry from other views
 are next slice. New both-engine, local HTTP and Vue regression
 tests authored; CI pending. Owner real-browser acceptance pending.
+
+## 2026-12-08 — Shareable selected-stock actions
+
+Canonical selected-stock route now accepts optional /move, /asset
+and /purchase suffix only. Direct entry reads the exact authorized
+placement with the existing draft.24 endpoint, verifies identity
+and quantity, and opens the corresponding existing modal once.
+Move requires positive quantity; individual asset and purchase
+require exactly one unit; purchase still requires explicit asset
+tracking before a purchase can be saved. Missing/mismatched or
+ineligible record returns to the selected stock address with error.
+No fallback to another placement, implicit action, draft values,
+credentials, retry keys or session transfer. Normal catalogue
+and stock buttons set the same URL, restore original context on
+close/save/review, and preserve version checks and guarded dismissal.
+Box/Find movement also uses the canonical link, returns to its
+originating view; direct link exits to selected stock. Normal
+rendered-row moves retain the original version for conflict checks.
+Asset and purchase detail responses verify placement ID. No new
+API, dependency or migration. Tests cover strict grammar, login,
+outside-page selection, no implicit mutation, guarded history,
+zero/multi-unit eligibility, mismatched identity and return context.
+CI pending; real-browser acceptance outstanding. Remaining
+create/search/settings and functional entry contexts still need
+review; shared workspace architecture unchanged.
