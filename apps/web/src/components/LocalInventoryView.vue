@@ -6,6 +6,7 @@ import LocalIcon from './LocalIcon.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import LocalReferenceManager from './LocalReferenceManager.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
+import LocalQuickPack from './LocalQuickPack.vue'
 import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
@@ -112,7 +113,7 @@ async function resumePacking() {
   if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box: selected.value })
 }
 async function finishPacking() {
-  await changePacking(null)
+  if (await changePacking(null) && movement.value?.kind === 'pack') await refreshMovement()
 }
 const activityOpen = ref(false)
 const recentBoxes = shallowRef<Container[]>([])
@@ -689,6 +690,9 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', focusSearch); acti
         <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>
+      <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :inventory="inventory" :locations="locations"
+        :finishing="packingBusy" :packing-error="packingError" @cancel="refreshMovement" @review="refreshMovement" @finish="finishPacking"
+        @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalMovementForm v-else-if="movement" :action="movement" :inventory="inventory"
         :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
         @saved="refreshMovement" @review="refreshMovement" @cancel="cancelMovement"
