@@ -25,6 +25,7 @@ def upgrade():
         sa.Column("visibility", sa.String(16), nullable=False),
         sa.Column("owner_id", uuid, nullable=True),
         sa.Column("system_key", sa.String(32), nullable=True, unique=True),
+        sa.UniqueConstraint("id", name="uq_media_global_identity"),
         sa.Column("image", binary, nullable=True),
         sa.Column("thumbnail", sa.LargeBinary(), nullable=True),
         sa.CheckConstraint("visibility IN ('system', 'household', 'private')", name="ck_media_visibility"),
@@ -72,7 +73,8 @@ def upgrade():
     metadata = sa.MetaData(schema=SCHEMA)
     locations = sa.Table("locations", metadata,
         sa.Column("group_id", uuid), sa.Column("id", uuid),
-        sa.Column("name", sa.Text), sa.Column("custom_image", binary))
+        sa.Column("name", sa.Text), sa.Column("custom_image", binary),
+        sa.Column("gallery_image_id", sa.String(32)))
     items = sa.Table("catalogue_items", metadata,
         sa.Column("group_id", uuid), sa.Column("id", uuid), sa.Column("name", sa.Text))
     photos = sa.Table("item_photos", metadata,
@@ -121,11 +123,22 @@ def upgrade():
     system_keys = ("living-room", "primary-bedroom", "bathroom", "kitchen",
         "storage-room", "basement", "kids-room-1", "kids-room-2", "kids-room-3",
         "bedroom-1", "bedroom-2", "bedroom-3", "ensuite", "garage", "office", "laundry-room")
+    system_ids = {}
     for index, key in enumerate(system_keys, 1):
+        system_ids[key] = UUID(f"018f0000-0000-7000-8000-{index:012d}")
         conn.execute(assets.insert().values(group_id=UUID(int=0),
-            id=UUID(f"018f0000-0000-7000-8000-{index:012d}"),
+            id=system_ids[key],
             title=key.replace("-", " ").title(), category="location",
             visibility="system", system_key=key))
+    # Existing representative room selections become links to global
+    # artwork, not copies. Custom photos already migrated above take precedence.
+    for group, resource, key in conn.execute(sa.select(locations.c.group_id, locations.c.id,
+            locations.c.gallery_image_id).where(locations.c.gallery_image_id.is_not(None),
+                                                locations.c.custom_image.is_(None))):
+        if key in system_ids:
+            conn.execute(links.insert().values(group_id=group, id=uuid7(),
+                media_id=system_ids[key], asset_group_id=UUID(int=0), audience_id=UUID(int=0),
+                position=1, location_id=resource))
     if pg:
         for table in ("locations", "catalogue_items", "item_photos"):
             op.execute(f"ALTER TABLE {SCHEMA}.{table} FORCE ROW LEVEL SECURITY")
