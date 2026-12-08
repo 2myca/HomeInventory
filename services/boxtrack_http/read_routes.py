@@ -128,6 +128,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
 
     @blueprint.get("/groups/<group_id>/catalogue-items", provide_automatic_options=False)
     def catalogue_items(group_id):
+        # Only the local draft.17 contract enables catalogue filtering.
+        if local_item_information:
+            identity = scope(group_id)
+            page, query = _query(protocol, paging=True, optional_search=True)
+            return list_response(service.catalogue_items(**identity, page=page.page,
+                page_size=page.page_size, query=query))
         return list_response(service.catalogue_items(**list_args(group_id)))
 
     @blueprint.get("/groups/<group_id>/search", provide_automatic_options=False)
