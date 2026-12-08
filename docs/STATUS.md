@@ -38,7 +38,12 @@ asset, including private ones. Permanent deletion, retention, primary/
 reorder, larger phone preprocessing, HEIC, legacy HA archive import and
 actual device acceptance remain separate. Tests for >4 images, cross-
 resource reuse, system identity/relevance, owner-vs-peer privacy,
-migration and legacy non-disclosure added; new CI pending.
+migration and legacy non-disclosure added. Initial CI passed seven of
+nine workflows, including shared MariaDB/PostgreSQL persistence and Vue.
+Corrected legacy room selection's double version increment (flush ordering)
+and fresh synthetic inventory seeding (exclude only reserved global system
+media from the nonempty check; retain all household/association guards).
+Corrective CI pending; PR #80 remains draft.
 Original visual reference files still need durable repository copies.
 
 **Next concrete slice:** complete shared-media validation and review,
