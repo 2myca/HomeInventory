@@ -350,3 +350,19 @@ explicit; do not invent stock unit, expiry, lot, sales, consumption,
 linked items or history. Only working actions and tabs shown. Item media
 and real browser comparison remain next; original reference files are
 not yet stored in Git. CI pending.
+
+## 2026-12-08 — Private item photo gallery (review)
+
+Local draft.15 and additive 0014. Four stable independently replaceable
+photo slots, first occupied image by default, selected-image count and
+thumbnail strip consistent with the item reference. Explicit upload,
+replacement and removal; absent slots are not placeholder photographs.
+Shared JPEG/PNG validation: 1 MiB input, 12 MP, 1280px JPEG output,
+metadata stripped. Separate scoped table with composite catalogue FK,
+forced PostgreSQL RLS and slot constraint; ordinary list/stock responses
+exclude media. Local-only GET and versioned PATCH, live access/update,
+Origin/CSRF and bounded body. Lock parent and increment catalogue version
+in the same transaction; no stock mutation. Do not log image bytes.
+Logical deletion from current data, not historical backups; migration
+from preserved original archive, HEIC, larger-phone preprocessing,
+additional images and browser acceptance are separate. CI pending.
