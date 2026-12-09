@@ -4,26 +4,24 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `1fdaab3c0e2f72b69d6caccd393c259f89dc3a1c`.
-#138 owner squash-merged; nine PR workflows passed on d6f3f1a and
-six main push workflows passed. No open PR at start.
+**Verified base:** main `ea152249b4c2d3e900a9566f6a66f2407855dc05`.
+#139 owner squash-merged; final Vue and modern Mac runtime workflows passed.
+Main Vue push workflow running at recovery. No open PR at start.
 
-**Current candidate:** `production-recipe-workspace`, local draft.37/shared
-0025 unchanged. Addressable recipe management and read-only production/lot
-history from existing stock workspaces. Searchable catalogue picker with
-paging, barcode scan, explicit new definition, whole-count stepper.
-Current/historical recipe and event details, safe receipt retry and
-explicit review on conflicts. No production completion form yet.
-Component/route tests authored; CI pending; device acceptance outstanding.
+**Current candidate:** `production-completion-workspace`, local draft.37/shared
+0025 unchanged. Addressable ad hoc or exact-recipe production completion
+with actual source placement/version/quantity, output item, destination,
+explicit purpose and lot facts. Review before atomic submit; retain exact
+receipt/body after uncertain response, block conflicts and expired retry.
+Component/route tests authored; CI and device acceptance pending.
+Existing destinations only; output catalogue creation remains explicit.
 
-**Next concrete slice:** explicit multi-source production completion form
-and shareable workflow route. Reuse production API, shared stock/room/box
-selectors and controls, confirm before/after quantities, exact source
-versions, lot/purpose/date inputs, receipt preservation and conflict
-review; allow optional exact recipe revision. Read PRODUCTION-LINEAGE.md,
-UI-CONTROL-STANDARDS.md and LocalProductionWorkspace.vue. Measured units,
-cost, waste, reversal and MealPlanner remain separate.
-#131/#111/#75/#105 device acceptance deferred/open.
+**Next concrete slice:** confirm candidate CI and review acceptance;
+continue the production roadmap with measured inventory units and exact
+arithmetic design/contract review before implementation. Read
+PRODUCTION-LINEAGE.md and shared persistence/stock metadata contracts.
+Cost, waste, reversal and MealPlanner remain separate; do not invent
+their contracts. #131/#111/#75/#105 device acceptance deferred/open.
 Local draft.37/shared 0025/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
