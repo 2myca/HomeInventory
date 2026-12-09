@@ -788,6 +788,51 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryNotFound):
             writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=3)
 
+    def test_find_artwork_cold_scope_and_revocation(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from uuid6 import uuid7
+        from services.boxtrack_application.shared_media import SharedMediaService
+        from services.boxtrack_persistence.models import RecentView, PackingContinuation
+        group, other, owner, peer, item, room, box = (uuid7() for _ in range(7))
+        own = {"account_id": owner, "group_id": group}
+        member = {"account_id": peer, "group_id": group}
+        service = SharedMediaService(self.engine, check_access=lambda a, g: g == group and a in (owner, peer),
+                                     check_permission=lambda a, g, p: True)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Fixture"),
+                             Location(group_id=group, id=room, name="Room", gallery_image_id="garage")])
+            session.flush()
+            session.add(Container(group_id=group, id=box, number=1, location_id=room))
+            session.flush()
+            session.add(Placement(group_id=group, id=uuid7(), item_id=item, container_id=box, quantity=1))
+            session.add(PackingContinuation(group_id=group, account_id=owner, session_id=uuid7(), container_id=box))
+            for account in (owner, peer):
+                session.add(RecentView(group_id=group, account_id=account, kind="catalogue", resource_id=item, viewed_at_ms=1))
+            session.add(RecentView(group_id=group, account_id=owner, kind="location", resource_id=room, viewed_at_ms=1))
+        def by_kind(scope):
+            return {row["kind"]: row for row in service.find_artwork(**scope)}
+        self.assertEqual(by_kind(own)["item"]["roomGalleryKey"], "garage")
+        self.assertEqual(by_kind(own)["box"]["roomGalleryKey"], "garage")
+        self.assertEqual(by_kind(own)["location"]["roomGalleryKey"], "garage")
+        self.assertEqual(set(by_kind(member)), {"item"})
+        stream = BytesIO()
+        Image.new("RGB", (32, 32), "red").save(stream, format="PNG")
+        photo = service.change("item", item, {"action": "upload", "title": "Private fixture",
+            "image": base64.b64encode(stream.getvalue()).decode("ascii"), "visibility": "private"},
+            **own, expected_version=1)
+        self.assertIsNotNone(by_kind(own)["item"]["thumbnail"])
+        self.assertIsNone(by_kind(member)["item"]["thumbnail"])
+        service.change("item", item, {"action": "detach", "mediaId": photo["mediaId"]},
+                       **own, expected_version=1)
+        self.assertIsNone(by_kind(own)["item"]["thumbnail"])
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(Placement(group_id=group, id=uuid7(), item_id=item, quantity=1))
+        self.assertIsNone(by_kind(own)["item"]["roomGalleryKey"])
+        with self.assertRaises(InventoryNotFound):
+            service.find_artwork(account_id=owner, group_id=other)
+
     def test_media_visibility_global_identity_and_private_audience(self):
         import base64
         from io import BytesIO

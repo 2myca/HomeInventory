@@ -258,6 +258,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(second.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
             json={"username": "owner", "password": PASSWORD}).status_code, 200)
         self.assertEqual(read(second)["data"]["boxes"][0]["id"], str(BOX))
+        artwork = "/find-artwork"
+        response = second.get(BASE + artwork, base_url=ORIGIN)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        rows = self.validate(response, artwork)["data"]
+        self.assertEqual({row["kind"] for row in rows}, {"item", "location"})
+        self.assertEqual(next(row for row in rows if row["kind"] == "item")["id"], str(ITEM))
+        self.validate(browser.get(BASE + artwork, base_url=ORIGIN), artwork, 401)
+        self.validate(second.get(f"{PREFIX}/groups/{OTHER}" + artwork, base_url=ORIGIN), artwork, 404)
+        self.validate(second.get(BASE + artwork + "?itemId=" + str(ITEM), base_url=ORIGIN), artwork, 400)
         with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
             from services.boxtrack_persistence.models import RecentView
             self.assertEqual(session.scalar(select(func.count()).select_from(RecentView).where(

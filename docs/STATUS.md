@@ -4,26 +4,25 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `f8dd00cb34f419a96a1d31931cff97570195d547`.
-#133 owner squash-merged; all nine PR workflows passed on
-033bafc12a5e8fa19c0c4e151fa7dd92c3ec4ce5. All six main push
-workflows passed. No open PR at start.
+**Verified base:** main `0e44a9f70ff3eb1410b254052d18e78e430670f2`.
+#134 owner squash-merged; nine PR workflows passed on 740c1b1 and
+six main push workflows passed. No open PR at start.
 
-**Current candidate:** `explicit-stock-consumption`, local draft.35,
-shared 0023 unchanged. Explicit non-asset counted-stock reduction,
-required scoped receipt and placement version, retained zero-count
-identity, batch, purpose and location, minimized consumption activity.
-Local API, exact stock /consume modal, retry/review safeguards, both-engine
-and authenticated HTTP plus Vue tests. CI pending; no deployment or migration.
+**Current candidate:** `cold-find-artwork`, local draft.36, #130.
+One bounded authorized dashboard artwork read for three recent items,
+one recent location and the personal active packing box. Current
+custom thumbnail first, explicit room-gallery selection next, generic
+fallback otherwise. Positive item placements must all resolve to one
+room; no inferred association or persistent cache. Live dashboard uses
+fresh scoped results rather than stale detail-cache data. Both-engine,
+HTTP and Vue regressions authored, CI pending. No migration or hosted change.
 
-**Next concrete slice:** approved #130 cold-session photograph precedence
-as a separate functional increment; inspect issue and existing authorized
-metadata reads; no inferred associations or persistent cache. Then
-production/recipe lineage and ingredient-to-product transformations.
-#131/#111/#75/#105 device acceptance deferred/open. Individually tracked
-asset retirement, existing-lot attachment/merge, broader consumption reasons,
-sale transactions and reversal remain future work. Local draft.35/shared
-0023/auth 0003/hosted draft.8. No HA/GroundCore change.
+**Next concrete slice:** production/recipe lineage, then ingredient-to-product
+transformations using shared stock, explicit version/receipt and conservation
+semantics. Review design and existing lot/consumption contracts before
+locking a production model. #131/#111/#75/#105 actual device acceptance
+deferred/open. Local draft.36/shared 0023/auth 0003/hosted draft.8.
+No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

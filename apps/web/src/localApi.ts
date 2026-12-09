@@ -111,6 +111,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async saveWorkspacePreferences(body: LocalInventory['WorkspacePreferences']) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/workspace-preferences', { params: { path: { groupId }, header: csrf }, body }))
         },
+        async findArtwork() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/find-artwork', { params: { path: { groupId } } }))
+        },
         async recentViews() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/recent-views', { params: { path: { groupId } } }))
         },
