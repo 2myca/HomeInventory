@@ -7,7 +7,32 @@ Read [RESUME.md](../RESUME.md), [STATUS.md](../STATUS.md),
 [UI-DESIGN.md](../UI-DESIGN.md) and [visual evidence](screenshots/README.md).
 GitHub live state supersedes this checkpoint. Do not trust old chat memory.
 
-## Latest continuation — 2026-12-09 (supersedes earlier asset counts)
+## Integrated gallery checkpoint — 2026-12-09 (current; supersedes all incomplete asset instructions below)
+
+All 16 distinct native 1536x1024 room photographs are integrated in this branch commit, 2287852 bytes combined, each strictly below 150000 bytes. Verified both supplied ZIP digests (6ab1f71d00ddf1a17f78428a23266d3472266f8d7b95c293400e132bee107390 and 04faf02d53debef58897195cea0753da88f26087b0afdbe4bca7557b37dca41c), all 34 manifest entries and all nine overlapping room images. Generated standalone laundry room photograph was visually inspected and converted at quality 75 without resizing (148582 bytes, SHA-256 82397937c4ba6d324c7ce605ff668c4735bef43c3b46da3048b2d5d9708a45ec). Complete asset-only ZIP SHA-256 0b10ca0bc564e7d7ac309681e1aae6fd2dea9a6596866cf71bfe7d7328c95ef2 (2292869 bytes). No need for owner to run integration script or attach images again.
+
+Previous head bb2615f6cf57342c8955b9de6e718142676986df passed all three workflows. The complete gallery was transferred via ordered base64 chunks in an exported temporary CSV; Files read returned exact text ranges, GitHub create_blob returned the expected SHA-1 for every WebP. No encoded content or runtime decoder added to source. All sixteen exact paths and IDs unchanged; no logic/API/schema/HA/GroundCore changes. Verified image Git blob hashes:
+
+- `basement.webp`: `2e82660f7aa10b0323e1d2c46b380f3908384645`
+- `bathroom.webp`: `9858e81cea6c5934b1935471ce7804542c495fb1`
+- `bedroom-1.webp`: `f6280fe89df8e44459964ead2a06575ab36593ca`
+- `bedroom-2.webp`: `720cc8267f51fd92a393c7055c00bd3856f86714`
+- `bedroom-3.webp`: `d41e1e2e99ebe69ba269c54fe43d1ba112b853fd`
+- `ensuite.webp`: `e25830d4e60cb6dd9fad5111d82be7b944894ed1`
+- `garage.webp`: `c27a80429341403334c09ab1b29296e3e414ada2`
+- `kids-room-1.webp`: `8d7f2bcaaaf27c5044eb2714e66c9a5db1d6a9de`
+- `kids-room-2.webp`: `1c0eb6eb5442ec41036bbede80a37888bf2c17a4`
+- `kids-room-3.webp`: `fb0682adfecc9df5a1a63bd2573a47bca1680f82`
+- `kitchen.webp`: `483aaf067164c07e12e5697a98f95d59591086c3`
+- `laundry-room.webp`: `bb07704ccfb521bdf402b43c968b3a3af78293df`
+- `living-room.webp`: `bc9a56b597b98d62007bc0892139254b71b3d5ad`
+- `office.webp`: `11fc2157030af90051465c9ada580547fc3010cc`
+- `primary-bedroom.webp`: `1dbfe303d5bd386170e32e47c84878ca039ada4e`
+- `storage-room.webp`: `9f2b4e68421a94c06abf6632e4fef851b727acdf`
+
+Remaining: verify actual CI on the integrated head, retrieve/open fresh desktop/mobile/scrolled fixture captures and compare with the original showcase, retain exact fresh evidence durably, assess manual photographic contrast, and obtain explicit owner acceptance of outstanding physical-device checks and cold-session photo limitation (or approved scope change). Do not mark ready or merge until gates are satisfied/accepted. Older instructions below describe historical checkpoints only.
+
+## Previous continuation — 2026-12-09 (historical pre-integration checkpoint)
 
 Verified main e829252d1247c28e987d6e572246c90d937d053c and open, mergeable draft PR #129 at 59183c29b2c6c77f077aaf729061d71678e4329c. The branch was 31 commits ahead and two behind main; no merge conflict reported. All three CI workflows at this exact head completed successfully: Python 48352484509, Vue 48352484511, modern Mac runtime 48352484529. The actual reference PNG and all four screenshots were opened and reviewed, not generated UI concepts. [Current pre-gallery artifact](https://github.com/2myca/HomeInventory/actions/runs/48352484529/artifacts/16309065629). Desktop proportions closely follow the reference; only real Storage/More chips and fixture records are shown, without fake sync status. The mobile viewport and scrolled captures show fixed six-destination bottom navigation and the final card clear of the bar. Full-page mobile capture is supplementary. Axe reports zero automated A/AA violations and 15.03:1 white-text-to-opaque-halo contrast on both viewports. The outline remains heavier than the reference; visual text is legible in these captures, but gradient/photo contrast is still an incomplete axe rule, and full manual WCAG/physical-device keyboard, safe-area and modal acceptance are not claimed.
 

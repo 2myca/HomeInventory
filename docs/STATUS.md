@@ -10,16 +10,17 @@ facts and reversible intended-use allocation. No production migration.
 
 **Current candidate:** draft PR #129, `find-dashboard-reference`.
 Owner approved the Find visual direction and fixed bottom navigation on phones.
-All three workflows passed on `59183c29b2c6c77f077aaf729061d71678e4329c`: Python
+Pre-gallery review: all three workflows passed on `59183c29b2c6c77f077aaf729061d71678e4329c`: Python
 48352484509, Vue 48352484511, Mac runtime 48352484529. Actual desktop,
 mobile, scrolled and full-page screenshots and audit reviewed against
 original showcase (artifact 16309065629). These precede room replacements.
 [Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) is the current
-recovery entry point. 15 of 16 native 1536x1024 WebPs validated externally;
-only laundry-room.webp remains. All 16 existing repository files remain
-unchanged. Recover boxtrack-pr129-gallery-checkpoint-15of16.zip; do not
-regenerate the 15. Complete and integrate all 16, rerun final CI, review
-fresh actual screenshots and preserve evidence durably. Cold-session
+recovery entry point. All 16 native 1536x1024 WebP room replacements
+are included in this commit with verified exact Git blob hashes, each
+under 150000 bytes. No gallery IDs changed. Prior head bb2615f passed
+all three workflows; final integrated CI and actual screenshots remain
+pending. Review fresh captures and preserve evidence durably; do not
+regenerate or re-upload the gallery. Cold-session
 photo precedence remains constrained by existing authorized reads;
 manual photographic contrast and physical-device acceptance remain open.
 No new APIs, persistence or contract changes. Do not mark ready, merge,
