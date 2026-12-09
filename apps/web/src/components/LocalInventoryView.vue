@@ -30,6 +30,7 @@ type CatalogueItem = LocalInventory['CatalogueItem']
 
 const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
 const emit = defineEmits<{ expired: [] }>()
+const dev = import.meta.env.DEV
 const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
 const preferencesLoading = ref(false)
 const preferencesSaving = ref(false)
@@ -1074,6 +1075,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-layout">
     <aside class="sidebar">
+      <div class="logo" aria-label="BoxTrack"><div class="logo-icon"><LocalIcon name="box" /></div><span>BoxTrack</span></div>
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: !manager && task === 'find' }"
           :aria-current="!manager && task === 'find' ? 'page' : undefined"
@@ -1098,10 +1100,11 @@ onBeforeUnmount(() => {
         <button class="nav-link" :class="{ active: !manager && task === 'settings' }" :aria-current="!manager && task === 'settings' ? 'page' : undefined" :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing || preferencesSaving" type="button" @click="navigate('settings')"><LocalIcon name="settings" /> Settings</button>
       </nav>
       <p v-if="form || movement || scanPlacement || boxItemEditor || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
-      <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
+      <div v-if="dev" class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
         <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
     <main class="main">
+      <div class="local-main-chrome"><slot name="account" /></div>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
       <section v-if="routeError" aria-label="Link unavailable" class="detail">
         <p role="alert">{{ routeError }}</p>
@@ -1328,7 +1331,7 @@ onBeforeUnmount(() => {
         :inventory="inventory" :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @changed="refreshEditedBoxItem" @close="closeBoxItemEditor" @expired="failed(new LocalApiError(401, undefined, null))" />
       </template>
-      <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
+      <footer v-if="dev" class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
   </div>
 </template>
