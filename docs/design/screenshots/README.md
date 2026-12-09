@@ -20,9 +20,14 @@ The runner defaults to https://127.0.0.1:58443 and username owner.
 Override using BOXTRACK_VISUAL_URL (loopback only) and
 BOXTRACK_VISUAL_USERNAME. It uses real fixture authentication, reads the
 existing dashboard state, and makes no inventory edits or fake recent records.
+In disposable CI only, BOXTRACK_VISUAL_EXERCISE_FIXTURE=1 opens existing
+synthetic locations, items and boxes and starts a packing session without
+adding stock. This exercises actual persisted recents before capture.
 It saves find-desktop.png (1440×900), find-mobile.png (390×844), and
 find-mobile-full.png (full-page mobile review).
 
-**Review gate:** screenshots have not been captured in the connector-only
-development environment. Do not mark this PR ready or claim visual parity
-until screenshots are captured, reviewed against the original and attached.
+CI captures screenshots on Ubuntu 24.04 and uploads them with the reference
+as the `find-dashboard-screenshots` artifact. The first successful capture
+was reviewed at desktop and mobile sizes; the next pass tightens hero height,
+search width and spacing. Do not mark the PR ready until final captures are
+reviewed against the original, including populated recent records.

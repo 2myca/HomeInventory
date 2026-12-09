@@ -105,6 +105,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
         env:
           BOXTRACK_VISUAL_PASSWORD: CI synthetic preview password 123
+          BOXTRACK_VISUAL_EXERCISE_FIXTURE: '1'
         run: npm --prefix tools/visual run find
       - name: Upload Find visual evidence
         if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
