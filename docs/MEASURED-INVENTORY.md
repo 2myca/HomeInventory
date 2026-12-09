@@ -206,3 +206,23 @@ owner wants imperial/culinary units or changing catalogue basis in the
 first release, define exact conversion/precision and history semantics
 first. No permission to migrate production follows from merging this
 proposal.
+
+## 2026-12-09 — Exact quantity foundation (candidate 0026)
+
+#141 owner squash-merged the proposed metric and fixed-point model; PR
+and main Python checks passed. New unmounted canonical per-row JSON
+Schema and shared immutable Decimal Quantity value, explicit basis,
+lossless entry conversion, bounded arithmetic and wider exact aggregate
+serialization. Existing counted validators use the shared count limit.
+Add catalogue quantity_unit default count; widen the six existing
+placement, recipe, production and packing amount columns to Numeric(18,6)
+without a second stock ledger. Count-only SQL checks still prohibit
+measured basis/fractional balances or widened count ranges, and the
+transitional ORM adapter binds only int and refuses nonintegral reads,
+preserving all current integer JSON projections/receipts. Existing
+nonnegative/positive, asset and FK checks remain; old data unchanged.
+No new runtime quantity endpoints, frontend controls or activation.
+Local draft.37 and hosted draft.8 unchanged. Unit/component-schema
+regressions and synthetic 0025->0026 both-engine migration tests authored;
+CI pending. No production migration. Next guarded local v2 contracts and
+cohesive stock adapter, then mixed-unit recipe/production before gate removal.

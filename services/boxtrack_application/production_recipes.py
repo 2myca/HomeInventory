@@ -18,6 +18,7 @@ from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, InventoryVersionM
 from .write_validation import authorize_write, normalize_text, normalize_idempotency_key, parse_body_uuid
 
 from .production_pages import summary_page
+from .quantities import require_count
 
 MAX_COMPONENTS = 50
 
@@ -36,10 +37,9 @@ def normalize_recipe(payload):
             if not isinstance(line, Mapping) or set(line) != {"itemId", "quantity"}:
                 raise ValueError("Expected item and whole quantity")
             item = str(parse_body_uuid(line["itemId"], "itemId"))
-            quantity = line["quantity"]
-            if type(quantity) is not int or not 1 <= quantity <= MAX_VERSION or item in normalized:
+            if item in normalized:
                 raise ValueError("Invalid quantity or repeated item in one direction")
-            normalized[item] = quantity
+            normalized[item] = require_count(line["quantity"])
         # Ordering is not a recipe term; canonicalize for receipt replay.
         result[direction] = [{"itemId": item, "quantity": quantity}
                              for item, quantity in sorted(normalized.items())]

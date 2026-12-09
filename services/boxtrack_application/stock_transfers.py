@@ -22,7 +22,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 from .activity import append_activity, optional_id
 from .packing_history import lock_active_packing, record_addition, scope_history, timestamp
 
-MAX_QUANTITY = 2_147_483_647
+from .quantities import MAX_COUNT as MAX_QUANTITY, require_count
 
 
 class StockConflict(ValueError):
@@ -46,9 +46,7 @@ def _check_packing(session, group_id, account_id, session_id, container_id):
 
 
 def _quantity(value):
-    if type(value) is not int or not 1 <= value <= MAX_QUANTITY:
-        raise ValueError("quantity must be a positive whole number")
-    return value
+    return require_count(value)
 
 
 def _require_record(session, model, group, record_id):

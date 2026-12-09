@@ -4,27 +4,30 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `e7df9caac3f7720e6c7e46ce4426bc2e791323a9`.
-#140 owner squash-merged; final Vue and modern Mac runtime workflows
-passed, and main Vue push passed. No open PR at recovery.
+**Verified base:** main `c16db8755b6ebc05a6dc901a5e98a79876ef4a7d`.
+#141 owner squash-merged design proposal; final PR Python and main Python
+workflows passed. No open PR at recovery.
 
-**Current candidate:** `measured-inventory-contract-proposal`, Checkpoint A
-measured inventory design and exact arithmetic proposal only. See
-[MEASURED-INVENTORY.md](MEASURED-INVENTORY.md) for canonical dimensions,
-precision, migration/compatibility risks, complete surface audit, and
-owner decisions. Test-only stdlib arithmetic oracle authored; Python CI
-pending. No runtime behavior, schema or OpenAPI changes.
+**Current candidate:** `measured-quantity-foundation`. Owner-approved metric basis,
+canonical per-row quantity component schema and exact shared Decimal
+value/aggregate implementation. Shared migration 0026 widens all six
+quantity columns and adds count-default catalogue basis. Count-only DB
+constraints and fail-closed ORM integer projection preserve existing
+draft.37 clients, activities and receipts; measured activation forbidden.
+Legacy counted validators reuse the common bound. Unit/schema tests and
+real-engine migration/constraint tests authored; CI pending. No measured
+stock endpoint, UI, hosted activation or HA production migration.
 
-**Next concrete slice:** owner review/approval of measured quantity
-contract choices. Then spec-first cohesive shared measured stock
-foundation for catalogue basis, acquisition, movement, allocation,
-consumption, packing undo/history and reads, with explicit old-client
-guard and activation gate. Read MEASURED-INVENTORY.md, the affected
-stock/persistence/production sources and regressions identified there.
-Mixed-unit recipes/production follow that foundation before activation.
-Cost, waste, reversal and MealPlanner remain separate.
+**Next concrete slice:** complete versioned local v2 measured-stock
+operation contracts and guarded adapter for catalogue basis, acquisition,
+movement, allocation, consumption, packing history/undo and all reads.
+Read MEASURED-INVENTORY.md, API-VERSIONING.md, spec/boxtrack-quantity-v2.schema.json,
+services/boxtrack_application/quantities.py and quantity_column.py,
+migration 0026, existing stock contracts and real-engine tests. Coordinate
+old-client fail-closed routing and mixed-unit recipe/production before
+removing count-only gate. Cost, waste, reversal and MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open.
-Local draft.37/shared 0025/auth 0003/hosted draft.8 unchanged.
+Local draft.37/shared 0026 candidate/auth 0003/hosted draft.8.
 No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven

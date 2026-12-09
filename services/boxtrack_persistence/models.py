@@ -10,6 +10,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from .quantity_column import CountQuantityColumn
+
 SCHEMA = "boxtrack_inventory"
 # Native PostgreSQL UUID, portable CHAR(32) on MariaDB (including older releases).
 UUID_TYPE = Uuid().with_variant(Uuid(native_uuid=False), "mysql", "mariadb")
@@ -74,7 +76,11 @@ class CatalogueItem(HouseholdRecord, Base):
     category: Mapped[str | None] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text, deferred=True)
     notes: Mapped[str | None] = mapped_column(Text, deferred=True)
-    __table_args__ = (CheckConstraint("version > 0", name="ck_catalogue_items_version"),)
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_catalogue_items_version"),
+        CheckConstraint("quantity_unit = 'count'", name="ck_catalogue_count_only"),
+    )
 
 
 class IndividualAsset(HouseholdRecord, Base):
@@ -198,8 +204,10 @@ class RecipeComponent(Base):
     recipe_version: Mapped[int] = mapped_column(Integer, primary_key=True)
     direction: Mapped[str] = mapped_column(String(8), primary_key=True)
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
-    quantity: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
     __table_args__ = (
+        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
+                        name="ck_recipe_components_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "recipe_id", "recipe_version"],
                              [f"{SCHEMA}.recipe_revisions.group_id", f"{SCHEMA}.recipe_revisions.recipe_id",
                               f"{SCHEMA}.recipe_revisions.version"]),
@@ -237,9 +245,13 @@ class ProductionInput(Base):
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     source_version: Mapped[int] = mapped_column(Integer)
-    quantity: Mapped[int] = mapped_column(Integer)
-    before_quantity: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    before_quantity: Mapped[int] = mapped_column(CountQuantityColumn())
     __table_args__ = (
+        CheckConstraint("before_quantity = FLOOR(before_quantity) AND before_quantity <= 2147483647",
+                        name="ck_production_inputs_before_quantity_count_only"),
+        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
+                        name="ck_production_inputs_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "event_id"],
             [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"]),
         ForeignKeyConstraint(["group_id", "item_id"],
@@ -260,10 +272,12 @@ class ProductionOutput(Base):
     event_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
-    quantity: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
     # Historical initial destination/purpose/batch facts; not live metadata.
     initial_facts: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
+        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
+                        name="ck_production_outputs_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "event_id"],
             [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"]),
         ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
@@ -281,12 +295,14 @@ class Placement(HouseholdRecord, Base):
     container_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     location_note: Mapped[str | None] = mapped_column(Text)
-    quantity: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
     notes: Mapped[str | None] = mapped_column(Text)
     asset_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     purpose: Mapped[str | None] = mapped_column(String(12))
     __table_args__ = (
+        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
+                        name="ck_placements_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
                              [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"],
                              name="fk_placement_lot"),
@@ -466,12 +482,14 @@ class PackingAddition(HouseholdRecord, Base):
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     item_name: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(16))
-    quantity: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
     occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
     source_before: Mapped[dict | None] = mapped_column(JSON)
     result: Mapped[dict] = mapped_column(JSON)
     undone_at_ms: Mapped[int | None] = mapped_column(BigInteger)
     __table_args__ = (
+        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
+                        name="ck_packing_additions_quantity_count_only"),
         CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
         CheckConstraint("quantity > 0", name="ck_packing_addition_quantity"),
         Index("packing_addition_session_idx", "group_id", "account_id", "session_id", "occurred_at_ms", "id"),
