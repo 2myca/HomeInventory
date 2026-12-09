@@ -4,32 +4,34 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #117 squash-merged at
-`2deb9e35a582e7341b4ea20df568816156321d36`.
-Both Vue and modern Mac runtime workflows passed on
-`fd98538db501df24ba28d67937a6a3679c9344cf`. No open PR at start.
+**Verified base:** PR #118 squash-merged at
+`86e8222b99f282450f6b0367153c942d9cbe1555`. Both Vue and modern Mac
+runtime workflows passed on `05d9ef968d752151a0a4cf724a8cedc4b48a166b`.
+No open PR at start.
 
-**Current candidate:** `searchable-scan-placement`.
-Both scan-placement orders use integrated searchable box/location
-pickers with scoped paging and typed QR modal, explicit contextual
-destination creation and fixed destination on confirmation. Source
-boxes must exist; exclude current location/boxes already there from
-manual choices. Reject mismatched or foreign QR, preserve same-location
-no-op and existing explicit versioned move/receipt guards. Existing
-route URLs unchanged. Local draft.31/shared 0021/auth 0003/hosted
-draft.8 unchanged. Vue regressions authored; CI pending, no independent
-component/build or browser/device run.
+**Current candidate:** `cross-browser-product-barcode` (#75).
+Owner reprioritized barcode camera support ahead of remaining selector
+rollout. Candidate zxing-wasm 3.1.8 (MIT wrapper, current ZXing-C++
+Apache-2.0), reader-only same-origin Vite asset, lazy software decoder
+in product-enabled shared camera. Keep jsQR and label-only contexts;
+native optional fallback if software fails; manual/keyboard retained.
+UPC-A/E, EAN-8/13 and numeric Code128, checksum for GTIN, exact string
+no silent aliases. Existing Find and Quick Pack exact lookup; no
+external product lookup, implicit stock change or arbitrary URLs.
+Real encoded pixel regression authored. Registry DNS EAI_AGAIN in
+local environment; GitHub CI must verify package, generated lock,
+actual WASM decode and both builds before review. Existing repo has
+no tracked npm lock; capture actual CI lock as artifact, no fabricated
+integrities. Physical device acceptance remains outstanding (#75/#105).
+No contract/schema/auth changes; draft.31/shared 0021/auth 0003/
+hosted draft.8.
 
-**Next concrete slice:** #111 remaining catalogue/stock/policy
-selectors, starting with legacy Add items to box in
-LocalMovementForm.vue (reuse quick-pack catalogue lookup/creation
-and barcode interaction where appropriate). Then static/switch/numeric
-audit. #75 cross-browser decoder still outstanding; prior registry
-EAI_AGAIN, verified package/lock, real encoded fixtures and device
-acceptance required. Keep #105 open. Return to warranty association
-after UI rollout; historical policy/date/legacy decisions remain
-pending (WARRANTY-POLICY-ASSOCIATION.md). Shared receipts, lots/expiry
-and reversible allocation follow. No production or GroundCore changes.
+**Next concrete slice:** verify CI, lock/dependency and physical
+device acceptance for #75, then complete #111 remaining catalogue/
+stock/policy selectors starting with legacy Add items to box in
+LocalMovementForm.vue. Then static/switch/numeric audit. Return to
+warranty association after UI rollout; historical policy/date/legacy
+decisions pending. No production or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

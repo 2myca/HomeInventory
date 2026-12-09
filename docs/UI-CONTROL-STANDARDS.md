@@ -223,3 +223,25 @@ move confirmation. Location-first retains destination for subsequent
 boxes. Existing routes and local draft.31/shared 0021/auth 0003/
 hosted draft.8 unchanged; no dependency or migration.
 Vue regressions authored; CI and device acceptance pending.
+
+
+## 2026-12-08 — Shared product barcode software decoder (#75)
+
+Owner moved #75 forward. Candidate zxing-wasm 3.1.8 from the active
+ZXing-C++ WASM wrapper, not the older JavaScript port. barcode-detector
+uses the same reader plus a browser API shim; direct reader avoids that
+extra abstraction and allows our existing camera lifecycle. Keep jsQR
+for typed BoxTrack QR; lazy reader for product-enabled contexts only.
+The wrapper is MIT, upstream ZXing-C++ Apache-2.0 (writer uses Zint,
+BSD-3-Clause). Use matching local Vite WASM asset, never CDN. Native
+BarcodeDetector optional fallback on initialization failure. UPC-A/E,
+EAN-8/13 checksum, numeric Code128; preserve decoder text/leading zeros
+and exact stored lookup. UPC-A vs zero-prefixed EAN-13 may be reported
+by a decoder in a different valid symbology; no automatic alias or
+catalogue mutation. Unknown codes explicit creation only; arbitrary
+QR URLs/text ignored. Existing typed box/location contexts reject
+product codes, because UPC does not identify a unique box or location.
+No outbound product lookup. Real encoded pixel tests, CI dependency/
+lock evidence, same-origin build and actual iOS/Android/Desktop
+camera acceptance required. Local npm DNS EAI_AGAIN; no fabricated
+package lock. No schema, API, hosted or deployment changes.

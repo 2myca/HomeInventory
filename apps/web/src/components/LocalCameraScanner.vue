@@ -39,11 +39,17 @@ async function start() {
     error.value = 'Camera decoding is unavailable. Enter the label code manually instead.'
     return
   }
-  const detector = props.productCodes ? await nativeProductDetector() : null
+  let software: ((pixels: ImageData) => Promise<string | null>) | null = null
+  if (props.productCodes) {
+    try { software = await (await import('../softwareBarcodeBrowser')).loadSoftwareBarcode() }
+    catch { /* Preserve QR and native/manual fallback if WASM is unavailable. */ }
+  }
   if (current !== generation || !video.value) return
-  productCameraAvailable.value = detector !== null
+  const detector = props.productCodes && !software ? await nativeProductDetector() : null
+  if (current !== generation || !video.value) return
+  productCameraAvailable.value = software !== null || detector !== null
   scanner = createCameraScanner(video.value, {
-    acceptCode: value => isLabelCode(value) || (!!detector && isStoredBarcode(value)),
+    acceptCode: value => isLabelCode(value) || (!!props.productCodes && isStoredBarcode(value)),
     acquire: () => navigator.mediaDevices.getUserMedia({
       audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
     }),
@@ -56,6 +62,7 @@ async function start() {
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
       const qr = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })?.data
       if (qr && isLabelCode(qr)) return qr
+      if (software) return await software(pixels)
       return detector ? await decodeProductBarcode(detector, canvas) : null
     },
     schedule: callback => window.setTimeout(callback, 150),
@@ -90,8 +97,8 @@ onBeforeUnmount(() => {
     <button v-if="!active" type="button" class="small-action" @click="start">Scan with camera</button>
     <template v-else>
       <button type="button" class="small-action" @click="stop">Stop camera</button>
-      <video ref="video" autoplay muted playsinline aria-label="Live QR camera preview" />
-      <p role="status">{{ productCameraAvailable ? 'Point the camera at a BoxTrack QR or UPC/EAN barcode.' : 'Point the camera at a BoxTrack QR label.' }} The camera stops after one valid code.</p>
+      <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
+      <p role="status">{{ productCameraAvailable ? 'Point the camera at a BoxTrack QR or product barcode.' : 'Point the camera at a BoxTrack QR label.' }} The camera stops after one valid code.</p>
       <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
     </template>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>

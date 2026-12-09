@@ -12,6 +12,11 @@ describe('stored product codes and native camera decoding', () => {
     expect(isCameraBarcode('96385074', 'ean_8')).toBe(true)
     expect(isCameraBarcode('036000291453', 'upc_a')).toBe(false)
     expect(isCameraBarcode('036000291452', 'qr_code')).toBe(false)
+    expect(isCameraBarcode('04252614', 'upc_e')).toBe(true)
+    expect(isCameraBarcode('04252615', 'upc_e')).toBe(false)
+    expect(isCameraBarcode('24252614', 'upc_e')).toBe(false)
+    expect(isCameraBarcode('000123', 'code_128')).toBe(true)
+    expect(isCameraBarcode('https://example.invalid', 'code_128')).toBe(false)
   })
   it('requests only supported product formats and ignores ambiguous frames', async () => {
     const detect = vi.fn().mockResolvedValue([{ format: 'upc_a', rawValue: '036000291452' }])

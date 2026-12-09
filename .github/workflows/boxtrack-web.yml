@@ -34,6 +34,15 @@ jobs:
           node-version: '22'
       - name: Install exact pinned development dependencies
         run: npm install --no-audit --no-fund
+      - name: Record resolved barcode decoder and generated lock
+        run: |
+          npm ls zxing-wasm
+          node -e "const lock = require('./package-lock.json'); console.log(JSON.stringify(lock.packages['node_modules/zxing-wasm'], null, 2))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-npm-lock
+          path: apps/web/package-lock.json
+          retention-days: 7
       - name: Generate API response and operation types from OpenAPI
         run: npm run api:generate
       - name: Type-check Vue and API paths

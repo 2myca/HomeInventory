@@ -5,8 +5,19 @@ export function isStoredBarcode(value: string): boolean {
 
 /** Camera-decoded GTINs must have the expected format and check digit. */
 export function isCameraBarcode(value: string, format: string): boolean {
-  const lengths: Record<string, number> = { ean_8: 8, upc_a: 12, ean_13: 13 }
+  const lengths: Record<string, number> = { ean_8: 8, upc_a: 12, ean_13: 13, upc_e: 8 }
+  if (format === 'code_128') return isStoredBarcode(value)
   if (value.length !== lengths[format] || !isStoredBarcode(value)) return false
+  if (format === 'upc_e') {
+    const [system, a, b, c, d, e, last, check] = value
+    if (system !== '0' && system !== '1') return false
+    const expanded = last === '0' || last === '1' || last === '2'
+      ? system + a + b + last + '0000' + c + d + e + check
+      : last === '3' ? system + a + b + c + '00000' + d + e + check
+      : last === '4' ? system + a + b + c + d + '00000' + e + check
+      : system + a + b + c + d + e + '0000' + last + check
+    return isCameraBarcode(expanded, 'upc_a')
+  }
   let sum = 0
   for (let index = value.length - 2, weight = 3; index >= 0; index--, weight = 4 - weight) {
     sum += Number(value[index]) * weight
@@ -31,7 +42,7 @@ export async function nativeProductDetector(
   if (!Detector) return null
   try {
     const supported = await Detector.getSupportedFormats()
-    const formats = ['ean_8', 'ean_13', 'upc_a'].filter(format => supported.includes(format))
+    const formats = ['ean_8', 'ean_13', 'upc_a', 'upc_e', 'code_128'].filter(format => supported.includes(format))
     return formats.length ? new Detector({ formats }) : null
   } catch { return null }
 }
