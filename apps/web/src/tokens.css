@@ -1,3 +1,12 @@
+/* Self-hosted Inter variable font; SIL Open Font License in assets/fonts. */
+@font-face {
+  font-family: Inter;
+  src: url('./assets/fonts/InterVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 /* Modern BoxTrack palette and shared geometry. Legacy preview is separate. */
 .local-shell {
   --bg: #F7F4EE;

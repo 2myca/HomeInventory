@@ -93,6 +93,26 @@ jobs:
           EXPECT
       - name: Verify actual TLS, local login, stock changes and persistent restart
         run: python3 tests/smoke_modern_mac.py
+      - name: Install Playwright for Find visual review
+        if: matrix.runner == 'ubuntu-latest' && github.event_name == 'pull_request'
+        run: |
+          npm install --prefix tools/visual --no-audit --no-fund
+          npm exec --prefix tools/visual -- playwright install --with-deps chromium
+      - name: Capture authenticated Find desktop and mobile
+        if: matrix.runner == 'ubuntu-latest' && github.event_name == 'pull_request'
+        env:
+          BOXTRACK_VISUAL_PASSWORD: CI synthetic preview password 123
+        run: npm --prefix tools/visual run find
+      - name: Upload Find visual evidence
+        if: matrix.runner == 'ubuntu-latest' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: find-dashboard-screenshots
+          path: |
+            docs/design/screenshots/find-*.png
+            docs/design/reference/boxtrack-showcase.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Stop isolated project
         if: always()
         run: bash modern-dev.sh down
