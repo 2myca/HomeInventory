@@ -137,6 +137,43 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertFalse(positive.is_valid({"amount": 1, "unit": "count"}))
         self.assertFalse(any(rule.rule.startswith("/api/boxtrack/v2") for rule in self.app.url_map.iter_rules()))
 
+    def test_marked_household_denies_cached_v1_reads_writes_and_receipts(self):
+        from sqlalchemy.orm import Session
+        from services.boxtrack_persistence.models import QuantityContractGate, QuantityHouseholdMode
+        browser = self.app.test_client()
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                         json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        self.validate(browser.get(BASE + "/catalogue-items", base_url=ORIGIN), "/catalogue-items")
+        path = "/catalogue-items"
+        body = {"name": "Compatibility marker fixture"}
+        headers = {**HEADERS, "Idempotency-Key": "quantity-admission-fixture"}
+        first = self.validate(browser.post(BASE + path, base_url=ORIGIN, headers=headers, json=body),
+                              path, 201, method="post")["data"]
+        try:
+            with Session(self.inventory) as session, session.begin():
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                session.add(QuantityHouseholdMode(group_id=GROUP, minimum_contract=2))
+            denied = self.validate(browser.get(BASE + path, base_url=ORIGIN), path, 503)
+            self.assertIn("upgrade required", denied["detail"])
+            self.validate(browser.post(BASE + path, base_url=ORIGIN, headers=headers, json=body),
+                          path, 503, method="post")
+            self.validate(browser.post(BASE + path, base_url=ORIGIN,
+                          headers={**HEADERS, "Idempotency-Key": "quantity-admission-new"},
+                          json={"name": "Must not create"}), path, 503, method="post")
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}" + path, base_url=ORIGIN),
+                          path, 404)
+        finally:
+            with Session(self.inventory) as session, session.begin():
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                marker = session.get(QuantityHouseholdMode, GROUP)
+                if marker is not None:
+                    session.delete(marker)
+                # Synthetic fixture cleanup, not a runtime activation reversal.
+                row = session.get(CatalogueItem, (GROUP, UUID(first["id"])))
+                if row is not None:
+                    session.delete(row)
+        self.validate(browser.get(BASE + path, base_url=ORIGIN), path)
+
     def test_authenticated_reads_and_security_boundary(self):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)

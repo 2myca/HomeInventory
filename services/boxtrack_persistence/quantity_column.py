@@ -30,3 +30,40 @@ class CountQuantityColumn(TypeDecorator):
         # Aggregates may exceed the per-placement limit. Existing read
         # service enforces its separate safe-JSON-integer bound.
         return int(value)
+
+
+class ExactQuantityColumn(TypeDecorator):
+    """Candidate exact storage adapter, deliberately not mapped yet.
+
+    It never infers a unit from an integral amount. Unit-aware projections
+    must use the catalogue/snapshot basis. Reject lossy binds before SQL
+    can round them. Aggregate results may exceed the per-row bound.
+    """
+    impl = Numeric(18, 6)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        from decimal import localcontext
+        if type(value) not in (int, Decimal):
+            raise ValueError("Exact decimal quantity required")
+        value = Decimal(value)
+        if not value.is_finite() or value < 0 or value > Decimal("999999999999.999999"):
+            raise ValueError("Quantity outside storage bounds")
+        with localcontext() as context:
+            context.prec = 50
+            fixed = value.quantize(Decimal("0.000001"))
+            if fixed != value:
+                raise ValueError("Quantity loses storage precision")
+            return abs(fixed) if fixed == 0 else fixed
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if type(value) not in (int, Decimal):
+            raise ValueError("Exact database quantity required")
+        result = Decimal(value)
+        if not result.is_finite() or result < 0:
+            raise ValueError("Invalid database quantity")
+        return result

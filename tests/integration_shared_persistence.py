@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 import unittest
+from contextlib import contextmanager
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -35,6 +36,20 @@ def identifier(n):
     return UUID(f"018f0000-0000-7000-8000-{n:012d}")
 
 
+@contextmanager
+def migration_fixture_session(engine, group_id):
+    """Seed historical schema only in this disposable integration fixture.
+
+    Current application sessions intentionally fail closed on a missing
+    admission table. Do not add a runtime compatibility bypass.
+    """
+    with Session(engine) as session, session.begin():
+        if engine.dialect.name == "postgresql":
+            session.execute(text("SELECT set_config('boxtrack.group_id', :group_id, true)"),
+                            {"group_id": str(group_id)})
+        yield session
+
+
 @unittest.skipUnless(os.getenv("BOXTRACK_PERSISTENCE_CI") == "1", "disposable CI only")
 class PersistenceTests(unittest.TestCase):
     @classmethod
@@ -62,7 +77,7 @@ class PersistenceTests(unittest.TestCase):
         # Seed pre-version rows using Core inserts without ORM version tracking.
 
         for group, offset in ((A, 10), (B, 20)):
-            with inventory_session(cls.engine, authorized_group_id=group) as session:
+            with migration_fixture_session(cls.engine, group) as session:
                 session.execute(Location.__table__.insert().inline().values(
                     group_id=group, id=identifier(offset), name="Room"))
                 session.flush()
@@ -84,7 +99,7 @@ class PersistenceTests(unittest.TestCase):
                     "name": "Original", "upc": None, "category": None}
         payload = {"name": "Original", "upc": None, "category": None}
         digest = lambda value: hashlib.sha256(value.encode()).hexdigest()
-        with inventory_session(cls.engine, authorized_group_id=legacy_group) as session:
+        with migration_fixture_session(cls.engine, legacy_group) as session:
             session.execute(CatalogueItem.__table__.insert().inline().values(
                 group_id=legacy_group, id=identifier(702), name="Original"))
             session.add(CreationReceipt(group_id=legacy_group, account_id=legacy_account,
@@ -97,7 +112,7 @@ class PersistenceTests(unittest.TestCase):
         box_payload = {"label": "Legacy box", "description": None, "locationId": None}
         box_response = {"id": str(box_id), "groupId": str(box_group), "number": 7,
                         **box_payload, "moveStatus": None}
-        with inventory_session(cls.engine, authorized_group_id=box_group) as session:
+        with migration_fixture_session(cls.engine, box_group) as session:
             session.execute(Container.__table__.insert().inline().values(
                 group_id=box_group, id=box_id, number=7, label="Legacy box"))
             session.add(CreationReceipt(group_id=box_group, account_id=box_account,
@@ -116,7 +131,7 @@ class PersistenceTests(unittest.TestCase):
             stream = BytesIO()
             Image.new("RGB", (32, 32), color).save(stream, format="JPEG")
             jpeg = stream.getvalue()
-            with inventory_session(cls.engine, authorized_group_id=group) as session:
+            with migration_fixture_session(cls.engine, group) as session:
                 session.add(Location(group_id=group, id=identifier(952), name="Legacy room", custom_image=jpeg))
                 session.add(Location(group_id=group, id=identifier(954), name="Legacy Garage", gallery_image_id="garage"))
                 # Seed at 0014 using only columns present at that revision.
@@ -129,7 +144,7 @@ class PersistenceTests(unittest.TestCase):
         # to earlier legacy receipts, exercise zero and maximum counts.
         from services.boxtrack_persistence.models import ProductionRecipe, RecipeRevision, RecipeComponent
         group = identifier(960)
-        with inventory_session(cls.engine, authorized_group_id=group) as session:
+        with migration_fixture_session(cls.engine, group) as session:
             session.execute(CatalogueItem.__table__.insert().inline().values(
                 group_id=group, id=identifier(961), name="Count migration"))
             session.execute(Placement.__table__.insert().inline(), [
@@ -147,6 +162,71 @@ class PersistenceTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
+
+    def test_quantity_contract_marker_blocks_all_current_transactions_and_replay(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        from services.boxtrack_persistence.models import QuantityContractGate, QuantityHouseholdMode
+        group, other, account = (uuid7() for _ in range(3))
+        scope = {"account_id": account, "group_id": group}
+        creates = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda *_: True)
+        reads = InventoryReadService(self.engine, check_access=lambda *_: True)
+        payload = {"name": "Compatibility fixture"}
+        original = creates.create_catalogue_item(payload, **scope, idempotency_key="old")
+        with migration_fixture_session(self.engine, group) as session:
+            self.assertEqual(session.scalar(select(QuantityContractGate.singleton).with_for_update()), 1)
+            session.add(QuantityHouseholdMode(group_id=group, minimum_contract=2))
+        try:
+            with self.assertRaises(QuantityContractRequired):
+                reads.catalogue_items(**scope)
+            with self.assertRaises(QuantityContractRequired):
+                creates.create_catalogue_item(payload, **scope, idempotency_key="old")
+            with self.assertRaises(QuantityContractRequired):
+                creates.create_catalogue_item({"name": "Must not create"}, **scope, idempotency_key="new")
+            with self.assertRaises(QuantityContractRequired):
+                with inventory_session(self.engine, authorized_group_id=group):
+                    self.fail("Marked household must not enter the transaction")
+            self.assertEqual(reads.catalogue_items(account_id=account, group_id=other).total_count, 0)
+            with migration_fixture_session(self.engine, other) as session:
+                if self.postgres:
+                    self.assertIsNone(session.get(QuantityHouseholdMode, group))
+            with migration_fixture_session(self.engine, group) as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(CatalogueItem).where(
+                    CatalogueItem.group_id == group)), 1)
+                self.assertEqual(session.scalar(select(func.count()).select_from(CreationReceipt).where(
+                    CreationReceipt.group_id == group)), 1)
+        finally:
+            # Test fixture cleanup only. Real activated households must
+            # never return to count mode without a verified backup restore.
+            with migration_fixture_session(self.engine, group) as session:
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                session.delete(session.get(QuantityHouseholdMode, group))
+        self.assertEqual(creates.create_catalogue_item(payload, **scope, idempotency_key="old"), original)
+
+    def test_quantity_admission_fails_closed_if_singleton_is_missing(self):
+        from services.boxtrack_persistence.database import QuantityAdmissionUnavailable
+        from services.boxtrack_persistence.models import QuantityContractGate
+        with migration_fixture_session(self.engine, A) as session:
+            session.delete(session.get(QuantityContractGate, 1))
+        try:
+            with self.assertRaises(QuantityAdmissionUnavailable):
+                with inventory_session(self.engine, authorized_group_id=A):
+                    self.fail("Missing singleton must not permit access")
+        finally:
+            with migration_fixture_session(self.engine, A) as session:
+                session.add(QuantityContractGate(singleton=1))
+
+    def test_exact_adapter_round_trips_decimal_without_enabling_measured_stock(self):
+        from decimal import Decimal
+        from sqlalchemy import cast, literal
+        from services.boxtrack_persistence.quantity_column import ExactQuantityColumn
+        with inventory_session(self.engine, authorized_group_id=A) as session:
+            for expected in (Decimal("0.000001"), Decimal("1.000000"), Decimal("999999999999.999999")):
+                value = session.scalar(select(cast(literal(expected, type_=ExactQuantityColumn()),
+                                                   ExactQuantityColumn())))
+                self.assertIs(type(value), Decimal)
+                self.assertEqual(value, expected)
 
     def test_count_only_quantity_migration_preserves_exact_old_data_and_blocks_activation(self):
         from decimal import Decimal
@@ -2386,7 +2466,9 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 25)
+            self.assertEqual(len(protected), 26)
+            self.assertIn("quantity_household_modes", protected)
+            self.assertNotIn("quantity_contract_gate", protected)  # global singleton has no tenant data
             self.assertTrue({"production_events", "production_inputs", "production_outputs"} <= protected)
             self.assertTrue({"production_recipes", "recipe_revisions", "recipe_components"} <= protected)
             self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)
