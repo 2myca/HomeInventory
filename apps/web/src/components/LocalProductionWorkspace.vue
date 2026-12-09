@@ -34,13 +34,13 @@ let active = true
 let generation = 0
 let serial = 0
 let listPage = 1
-function route(value: Omit<Extract<ProductionRoute, { view: 'recipes' }>, 'kind' | 'groupId'> | Omit<Extract<ProductionRoute, { view: 'events' }>, 'kind' | 'groupId'>) {
+function buildRoute(value: Omit<Extract<ProductionRoute, { view: 'recipes' }>, 'kind' | 'groupId'> | Omit<Extract<ProductionRoute, { view: 'events' }>, 'kind' | 'groupId'>) {
   return { kind: 'production' as const, groupId: props.route.groupId, ...value } as ProductionRoute
 }
-function go(value: Parameters<typeof route>[0]) {
+function go(value: Parameters<typeof buildRoute>[0]) {
   if (busy.value) return
   emit('editing', false)
-  emit('navigate', route(value))
+  emit('navigate', buildRoute(value))
 }
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -130,7 +130,7 @@ function validLines(rows: DraftLine[]) {
     rows.every(row => row.itemId && /^\d+$/.test(row.quantity) && Number(row.quantity) >= 1 && Number(row.quantity) <= 2147483647)
 }
 async function save() {
-  if (busy.value || blocked.value || props.route.view !== 'recipes') return
+  if (busy.value || blocked.value || props.route.view !== 'recipes' || !editor.value || (props.route.operation === 'edit' && !recipe.value)) return
   error.value = ''
   const retry = !!pending.value
   if (!pending.value) {
