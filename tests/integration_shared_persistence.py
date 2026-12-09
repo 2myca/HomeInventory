@@ -788,6 +788,125 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryNotFound):
             writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=3)
 
+    def test_production_completion_is_atomic_and_retains_lot_lineage(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.production_events import ProductionEventService
+        from services.boxtrack_application.production_recipes import ProductionRecipeService
+        from services.boxtrack_persistence.models import StockLot, ProductionEvent, ProductionInput, ProductionOutput
+        group, other, owner, ingredient, jam, meal, source, room, foreign_room = (uuid7() for _ in range(9))
+        scope = {"account_id": owner, "group_id": group}
+        access = lambda a, g: a == owner and g in (group, other)
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        perm = lambda a, g, p: p in permissions
+        production = ProductionEventService(self.engine, check_access=access, check_permission=perm)
+        recipes = ProductionRecipeService(self.engine, check_access=access, check_permission=perm)
+        reads = InventoryReadService(self.engine, check_access=access)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=perm)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=perm)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=ingredient, name="Ingredient"),
+                             CatalogueItem(group_id=group, id=jam, name="Jam"),
+                             CatalogueItem(group_id=group, id=meal, name="Meal"),
+                             Location(group_id=group, id=room, name="Pantry")])
+            session.flush()
+            session.add(Placement(group_id=group, id=source, item_id=ingredient, quantity=5, location_id=room))
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            session.add(Location(group_id=other, id=foreign_room, name="Foreign"))
+        plan = {"name": "Jam", "inputs": [{"itemId": str(ingredient), "quantity": 3}],
+                "outputs": [{"itemId": str(jam), "quantity": 10}]}
+        recipe = recipes.create(plan, **scope, idempotency_key="plan")
+        reference = {"id": recipe["id"], "version": 1}
+        recipes.revise(UUID(recipe["id"]), {**plan, "name": "Revised"},
+                       **scope, expected_version=1, idempotency_key="revise")
+        output = {"itemId": str(jam), "quantity": 10, "containerId": None,
+                  "locationId": str(room), "purpose": "sale", "batchCode": "JAM-1",
+                  "producedOn": "2026-12-09", "expiresOn": "2027-01-01"}
+        body = {"recipe": reference, "inputs": [{"placementId": str(source), "version": 1, "quantity": 3}],
+                "outputs": [output]}
+        def complete(payload=body, key="make"):
+            return production.complete(payload, **scope, idempotency_key=key)
+        with self.assertRaises(InventoryNotFound):
+            complete({**body, "outputs": [{**output, "locationId": str(foreign_room)}]})
+        with self.assertRaises(InventoryNotFound):
+            complete({**body, "recipe": {**reference, "version": 99}})
+        with self.assertRaises(StockConflict):
+            complete({**body, "inputs": [{**body["inputs"][0], "quantity": 6}]})
+        original = reads.stock_details(source, **scope)
+        with patch("services.boxtrack_application.production_events.append_activity",
+                   side_effect=[None, RuntimeError("output activity failed")]):
+            with self.assertRaises(RuntimeError):
+                complete()
+        self.assertEqual(reads.stock_details(source, **scope), original)
+        self.assertEqual(reads.item_information(jam, **scope)["recordedQuantity"], 0)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(ProductionEvent).where(
+                ProductionEvent.group_id == group)), 0)
+            self.assertEqual(session.scalar(select(func.count()).select_from(StockLot).where(
+                StockLot.group_id == group)), 0)
+        first = complete()
+        self.assertEqual(first["recipe"], reference)
+        self.assertEqual(first["inputs"][0]["remainingQuantity"], 2)
+        self.assertEqual(first["outputs"][0]["quantity"], 10)
+        self.assertEqual(complete(), first)
+        with self.assertRaises(CreationConflict):
+            complete({**body, "outputs": [{**output, "quantity": 11}]})
+        with self.assertRaises(InventoryVersionMismatch):
+            complete(key="different")
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            complete()
+        permissions.add("boxtrack.inventory.update")
+        lot = UUID(first["outputs"][0]["lotId"])
+        pid = UUID(first["outputs"][0]["placementId"])
+        event = UUID(first["id"])
+        self.assertEqual(production.get(event, **scope), first)
+        self.assertEqual(production.for_output_lot(lot, **scope), first)
+        self.assertEqual(reads.item_information(ingredient, **scope)["recordedQuantity"], 2)
+        self.assertEqual(reads.item_information(jam, **scope)["recordedQuantity"], 10)
+        with self.assertRaises(InventoryNotFound):
+            production.get(event, account_id=owner, group_id=other)
+        with self.assertRaises(InventoryNotFound):
+            production.for_output_lot(lot, account_id=owner, group_id=other)
+        household = writes.update_stock_details(pid, {"action": "allocate", "quantity": 1, "purpose": "household"},
+                                                **scope, expected_version=1)
+        self.assertEqual(household["lot"]["id"], str(lot))
+        self.assertEqual(reads.stock_details(pid, **scope)["quantity"], 9)
+        self.assertEqual(reads.item_information(jam, **scope)["recordedQuantity"], 10)
+        unit = UUID(household["placementId"])
+        second = complete({"recipe": None, "inputs": [{"placementId": str(unit), "version": 1, "quantity": 1}],
+            "outputs": [{**output, "itemId": str(meal), "quantity": 2, "purpose": "household",
+                         "batchCode": None, "expiresOn": None}]}, key="leftovers")
+        self.assertEqual(second["inputs"][0]["lotId"], str(lot))
+        self.assertEqual(second["inputs"][0]["remainingQuantity"], 0)
+        self.assertEqual(reads.item_information(jam, **scope)["recordedQuantity"], 9)
+        self.assertEqual(reads.item_information(meal, **scope)["recordedQuantity"], 2)
+        self.assertEqual(production.for_output_lot(UUID(second["outputs"][0]["lotId"]), **scope), second)
+        self.assertEqual(production.for_output_lot(lot, **scope), first)
+        self.assertEqual(recipes.get(UUID(recipe["id"]), **scope, version=1)["name"], "Jam")
+        self.assertEqual(complete(), first)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(ProductionEvent).where(
+                ProductionEvent.group_id == group)), 2)
+            self.assertEqual(session.scalar(select(func.count()).select_from(ProductionInput).where(
+                ProductionInput.group_id == group)), 2)
+            self.assertEqual(session.scalar(select(func.count()).select_from(ProductionOutput).where(
+                ProductionOutput.group_id == group)), 2)
+        # A different receipt cannot consume the same reviewed source twice.
+        current = reads.stock_details(source, **scope)
+        competing = {**body, "inputs": [{"placementId": str(source), "version": current["version"], "quantity": 1}]}
+        barrier = Barrier(2)
+        def attempt(key):
+            barrier.wait(timeout=10)
+            try:
+                return complete(competing, key=key)
+            except InventoryVersionMismatch:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, ["race-a", "race-b"]))
+        self.assertEqual(sum(result is not None for result in results), 1)
+        self.assertEqual(reads.item_information(ingredient, **scope)["recordedQuantity"], 1)
+        self.assertEqual(reads.item_information(jam, **scope)["recordedQuantity"], 19)
+
     def test_production_recipe_revisions_are_immutable_and_do_not_change_stock(self):
         from uuid6 import uuid7
         from services.boxtrack_application.production_recipes import ProductionRecipeService
@@ -2093,7 +2212,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 22)
+            self.assertEqual(len(protected), 25)
+            self.assertTrue({"production_events", "production_inputs", "production_outputs"} <= protected)
             self.assertTrue({"production_recipes", "recipe_revisions", "recipe_components"} <= protected)
             self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
