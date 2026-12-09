@@ -1,4 +1,4 @@
-"""Unmounted v2 count bridge, using the existing authoritative stock services.
+"""Unmounted v2 adapters using the existing authoritative stock services.
 
 The legacy count bridge is retained for unmarked-household compatibility
 regressions only. Never mount it for measured households. The canonical
