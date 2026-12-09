@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
+import LocalFindDashboard from './components/LocalFindDashboard.vue'
+import { createFindArtwork, findArtworkKey } from './findArtwork'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
 import { labelCode } from './labelCode'
 import { roomGallery, rankedRoomGallery } from './roomGallery'
@@ -2095,6 +2097,55 @@ describe('first Mac feedback', () => {
     expect(window.location.hash).toBe(parent)
     expect(reload.get('.detail-meta').isVisible()).toBe(true)
     reload.unmount()
+  })
+
+  it('renders authorized custom photos before selected room art and decorative fallback', async () => {
+    const artwork = createFindArtwork()
+    const custom = 'data:image/jpeg;base64,YWJj'
+    const gallery = roomGallery.find(entry => entry.id === 'garage')!.url!
+    const meta = { requestId: 'fixture', page: 1, pageSize: 12, totalCount: 1 }
+    const photo: LocalInventory['MediaEntry'] = {
+      id: 'media-1', title: 'Photo', category: 'item', thumbnail: 'YWJj', visibility: 'household', systemKey: null,
+    }
+    artwork.rememberRoom(room.id, room.version, null, gallery)
+    artwork.rememberItemPlace(item, {
+      data: [{ item, placement, container: box, effectiveLocationId: room.id }], meta,
+    })
+    const wrapper = mount(LocalFindDashboard, {
+      props: {
+        packing: { box, sessionId: 'fixture-session' }, packingBusy: false, packingError: '',
+        preferences: null, boxes: [box], locations: [room], allLocations: [room], items: [item],
+        loading: false, unavailable: false,
+      },
+      global: { provide: { [findArtworkKey as symbol]: artwork } },
+    })
+    const image = (kind: string) => wrapper.get('.' + kind + '-art img').attributes('src')
+    try {
+      expect(image('packing')).toBe(gallery)
+      expect(image('item')).toBe(gallery)
+      expect(image('location')).toBe(gallery)
+      expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
+      artwork.rememberMedia('item', item.id, { data: { version: item.version, photos: [photo] }, meta })
+      artwork.rememberMedia('box', box.id, { data: { version: box.version, photos: [photo] }, meta })
+      artwork.rememberRoom(room.id, room.version, custom, gallery)
+      await flushPromises()
+      expect(image('packing')).toBe(custom)
+      expect(image('item')).toBe(custom)
+      expect(image('location')).toBe(custom)
+      expect(wrapper.get('.find-recent-thumbnail').attributes('src')).toBe(custom)
+      // Stale data and revoked links must not masquerade as current photos.
+      artwork.forgetMedia('item', item.id)
+      artwork.forgetMedia('box', box.id)
+      artwork.forgetRoom(room.id)
+      artwork.clearItemPlaces()
+      await flushPromises()
+      expect(image('packing')).not.toBe(custom)
+      expect(image('item')).not.toBe(custom)
+      expect(image('location')).not.toBe(custom)
+      expect(image('item')).not.toBe(gallery)
+      expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
+      expect(wrapper.get('.item-art img').classes()).toContain('find-generic-item')
+    } finally { wrapper.unmount() }
   })
 
   it('shows the dashboard reference layout without fabricated recents and remembers real box visits', async () => {

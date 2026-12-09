@@ -1,34 +1,36 @@
 # BoxTrack — Status
 
-Updated 2026-12-08. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
+Updated 2026-12-09. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #127 squash-merged at
-`186100c83e666507531d4444824c62b76c348fd9`. Both Vue and modern Mac
-runtime passed on `4ab107db7aa246c6df6f08571125ccc1dd187112`. No open PR.
+**Verified base:** main `e829252d1247c28e987d6e572246c90d937d053c`;
+PR #128 merged. Shared 0023/local draft.33 implements exact-stock batch
+facts and reversible intended-use allocation. No production migration.
 
-**Current candidate:** `stock-lots-and-purpose`, shared 0023/local
-draft.33. Complete batch facts and reversible intended-use allocation
-on exact stock: optional code/production/expiry, shared lot versioned
-correction, separate unassigned/household/sale purpose on placement,
-partial allocation shares lot and location, full allocation retains
-identity. Moves retain lot/purpose; undo protects association and
-versions. Existing anonymous stock remains unassigned. Exact-stock
-display and shareable /lot action use generated contract, choice
-buttons and compact stepper. No duplicate stock, no actual sale,
-consumption or eligibility claim. CI pending.
+**Current candidate:** draft PR #129, `find-dashboard-reference`.
+Owner requested one presentation-only Find redesign against the original
+showcase, and subsequently fixed bottom navigation on phones. Keep
+desktop sidebar, existing API calls, data and permissions. Verified
+all three CI workflows on be3b1a1, including mobile scroll/geometry,
+keyboard checks and axe at 1440x900 and 390x844. Actual screenshots and
+audit in run 48339983917 artifact 16302133655; see
+[visual evidence](design/screenshots/README.md).
+Remaining: genuine high-resolution replacements for all 16 gallery
+assets and durable synthetic screenshot attachments; cold-session photo
+precedence is limited to existing authorized reads, not new requests;
+physical device and manual photographic contrast review. Do not merge
+or start another feature PR while #129 is awaiting resolution. Owner
+alone reviews and squash-merges.
 
 **Next concrete slice:** after verified merge, make purpose and expiry
 visible/filterable in workspace views and stock lists (Pantry and
-Make & Sell), then explicit consumption and production lineage;
-continue cohesive functional increments. Current scope reallocates at
-same location; physical moves are separate explicit operation. Batch
-identity and individually tracked asset are mutually exclusive for
-now; no existing-lot attach/merge or acquisition/recipe lineage yet.
-Actual warranty date overrides, legacy mapping, receipt/default
-currency deferred. #111/#75/#105 actual device acceptance open.
-Shared 0023/local draft.33/auth 0003/hosted draft.8; no deployment.
+Make & Sell), then explicit consumption and production lineage.
+Preserve one inventory, stock conservation and exact receipt/version
+semantics. Existing lot attach/merge, acquisition/recipe lineage and
+actual warranty date overrides remain deferred. #111/#75/#105 actual
+device acceptance open. Shared 0023/local draft.33/auth 0003/hosted
+draft.8; no deployment.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

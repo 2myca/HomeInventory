@@ -69,6 +69,19 @@ tab bar can appear mid-image in a full-page capture. Real-device and manual
 visual acceptance remain required; the computed halo check complements axe
 rather than certifying every UI state as WCAG compliant.
 
+## Reviewed acceptance evidence
+
+The final visual implementation at be3b1a1 passed all three workflows
+(run 48339983917, artifact 16302133655). The exact synthetic fixture
+screenshots include desktop 1440x900, mobile 390x844, mobile scrolled
+390x844, a supplementary full-page mobile capture and the JSON audit.
+Both viewports reported zero automated axe violations. The computed white
+text / opaque ink halo contrast was 15.03:1; axe still reports its manual
+gradient-background check. Real-device and full manual WCAG acceptance
+remain separate. Use the exact artifact rather than generated mockups.
+For durable evidence, retain these files under this directory when the
+binary handoff is available; do not add real household screenshots.
+
 ## Decorative image provenance
 
 `find-storage.webp` was exported from the original owner-provided generated
