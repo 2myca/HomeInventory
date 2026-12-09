@@ -908,7 +908,9 @@ describe('location and catalogue management', () => {
     const createLink = '#/groups/' + session.groupId + '/locations/new'
     expect(window.location.hash).toBe(createLink)
     await wrapper.get('#reference-name').setValue('Upper shelf')
-    await wrapper.get('#reference-parent').setValue(room.id)
+    await wrapper.get('[aria-label="Location hierarchy"]').findAll('button')[1]!.trigger('click')
+    await wrapper.get('#reference-parent').trigger('focus')
+    await wrapper.findAll('[role="option"]').find(option => option.text() === room.name)!.trigger('click')
     await wrapper.get('.local-reference-manager form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Creation could not be confirmed')

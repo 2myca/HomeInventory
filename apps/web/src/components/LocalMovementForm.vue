@@ -6,6 +6,7 @@ import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import LocalLocationPicker from './LocalLocationPicker.vue'
+import LocalLocationCreate from './LocalLocationCreate.vue'
 import { labelCode } from '../labelCode'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
@@ -47,7 +48,8 @@ const scanning = ref(false)
 const scanBusy = ref(false)
 const scanError = ref('')
 const creatingBox = ref(false)
-const childOpen = computed(() => scanning.value || creatingBox.value)
+const creationName = ref<string | null>(null)
+const childOpen = computed(() => scanning.value || creatingBox.value || creationName.value !== null)
 let boxTimer: ReturnType<typeof setTimeout> | undefined
 let scanGeneration = 0
 const busy = ref(false)
@@ -212,6 +214,21 @@ function reviewBoxes() {
   selectedBox.value = null
   void loadBoxes()
 }
+function openLocationCreation(name: string) {
+  if (!locked.value && !childOpen.value && !props.initialLocationId) creationName.value = name
+}
+function createdLocation(row: LocalInventory['Location']) {
+  if (!active || creationName.value === null) return
+  creationName.value = null
+  if (!locationPicker.value?.select(row)) {
+    void locationPicker.value?.reviewCreation(row.name)
+    error.value = 'Creation response did not match this destination. Review existing locations.'
+  }
+}
+function reviewLocations(name: string) {
+  creationName.value = null
+  void locationPicker.value?.reviewCreation(name)
+}
 function makeAction() {
   const key = newActionKey()
   if (action.kind === 'confirm') {
@@ -343,7 +360,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
         <template v-if="action.kind === 'relocate' || action.kind === 'transfer' && targetKind === 'location'">
           <LocalLocationPicker id="movement-location" ref="locationPicker" v-model="locationId" label="Destination location"
             :inventory="inventory" :locations="props.locations" :lookup-warning="lookupWarning" :exclude-id="excludeLocation"
-            :disabled="locked || childOpen || !!initialLocationId" @scan="openScanner('location')" @expired="emit('expired')" />
+            :disabled="locked || childOpen || !!initialLocationId" :allow-create="!initialLocationId"
+            @scan="openScanner('location')" @create="openLocationCreation" @expired="emit('expired')" />
         </template>
         <template v-if="action.kind === 'transfer' && targetKind === 'container'">
           <LocalRecordPicker id="movement-box" ref="boxPicker" label="Destination box" :query="boxQuery" :selected-id="containerId"
@@ -370,6 +388,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
       <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review current inventory before repeating an uncertain action.</p>
     </form>
     <LocalCodePicker v-if="scanning" :box-only="scanKind === 'container'" :location-only="scanKind === 'location'" :busy="scanBusy" :error="scanError" @code="scanned" @close="closeScanner" />
+    <LocalLocationCreate v-if="creationName !== null" :inventory="inventory" :locations="props.locations" :lookup-warning="lookupWarning"
+      :initial-name="creationName" @created="createdLocation" @cancel="creationName = null" @review="reviewLocations" @expired="emit('expired')" />
     <LocalContainerForm v-if="creatingBox" :inventory="inventory" :container="null" :locations="props.locations"
       :location-warning="lookupWarning" :initial-label="selectedBox ? '' : boxQuery.trim()"
       @saved="createdBox" @cancel="creatingBox = false" @review="reviewBoxes" @expired="emit('expired')" />

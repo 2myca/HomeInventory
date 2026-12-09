@@ -4,38 +4,29 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #115 squash-merged at
-`06dbd893faf82bec29b078781c0d8f0e0d6fa75e`.
-Both Vue and modern Mac runtime workflows passed on
-`44a6c8deb2bda15970f4ff8c99415925ce8eee4e`. No open PR at start.
+**Verified base:** PR #116 squash-merged at
+`5ad22f7becf1f58da03319a5e4914e0aff805de9`.
+All nine replacement workflows passed on
+`5281a80da74dfbee8d99b92b907decb7fa0cbbba`. No open PR at start.
 
-**Current candidate:** `searchable-location-pickers`.
-Local draft.31 optional literal location name query, scoped server
-paging. Shared location picker in move and create-box forms:
-known choices and server search, direct ID, hierarchy context,
-typed QR, source exclusion, optional explicit unassigned, no
-implicit save. Preserve fixed scan-placement destination and existing
-write guards. No schema/dependency or hosted/auth changes; shared
-0021/auth 0003/hosted draft.8. Both-engine, HTTP and Vue regression
-cases authored. PR #116 initial head `e4249a6552b1712a253b759ca242301f96d7efea`:
-eight of nine workflows passed (including both-engine persistence,
-local HTTP, Python, cloud spec and modern Mac runtime). Vue typecheck
-passed; 142/143 component tests passed. The stale-move review test
-clicked the first generic small-action button (now the picker toggle),
-not the review action. Scope that test to the form actions, assert the
-exact review label and no cancel/save or additional write; unchanged
-production code and version assertions. Replacement CI pending; no
-independent full build/device run.
+**Current candidate:** `contextual-location-create`.
+Shared location creation form for standalone /locations/new, create-box
+and movement destination pickers. Prefill typed name, require explicit
+top-level/parent choice, reuse paged searchable parent picker and typed
+QR. Parent creation is not recursive. Preserve parent draft, exact
+receipt retry, scoped response validation, and separate explicit
+box creation/movement. Fixed scan-placement destination unchanged.
+Local draft.31/shared 0021/auth 0003/hosted draft.8 unchanged. Vue
+regressions authored; full replacement CI pending, no independent
+component/build or browser run.
 
-**Next concrete slice:** #111 contextual New location with explicit
-parent choice and receipt replay; use shared picker in parent and
-scan-placement selectors. Then remaining catalogue/stock/policy
-selectors and static/switch/numeric audit. #75 cross-browser decoder
-still outstanding; prior registry EAI_AGAIN, verified package/lock,
-actual encoded fixtures and device acceptance required. Apply
-UI-CONTROL-STANDARDS.md. Keep #105 owner acceptance open. Return to
-warranty association after UI rollout; owner historical policy/date/
-legacy decisions remain pending (WARRANTY-POLICY-ASSOCIATION.md).
+**Next concrete slice:** #111 migrate scan-placement manual location
+selection and remaining catalogue/stock/policy selectors; audit
+static/switch/numeric controls. #75 cross-browser decoder still
+outstanding; prior registry EAI_AGAIN, verified package/lock, real
+encoded fixtures and device acceptance required. Keep #105 open.
+Return to warranty association after UI rollout; historical policy/
+date/legacy decisions remain pending (WARRANTY-POLICY-ASSOCIATION.md).
 Shared receipts, lots/expiry and reversible allocation follow.
 No production or GroundCore changes.
 

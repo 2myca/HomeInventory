@@ -6,6 +6,7 @@ import { locationTree } from '../locationTree'
 import { labelCode } from '../labelCode'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalModal from './LocalModal.vue'
+import LocalLocationCreate from './LocalLocationCreate.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLocationGallery from './LocalLocationGallery.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
@@ -54,7 +55,6 @@ const selectedLocation = computed(() => hierarchy.value.find(row => row.location
 const page = shallowRef<LocalInventory['LocationPage'] | LocalInventory['CatalogueItemPage'] | null>(null)
 const editor = shallowRef<Editor | null>(null)
 const name = ref('')
-const parentId = ref('')
 const upc = ref('')
 const category = ref('')
 const busy = ref(false)
@@ -107,7 +107,6 @@ function begin(record: Location | Item | null) {
     : { kind: 'catalogue', original: record as Item | null }
   if (record && props.kind === 'catalogue') emit('itemViewed', record as Item)
   name.value = record?.name ?? ''
-  parentId.value = record && 'parentId' in record ? record.parentId ?? '' : ''
   upc.value = record && 'upc' in record ? record.upc ?? '' : ''
   category.value = record && 'category' in record ? record.category ?? '' : ''
   pending.value = null
@@ -168,6 +167,15 @@ async function review() {
   }
 }
 
+async function locationCreated() {
+  if (!active || editor.value?.kind !== 'locations' || editor.value.original) return
+  editor.value = null
+  emit('actionClosed')
+  notice.value = 'Saved to BoxTrack.'
+  ++refreshKey.value
+  emit('changed')
+  if (!props.editorOnly) await load(1)
+}
 async function save() {
   const current = editor.value
   if (!current || busy.value || blocked.value) return
@@ -201,15 +209,11 @@ async function save() {
     } else {
       if (!pending.value) {
         const key = newActionKey()
-        if (current.kind === 'locations') {
-          const body: LocalInventory['CreateLocation'] = { name: trimmed, parentId: parentId.value || null }
-          pending.value = { started: Date.now(), send: () => props.inventory.createLocation(body, key) }
-        } else {
-          const body: LocalInventory['CreateCatalogueItem'] = {
-            name: trimmed, upc: upc.value.trim() || null, category: category.value.trim() || null,
-          }
-          pending.value = { started: Date.now(), send: () => props.inventory.createCatalogueItem(body, key) }
+        if (current.kind !== 'catalogue') throw new Error('Use the location creation form.')
+        const body: LocalInventory['CreateCatalogueItem'] = {
+          name: trimmed, upc: upc.value.trim() || null, category: category.value.trim() || null,
         }
+        pending.value = { started: Date.now(), send: () => props.inventory.createCatalogueItem(body, key) }
       }
       if (pending.value) await pending.value.send()
       else throw new Error('Missing create action')
@@ -332,7 +336,9 @@ onBeforeUnmount(() => { active = false; ++generation })
         <LocalPageNav :meta="page.meta" :label="title" :busy="busy" @page="load" />
       </template>
     </template>
-    <LocalModal v-if="editor" :title="(editor.original ? 'Edit ' : 'Add ') + (editor.kind === 'locations' ? 'location' : 'catalogue item')" :close-blocked="locked" @close="cancel">
+    <LocalLocationCreate v-if="editor?.kind === 'locations' && !editor.original" :inventory="inventory" :locations="locations"
+      :lookup-warning="locationWarning" initial-name="" @created="locationCreated" @cancel="cancel" @review="review" @expired="emit('expired')" />
+    <LocalModal v-else-if="editor" :title="(editor.original ? 'Edit ' : 'Add ') + (editor.kind === 'locations' ? 'location' : 'catalogue item')" :close-blocked="locked" @close="cancel">
     <section class="detail local-container-form" aria-label="Edit reference record">
       <h2>{{ editor.original ? 'Edit' : 'Add' }} {{ editor.kind === 'locations' ? 'location' : 'catalogue item' }}</h2>
       <form @submit.prevent="save">
@@ -340,15 +346,7 @@ onBeforeUnmount(() => { active = false; ++generation })
           <label for="reference-name">Name</label>
           <input id="reference-name" v-model="name" maxlength="200" required />
           <template v-if="editor.kind === 'locations'">
-            <template v-if="!editor.original">
-              <label for="reference-parent">Parent location</label>
-              <select id="reference-parent" v-model="parentId">
-                <option value="">Top-level location</option>
-                <option v-for="location in locations" :key="location.id" :value="location.id">{{ locationPath(location.id, locations) }}</option>
-              </select>
-              <p v-if="locationWarning" class="subtle">The parent list may be incomplete.</p>
-            </template>
-            <p v-else class="subtle">Renaming does not move the location or its contents.</p>
+            <p class="subtle">Renaming does not move the location or its contents.</p>
           </template>
           <template v-else>
             <label for="reference-upc">UPC / barcode (optional)</label>

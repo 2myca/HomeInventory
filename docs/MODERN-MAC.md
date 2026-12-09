@@ -492,3 +492,15 @@ current location and wrong/foreign label; no movement until save.
 Check existing two-order scan-placement fixed destination and retry.
 Contextual location creation and full hierarchy search are not in this
 slice. Real browser/device acceptance remains outstanding.
+
+
+## Contextual location creation acceptance
+
+From Create box or Move items/box, type a missing location and use
++ New location; cancel and confirm the draft remains. Create a top-level
+or nested location by explicit parent choice (search or QR), verify the
+returned location is selected and no box or stock change occurs until
+the separate save. Standalone Locations uses the same form. Exercise
+lost response/retry with identical body/key on synthetic fixtures;
+review existing records after uncertain creation. Real browser,
+keyboard/touch and camera acceptance are separate from CI.
