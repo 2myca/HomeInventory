@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import { locationPath } from '../locationPath'
 import LocalRecordPicker from './LocalRecordPicker.vue'
@@ -119,9 +119,13 @@ function openCreation() {
   picker.value?.close()
   emit('create', props.modelValue ? '' : query.value.trim())
 }
-function reviewCreation(name: string) {
+async function reviewCreation(name: string) {
+  // The parent closes its child dialog first; wait for the enabled prop.
+  await nextTick()
+  if (!active || props.disabled) return
   changed(name)
-  void load(1, name)
+  picker.value?.focus()
+  await load(1, name)
 }
 function validSelection() {
   return props.modelValue

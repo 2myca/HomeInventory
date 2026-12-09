@@ -216,7 +216,7 @@ describe('local movement forms with generated transport', () => {
     await newLocation().trigger('click')
     await wrapper.get('[aria-label="Location hierarchy"]').findAll('button')[1]!.trigger('click')
     await wrapper.get('#reference-parent').trigger('focus')
-    await wrapper.get('[aria-label="Parent location"]').findAll('[role="option"]').find(option => option.text() === 'Garage')!.trigger('click')
+    await wrapper.get('[role="listbox"][aria-label="Parent location"]').findAll('[role="option"]').find(option => option.text() === 'Garage')!.trigger('click')
     const created = { ...shelf, id: '018f0000-0000-7000-8000-000000000012', name: 'Upper shelf' }
     await wrapper.get('.local-movement-form > form').trigger('submit')
     expect(f.requests().filter(request => request.method === 'POST')).toHaveLength(0)
@@ -242,6 +242,32 @@ describe('local movement forms with generated transport', () => {
     const transfer = f.requests().at(-1)!
     expect(transfer.headers.get('If-Match')).toBe('"7"')
     expect(await transfer.json()).toEqual({ quantity: 3, locationId: created.id })
+    wrapper.unmount()
+  })
+
+  it('reviews uncertain location creation by searching existing records without a move or second create', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalMovementForm, { props: { ...f.props, action: { kind: 'relocate', box } } })
+    await wrapper.get('#movement-location').trigger('focus')
+    await wrapper.findAll('button').find(button => button.text() === '+ New location')!.trigger('click')
+    await wrapper.get('#reference-name').setValue('Workshop')
+    await wrapper.get('[aria-label="Location hierarchy"]').findAll('button')[0]!.trigger('click')
+    f.fetcher.mockRejectedValueOnce(new TypeError('response lost'))
+    await wrapper.get('.local-location-create-form').trigger('submit')
+    await flushPromises()
+    const created = { ...garage, id: '018f0000-0000-7000-8000-000000000014', name: 'Workshop' }
+    f.fetcher.mockResolvedValueOnce(json({ data: [created], meta: { requestId: 'fixture', page: 1, pageSize: 24, totalCount: 1 } }))
+    await wrapper.get('.local-location-create-form').findAll('button').find(button => button.text() === 'Review existing locations')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.local-location-create-form').exists()).toBe(false)
+    expect(f.requests()).toHaveLength(2)
+    expect(f.requests()[1].method).toBe('GET')
+    expect(new URL(f.requests()[1].url).searchParams.get('q')).toBe('Workshop')
+    await wrapper.get('.local-movement-form > form').trigger('submit')
+    expect(f.requests()).toHaveLength(2)
+    await wrapper.get('[role="option"]').trigger('click')
+    expect((wrapper.get('#movement-location').element as HTMLInputElement).value).toBe('Workshop')
+    expect(wrapper.emitted('saved')).toBeUndefined()
     wrapper.unmount()
   })
 

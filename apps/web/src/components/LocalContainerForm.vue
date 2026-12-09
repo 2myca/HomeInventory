@@ -105,12 +105,13 @@ function createdLocation(row: LocalInventory['Location']) {
   if (!active || creationName.value === null) return
   creationName.value = null
   if (!locationPicker.value?.select(row)) {
+    void locationPicker.value?.reviewCreation(row.name)
     error.value = 'Creation response did not match this inventory. Review existing locations.'
   }
 }
 function reviewLocations(name: string) {
   creationName.value = null
-  locationPicker.value?.reviewCreation(name)
+  void locationPicker.value?.reviewCreation(name)
 }
 async function save() {
   if (busy.value || blocked.value || childOpen.value) return
