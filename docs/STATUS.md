@@ -4,35 +4,31 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #123 squash-merged at
-`36e2bb9976c19b891ace4eb4c3721c7fa6d332b1`. Vue and modern Mac
-runtime workflows both passed on `d757b34975abe48016246a7a5c2c309687784f20`.
-No open PR at start. #75/#105/#111 device acceptance remains open.
+**Verified base:** PR #124 squash-merged at
+`a936fc132a2a5c2eed32fc5410f03ba5193a9ed7`. Both Vue and modern Mac
+runtime passed on `86cfa3e8379bf6be1a0d906f52c016cd8cd6de09`.
+No open PR at start. Owner approved warranty defaults on 2026-12-08.
+#111/#75/#105 device acceptance remains open.
 
-**Current candidate:** `shared-controls-acceptance-audit` (#111).
-Audited all 37 Vue SFCs in apps/web/src: no remaining native select,
-radio or number input; binary settings use switches; integer quantities
-and durations use LocalNumberStepper; exact decimal/currency and other
-codes remain strings. Tighten common record picker keyboard identity:
-reset highlight on option identity/order changes and loading, close
-when disabled, ignore composing keys and reject stale choice IDs.
-Compact amount/currency input widths without coercing values.
-Gallery uses visual title-ranked search by explicit design; scoped
-stock page batches retain their known limitations. Add focused
-regressions and [UI-ACCEPTANCE.md](UI-ACCEPTANCE.md) owner checklist.
-CI pending. No live device validation, API/schema/dependency/HA/
-GroundCore change.
+**Current candidate:** `warranty-purchase-snapshots`. Add shared
+migration 0022 and internal purchase snapshot relation with compound
+household/acquisition and household/policy FKs, portable complete-term
+checks and forced PG RLS. Explicit select/replace/clear for existing
+individual purchase, locked placement/version and selected policy
+version, snapshot label and terms, separate read projection and
+server calendar estimate; ordinary purchase edits preserve snapshot,
+moves preserve identity. No new HTTP or Vue surface, no legacy
+promotion, no actual-date overrides or production migration.
+Both-engine regression authored; CI pending.
 
-**Next concrete slice:** review #111/#75/#105 on actual Mac and
-responsive browser; physical phone/tablet testing requires a separately
-approved trusted HTTPS deployment (Mac is loopback-only). Keep issues
-open until acceptance; functional development can continue on the
-separately approved warranty association after owner reviews
-[WARRANTY-POLICY-ASSOCIATION.md](WARRANTY-POLICY-ASSOCIATION.md):
-freeze selected terms vs dynamic, actual dates separate, preserve
-ambiguous legacy evidence. Receipt/default currency independent.
-Scoped stock server filtering and strict media filtering deferred.
-Local draft.31/shared 0021/auth 0003/hosted draft.8 unchanged.
+**Next concrete slice:** after verified merge, expose spec-first local
+association read/write API, choose atomic purchase-and-association vs
+explicit existing-purchase operation based on current transaction
+boundary (do not fake atomicity), then searchable paged policy chooser
+with contextual creation and explicit historical correction/clear.
+Keep actual dates separate and preserve ambiguous legacy evidence;
+receipt/default currency independent decisions. Local draft.31/
+shared 0022/auth 0003/hosted draft.8. Keep device acceptance open.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

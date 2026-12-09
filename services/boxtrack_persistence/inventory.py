@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, undefer
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot
 
 T = TypeVar("T")
 
@@ -166,6 +166,22 @@ class InventoryReader:
         return self._session.execute(select(Placement, AssetPurchase).outerjoin(
             AssetPurchase, and_(AssetPurchase.group_id == Placement.group_id,
                                 AssetPurchase.asset_id == Placement.asset_id),
+        ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
+
+    def purchase_warranty(self, placement_id: UUID):
+        self._check_scope()
+        # One statement for placement version, acquisition, frozen terms and
+        # current definition version; never recompute from the mutable policy.
+        return self._session.execute(select(Placement, AssetPurchase, PurchaseWarrantySnapshot,
+                                            WarrantyPolicy.version).outerjoin(
+            AssetPurchase, and_(AssetPurchase.group_id == Placement.group_id,
+                                AssetPurchase.asset_id == Placement.asset_id),
+        ).outerjoin(
+            PurchaseWarrantySnapshot, and_(PurchaseWarrantySnapshot.group_id == AssetPurchase.group_id,
+                                           PurchaseWarrantySnapshot.purchase_id == AssetPurchase.id),
+        ).outerjoin(
+            WarrantyPolicy, and_(WarrantyPolicy.group_id == PurchaseWarrantySnapshot.group_id,
+                                 WarrantyPolicy.id == PurchaseWarrantySnapshot.policy_id),
         ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
 
     def placement_asset(self, placement_id: UUID):

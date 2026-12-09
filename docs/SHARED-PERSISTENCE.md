@@ -148,3 +148,23 @@ Next: define local versioned policy management endpoints and
 addressable Settings UI; review snapshot semantics and association
 separately before locking those contracts. Owner visual acceptance
 of issue #105 remains outstanding.
+
+
+## 2026-12-08 — Approved purchase warranty snapshot foundation (0022)
+
+Owner approved frozen selected terms, explicit actual dates as a later
+separate fact, ambiguous legacy preservation/review, searchable policy
+selection with contextual creation and server calendar estimates. New
+purchase_warranty_snapshots relation keyed by group/purchase with
+compound group/purchase and group/policy FKs, full terms/name/version,
+portable CHECK constraints and forced PostgreSQL RLS. No backfill.
+Internal explicit selection/replacement/clear requires an existing
+individual acquisition, live access and update permission, placement
+version, locked exact policy version. Historical terms independent of
+policy edits; ordinary purchase edits and moves preserve snapshot.
+Internal read joins placement, purchase, snapshot and current policy
+version; estimate from frozen terms only. Minimized metadata activity
+uses existing assetPurchase field, no raw terms. Existing HTTP and Vue
+remain unchanged; next local contract and UI. No actual dates, legacy
+mapping, receipt/currency changes or production deployment. Both-engine
+regression authored; CI pending. No independent DB run.
