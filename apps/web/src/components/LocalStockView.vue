@@ -110,7 +110,8 @@ async function scan(code: string) {
   scanError.value = ''
   if (isStoredBarcode(code)) {
     closeScanner()
-    emit('change', { ...props.route, barcode: code, q: undefined, page: undefined })
+    await nextTick()
+    if (active) emit('change', { ...props.route, barcode: code, q: undefined, page: undefined })
     return
   }
   scanBusy.value = true
@@ -124,7 +125,8 @@ async function scan(code: string) {
     }
     const containerId = result.data.container.id
     closeScanner()
-    emit('change', { ...props.route, containerId, page: undefined })
+    await nextTick()
+    if (active) emit('change', { ...props.route, containerId, page: undefined })
   } catch (cause) {
     if (active && request === scanGeneration && !expired(cause)) scanError.value = 'Box label could not be resolved.'
   } finally { if (active && request === scanGeneration) scanBusy.value = false }

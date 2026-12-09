@@ -233,10 +233,11 @@ function fixture() {
     }
     if (path === base + '/stock') {
       const purpose = url.searchParams.get('purpose')
-      const details: LocalInventory['StockDetailsState'] = { placementId: placement.id, itemId: item.id, version: placement.version,
-        quantity: placement.quantity, assetId: null, purpose: 'household', lot: { id: '018f0000-0000-7000-8000-000000000991', version: 1,
+      const current = individualPlacement ? { ...placement, version: assetState.version, quantity: 1 } : placement
+      const details: LocalInventory['StockDetailsState'] = { placementId: current.id, itemId: item.id, version: current.version,
+        quantity: current.quantity, assetId: null, purpose: 'household', lot: { id: '018f0000-0000-7000-8000-000000000991', version: 1,
           batchCode: 'TEST-BATCH', producedOn: '2026-12-01', expiresOn: '2027-06-01' } }
-      const match = { item, placement, container: currentBox, effectiveLocationId: room.id }
+      const match = { item, placement: current, container: currentBox, effectiveLocationId: room.id }
       const rows = purpose === 'sale' || purpose === 'unassigned' || url.searchParams.get('expiry') === 'unknown' ||
         (url.searchParams.has('expiresBy') && url.searchParams.get('expiresBy')! < '2027-06-01') ? [] : [{ match, details }]
       return json(page(rows, url))

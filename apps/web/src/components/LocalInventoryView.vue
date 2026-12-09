@@ -724,6 +724,10 @@ function openStockView(view: StockViewRoute['view'] = 'all', itemId?: string) {
   if (manager.value) closeManager(false, false)
   closeBox()
   task.value = 'find'
+  submitted.value = ''
+  query.value = ''
+  barcodeCode.value = ''
+  barcodeDefinitions.value = null
   returnStockView.value = null
   stockViewRoute.value = { kind: 'stock-view', groupId: props.groupId, view, ...(itemId ? { itemId } : {}) }
   setRoute(stockViewRoute.value)
