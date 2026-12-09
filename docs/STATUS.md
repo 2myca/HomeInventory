@@ -17,12 +17,7 @@ original showcase (artifact 16309065629). These precede room replacements.
 [Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) is the current
 recovery entry point. All 16 native 1536x1024 WebP room replacements
 are included in this commit with verified exact Git blob hashes, each
-under 150000 bytes. No gallery IDs changed. Prior head bb2615f passed
-all three workflows; final integrated CI and actual screenshots remain
-pending. Review fresh captures and preserve evidence durably; do not
-regenerate or re-upload the gallery. Cold-session
-photo precedence remains constrained by existing authorized reads;
-manual photographic contrast and physical-device acceptance remain open.
+under 150000 bytes. No gallery IDs changed. Integrated head `f96e5260428cec2c558e2c5194dae83d3c8f056b` passed all three workflows (48363142395, 48363142193, 48363142945). Fresh actual screenshots were compared against the original PNG and are retained with the audit in [integrated evidence](design/screenshots/README.md#integrated-evidence--tested-application-f96e5260428cec2c558e2c5194dae83d3c8f056b). Zero automated A/AA violations; 15.03:1 computed halo contrast; manual visual inspection found legible text, but gradient contrast remains an incomplete axe rule. Do not regenerate or re-upload the gallery. Explicit owner acceptance of cold-session photo limitations and outstanding full keyboard, modal and physical-device checks is still required.
 No new APIs, persistence or contract changes. Do not mark ready, merge,
 or begin another slice until the gates are complete or owner accepts
 specific remaining limitations. Owner alone squash-merges.

@@ -1,5 +1,28 @@
 # Find visual verification
 
+## Integrated evidence — tested application `f96e5260428cec2c558e2c5194dae83d3c8f056b`
+
+Integrated application revision `f96e5260428cec2c558e2c5194dae83d3c8f056b`: [Python](https://github.com/2myca/HomeInventory/actions/runs/48363142395), [Vue](https://github.com/2myca/HomeInventory/actions/runs/48363142193) and [modern Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48363142945) all completed successfully. Job steps confirm Python inventory/migration/API tests, Vue generated types/typecheck/component tests/both builds and ARM/x64 real local runtime smoke; x64 alone executed and uploaded authenticated visual captures. Existing component tests cover QR modal cancel and focus restoration, explicit camera start, and custom/room/decorative photo precedence. These are component tests, not physical-device/browser-modal interaction tests.
+
+Downloaded genuine synthetic-fixture artifact [16313653401](https://github.com/2myca/HomeInventory/actions/runs/48363142945/artifacts/16313653401), verified archive SHA-256 `878506eb60853e420bb6d9bc91ebe27c42194037f2b78f656c290c96120cc20f`, and compared all four captures against the repository showcase PNG (matching Git blob `ce803f3a204f534298334127c54afcb12563acf8`). Desktop 1440x900: proportionate sidebar, brand, 212px photographic hero, wide search, real workspace chips, three continuation/recent columns. Mobile 390x844 and scrolled 390x844: compact header, stacked cards, persistent bottom six-tab navigation, clear last card, no horizontal overflow; full-page 390x1474 capture places the fixed bar at its initial viewport position, not a layout defect. The mobile placeholder is clipped inside the search field. Only Storage/More and actual authorized fixture data are shown; no invented workspace, offline/sync badge or record imagery. The integrated storage-room photograph is visible. Hero outline is heavier than the mockup but visibly legible. No further wholesale redesign indicated.
+
+Fresh audit: zero automated WCAG 2.0/2.1 A/AA violations in each viewport, 15.026:1 computed white text-to-opaque-halo contrast (2px stroke, stroke paint order). Both retain the incomplete color-contrast rule for h1 and subtitle on gradient/photo. Manual visual inspection finds visible separation on both tested backgrounds; not a complete WCAG conformance audit. Runtime checks verified keyboard account disclosure, Escape and focus restoration, visible account focus, accessible search/scan names, single nav landmark, active state and scroll/clearance. Full keyboard traversal and real browser scanner modal interaction are not established by the screenshot runner; no physical iOS/Android test performed.
+
+Owner decision still required: explicitly accept deferring cold-session photograph precedence (generic artwork until existing authorized reads supply metadata; no new requests or persistent cache) or approve a separate functional scope. Also explicitly accept deferring outstanding manual/physical-device accessibility checks, or complete them: on iOS Safari and Android Chrome with the disposable fixture, confirm safe area and bottom tabs in portrait/landscape; focus search, type, dismiss keyboard and confirm no covered controls or jump; open scanner, check manual field and camera permission/cancel, focus return and dialog above navigation; keyboard Tab/Shift+Tab navigation and visible focus, Escape dismissal; check text legibility with device font scaling. Automated checks alone do not satisfy these limitations. Owner approval of visual direction is not acceptance of these deferrals.
+
+Keep PR #129 draft until explicit owner decisions and any remaining gates are satisfied. The evidence-only follow-up commit does not change application source, API calls, permissions, data, gallery IDs, legacy preview, HA or GroundCore. No production deployment/migration. Owner alone squash-merges.
+
+Exact original files (Git blob SHA-1 validated against downloaded bytes before tree creation):
+
+- [find-accessibility.json](f96e526/find-accessibility.json) — `d1e1c37269e4b6c76fc14caf493a9b7a2ad430fe`
+- [find-desktop.png](f96e526/find-desktop.png) — `713fbaad0ace78c10a80056ff897badf1d2ccbc6`
+- [find-mobile-full.png](f96e526/find-mobile-full.png) — `fdcc95f283614f50f0bea95380a244329efac1aa`
+- [find-mobile-scrolled.png](f96e526/find-mobile-scrolled.png) — `657e0ee83f71c4f5ff5255a78d7a24abc8e748dc`
+- [find-mobile.png](f96e526/find-mobile.png) — `875bf7cefbee124fae2aaaf1b2834fa844a64904`
+
+The subsequent documentation/evidence commit is distinct from the tested application revision. Historical captures below are not final evidence.
+
+
 Compare the actual screenshots against the desktop screen at the top centre of
 [BoxTrack Inventory App Showcase](../reference/boxtrack-showcase.png).
 Use only the disposable modern local development fixture; never use an HA
