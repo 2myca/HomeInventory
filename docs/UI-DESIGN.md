@@ -1113,3 +1113,28 @@ Location and legacy pack selectors remain for subsequent slices, not a
 complete selector rollout. Registry check again failed EAI_AGAIN; #75
 cross-browser camera dependency remains blocked. Component regressions
 authored; CI and real-browser/device acceptance pending.
+
+## 2026-12-08 — Searchable location selection (#111, local draft.31)
+
+Box creation and movement use one shared editable location picker
+with name search, direct stable ID selection and hierarchy context.
+Initial known choices browse immediately; typed queries and explicit
+Browse all use bounded authorized server paging, with literal
+case-insensitive location-name matching (not full ancestor-path
+search). Incomplete cached context is labeled; returned choices can
+be selected outside the initial cached list. Query changes clear
+selected identity; optional box creation requires a deliberate blank
+or Not assigned rather than accepting an unmatched typed value.
+Typed location QR camera/manual lookup selects only an authorized
+matching location; reject source location for movement, mismatched
+response and wrong type. Fixed scan-placement destination remains
+fixed. Selection does not move or create stock, and existing parent
+form receipt/version/permission guards remain. No schema migration,
+hosted contract, dependency or GroundCore change.
+
+Next implement contextual New location with explicit parent choice,
+reuse the picker for parent/reference and scan-placement selectors,
+then remaining catalogue/stock selectors and static/control audit.
+Cross-browser barcode software decoder remains outstanding (#75).
+Both-engine, HTTP and Vue cases authored; CI and browser acceptance
+pending.

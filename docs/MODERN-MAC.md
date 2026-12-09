@@ -479,3 +479,16 @@ Create a new box from the same selector, cancel then save; verify quantity
 draft retained and no stock moved until explicit move, total unchanged.
 Confirm previous packing, location and QR flows still work. Real camera
 and mobile-browser acceptance remain separate.
+
+## Searchable location acceptance
+
+After merge git pull and bash modern-dev.sh, retain disposable data.
+Create a box: search a location, select by name/path, or scan its QR.
+Type unmatched text and verify save is refused until selecting or
+clearing it. Leave location unassigned deliberately; no stock changes.
+Move stock or a whole box: choose a destination by typed search,
+browse/paging, QR, including records outside cached results. Reject
+current location and wrong/foreign label; no movement until save.
+Check existing two-order scan-placement fixed destination and retry.
+Contextual location creation and full hierarchy search are not in this
+slice. Real browser/device acceptance remains outstanding.

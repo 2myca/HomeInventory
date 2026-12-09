@@ -221,7 +221,8 @@ function fixture() {
         if (loseReferenceCreate) { loseReferenceCreate = false; throw new TypeError('lost response') }
         return json({ data: record, meta: { requestId: 'fixture' } }, 201)
       }
-      return json(page(rooms, url))
+      const term = url.searchParams.get('q')?.toLowerCase()
+      return json(page(rooms.filter(row => !term || row.name.toLowerCase().includes(term)), url))
     }
     if (path === base + '/catalogue-items/by-barcode') {
       return json(page(items.filter(row => row.upc === url.searchParams.get('q')), url))
@@ -751,7 +752,8 @@ describe('authenticated container forms', () => {
     const createLink = '#/groups/' + session.groupId + '/boxes/new'
     expect(window.location.hash).toBe(createLink)
     await wrapper.get('#box-label').setValue('Inherited kitchen supplies')
-    await wrapper.get('#box-location').setValue(room.id)
+    await wrapper.get('#box-location').trigger('focus')
+    await wrapper.findAll('[role="option"]').find(option => option.text().includes(room.name))!.trigger('click')
     await wrapper.get('.local-container-form button.text-button').trigger('click')
     await wrapper.get('#box-body-color').setValue('black')
     await wrapper.get('#box-lid-color').setValue('yellow')
@@ -930,7 +932,8 @@ describe('location and catalogue management', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
     await flushPromises()
     await wrapper.get('button.local-primary').trigger('click')
-    expect(wrapper.get('#box-location').text()).toContain('Garage shelf / Upper shelf')
+    await wrapper.get('#box-location').trigger('focus')
+    expect(wrapper.findAll('[role="option"]').map(option => option.text())).toContain('Garage shelf / Upper shelf')
     wrapper.unmount()
   })
 

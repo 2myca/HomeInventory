@@ -721,7 +721,7 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=scope) as session:
                 session.add_all([
                     Location(group_id=scope, id=identifier(101), name="Room"),
-                    Location(group_id=scope, id=identifier(102), name="Garage"),
+                    Location(group_id=scope, id=identifier(102), name="Garage" if scope == group else "Secret location"),
                     CatalogueItem(group_id=scope, id=identifier(110),
                                   name="Cable 50%_!", upc="123456789", category="Tools"),
                     CatalogueItem(group_id=scope, id=identifier(111),

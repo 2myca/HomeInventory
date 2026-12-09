@@ -100,3 +100,12 @@ stock, preserving leading zeros. Same ASCII digits 1–64, authorization
 and paging as exact catalogue lookup. Zero quantity and substring
 matches excluded. Local only; no change to ordinary fuzzy search,
 hosted/auth contracts, schema or stock writes.
+
+## Local draft.31 — Location list search
+
+Local GET /groups/{groupId}/locations accepts optional q, 1–200
+characters, literal case-insensitive name substring. Existing stable
+pagination, live household access, validation and response shape
+retained. Omit q for unfiltered browse. No ancestor-path search.
+Hosted reads still reject undeclared q; no generated hosted changes.
+Shared 0021/auth 0003/hosted draft.8 unchanged.

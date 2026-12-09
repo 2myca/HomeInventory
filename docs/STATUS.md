@@ -4,32 +4,32 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #114 squash-merged at
-`7dadbe9b716d1e5a8cb8c0ba6e2023545be070d2`.
-All nine replacement workflows passed on
-`6055f9f35179966b71d773b48788c9a8b253d49d`. No open PR at start.
+**Verified base:** PR #115 squash-merged at
+`06dbd893faf82bec29b078781c0d8f0e0d6fa75e`.
+Both Vue and modern Mac runtime workflows passed on
+`44a6c8deb2bda15970f4ff8c99415925ce8eee4e`. No open PR at start.
 
-**Current candidate:** `searchable-movement-destination`.
-Move items destination type choice buttons, integrated searchable
-destination box selector, paged authorized reads, exact source-excluding
-QR selection, contextual New box creation with query prefill. Preserve
-movement quantity and explicit transfer/version/receipt guards. No
-schema, API or dependency change; local draft.30/shared 0021/auth
-0003/hosted draft.8 unchanged. Regression cases authored; full CI
-pending, no independent full build or physical device test.
+**Current candidate:** `searchable-location-pickers`.
+Local draft.31 optional literal location name query, scoped server
+paging. Shared location picker in move and create-box forms:
+known choices and server search, direct ID, hierarchy context,
+typed QR, source exclusion, optional explicit unassigned, no
+implicit save. Preserve fixed scan-placement destination and existing
+write guards. No schema/dependency or hosted/auth changes; shared
+0021/auth 0003/hosted draft.8. Both-engine, HTTP and Vue regression
+cases authored; CI pending, no independent full build/device run.
 
-**Next concrete slice:** #111 searchable location selectors, including
-movement and box creation, paged server-side lookup (current location
-list does not accept q), typed location QR and contextual location
-creation. Then remaining catalogue/stock/policy selectors and
-static/switch/numeric audit. #75 cross-browser decoder: npm registry
-recheck failed EAI_AGAIN; verified package/lock, real encoded fixtures
-and device acceptance still required. Apply UI-CONTROL-STANDARDS.md.
-Keep #105 owner acceptance open. Return to warranty association
-only after UI rollout; owner historical policy/date/legacy decisions
-remain pending (WARRANTY-POLICY-ASSOCIATION.md). Shared receipts,
-lots/expiry and reversible allocation follow. No production or
-GroundCore changes.
+**Next concrete slice:** #111 contextual New location with explicit
+parent choice and receipt replay; use shared picker in parent and
+scan-placement selectors. Then remaining catalogue/stock/policy
+selectors and static/switch/numeric audit. #75 cross-browser decoder
+still outstanding; prior registry EAI_AGAIN, verified package/lock,
+actual encoded fixtures and device acceptance required. Apply
+UI-CONTROL-STANDARDS.md. Keep #105 owner acceptance open. Return to
+warranty association after UI rollout; owner historical policy/date/
+legacy decisions remain pending (WARRANTY-POLICY-ASSOCIATION.md).
+Shared receipts, lots/expiry and reversible allocation follow.
+No production or GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
