@@ -174,7 +174,8 @@ class InventoryUpdateService:
                 raise ValueError("Current lot version required")
             require_expected_version(payload["lotVersion"])
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 source = session.scalar(select(Placement).where(
                     Placement.group_id == group_id, Placement.id == placement_id,
                 ).with_for_update())

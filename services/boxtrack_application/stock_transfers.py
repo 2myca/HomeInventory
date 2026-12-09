@@ -97,7 +97,8 @@ class StockTransferService:
                       "quantity": recorded_quantity, "notes": notes}
         if packing_id is not None:
             normalized["packingSessionId"] = str(packing_id)
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
             def create():
                 _check_packing(session, group_id, account_id, packing_id, container_id)
                 _require_record(session, Container, group_id, container_id)
@@ -147,7 +148,8 @@ class StockTransferService:
         if packing_id is not None:
             normalized["packingSessionId"] = str(packing_id)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def transfer():
                     _check_packing(session, group_id, account_id, packing_id, container)
                     source = session.scalar(select(Placement).where(
@@ -236,7 +238,8 @@ class StockTransferService:
         normalized = {"placementId": str(placement_id), "expectedVersion": expected_version,
                       "quantity": recorded_quantity}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def consume():
                     source = session.scalar(select(Placement).where(
                         Placement.group_id == group_id, Placement.id == placement_id,
@@ -283,7 +286,8 @@ class StockTransferService:
             raise ValueError("Receipt key required")
         normalized = {"additionId": str(addition_id), "packingSessionId": str(session_id)}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def undo():
                     active = lock_active_packing(session, group_id, account_id)
                     scope_history(session, account_id)

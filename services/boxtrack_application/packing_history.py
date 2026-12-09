@@ -35,6 +35,7 @@ def record_addition(session, *, group_id, account_id, session_id, container_id,
     session.add(PackingAddition(group_id=group_id, id=uuid7(),
         account_id=account_id, session_id=session_id, container_id=container_id,
         item_id=item_id, item_name=name, kind=kind, quantity=quantity, quantity_unit=quantity_unit,
+        measured_contract=2 if quantity_unit != "count" else None,
         occurred_at_ms=time_ns() // 1_000_000, source_before=source_before,
         result=result))
     session.flush()

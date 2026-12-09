@@ -36,7 +36,10 @@ class QuantityHouseholdMode(Base):
     __tablename__ = "quantity_household_modes"
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     minimum_contract: Mapped[int] = mapped_column(Integer, nullable=False)
-    __table_args__ = (CheckConstraint("minimum_contract = 2", name="ck_quantity_household_minimum_contract"),)
+    __table_args__ = (
+        CheckConstraint("minimum_contract = 2", name="ck_quantity_household_minimum_contract"),
+        UniqueConstraint("group_id", "minimum_contract", name="uq_quantity_household_contract"),
+    )
 
 
 def _unit_amount_property(attribute):
@@ -115,9 +118,13 @@ class CatalogueItem(HouseholdRecord, Base):
     description: Mapped[str | None] = mapped_column(Text, deferred=True)
     notes: Mapped[str | None] = mapped_column(Text, deferred=True)
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
+    measured_contract: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (
         CheckConstraint("version > 0", name="ck_catalogue_items_version"),
-        CheckConstraint("quantity_unit = 'count'", name="ck_catalogue_count_only"),
+        CheckConstraint("(((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) AND measured_contract IS NULL) OR (((LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109)) AND measured_contract IS NOT NULL AND measured_contract = 2))", name="ck_catalogue_quantity_mode"),
+        ForeignKeyConstraint(["group_id", "measured_contract"],
+            [f"{SCHEMA}.quantity_household_modes.group_id", f"{SCHEMA}.quantity_household_modes.minimum_contract"],
+            name="fk_catalogue_measured_contract"),
         UniqueConstraint("group_id", "id", "quantity_unit", name="uq_catalogue_quantity_basis"),
     )
 
@@ -126,9 +133,14 @@ class IndividualAsset(HouseholdRecord, Base):
     """Stable identity and optional attributes, not a second stock balance."""
     __tablename__ = "individual_assets"
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     serial_number: Mapped[str | None] = mapped_column(Text)
     model_number: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
+        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_asset_count_basis"),
+        ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
+            name="fk_asset_quantity_basis"),
         UniqueConstraint("group_id", "item_id", "id", name="uq_asset_item_identity"),
         ForeignKeyConstraint(["group_id", "item_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
     )
@@ -247,7 +259,10 @@ class RecipeComponent(Base):
     quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     __table_args__ = (
-        CheckConstraint("quantity_unit = 'count'", name="ck_recipe_components_unit_count_only"),
+        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_recipe_components_unit_count_only"),
+        ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
+            name="fk_recipe_components_quantity_basis"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
                         name="ck_recipe_components_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "recipe_id", "recipe_version"],
@@ -293,7 +308,10 @@ class ProductionInput(Base):
     _before_quantity: Mapped[Decimal] = mapped_column("before_quantity", ExactQuantityColumn())
     before_quantity = _unit_amount_property("_before_quantity")
     __table_args__ = (
-        CheckConstraint("quantity_unit = 'count'", name="ck_production_inputs_unit_count_only"),
+        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_production_inputs_unit_count_only"),
+        ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
+            name="fk_production_inputs_quantity_basis"),
         CheckConstraint("before_quantity = FLOOR(before_quantity) AND before_quantity <= 2147483647",
                         name="ck_production_inputs_before_quantity_count_only"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
@@ -324,7 +342,10 @@ class ProductionOutput(Base):
     # Historical initial destination/purpose/batch facts; not live metadata.
     initial_facts: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
-        CheckConstraint("quantity_unit = 'count'", name="ck_production_outputs_unit_count_only"),
+        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_production_outputs_unit_count_only"),
+        ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
+            name="fk_production_outputs_quantity_basis"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
                         name="ck_production_outputs_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "event_id"],
@@ -352,12 +373,11 @@ class Placement(HouseholdRecord, Base):
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     purpose: Mapped[str | None] = mapped_column(String(12))
     __table_args__ = (
-        CheckConstraint("quantity_unit = 'count'", name="ck_placements_unit_count_only"),
+        CheckConstraint("((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) OR (LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109))", name="ck_placements_quantity_unit"),
         ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
                              [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id",
                               f"{SCHEMA}.catalogue_items.quantity_unit"], name="fk_placement_quantity_basis"),
-        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
-                        name="ck_placements_quantity_count_only"),
+        CheckConstraint("(quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_placements_count_range"),
         ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
                              [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"],
                              name="fk_placement_lot"),
@@ -367,7 +387,7 @@ class Placement(HouseholdRecord, Base):
         ForeignKeyConstraint(["group_id", "item_id", "asset_id"],
                              [f"{SCHEMA}.individual_assets.group_id", f"{SCHEMA}.individual_assets.item_id", f"{SCHEMA}.individual_assets.id"],
                              name="fk_placement_asset"),
-        CheckConstraint("asset_id IS NULL OR quantity = 1", name="ck_placement_asset_quantity"),
+        CheckConstraint("asset_id IS NULL OR (quantity_unit = 'count' AND quantity = 1)", name="ck_placement_asset_quantity"),
         ForeignKeyConstraint(["group_id", "item_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
         ForeignKeyConstraint(["group_id", "container_id"], [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"]),
         ForeignKeyConstraint(["group_id", "location_id"], [f"{SCHEMA}.locations.group_id", f"{SCHEMA}.locations.id"]),
@@ -540,14 +560,17 @@ class PackingAddition(HouseholdRecord, Base):
     _quantity: Mapped[Decimal] = mapped_column("quantity", ExactQuantityColumn())
     quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
+    measured_contract: Mapped[int | None] = mapped_column(Integer)
     occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
     source_before: Mapped[dict | None] = mapped_column(JSON)
     result: Mapped[dict] = mapped_column(JSON)
     undone_at_ms: Mapped[int | None] = mapped_column(BigInteger)
     __table_args__ = (
-        CheckConstraint("quantity_unit = 'count'", name="ck_packing_additions_unit_count_only"),
-        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
-                        name="ck_packing_additions_quantity_count_only"),
+        CheckConstraint("(((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) AND measured_contract IS NULL) OR (((LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109)) AND measured_contract IS NOT NULL AND measured_contract = 2))", name="ck_packing_additions_quantity_mode"),
+        ForeignKeyConstraint(["group_id", "measured_contract"],
+            [f"{SCHEMA}.quantity_household_modes.group_id", f"{SCHEMA}.quantity_household_modes.minimum_contract"],
+            name="fk_packing_measured_contract"),
+        CheckConstraint("(quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_packing_additions_count_range"),
         CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
         CheckConstraint("quantity > 0", name="ck_packing_addition_quantity"),
         Index("packing_addition_session_idx", "group_id", "account_id", "session_id", "occurred_at_ms", "id"),

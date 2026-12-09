@@ -124,7 +124,8 @@ class ProductionRecipeService:
     def _append(session, group_id, recipe, normalized):
         ids = {UUID(line["itemId"]) for key in ("inputs", "outputs") for line in normalized[key]}
         found = set(session.scalars(select(CatalogueItem.id).where(
-            CatalogueItem.group_id == group_id, CatalogueItem.id.in_(ids))).all())
+            CatalogueItem.group_id == group_id, CatalogueItem.id.in_(ids),
+            CatalogueItem.quantity_unit == "count")).all())
         if found != ids:
             raise InventoryNotFound("Inventory not found")
         session.add(RecipeRevision(group_id=group_id, recipe_id=recipe.id,

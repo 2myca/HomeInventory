@@ -300,7 +300,8 @@ class PersistenceTests(unittest.TestCase):
                     value = str(group) if self.postgres else group.hex
                     session.execute(text(statement + " WHERE " + predicate), {"group": value})
             with self.subTest(statement=statement):
-                self.assert_constraint_violation(invalid, kind="check")
+                kind = "foreign_key" if "placements SET quantity_unit" in statement else "check"
+                self.assert_constraint_violation(invalid, kind=kind)
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(session.get(CatalogueItem, (group, identifier(961))).quantity_unit, "count")
             self.assertEqual(session.get(Placement, (group, identifier(963))).quantity, 2147483647)
@@ -355,6 +356,130 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 8)
         with self.assertRaises(InventoryNotFound):
             bridge.item_information(item, account_id=account, group_id=uuid7())
+
+    def test_guarded_measured_stock_real_transactions_and_undo(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            QuantityContractGate, QuantityHouseholdMode, PackingContinuation, PackingAddition, IndividualAsset,
+        )
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        from services.boxtrack_application.packing_history import list_additions, scope_history
+        group, other, account, box, room, token = (uuid7() for _ in range(6))
+        scope = {"group_id": group, "account_id": account}
+        auth = lambda a, g: a == account and g in (group, other)
+        permission = lambda a, g, p: auth(a, g)
+        legacy = StockTransferService(self.engine, check_access=auth, check_permission=permission)
+        stock = StockTransferService(self.engine, check_access=auth, check_permission=permission,
+                                     canonical_quantities=True)
+        updates = InventoryUpdateService(self.engine, check_access=auth, check_permission=permission,
+                                         canonical_quantities=True)
+        creates = InventoryCreateService(self.engine, check_access=auth, check_permission=permission,
+                                         canonical_quantities=True)
+        reads = CanonicalStockReadService(self.engine, check_access=auth)
+        old_reads = InventoryReadService(self.engine, check_access=auth)
+        amount = lambda n: {"amount": n, "unit": "g"}
+        body = {"name": "Synthetic flour", "quantityUnit": "g"}
+        with self.assertRaises(QuantityContractRequired):
+            creates.create_catalogue_item(body, **scope, idempotency_key="not-marked")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([Container(group_id=group, id=box, number=1),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add(PackingContinuation(group_id=group, account_id=account,
+                        session_id=token, container_id=box))
+        # Disposable fixture only; no runtime marker writer.
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(QuantityHouseholdMode(group_id=group, minimum_contract=2))
+        item_record = creates.create_catalogue_item(body, **scope, idempotency_key="measured-item")
+        self.assertEqual(item_record["quantityUnit"], "g")
+        self.assertEqual(creates.create_catalogue_item(body, **scope,
+                         idempotency_key="measured-item"), item_record)
+        item = UUID(item_record["id"])
+        with self.assertRaises(QuantityContractRequired):
+            old_reads.catalogue_items(**scope)
+        self.assertEqual(old_reads.catalogue_items(group_id=other, account_id=account).total_count, 0)
+        acquisition = {"itemId": str(item), "quantity": amount("1000.000000")}
+        packed = stock.create_packed_placement(box, acquisition, **scope, idempotency_key="acquire")
+        source = UUID(packed["id"])
+        self.assertEqual(stock.create_packed_placement(box, acquisition, **scope,
+                         idempotency_key="acquire"), packed)
+        with self.assertRaises(QuantityContractRequired):
+            legacy.create_packed_placement(box, {"itemId": str(item), "quantity": 1},
+                                           **scope, idempotency_key="old")
+        moved = stock.transfer_placement(source, {"quantity": amount("250.125000"), "locationId": str(room)},
+                                         **scope, expected_version=1, idempotency_key="move")
+        self.assertEqual(moved["remaining"]["quantity"], amount("749.875000"))
+        dest = UUID(moved["destination"]["id"])
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], amount("1000.000000"))
+        self.assertEqual(reads.placement_information(dest, **scope)["placement"]["quantity"], amount("250.125000"))
+        # Transfer back into the active packing box and undo that exact
+        # split, proving the immutable fractional history and merge.
+        request = {"quantity": amount("100.000001"), "containerId": str(box),
+                   "packingSessionId": str(token)}
+        repacked = stock.transfer_placement(dest, request, **scope, expected_version=1, idempotency_key="repack")
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            history = list_additions(session, **scope, session_id=token, page=1, page_size=10)
+            addition = UUID(history.items[0]["id"])
+            self.assertEqual(history.items[0]["quantity"], amount("100.000001"))
+        undo = stock.undo_packing_addition(addition, {"packingSessionId": str(token)},
+                                           **scope, idempotency_key="undo")
+        self.assertEqual(stock.undo_packing_addition(addition, {"packingSessionId": str(token)},
+                         **scope, idempotency_key="undo"), undo)
+        self.assertEqual(reads.placement_information(dest, **scope)["placement"]["quantity"], amount("250.125000"))
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], amount("1000.000000"))
+        restored_version = reads.placement_information(dest, **scope)["placement"]["version"]
+        allocated = updates.update_stock_details(dest, {"action": "allocate", "quantity": amount("50.000001"),
+                       "purpose": "sale"}, **scope, expected_version=restored_version)
+        self.assertEqual(allocated["quantity"], amount("50.000001"))
+        sale = UUID(allocated["placementId"])
+        consumed = stock.consume_placement(sale, {"quantity": amount("0.000001")}, **scope,
+                            expected_version=allocated["version"], idempotency_key="consume")
+        self.assertEqual(consumed["quantity"], amount("50.000000"))
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], amount("999.999999"))
+        with self.assertRaises(StockConflict):
+            stock.consume_placement(sale, {"quantity": {"amount": "1.000000", "unit": "mL"}}, **scope,
+                                expected_version=consumed["version"], idempotency_key="wrong-unit")
+        with self.assertRaises(InventoryNotFound):
+            reads.item_information(item, account_id=account, group_id=other)
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            row = session.get(Placement, (group, sale))
+            self.assertIs(type(row.quantity), Decimal)
+            self.assertEqual(row.quantity, Decimal("50.000000"))
+            self.assertEqual(row.quantity_unit, "g")
+        def invalid_asset():
+            with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+                session.add(IndividualAsset(group_id=group, id=uuid7(), item_id=item))
+                session.flush()
+        self.assert_constraint_violation(invalid_asset, kind="foreign_key")
+        def remove_marker():
+            with migration_fixture_session(self.engine, group) as session:
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                session.delete(session.get(QuantityHouseholdMode, group))
+                session.flush()
+        # MariaDB reports 1451 for attempted referenced-parent deletion,
+        # whereas our insertion FK helper expects 1452.
+        with self.assertRaises(IntegrityError):
+            remove_marker()
+
+    def test_measured_catalogue_requires_matching_marker_and_exact_case(self):
+        from uuid6 import uuid7
+        group, other = uuid7(), uuid7()
+        from services.boxtrack_persistence.models import QuantityHouseholdMode, QuantityContractGate
+        with migration_fixture_session(self.engine, other) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(QuantityHouseholdMode(group_id=other, minimum_contract=2))
+        def invalid(unit, contract, scope):
+            with migration_fixture_session(self.engine, scope) as session:
+                session.add(CatalogueItem(group_id=scope, id=uuid7(), name="Rejected",
+                                          quantity_unit=unit, measured_contract=contract))
+                session.flush()
+        self.assert_constraint_violation(lambda: invalid("g", None, group), kind="check")
+        self.assert_constraint_violation(lambda: invalid("g", 2, group), kind="foreign_key")
+        for unit in ("G", "ml", "ML", "mL ", "COUNT"):
+            self.assert_constraint_violation(lambda: invalid(unit, 2, other), kind="check")
 
     def test_internal_canonical_stock_path_preserves_count_replay_and_rejects_wrong_basis(self):
         from uuid6 import uuid7
