@@ -43,7 +43,7 @@ function itemThumbnail(record: Item) { return artwork?.photo('item', record) }
 </script>
 <template>
   <section class="find-dashboard" aria-label="Find dashboard">
-    <div class="find-workspaces" aria-label="Inventory workspaces">
+    <div class="find-workspaces" role="group" aria-label="Inventory workspaces">
       <span v-for="workspace in visible" :key="workspace.id" class="find-workspace"
         :class="{ active: workspace.id === 'storage' }">
         <LocalIcon :name="workspace.id === 'storage' ? 'box' : workspace.id" /> {{ workspace.name }}

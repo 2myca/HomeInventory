@@ -47,6 +47,16 @@ contrast and other manual accessibility checks are not a full AA sign-off.
 The workflow retains synthetic visual evidence for 90 days, including
 failed audits. This is not a permanent screenshot attachment.
 
+The b1574b4 capture (run 48338195675, artifact 16302681015) passed both
+viewports with zero automated axe violations; manual checks identified
+generic-div ARIA labels and hero photographic contrast. The owner
+requested persistent bottom navigation on phones. The follow-up moves
+the existing six task controls, without duplication, into a safe-area-aware
+fixed bottom bar at <=700px, reserves scroll space, fixes the generic-div
+ARIA labels, and tests navigation geometry, scroll persistence and the
+unobscured dashboard end. Desktop navigation remains in the sidebar.
+New captures and real-device verification are required.
+
 ## Decorative image provenance
 
 `find-storage.webp` was exported from the original owner-provided generated

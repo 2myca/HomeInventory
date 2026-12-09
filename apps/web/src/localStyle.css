@@ -78,6 +78,13 @@
 .local-account-panel .local-username { max-width: none; font-size: 13px; }
 .local-account-panel .local-signout { text-align: left; }
 @media (max-width: 700px) {
+  /* One navigation landmark and one set of task actions on every viewport.
+     Reserve room for the fixed phone tab bar, including device safe areas. */
+  html:has(.local-shell .app-layout) {
+    --mobile-nav-height: 72px;
+    --mobile-nav-space: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(var(--mobile-nav-space) + 12px);
+  }
   .local-shell .sidebar .logo { margin: 0; }
   .local-shell .sidebar .nav-link:last-child { margin-top: 0; }
   .local-shell .sidebar .nav-link:last-child::before { display: none; }
@@ -139,11 +146,25 @@
   .local-shell .topbar { padding: 0 15px; height: 64px; }
   .local-shell .logo { font-size: 21px; }
   .local-shell .sidebar { padding: 7px 10px; }
-  .local-shell .nav { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 4px; }
-  .local-shell .nav-link { padding: 9px 3px; flex-direction: column; gap: 4px; text-align: center; font-size: 10px; min-height: 57px; }
-  .local-shell .nav-link svg { width: 20px; height: 20px; }
+  .local-shell .nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 2px;
+    min-height: var(--mobile-nav-space);
+    padding: 6px max(6px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 14px rgba(40,35,20,.06);
+  }
+  .local-shell .nav-link { min-width: 0; min-height: 56px; padding: 7px 1px; flex-direction: column; justify-content: center; gap: 4px; text-align: center; font-size: 10px; line-height: 1.25; overflow-wrap: anywhere; }
+  .local-shell .nav-link svg { width: 22px; height: 22px; }
+  .local-shell .nav-link:focus-visible { outline-offset: -3px; }
   .local-shell .local-nav-note { margin: 0; }
-  .local-shell .main { padding: 8px 16px 16px; }
+  .local-shell .main { padding: 8px 16px calc(var(--mobile-nav-space) + 16px); }
   .local-shell .local-search-banner { padding: 23px 13px; background-position: center, 42% center; }
   .local-shell .search-form { margin-top: 16px; max-width: 100%; }
   .local-shell .search-form button { padding: 11px 12px; }

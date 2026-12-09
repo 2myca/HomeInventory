@@ -97,6 +97,37 @@ try {
       await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
       // Remove the test-only focus ring before capturing the resting layout.
       await account.evaluate(element => element.blur())
+      // The same six navigation actions become a persistent bottom tab bar
+      // on phones, without a duplicate landmark or changed route handlers.
+      const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+      if (await navigation.count() !== 1 || await navigation.getByRole('button').count() !== 6) {
+        throw new Error('Expected one navigation landmark with six task buttons')
+      }
+      if (await navigation.getByRole('button', { name: 'Find', exact: true }).getAttribute('aria-current') !== 'page') {
+        throw new Error('Find navigation state is not exposed')
+      }
+      const navGeometry = () => navigation.evaluate(element => {
+        const rect = element.getBoundingClientRect()
+        return { top: rect.top, bottom: rect.bottom, right: rect.right, position: getComputedStyle(element).position, viewport: window.innerHeight }
+      })
+      if (name === 'mobile') {
+        const first = await navGeometry()
+        if (first.position !== 'fixed' || Math.abs(first.bottom - first.viewport) > 1 || first.top < first.viewport - 100) {
+          throw new Error('Mobile navigation must be fixed at the bottom of the viewport')
+        }
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        const scrolled = await navGeometry()
+        if (Math.abs(scrolled.top - first.top) > 1 || Math.abs(scrolled.bottom - first.bottom) > 1) {
+          throw new Error('Mobile navigation moved with scrolling content')
+        }
+        const contentEnd = await dashboard.evaluate(element => element.getBoundingClientRect().bottom)
+        if (contentEnd > scrolled.top - 8) throw new Error('Mobile tab bar obscures the end of the dashboard')
+        await page.evaluate(() => window.scrollTo(0, 0))
+      } else {
+        const desktop = await navGeometry()
+        const mainLeft = await page.locator('.local-shell .main').evaluate(element => element.getBoundingClientRect().left)
+        if (desktop.position === 'fixed' || desktop.right > mainLeft) throw new Error('Desktop navigation must stay in the sidebar')
+      }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
       if (overflow) throw new Error(name + ': page overflows horizontally')
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })

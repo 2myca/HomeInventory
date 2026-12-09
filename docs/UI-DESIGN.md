@@ -23,14 +23,26 @@ Do not fabricate inventory data, counts, history, or record photo associations.
 Use [the screenshot runner](design/screenshots/README.md) to compare actual
 desktop and mobile renders. Do not claim visual acceptance without captures.
 
+## Responsive navigation — owner correction 2026-12-09
+
+The six existing task destinations (Find, Locations, Pack, Labels, Items,
+Settings) stay in the left sidebar above 700px. At 700px and below, keep
+the brand and account control in the top header and place the same single
+navigation landmark in a fixed bottom tab bar, with icon and label for each
+destination and the existing active/disabled states. Reserve bottom content
+space and respect available device safe-area insets; do not duplicate
+navigation or change routes, permissions or action handlers. Native modal
+dialogs stay above the bar. Real iOS/Android keyboard and safe-area behavior
+still requires physical-device acceptance.
+
 ## Current design baseline
 
 Warm ivory/off-white canvas and panels, near-black forest green text,
 deep forest sidebar, lime active/primary accents, generous but compact
 rounded panels, simple consistent line icons and a recognizable cube
 BoxTrack brand. Desktop keeps navigation visible beside the content;
-small screens use the same four working destinations in a compact
-navigation row. Search is the central action with a wide rounded
+small screens use the same six working destinations in the persistent
+bottom navigation bar described above. Search is the central action with a wide rounded
 search field. Storage workspace chip, clear content sections, explicit
 contextual actions, approachable hierarchy and restrained typography.
 Do not claim offline or sync readiness, show unavailable workspace
