@@ -1263,3 +1263,22 @@ matches ID/version, uses decorative fallback on missing/revoked/error.
 No persistent browser cache, new dependencies, database or hosted changes.
 Synthetic both-engine, local HTTP and Vue cold/warm regressions added;
 CI pending. #131 physical/manual acceptance remains deferred.
+
+## 2026-12-09 — Recipe management and production history UI
+
+Existing stock workspaces link to scoped production recipes and completed
+history, and lot rows link to immediate producer. No seventh navigation
+tab or duplicated workspace balances. Exact current recipe, immutable
+revision, create/edit entry, event and lot producer URLs; no mutation on
+navigation. Shared record picker, paged literal catalogue search, exact
+barcode lookup via existing code modal, explicit New item via existing
+definition editor, compact count stepper and forest save. Recipe edits
+preserve receipt/body on uncertain retry within conservative 23-hour
+window; conflict/review requires explicit return to records. Historic
+event facts and ingredient-lot/recipe-revision links are read-only.
+Current names resolved by scoped bounded parallel item reads, ID suffix
+fallback if unavailable; no inference. Original showcase board inspected;
+existing cream/forest/sage/mobile shell retained. No API/schema/HA
+change. Actual multi-source production submission form is next separate
+increment; no invented completion affordance. Component/route tests
+authored; CI and real browser/device acceptance pending.

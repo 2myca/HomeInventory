@@ -534,3 +534,12 @@
 .stock-view-row-title { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
 .stock-view-row-title span { flex:none; color:var(--forest); font-weight:650; }
 .stock-view-row > button { justify-self:start; min-height:44px; }
+
+/* Shared production workspace; reuse existing surface, button and field tokens. */
+.local-production { max-width: 900px; min-width: 0; }
+.local-production > .detail { margin-top: 16px; }
+.production-direction { display: grid; gap: 12px; min-width: 0; }
+.production-line { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); min-width: 0; overflow-wrap: anywhere; }
+.production-line > .small-action { justify-self: start; }
+.production-line p { margin: 0; }
+.production-search input { font: inherit; color: inherit; min-height: 44px; min-width: 0; width: min(100%, 260px); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px; background: var(--surface); }

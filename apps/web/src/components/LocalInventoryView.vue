@@ -15,6 +15,7 @@ import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
 import LocalStockView from './LocalStockView.vue'
+import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
 import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
 import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
@@ -23,7 +24,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -236,6 +237,7 @@ const managerEditing = ref(false)
 const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const warrantyRoute = shallowRef<WarrantyPolicyRoute | null>(null)
 const stockViewRoute = shallowRef<StockViewRoute | null>(null)
+const productionRoute = shallowRef<ProductionRoute | null>(null)
 const returnStockView = shallowRef<StockViewRoute | null>(null)
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
@@ -273,6 +275,7 @@ function setRoute(route: LocalRoute, replace = false) {
   routeNotice.value = ''
 }
 function workspace(page: Workspace) {
+  productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
   warrantyRoute.value = null
@@ -450,6 +453,7 @@ async function restoreRoute(force = false) {
   closeManager(false, false)
   closeBox()
   task.value = 'find'
+  productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
   warrantyRoute.value = null
@@ -479,6 +483,7 @@ async function restoreRoute(force = false) {
     routeError.value = 'This link belongs to a different household.'
     return
   }
+  if (route.kind === 'production') { productionRoute.value = route; return }
   if (route.kind === 'stock-view') { stockViewRoute.value = route; return }
   if (route.kind === 'barcode') {
     void searchBarcode(route.code, 1, 1, !!route.create)
@@ -721,6 +726,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
 }
 function openStockView(view: StockViewRoute['view'] = 'all', itemId?: string) {
   if (blockedNavigation()) return
+  productionRoute.value = null
   if (manager.value) closeManager(false, false)
   closeBox()
   task.value = 'find'
@@ -802,8 +808,17 @@ function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
   warrantyRoute.value = route
   setRoute(route)
 }
+function openProduction(route: ProductionRoute) {
+  if (route.groupId !== props.groupId) return
+  productionRoute.value = route
+  stockViewRoute.value = null
+  returnStockView.value = null
+  task.value = 'find'
+  setRoute(route)
+}
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
   if (blockedNavigation()) return
+  productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
   searchScanner.value = false
@@ -1170,8 +1185,10 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </LocalReferenceManager>
+      <LocalProductionWorkspace v-else-if="productionRoute" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="inventory"
+        @navigate="openProduction" @back="openStockView('all')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalStockView v-else-if="stockViewRoute" :route="stockViewRoute" :inventory="inventory" :locations="locations"
-        @change="changeStockView" @open="openStockViewItem" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
+        @change="changeStockView" @open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalWarrantyPolicies v-else-if="task === 'settings' && warrantyRoute" :key="localRouteHash(warrantyRoute)" :route="warrantyRoute" :inventory="inventory" @navigate="openWarrantyPolicies" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalWorkspaceSettings v-else-if="task === 'settings'" :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError" @save="savePreferences" @retry="loadPreferences" @warranty="openWarrantyPolicies()" />
       <section v-else-if="task === 'labels'" aria-label="Labels">
