@@ -1,0 +1,208 @@
+# Measured inventory: exact quantity contract proposal
+
+2026-12-09 — Checkpoint A, **proposed for owner review**, not an approved
+OpenAPI contract, migration or feature activation. PR #140 delivers counted
+production. The following decisions must be reviewed before implementing
+measured stock. This is common BoxTrack inventory, HA-local first; neither
+a separate Pantry ledger nor a GroundCore change.
+
+## 1. Product behavior
+
+The catalogue definition fixes its inventory dimension. A placement, recipe
+component, acquisition, production event and activity refers to the same
+catalogue identity and quantity basis. A display preference may change, but
+the recorded amount and dimension cannot. An individually identified asset
+is only eligible when its dimension is counted and its quantity is exactly
+one. A package of flour tracked by count is not automatically 1 kg of flour.
+
+Recommended initial units (case-sensitive codes, not arbitrary free text):
+
+| Dimension | Canonical storage/wire unit | Selectable entry/display units |
+| --- | --- | --- |
+| count | count | count |
+| mass | g | mg, g, kg |
+| volume | mL | mL, L |
+| length | mm | mm, cm, m |
+
+Use count for all existing catalogue items and quantities, including legacy
+records and zero placements. Count means the existing recorded unit, not
+a newly inferred package size or SI measurement. An explicit conversion of
+packaged stock to measured stock is a distinct future transaction with
+source/output lineage, never a metadata edit, unit inference from UPC/name,
+or a migration multiplier. New definitions may choose a dimension. Once
+created, the canonical basis is immutable in this initial proposal; a
+different physical basis requires a different definition and an explicit
+future correction or transformation. Review more flexible corrections
+separately; no silent reinterpretation of historic recipes or receipts.
+
+Allow decimal entry and exact conversion only within a dimension. No mass
+to volume conversion, assumed density, package-size inference, recipe
+auto-scaling, household/sale balance duplication, or rounding of stock.
+Imperial/culinary units (oz, lb, cups, tbsp), area, time, count-to-measure
+conversion factors and per-household preferred display units are subsequent
+decisions. Metric is an initial bounded release, not a claim that all
+households use metric. Counts still require whole numbers.
+
+## 2. Proposed exact arithmetic and wire shape
+
+Compare alternatives:
+- Binary floating point and JSON number for fractional quantities: reject;
+  arithmetic and receipt equality can be inexact in both Python and JS.
+- Integer micro-units: exact, but a 64-bit value can exceed JS safe integer
+  and every aggregate/read needs scale awareness; do not expose raw ticks.
+- **Recommend fixed-point decimal with explicit unit**, using SQLAlchemy
+  Numeric(18,6) for per-placement and historical measured amounts on both
+  engines and standard Python Decimal. A JS exact-decimal library or scaled
+  BigInt behind a shared helper can be evaluated before implementation;
+  never Number, parseFloat, or toFixed as the authoritative calculation.
+
+Suggested per-row measured range: zero through 999999999999.999999 in
+canonical units, smallest increment 0.000001. Writes consume/create
+positive amounts; stored zero remains a historical placement. Preserve
+the existing count per-row limit 2147483647; do not widen it incidentally.
+Check canonical bounds and precision **before** database assignment
+because SQL NUMERIC can round an over-scale input. A split cannot exceed
+its source. Reject a zero result after conversion, exponent notation,
+negative values, NaN, infinity, booleans and numeric JSON values in the
+new representation. Reject overprecision rather than rounding. No
+locale guessing in the wire parser; accessible localized display may be
+added separately.
+
+Candidate quantity object (illustrative, not an endpoint or locked
+schema): {"amount":"250.000000","unit":"g"}. Count is
+{"amount":"3","unit":"count"}. Canonical wire amounts are decimal
+strings: exactly six fractional digits for measured canonical units,
+whole digits for count, no leading zero except zero itself. The UI may
+accept up to six fractional digits in entry units, normalize exactly,
+and display a readable unit without unnecessary trailing zeroes. For
+example 0.25 kg and 250 g normalize to the same canonical quantity. The
+server accepts canonical form only, cross-checks the immutable catalogue
+dimension/unit inside the scoped transaction, and fingerprints the
+normalized string plus unit, operation and exact resource/version with
+the existing receipt mechanism. A change of display unit alone is not
+a write. A different amount is a receipt conflict. Historical receipts
+retain their old payload/response shape and operation namespace; never
+re-hash or translate them as though they were new writes.
+
+Aggregates use wider exact decimal arithmetic (propose NUMERIC(38,6)
+or exact integer/Decimal accumulation with explicit overflow detection).
+Do not apply the per-placement limit to an aggregate. Return totals as
+strings in the new representation, never int(quantity), JSON float or
+Number. Sum only the same catalogue/basis, not 3 jars + 250 g of flour;
+a number of placements is a separate integer. Existing v1 counted totals
+retain the safe-integer contract while supported.
+
+## 3. Existing implementation impact (reviewed against main e7df9caa)
+
+| Surface | Current assumption / required change before activation |
+| --- | --- |
+| services/boxtrack_persistence/models.py | Placement.quantity, RecipeComponent.quantity, ProductionInput.quantity/before_quantity, ProductionOutput.quantity, PackingAddition.quantity are Integer. Widen the existing ledger, not a parallel stock table. |
+| services/boxtrack_persistence/inventory.py and inventory_reads.py | Catalogue total coerces SUM to int and checks JS safe integer range. New exact aggregate adapter, no truncation. |
+| stock_transfers.py and packing_history.py | Acquisition, full/partial transfer, consumption and packing undo use positive integer and exact count comparisons. Apply common quantity validation, same unit and asset guards, locks, versions, receipt and undo snapshot semantics. |
+| stock_details.py and inventory_updates.py | Purpose split uses an integer, asset identification and purchase use quantity=1. Unit-aware splits conserve lot; mass/volume/length of 1 never qualifies as one asset. |
+| records.py and activity.py | Existing numeric JSON projections and activity facts. New canonical strings and historical count adapter; no historic rewrite. |
+| production_recipes.py and production_events.py | Whole-count validation, immutable planned and actual snapshots. Store explicit unit basis for new snapshots; preserve historical count semantics, exact revision and output lot identity. |
+| spec/boxtrack-local-reads.openapi.json and localApi.ts | Draft.37 numeric contracts and generated types. Versioned replacement with explicit quantities in every affected request/response; preserve closed validation. |
+| LocalProductionCompletion.vue, LocalProductionWorkspace.vue and stock/packing screens | Number(row.quantity), integer stepper, numeric totals and comparisons. Shared measured input and exact display/arithmetic, review all affected screens and links. |
+
+## 4. Compatibility and migration plan
+
+Do not expose measured writes piecemeal through existing integer APIs.
+Keep current local draft.37, shared 0025 and hosted draft.8 unchanged in
+this PR. A subsequent reviewed local contract must specify a versioned
+quantity representation and compatibility handshake for old clients
+(including already-open tabs), stale writes and cached bundles. New
+quantity-bearing endpoints or a negotiated representation must be
+explicitly gated, not silently replace a field type in existing responses.
+Before enabling measured stock, every reachable ordinary read/write,
+search/scan, packing history/undo, catalogue aggregate, allocation, asset,
+production, activity and export path must either support the new
+representation or reject it explicitly. Do not hide measured placements
+from old stock lists or truncate them to make them look compatible.
+Count-only clients in a measured-enabled household may be explicitly
+blocked from affected routes pending reload; test all actual old paths.
+Final versioning mechanism must be agreed before locking OpenAPI.
+
+Proposed migration: add immutable catalogue basis with count default for
+existing records; widen the existing amount columns and preserve every
+integer exactly; add historical canonical unit snapshots where needed.
+Retain compound household FKs, PostgreSQL forced RLS, MariaDB scope,
+nonnegative and asset/count checks. Add dimension-aware validation and
+database constraints where expressible; test the application guard as
+well. Preserve versions, IDs, zero rows, printed QR mappings, lot links,
+recipe revisions, historical activity and receipt bytes. Inventory item
+or unit changes must never mutate quantities. New and historical replay
+namespaces cannot accidentally execute the same logical mutation twice;
+a cross-version uncertain operation must review the original receipt/state,
+not mint a new key. Apply migrations first only on disposable MariaDB and
+PostgreSQL with synthetic 0025 fixtures including zero, maximum counts,
+existing receipt, packing undo and production history. Verify round-trip,
+exact old data, backup/restore and bounded migration duration. A downgrade
+after fractional data exists is not a lossless rollback; stop and restore
+a verified compatible backup under an approved recovery plan, never round,
+delete or coerce data to downgrade. HA legacy 3.6.9 remains authoritative;
+no production migration or deployment.
+
+## 5. UI behavior
+
+Choose inventory dimension explicitly on new catalogue creation (count
+default for ordinary packing, no unit inference). Use shared choice
+buttons and searchable record controls. Count uses LocalNumberStepper.
+Measured entry uses a compact decimal text input with inputmode decimal,
+unit selector restricted to the same dimension, exact validation and
+a clear normalized amount. Prefer decimal entry rather than inventing
+a universal +/- increment; an explicit step preference can be reviewed.
+Changing units preserves the exact amount or flags unrepresentable display,
+never silently rounds it. Display units wherever a quantity appears.
+Barcode identifies catalogue or stock only, not package weight; scanning
+a measured item never implicitly adds 1 g. Output/ingredient picker
+shows amount and unit; before/used/remaining quantities are exact, and
+production requires explicit confirmation. Keep approved forest/sage
+controls and shareable scoped routes. No new tab or workspace-specific
+balance. Mobile, keyboard, screen-reader and locale testing required.
+
+## 6. Acceptance and sequencing
+
+The isolated stdlib test oracle in tests/test_measured_quantity_proposal.py
+exercises the proposed numeric limits/conversions and conservation. It is
+not imported by the app and does not prove database/HTTP/browser support.
+
+Required implementation acceptance:
+1. Existing count data and wire behavior survive migration, old receipt
+   replay, zero placements, assets, historical recipes and packing undo.
+2. 1 kg flour -> transfer 250 g -> 750 g source + 250 g destination;
+   move, partial purpose allocation and consumption conserve exact stock
+   and lot. 0.1 + 0.2 = 0.3 exactly. No duplicate or asset masquerading.
+3. 1 L input consumes 125 mL -> 875 mL remains. Production can mix counted
+   jars and measured ingredients with immutable exact source versions,
+   recipe revision and distinct output lots; no arithmetic across units.
+4. Same canonical request/retry commits once even with different display
+   units; mismatched units, changed amount, stale version, insufficient
+   quantity, overprecision or overflow reject with no partial write.
+   Verify live permissions, tenant isolation and rollback on both engines.
+5. Aggregate larger than per-row limit and JS safe integer stays exact;
+   stock list/search/scan/history/print/export show units and do not
+   suppress fractional stock. Older client can't write or misread it.
+6. Test exact OpenAPI schemas/generated types, HTTP, all affected Vue
+   flows including decimal edit and review, actual Mac runtime, both
+   database engines, migration backup/restore and device acceptance.
+
+Next after approval: contract-first, cohesive measured-stock foundation
+for definition, acquisition, transfer, allocation, consumption, read and
+packing/history/undo compatibility. Keep activation disabled until all
+affected surfaces (including recipe and production) are supported or
+explicitly guarded. Then complete mixed-unit recipe and production UI/
+lineage on that foundation. Cost basis, waste, reversal, unit-aware
+MealPlanner integration and imperial/package conversions remain separate.
+No invented APIs or migrations before review.
+
+## Owner decisions requested
+
+Recommended defaults: count/g/mL/mm with six canonical fractional digits;
+metric display choices first; immutable definition basis; no inferred
+package conversion or rounding; coordinated versioned local rollout.
+Review these choices and limits before accepting the contract. If the
+owner wants imperial/culinary units or changing catalogue basis in the
+first release, define exact conversion/precision and history semantics
+first. No permission to migrate production follows from merging this
+proposal.

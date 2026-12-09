@@ -165,3 +165,11 @@ requires reviewing history and current stock. No automatic new receipt,
 recipe scaling, source creation, contract/schema, deployment or GroundCore
 change. Route and component regressions authored; CI and physical-device
 acceptance pending.
+
+## Next contract review — measured inventory
+
+See [MEASURED-INVENTORY.md](MEASURED-INVENTORY.md) for the proposed shared
+quantity basis, exact arithmetic, historical compatibility and activation
+gates. Counted production remains unchanged until reviewed measured stock
+foundation and mixed-unit production are ready. No cost, waste, reversal
+or MealPlanner contract is implied.

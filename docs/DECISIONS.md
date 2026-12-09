@@ -1677,3 +1677,12 @@ requires reviewing history and current stock. No automatic new receipt,
 recipe scaling, source creation, contract/schema, deployment or GroundCore
 change. Route and component regressions authored; CI and physical-device
 acceptance pending.
+
+## 2026-12-09 — Measured inventory contract proposal (Checkpoint A)
+
+[MEASURED-INVENTORY.md](MEASURED-INVENTORY.md) proposes one shared
+quantity basis per catalogue definition, exact decimal strings and
+metric units, fixed-point persistence, count compatibility and coordinated
+activation across all quantity-bearing routes. Owner review required
+before contract/schema implementation. Test-only arithmetic oracle;
+no runtime or migration change, no API version bump or hosted activation.

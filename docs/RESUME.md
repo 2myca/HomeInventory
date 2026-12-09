@@ -71,6 +71,7 @@ guess private repository state.
 | Working rules and decisions | [PLAYBOOK.md](PLAYBOOK.md), [DECISIONS.md](DECISIONS.md) |
 | Product and UX | [DESIGN.md](DESIGN.md), [REQUIREMENTS.md](REQUIREMENTS.md), [UX.md](UX.md), [DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md) |
 | Local auth and security | [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md), `services/boxtrack_local_auth/`, `tests/integration_local_identity.py`, `tests/test_local_identity.py`, `.github/workflows/local-identity.yml` |
+| Measured quantity proposal | [MEASURED-INVENTORY.md](MEASURED-INVENTORY.md), test-only arithmetic oracle, and owner approval gate |
 | Production and recipe lineage | [PRODUCTION-LINEAGE.md](PRODUCTION-LINEAGE.md), `services/boxtrack_application/production_recipes.py`, migrations 0023/0024 and production regressions |
 | Shared inventory | [SHARED-PERSISTENCE.md](SHARED-PERSISTENCE.md), [INVENTORY-WRITES.md](INVENTORY-WRITES.md), [PACKING.md](PACKING.md), [CONTAINER-RELOCATION.md](CONTAINER-RELOCATION.md), [INVENTORY-ACTIVITY.md](INVENTORY-ACTIVITY.md), `services/boxtrack_application/`, `services/boxtrack_persistence/`, `tests/integration_shared_persistence.py` |
 | Shared system/household/private media | [MEDIA-LIBRARY.md](MEDIA-LIBRARY.md), [PRESENTS.md](PRESENTS.md), `services/boxtrack_application/shared_media.py`, migration 0015 and both-engine/HTTP/Vue regressions |
