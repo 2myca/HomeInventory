@@ -25,7 +25,6 @@ async function exerciseFixture(page) {
     if (!result.ok()) throw new Error('Fixture read failed: ' + path)
     return (await result.json()).data
   }
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   const recent = (id) => page.waitForResponse(response =>
     response.url().endsWith('/recent-views') &&
     response.request().method() === 'POST' &&
@@ -36,17 +35,12 @@ async function exerciseFixture(page) {
   const items = (await records('/catalogue-items')).slice(0, 3)
   const boxes = (await records('/containers')).slice(0, 3)
   if (!locations.length || !items.length || !boxes.length) throw new Error('Expected populated CI fixture')
-  await navigation.getByRole('button', { name: 'Locations', exact: true }).click()
-  for (const location of locations) {
-    const row = page.locator('.local-location-tree li').filter({ has: page.getByText(location.name, { exact: true }) })
-    await Promise.all([recent(location.id), row.getByRole('button', { name: 'Details', exact: true }).click()])
-  }
-  for (const item of items) {
-    await navigation.getByRole('button', { name: 'Items', exact: true }).click()
-    await Promise.all([recent(item.id), page.getByRole('button', { name: item.name, exact: true }).click()])
-  }
-  for (const box of boxes) {
-    await Promise.all([recent(box.id), page.goto(new URL('/#/groups/' + groupId + '/boxes/' + box.id, base).href)])
+  // Use existing shareable resource routes: duplicate names or parent-path
+  // labels must not make the fixture's record selection ambiguous.
+  for (const [kind, entries] of [['locations', locations], ['items', items], ['boxes', boxes]]) {
+    for (const record of entries) {
+      await Promise.all([recent(record.id), page.goto(new URL('/#/groups/' + groupId + '/' + kind + '/' + record.id, base).href)])
+    }
   }
   const packing = page.waitForResponse(response => response.url().endsWith('/packing-continuation') && response.request().method() === 'POST' && response.ok())
   await Promise.all([packing, page.getByRole('button', { name: 'Add items to box', exact: true }).click()])
