@@ -10,7 +10,11 @@ type Item = LocalInventory['CatalogueItem']
 const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
 const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: [] }>()
 const dev = import.meta.env.DEV
-const visible = computed(() => workspaces.filter(workspace => workspace.id === 'storage' || (workspace.available && props.preferences !== null && !props.preferences.disabledWorkspaces.includes(workspace.id))))
+type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
+function isVisible(workspace: Workspace) {
+  return workspace.id === 'storage' || (workspace.available && props.preferences !== null && !props.preferences.disabledWorkspaces.includes(workspace.id))
+}
+const visible = computed(() => workspaces.filter(isVisible))
 const recentSection = ref<HTMLElement | null>(null)
 function viewRecent() {
   recentSection.value?.focus()
