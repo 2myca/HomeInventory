@@ -206,6 +206,59 @@ class StockTransferService:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
 
+    def consume_placement(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
+                          group_id: UUID, expected_version: int | None = None,
+                          idempotency_key: str | None = None) -> dict:
+        """Reduce counted stock without erasing its identity or batch lineage."""
+        authorize_write(self._check_access, self._check_permission, account_id, group_id,
+                        UPDATE_PERMISSION)
+        _require_uuidv7(placement_id, "placement ID")
+        require_expected_version(expected_version)
+        if not isinstance(payload, Mapping) or set(payload) != {"quantity"}:
+            raise ValueError("Explicit consumption quantity required")
+        quantity = _quantity(payload["quantity"])
+        key = normalize_idempotency_key(idempotency_key)
+        if key is None:
+            raise ValueError("Receipt key required")
+        normalized = {"placementId": str(placement_id), "expectedVersion": expected_version,
+                      "quantity": quantity}
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                def consume():
+                    source = session.scalar(select(Placement).where(
+                        Placement.group_id == group_id, Placement.id == placement_id,
+                    ).with_for_update())
+                    if source is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if source.version != expected_version:
+                        raise InventoryVersionMismatch("Inventory version changed")
+                    if source.version == MAX_VERSION:
+                        raise OverflowError("Inventory version exhausted")
+                    if source.asset_id is not None:
+                        raise StockConflict("Individually tracked assets require separate retirement")
+                    if quantity > source.quantity:
+                        raise StockConflict("Insufficient source stock")
+                    before = source.quantity
+                    source.quantity -= quantity
+                    source.version += 1
+                    session.flush()
+                    append_activity(session, account_id=account_id, kind="contents_changed",
+                                    subject_type="placement", subject_id=source.id,
+                                    details={"operation": "consume", "itemId": str(source.item_id),
+                                             "quantity": quantity, "beforeQuantity": before,
+                                             "remainingQuantity": source.quantity,
+                                             "containerId": optional_id(source.container_id),
+                                             "locationId": optional_id(source.location_id) if source.container_id is None else None,
+                                             "lotId": optional_id(source.lot_id),
+                                             "purpose": source.purpose, "version": source.version})
+                    return {"placementId": str(source.id), "itemId": str(source.item_id),
+                            "quantity": source.quantity, "version": source.version}
+                return create_once(session, account_id=account_id, operation="consumePlacement",
+                                   key=key, payload=normalized, create=consume)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
+
+
     def undo_packing_addition(self, addition_id: UUID, payload: Mapping, *, account_id: UUID,
                               group_id: UUID, idempotency_key: str | None = None) -> dict:
         """Compensate one unchanged, confirmed action; never delete arbitrary stock."""

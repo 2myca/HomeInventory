@@ -865,6 +865,48 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
                         CreationReceipt.operation == "createWarrantyPolicy"))
 
+    def test_consume_stock_local_contract(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import CreationReceipt
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        pid = uuid7()
+        template = "/placements/{placementId}/consume"
+        path = f"/placements/{pid}/consume"
+        key = "consume-" + str(pid)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Placement(group_id=GROUP, id=pid, item_id=ITEM, quantity=3))
+        def consume(quantity, status=200, version='"1"', receipt=key):
+            headers = dict(HEADERS)
+            if version is not None:
+                headers["If-Match"] = version
+            if receipt is not None:
+                headers["Idempotency-Key"] = receipt
+            return self.validate(browser.post(BASE + path, base_url=ORIGIN, headers=headers,
+                json={"quantity": quantity}), template, status, method="post")
+        try:
+            consume(1, 401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            consume(1, 428, version=None)
+            consume(1, 400, receipt=None)
+            consume(4, 409)
+            saved = consume(1)["data"]
+            self.assertEqual(saved, {"placementId": str(pid), "itemId": str(ITEM),
+                                     "quantity": 2, "version": 2})
+            self.assertEqual(consume(1)["data"], saved)
+            consume(2, 409)
+            consume(1, 412, receipt=key + "-stale")
+            self.assertEqual(consume(2, version='"2"', receipt=key + "-finish")["data"]["quantity"], 0)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                    InventoryActivity.subject_id == pid))
+                session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.id == pid))
+                session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
+                    CreationReceipt.operation == "consumePlacement"))
+
     def test_stock_view_local_contract(self):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         browser = self.app.test_client()

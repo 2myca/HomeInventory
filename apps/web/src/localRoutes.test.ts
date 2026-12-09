@@ -96,13 +96,13 @@ describe('local shareable routes', () => {
     const hash = '#/groups/' + groupId + '/items/' + id + '/stock/' + placementId
     expect(localRouteHash(route)).toBe(hash)
     expect(parseLocalRoute(hash)).toEqual(route)
-    for (const operation of ['move', 'asset', 'purchase'] as const) {
+    for (const operation of ['move', 'asset', 'purchase', 'lot', 'consume'] as const) {
       const action = { ...route, operation }
       expect(localRouteHash(action)).toBe(hash + '/' + operation)
       expect(parseLocalRoute(hash + '/' + operation)).toEqual(action)
     }
     for (const invalid of [hash + '/delete', hash + '?quantity=9', hash + '/',
-      hash + '/move/submit', hash + '/asset?serial=private', hash + '/purchase?amount=9',
+      hash + '/move/submit', hash + '/consume?quantity=1', hash + '/asset?serial=private', hash + '/purchase?amount=9',
       '#/groups/' + groupId + '/items/' + id + '/stock/42']) {
       expect(parseLocalRoute(invalid)).toBeNull()
     }

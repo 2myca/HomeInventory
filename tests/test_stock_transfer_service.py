@@ -46,6 +46,23 @@ class StockBoundaryTests(unittest.TestCase):
                 self.permission.return_value = True
                 session.assert_not_called()
 
+    def test_consumption_requires_version_receipt_and_positive_whole_quantity(self):
+        with patch(SESSION) as session:
+            for payload in ({"quantity": 0}, {"quantity": True}, {"quantity": -1},
+                            {"quantity": 1.5}, {"quantity": 2**31}, {"quantity": 1, "purpose": "sale"}):
+                with self.assertRaises(ValueError):
+                    self.service.consume_placement(ID, payload, **self.scope, expected_version=1,
+                                                   idempotency_key="consume")
+            with self.assertRaises(InventoryPreconditionRequired):
+                self.service.consume_placement(ID, {"quantity": 1}, **self.scope, idempotency_key="consume")
+            with self.assertRaises(ValueError):
+                self.service.consume_placement(ID, {"quantity": 1}, **self.scope, expected_version=1)
+            self.permission.return_value = False
+            with self.assertRaises(InventoryWriteForbidden):
+                self.service.consume_placement(ID, {"quantity": 1}, **self.scope, expected_version=1,
+                                               idempotency_key="consume")
+            session.assert_not_called()
+
     def test_invalid_counts_destinations_and_fields(self):
         with patch(SESSION) as session:
             for quantity in (0, -1, True, 1.5, "1", 2**31):

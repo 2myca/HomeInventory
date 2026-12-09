@@ -4,38 +4,26 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `888270f37833dc83840667df99ef5eeddb26d593`.
-#128 (all nine checks), #129 (all three) and #132 (all three) owner
-squash-merged. Main push Python 48377598353 and Vue 48377598505
-passed. #132 runtime 48375951859 passed including authenticated
-Playwright/axe; main runtime is PR-only. No open PR at start.
-#130 separate cold-session photo fix approved; #131 manual/device
-accessibility explicitly deferred. #111/#75/#105 device checks open.
+**Verified base:** main `f8dd00cb34f419a96a1d31931cff97570195d547`.
+#133 owner squash-merged; all nine PR workflows passed on
+033bafc12a5e8fa19c0c4e151fa7dd92c3ec4ce5. All six main push
+workflows passed. No open PR at start.
 
-**Current candidate:** `stock-purpose-expiry-views`, local draft.34,
-shared 0023 unchanged. Scoped read-only positive stock projection joins
-lot facts and exact placement context; purpose, inclusive expiry cutoff
-or unknown expiry, literal name/batch search, exact stored barcode,
-box and item scope filter before bounded paging. Pantry shows household
-allocation, Make & Sell shows sale allocation, not inferred category or
-eligibility. All stock accessible from Items and filtered exact item
-stock list. Shareable scoped filter URLs, explicit drilldown and return,
-existing scanner/manual fallback, no stock write. Existing tokens,
-gallery, nav and dashboard layout preserved; only implemented chips
-activated. Both-engine, HTTP, Vue route/app and authenticated visual
-runner regressions authored; CI pending. Original showcase board
-opened and inspected. No new migration or production deployment.
+**Current candidate:** `explicit-stock-consumption`, local draft.35,
+shared 0023 unchanged. Explicit non-asset counted-stock reduction,
+required scoped receipt and placement version, retained zero-count
+identity, batch, purpose and location, minimized consumption activity.
+Local API, exact stock /consume modal, retry/review safeguards, both-engine
+and authenticated HTTP plus Vue tests. CI pending; no deployment or migration.
 
-**Next concrete slice:** explicit quantity-reducing consumption
-with receipt/version semantics and stock conservation, then
-production/recipe lineage. Schedule approved #130 cold-session photo
-precedence as a separate functional increment (after consumption or
-before further production/UI work); no inferred private associations
-or persistent cache. #131/#111/#75/#105 actual device acceptance
-remains deferred/open. Existing-lot attachment/merge, combined
-move/allocation, broader capability classification, acquisition/cost
-lineage and actual warranty dates remain future work. Local draft.34/
-shared 0023/auth 0003/hosted draft.8. No HA/GroundCore change.
+**Next concrete slice:** approved #130 cold-session photograph precedence
+as a separate functional increment; inspect issue and existing authorized
+metadata reads; no inferred associations or persistent cache. Then
+production/recipe lineage and ingredient-to-product transformations.
+#131/#111/#75/#105 device acceptance deferred/open. Individually tracked
+asset retirement, existing-lot attachment/merge, broader consumption reasons,
+sale transactions and reversal remain future work. Local draft.35/shared
+0023/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

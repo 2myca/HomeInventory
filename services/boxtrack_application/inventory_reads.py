@@ -309,6 +309,7 @@ class InventoryReadService:
                             "acquire": "stock_added",
                             "undo_acquire": "stock_addition_undone",
                             "undo_transfer": "stock_move_undone",
+                            "consume": "stock_consumed",
                         }[row.details["operation"]]
                 return {"kind": kind, "occurredAt": activity_record(row)["occurredAt"]}
 

@@ -227,6 +227,11 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         def transfer_placement(group_id, placement_id):
             return move(group_id, placement_id, "placementId", stock.transfer_placement)
 
+        @blueprint.post("/groups/<group_id>/placements/<placement_id>/consume",
+                        provide_automatic_options=False)
+        def consume_placement(group_id, placement_id):
+            return move(group_id, placement_id, "placementId", stock.consume_placement)
+
     if updates is not None:
         @blueprint.post("/groups/<group_id>/containers/<container_id>/relocate",
                         provide_automatic_options=False)
