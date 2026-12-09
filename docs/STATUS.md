@@ -14,7 +14,13 @@ undo services; unmounted canonical mode, default v1 count unchanged.
 Migration 0027 historical count-default unit snapshots; 0026 database
 count-only gate and count-only adapter retained. Synthetic fractional
 transition/consume tests and real-engine count replay/stock tests authored;
-CI pending. No real fractional DB mutation or exposed v2 route.
+Initial PR #144 Python, HA-local identity/inventory HTTP, isolated HTTP
+and Mac smoke passed. Both persistence jobs failed at the old
+placement_record fault-injection target in the competing-transfer rollback
+test, before executing the test. Retargeted to placement_snapshot, retained
+rollback/concurrency assertions, added explicit fault-injection and no
+destination-row assertions. Corrected-head CI pending. No real fractional
+DB mutation or exposed v2 route.
 
 **Next concrete slice:** persistent scoped activation/old-client guard
 and exact storage/projection implementation, real-engine measured

@@ -1965,14 +1965,20 @@ class PersistenceTests(unittest.TestCase):
         packed = service.create_packed_placement(box, {"itemId": str(item), "quantity": 5}, **scope)
         source = UUID(packed["id"])
         request = {"quantity": 3, "locationId": str(room)}
-        with patch("services.boxtrack_application.stock_transfers.placement_record",
-                   side_effect=RuntimeError("failure after flush")):
-            with self.assertRaises(RuntimeError):
+        # The unit-aware refactor projects the same post-flush result
+        # through placement_snapshot. Inject the failure at that boundary,
+        # not at the removed import, so the original rollback test executes.
+        with patch("services.boxtrack_application.stock_transfers.placement_snapshot",
+                   side_effect=RuntimeError("failure after flush")) as projection:
+            with self.assertRaisesRegex(RuntimeError, "failure after flush"):
                 service.transfer_placement(source, request, **scope, expected_version=1,
                                            idempotency_key="rollback")
+            projection.assert_called_once()
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(session.get(Placement, (group, source)).quantity, 5)
             self.assertEqual(session.get(Placement, (group, source)).version, 1)
+            self.assertEqual(session.scalar(select(func.count()).select_from(Placement).where(
+                Placement.group_id == group, Placement.item_id == item)), 1)
             self.assertEqual(session.scalars(select(CreationReceipt).where(
                 CreationReceipt.group_id == group)).all(), [])
         barrier = Barrier(2, timeout=10)
