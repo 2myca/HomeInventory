@@ -31,3 +31,13 @@ as the `find-dashboard-screenshots` artifact. The first successful capture
 was reviewed at desktop and mobile sizes; the next pass tightens hero height,
 search width and spacing. Do not mark the PR ready until final captures are
 reviewed against the original, including populated recent records.
+
+## Decorative image provenance
+
+`find-storage.webp` was exported from the original owner-provided generated
+storage-nook image (1858×846), resampled with Lanczos to 2400×1093, WebP
+166,928 bytes. This replaces the earlier 600×273 derivative. `find-packing.webp`
+is a decorative crop of the open-box scene in the owner's earlier BoxTrack
+Dashboard with QR Scanner mockup; resampled to 552×488. Neither image is
+associated with a real inventory record. Existing room gallery imagery remains
+low resolution and requires a genuine new high-resolution generation pass.

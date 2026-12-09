@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { roomGallery } from '../roomGallery'
+import packingArt from '../assets/find-packing.webp'
 import LocalIcon from './LocalIcon.vue'
 import { workspaces } from '../workspaces'
 import type { LocalInventory } from '../localApi'
@@ -22,7 +23,7 @@ function viewRecent() {
 }
 // Display-only artwork. These are not photos attached to inventory records.
 const shelfArt = roomGallery.find(image => image.id === 'storage-room')?.url
-const packingArt = roomGallery.find(image => image.id === 'garage')?.url
+
 </script>
 <template>
   <section class="find-dashboard" aria-label="Find dashboard">
