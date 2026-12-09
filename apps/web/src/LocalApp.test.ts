@@ -231,6 +231,16 @@ function fixture() {
     if (path === base + '/catalogue-items/by-barcode') {
       return json(page(items.filter(row => row.upc === url.searchParams.get('q')), url))
     }
+    if (path === base + '/stock') {
+      const purpose = url.searchParams.get('purpose')
+      const details: LocalInventory['StockDetailsState'] = { placementId: placement.id, itemId: item.id, version: placement.version,
+        quantity: placement.quantity, assetId: null, purpose: 'household', lot: { id: '018f0000-0000-7000-8000-000000000991', version: 1,
+          batchCode: 'TEST-BATCH', producedOn: '2026-12-01', expiresOn: '2027-06-01' } }
+      const match = { item, placement, container: currentBox, effectiveLocationId: room.id }
+      const rows = purpose === 'sale' || purpose === 'unassigned' || url.searchParams.get('expiry') === 'unknown' ||
+        (url.searchParams.has('expiresBy') && url.searchParams.get('expiresBy')! < '2027-06-01') ? [] : [{ match, details }]
+      return json(page(rows, url))
+    }
     if (path === base + '/stock/by-barcode') {
       const record = items.find(row => row.id === placement.itemId)
       const rows = record && record.upc === url.searchParams.get('q') ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
@@ -1708,12 +1718,43 @@ describe('first Mac feedback', () => {
     second.unmount()
   })
 
+  it('opens implemented stock workspaces, filters expiry and returns from an exact stock record', async () => {
+    const f = fixture()
+    f.individualPlacement()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.findAll('.find-workspaces button').find(button => button.text() === 'Pantry')!.trigger('click')
+    await flushPromises()
+    const view = () => wrapper.get('[aria-label="Pantry"]')
+    expect(view().text()).toContain('TEST-BATCH')
+    expect(view().text()).toContain('2027-06-01')
+    const route = '#/groups/' + session.groupId + '/stock-view/pantry'
+    expect(window.location.hash).toBe(route)
+    await view().findAll('button').find(button => button.text() === 'Expiring by date')!.trigger('click')
+    await view().get('#stock-view-cutoff').setValue('2027-06-01')
+    await view().get('form').trigger('submit')
+    await flushPromises()
+    expect(window.location.hash).toBe(route + '?expiresBy=2027-06-01')
+    await view().findAll('button').find(button => button.text() === 'View stock record')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id)
+    await wrapper.findAll('button').find(button => button.text().includes('Back to stock list'))!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(route + '?expiresBy=2027-06-01')
+    await view().findAll('button').find(button => button.text() === 'Make & Sell')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Make & Sell"]').text()).toContain('No positive stock matches')
+    wrapper.unmount()
+  })
+
   it('saves individual workspace visibility and restores it in a new app', async () => {
     const f = fixture()
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
-    expect(wrapper.get('.find-workspaces').text()).not.toContain('Pantry')
+    expect(wrapper.get('.find-workspaces').text()).toContain('Pantry')
+    expect(wrapper.get('.find-workspaces').text()).toContain('Make & Sell')
     expect(wrapper.get('.find-workspaces').text()).toContain('More')
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
     await flushPromises()
@@ -1731,7 +1772,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
     expect(second.get('.find-workspaces').text()).not.toContain('Crafts')
-    await second.get('.find-workspaces button').trigger('click')
+    await second.findAll('.find-workspaces button').find(button => button.text() === 'More')!.trigger('click')
     await flushPromises()
     const restoredPantry = second.get('[aria-label="Settings"]').findAll('label').find(row => row.text().includes('Pantry'))!
     expect((restoredPantry.get('input').element as HTMLInputElement).checked).toBe(false)
