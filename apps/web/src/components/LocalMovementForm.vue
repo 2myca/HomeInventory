@@ -402,7 +402,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
       </fieldset>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <div class="local-form-actions">
-        <button v-if="!blocked" class="local-primary" type="submit" :disabled="busy || childOpen">{{ busy ? 'Saving…' : pending ? 'Retry same request' : title }}</button>
+        <button v-if="!blocked" :class="action.kind === 'pack' || (action.kind === 'relocate' && inline) ? 'local-scan-action' : 'local-primary'" type="submit" :disabled="busy || childOpen">{{ busy ? 'Saving…' : pending ? 'Retry same request' : title }}</button>
         <button v-if="!pending && !blocked" class="small-action" type="button" :disabled="busy || childOpen" @click="emit('cancel')">Cancel</button>
         <button v-else class="small-action" type="button" :disabled="busy || childOpen" @click="emit('review')">Review current inventory</button>
       </div>

@@ -10,8 +10,9 @@
 .local-login p { color: var(--muted); margin: 0 0 8px; }
 .local-login label { font-weight: 650; font-size: 14px; }
 .local-login input { min-width: 0; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background: white; margin-bottom: 6px; }
-.local-primary { background: var(--forest); border: 0; border-radius: 9px; padding: 13px 18px; color: white; font-weight: 700; }
-.local-primary:disabled, .local-signout:disabled, .local-pages button:disabled { opacity: .55; cursor: default; }
+.local-primary, .local-scan-action { border: 1px solid var(--forest); border-radius: 9px; padding: 13px 18px; font-weight: 700; }
+.local-primary { background: var(--forest); color: white; }
+.local-primary:disabled, .local-scan-action:disabled, .local-signout:disabled, .local-pages button:disabled { opacity: .55; cursor: default; }
 .local-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0; }
 .local-result-section { margin-top: 34px; }
 .local-shell .box-card-open { overflow-wrap: anywhere; }
@@ -103,8 +104,9 @@
 .local-shell .search-form input { min-width: 0; color: var(--ink); }
 .local-shell .search-form input::placeholder { color: var(--muted); }
 .local-shell .search-glyph { color: var(--forest); }
-.local-shell .search-form button { border-radius: 25px; background: var(--lime); color: var(--forest-hover); padding: 12px 20px; }
-.local-shell .search-form button:hover { background: var(--sage-active); }
+.local-shell .search-form button { border-radius: 25px; background: var(--forest); color: var(--surface); padding: 12px 20px; }
+.local-shell .search-form button:hover:not(:disabled) { background: var(--forest-hover); }
+.local-shell .search-form .search-submit:hover:not(:disabled), .local-shell .search-form .search-qr:hover:not(:disabled), .local-shell .search-form .search-shortcut:hover:not(:disabled) { background: var(--sage-active); color: var(--forest); }
 .local-shell .search-form .search-submit { flex: none; padding: 9px; color: var(--forest); background: transparent; }
 .local-shell .search-form .search-submit svg { display: block; }
 .local-shell .quantity, .local-shell .future-flow { color: var(--muted); }
@@ -114,9 +116,9 @@
 .local-workspace-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 26px; }
 .local-workspace { display: inline-flex; gap: 8px; align-items: center; background: var(--forest); color: white; padding: 9px 15px; border-radius: 30px; font-size: 13px; font-weight: 700; }
 .local-workspace svg { width: 17px; height: 17px; }
-.local-shell .local-primary { background: var(--lime); color: var(--forest-hover); border: 1px solid var(--lime); border-radius: 9px; font-size: 14px; padding: 11px 16px; }
-.local-shell .local-primary:hover:not(:disabled) { background: var(--lime); }
-.local-shell .local-login .local-primary { background: var(--forest); color: white; border-color: var(--forest); }
+.local-shell .local-primary, .local-shell .local-scan-action { border-radius: 9px; font-size: 14px; padding: 11px 16px; }
+.local-shell .local-primary { background: var(--forest); color: var(--surface); border: 1px solid var(--forest); }
+.local-shell .local-primary:hover:not(:disabled) { background: var(--forest-hover); border-color: var(--forest-hover); }
 .local-shell .section-heading { margin-bottom: 13px; }
 .local-shell .section-heading h2, .local-shell .section-heading h3, .local-shell .detail-heading h2 { color: var(--ink); letter-spacing: -.5px; }
 .local-shell .eyebrow, .local-shell .text-button { color: var(--forest); }
@@ -340,7 +342,7 @@
 .quick-pack-search,.quick-pack-stock-form { display:grid; gap:8px; }
 .quick-pack-search .local-form-actions { display:flex; flex-wrap:nowrap; }
 .quick-pack-search input { min-width:0; flex:1; }
-.quick-pack-stock-form .local-primary { min-height:48px; margin-top:8px; }
+.quick-pack-stock-form :is(.local-primary, .local-scan-action) { min-height:48px; margin-top:8px; }
 .quick-pack-confirmation { background:var(--sage-active); border:1px solid var(--line); color:var(--forest); border-radius:10px; padding:12px; display:flex; align-items:center; gap:8px; }
 .quick-pack-footer { margin-top:14px; }
 .quick-pack-fields :disabled { cursor:not-allowed; }
@@ -437,8 +439,6 @@
 .box-detail-actions > .local-label-preview { flex:1 1 100px; display:flex; margin:0; min-width:0; }
 .box-detail-actions > .local-label-preview > button { flex:1; min-height:68px; border:1px solid var(--line); background:linear-gradient(180deg,var(--surface),var(--sage-active)); border-radius:10px; padding:10px 8px; font-size:12px; font-weight:650; }
 .box-detail-actions > .local-label-preview > button:hover { background:var(--sage-active); border-color:var(--forest); }
-.local-shell .box-detail-actions .box-pack-action { background:var(--lime); border-color:var(--lime); }
-.local-shell .box-detail-actions .box-pack-action:hover:not(:disabled) { background:var(--lime); }
 .box-overview-activity .box-detail-actions { max-width:340px; }
 .box-information .local-detail-tabs { overflow-x:auto; gap:12px; margin:12px 0 16px; }
 .box-information .local-detail-tabs button { flex:0 0 auto; white-space:nowrap; border-radius:0; padding:10px 12px; font-size:13px; }
@@ -511,3 +511,8 @@
 .local-warranty-association h3,.local-warranty-association p { margin: 0; }
 .local-warranty-association .local-record-input input { box-sizing: border-box; min-height: 44px; }
 .local-warranty-association .local-form-actions { flex-wrap: wrap; }
+
+/* Action colour roles are shared across forms, action cards and print controls.
+   Keep this after contextual card styling so lime never inherits a gradient. */
+.local-shell button.local-scan-action { background: var(--lime); color: var(--forest-hover); border-color: var(--lime); }
+.local-shell button.local-scan-action:hover:not(:disabled) { background: var(--lime-hover); color: var(--forest-hover); border-color: var(--lime-hover); }

@@ -15,6 +15,55 @@ if (!password) throw new Error('Set BOXTRACK_VISUAL_PASSWORD to the disposable f
 const output = fileURLToPath(new URL('../../docs/design/screenshots/', import.meta.url))
 await mkdir(output, { recursive: true })
 
+// Verify actual rendered button roles, including contextual CSS overrides.
+async function checkActionColour(page, button, role) {
+  await button.waitFor({ state: 'visible' })
+  const expected = role === 'primary'
+    ? { background: 'rgb(31, 74, 46)', color: 'rgb(255, 255, 255)', hover: 'rgb(23, 58, 36)' }
+    : { background: 'rgb(201, 237, 97)', color: 'rgb(23, 58, 36)', hover: 'rgb(179, 214, 70)' }
+  const styles = () => button.evaluate(element => {
+    const style = getComputedStyle(element)
+    return { background: style.backgroundColor, image: style.backgroundImage, color: style.color, border: style.borderTopColor }
+  })
+  await page.mouse.move(0, 0)
+  const before = await styles()
+  if (before.background !== expected.background || before.color !== expected.color || before.border !== expected.background || before.image !== 'none') {
+    throw new Error(role + ' button palette mismatch: ' + JSON.stringify(before))
+  }
+  await button.hover()
+  const hovered = await styles()
+  if (hovered.background !== expected.hover || hovered.color !== expected.color || hovered.border !== expected.hover) {
+    throw new Error(role + ' button hover mismatch: ' + JSON.stringify(hovered))
+  }
+  await page.mouse.move(0, 0)
+  console.log('Verified ' + role + ' palette: ' + await button.innerText())
+}
+
+async function captureBoxDetail(page) {
+  const box = page.getByRole('region', { name: 'Selected box details' })
+  await box.waitFor({ state: 'visible' })
+  const add = box.getByRole('button', { name: 'Add items to box', exact: true })
+  await checkActionColour(page, add, 'scan')
+  await checkActionColour(page, box.getByRole('button', { name: 'Print QR label', exact: true }), 'scan')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
+  })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.screenshot({ path: join(output, 'find-box-detail.png'), animations: 'disabled', fullPage: false })
+}
+
+async function captureCreateBox(page) {
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Pack', exact: true }).click()
+  await page.getByRole('button', { name: '+ Add a box', exact: true }).click()
+  const form = page.getByRole('region', { name: 'Create box' })
+  await form.waitFor({ state: 'visible' })
+  await checkActionColour(page, form.getByRole('button', { name: 'Create box', exact: true }), 'primary')
+  await page.screenshot({ path: join(output, 'find-create-box.png'), animations: 'disabled', fullPage: false })
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await form.waitFor({ state: 'hidden' })
+}
+
 // CI only: open existing synthetic records through the real app. This creates
 // genuine recent-view history and an empty active packing session, not stock.
 async function exerciseFixture(page) {
@@ -44,6 +93,7 @@ async function exerciseFixture(page) {
       await Promise.all([recent(record.id), page.goto(new URL('/#/groups/' + groupId + '/' + kind + '/' + record.id, base).href)])
     }
   }
+  await captureBoxDetail(page)
   const packing = page.waitForResponse(response => response.url().endsWith('/packing-continuation') && response.request().method() === 'POST' && response.ok())
   await Promise.all([packing, page.getByRole('button', { name: 'Add items to box', exact: true }).click()])
   // Reload Find, keeping the persisted packing session and actual recent views.
@@ -65,7 +115,9 @@ try {
       await page.goto(base.href)
       await page.getByLabel('Username', { exact: true }).fill(username)
       await page.getByLabel('Password', { exact: true }).fill(password)
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      const signIn = page.getByRole('button', { name: 'Sign in', exact: true })
+      if (name === 'desktop') await checkActionColour(page, signIn, 'primary')
+      await signIn.click()
       await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await exerciseFixture(page)
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true }).click()
@@ -171,6 +223,7 @@ try {
       })
       auditResults.push({ viewport: name, width, height, heroContrast, ...audit })
       console.log('Captured ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
+      if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await captureCreateBox(page)
     } finally {
       await context.close()
     }

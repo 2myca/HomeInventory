@@ -25,6 +25,24 @@ Keep PR #129 draft until explicit owner decisions and any remaining gates are sa
 
 See [permanent integrated evidence](design/screenshots/f96e526/) and [the screenshot README](design/screenshots/README.md). Earlier pre-gallery descriptions below are historical.
 
+## Action-colour alignment — 2026-12-09
+
+The owner squash-merged #129 and explicitly approved separate cold-session
+photograph work (#130) and deferring manual/device accessibility (#131).
+Earlier pending acceptance wording is historical. Main push Python and
+Vue passed at 62cbcbe4; all three checks passed on the final #129 head.
+
+[Reference README](design/reference/README.md) governs action colour:
+forest primary buttons (Save, Create, Sign in, ordinary actions); lime
+only for explicit scan, placement and label-print actions. Shared
+`.local-primary` and `.local-scan-action` classes use tokens for resting
+and distinct darker hover states, preserving disabled and visible focus
+behavior. Existing search/scan icons remain neutral forest icons; no
+obsolete lime text-submit style. The visual runner checks computed
+foreground, background, border and hover on sign-in, box detail
+packing/print, and an unsaved Create box form, retaining actual screenshots
+alongside Find. No invented actions or changed event handlers.
+
 ## Design tokens
 
 The modern local-shell palette and geometry are defined in
@@ -52,7 +70,7 @@ still requires physical-device acceptance.
 ## Current design baseline
 
 Warm ivory/off-white canvas and panels, near-black forest green text,
-deep forest sidebar, lime active/primary accents, generous but compact
+cream sidebar with pale sage selection, forest primary buttons and lime scan/place/print accents, generous but compact
 rounded panels, simple consistent line icons and a recognizable cube
 BoxTrack brand. Desktop keeps navigation visible beside the content;
 small screens use the same six working destinations in the persistent

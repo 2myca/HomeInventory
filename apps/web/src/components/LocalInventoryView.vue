@@ -1124,8 +1124,8 @@ onBeforeUnmount(() => {
         @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
-            <button type="button" class="small-action" @click="startPlacement('box')">Place box — box first</button>
-            <button type="button" class="small-action" @click="startPlacement('location')">Place boxes — location first</button>
+            <button type="button" class="local-scan-action" @click="startPlacement('box')">Place box — box first</button>
+            <button type="button" class="local-scan-action" @click="startPlacement('location')">Place boxes — location first</button>
           </div>
         </template>
       </LocalReferenceManager>
@@ -1210,7 +1210,7 @@ onBeforeUnmount(() => {
               <div><span>Contents knowledge</span><strong>{{ contentsDescription(selected) }}</strong></div>
             </div>
             <div class="item-stock-actions box-detail-actions" aria-label="Box actions">
-              <button type="button" class="local-primary item-action-card box-pack-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)"><LocalIcon name="items" /><span>Add items to box</span></button>
+              <button type="button" class="local-scan-action item-action-card box-pack-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)"><LocalIcon name="items" /><span>Add items to box</span></button>
               <button type="button" class="small-action item-action-card" @click="selected && startMovement({ kind: 'relocate', box: selected })"><LocalIcon name="move" /><span>Move box</span></button>
               <LocalLabelPreview v-if="!activityOpen" :key="selected.id" kind="container" :record="selected"
                 :route-controlled="true" :route-open="boxAction === 'print-label'" @open-change="labelOpenChanged"
