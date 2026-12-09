@@ -58,7 +58,8 @@ class InventoryCreateService:
         self._authorize(account_id, group_id)
         normalized = normalize_warranty_policy(payload)
         key = normalize_idempotency_key(idempotency_key)
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                               quantity_contract=2 if self._canonical_quantities else 1) as session:
             def create():
                 record = WarrantyPolicy(group_id=group_id, id=uuid7(),
                     **{attr: normalized[wire] for wire, attr in POLICY_FIELDS.items()})
@@ -87,7 +88,8 @@ class InventoryCreateService:
             _require_uuidv7(parent, "parentId")
         key = normalize_idempotency_key(idempotency_key)
         normalized = {"name": name, "parentId": str(parent) if parent is not None else None}
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                               quantity_contract=2 if self._canonical_quantities else 1) as session:
             def create():
                 if parent is not None:
                     found = session.scalar(select(Location.id).where(
@@ -171,7 +173,8 @@ class InventoryCreateService:
         normalized.update({wire: details[attr] for wire, attr in CONTAINER_DETAIL_FIELDS.items()
                            if details.get(attr) is not None})
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                               quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def create():
                     if location is not None:
                         found = session.scalar(select(Location.id).where(

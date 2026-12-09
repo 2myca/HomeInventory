@@ -44,6 +44,18 @@ def _require_uuidv7(value: UUID, field: str):
 class InventoryReadService:
     """Run each read in its own freshly authorized household transaction."""
 
+    _quantity_contract = 1
+    _catalogue_record = staticmethod(catalogue_record)
+    _placement_record = staticmethod(placement_record)
+    _search_record = staticmethod(search_record)
+    _placement_asset_record = staticmethod(placement_asset_record)
+    _activity_record = staticmethod(activity_record)
+
+    @staticmethod
+    def _stock_details_record(placement, lot):
+        from .stock_details import stock_details_record
+        return stock_details_record(placement, lot)
+
     def __init__(self, engine: Engine, *, check_access: ReadAccessCheck):
         if not callable(check_access):
             raise TypeError("A trusted inventory access check is required")
@@ -60,7 +72,8 @@ class InventoryReadService:
         # unexpected exceptions also propagate, never grant access.
         if self._check_access(account_id, group_id) is not True:
             raise InventoryNotFound("Inventory not found")
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                               quantity_contract=self._quantity_contract) as session:
             yield InventoryReader(session)
 
     def warranty_policies(self, *, account_id: UUID, group_id: UUID,
@@ -131,13 +144,13 @@ class InventoryReadService:
                              page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.catalogue_by_barcode(code, page=page, page_size=page_size),
-                                catalogue_record)
+                                self._catalogue_record)
 
     def stock_by_barcode(self, code: str, *, account_id: UUID, group_id: UUID,
                          page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.stock_by_barcode(code, page=page, page_size=page_size),
-                                search_record)
+                                self._search_record)
 
     def container_stock(self, container_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
@@ -146,12 +159,12 @@ class InventoryReadService:
             result = reader.container_stock(container_id, page=page, page_size=page_size)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return _mapped_page(result, search_record)
+            return _mapped_page(result, self._search_record)
 
     def catalogue_items(self, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.catalogue_items(page=page, page_size=page_size, query=query), catalogue_record)
+            return _mapped_page(reader.catalogue_items(page=page, page_size=page_size, query=query), self._catalogue_record)
 
     def item_photos(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
@@ -174,7 +187,6 @@ class InventoryReadService:
     def stock_view(self, *, account_id: UUID, group_id: UUID, purpose=None, expires_by=None,
                    unknown_expiry=False, query=None, barcode=None, container_id=None,
                    item_id=None, page=1, page_size=50) -> Page[dict]:
-        from .stock_details import stock_details_record
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             for value, name in ((container_id, "container ID"), (item_id, "item ID")):
                 if value is not None:
@@ -185,18 +197,17 @@ class InventoryReadService:
                 raise InventoryNotFound("Inventory not found")
             def project(row):
                 item, placement, container, lot = row
-                return {"match": search_record(SearchMatch(item, placement, container)),
-                        "details": stock_details_record(placement, lot)}
+                return {"match": self._search_record(SearchMatch(item, placement, container)),
+                        "details": self._stock_details_record(placement, lot)}
             return _mapped_page(result, project)
 
     def stock_details(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
-        from .stock_details import stock_details_record
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(placement_id, "placement ID")
             result = reader.stock_details(placement_id)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return stock_details_record(*result)
+            return self._stock_details_record(*result)
 
     def purchase_warranty(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         """Read frozen terms without changing the ordinary purchase contract."""
@@ -214,7 +225,7 @@ class InventoryReadService:
             result = reader.placement_asset(placement_id)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return placement_asset_record(*result)
+            return self._placement_asset_record(*result)
 
     def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID, exact_count_total=False) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
@@ -225,7 +236,7 @@ class InventoryReadService:
             item, quantity, count = result
             if not exact_count_total and quantity > 9_007_199_254_740_991:
                 raise InventoryAccessUnavailable("Recorded quantity exceeds safe client integer range")
-            return {"item": catalogue_record(item), "recordedQuantity": quantity,
+            return {"item": self._catalogue_record(item), "recordedQuantity": quantity,
                     "placementCount": count, "description": item.description, "notes": item.notes}
 
     def placement_information(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
@@ -234,7 +245,7 @@ class InventoryReadService:
             result = reader.placement_information(placement_id)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return search_record(result)
+            return self._search_record(result)
 
     def item_placements(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
@@ -243,7 +254,7 @@ class InventoryReadService:
             result = reader.item_placements(item_id, page=page, page_size=page_size)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return _mapped_page(result, search_record)
+            return _mapped_page(result, self._search_record)
 
     def container(self, container_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
@@ -276,18 +287,18 @@ class InventoryReadService:
             result = reader.container_placements(container_id, page=page, page_size=page_size)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return _mapped_page(result, placement_record)
+            return _mapped_page(result, self._placement_record)
 
     def search(self, query: str, *, account_id: UUID, group_id: UUID,
                page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.search(query, page=page, page_size=page_size), search_record)
+            return _mapped_page(reader.search(query, page=page, page_size=page_size), self._search_record)
 
 
     def activity(self, *, account_id: UUID, group_id: UUID,
                  page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.activity(page=page, page_size=page_size), activity_record)
+            return _mapped_page(reader.activity(page=page, page_size=page_size), self._activity_record)
 
     def item_activity(self, item_id: UUID, *, account_id: UUID,
                       group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
@@ -313,7 +324,7 @@ class InventoryReadService:
                             "production_input": "stock_production_input",
                             "production_output": "stock_production_output",
                         }[row.details["operation"]]
-                return {"kind": kind, "occurredAt": activity_record(row)["occurredAt"]}
+                return {"kind": kind, "occurredAt": self._activity_record(row)["occurredAt"]}
 
             return _mapped_page(result, summary)
 
@@ -325,7 +336,7 @@ class InventoryReadService:
             if result is None:
                 raise InventoryNotFound("Inventory not found")
             return _mapped_page(result, lambda row: {
-                "kind": row.kind, "occurredAt": activity_record(row)["occurredAt"],
+                "kind": row.kind, "occurredAt": self._activity_record(row)["occurredAt"],
             })
 
     def container_confirmation(self, container_id: UUID, *, account_id: UUID,
@@ -338,4 +349,4 @@ class InventoryReadService:
             event = reader.container_confirmation(container_id)
             if event is None or event.details["locationId"] != str(box.location_id):
                 return None
-            return activity_record(event)
+            return self._activity_record(event)

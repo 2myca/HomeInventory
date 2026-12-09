@@ -1,8 +1,8 @@
 """Unmounted v2 count bridge, using the existing authoritative stock services.
 
-The 0026 database gate permits count only. This bridge is not a measured
-mutation service or activation mechanism. Do not mount or reuse it after
-removing that gate: measured writes need the unit-aware transaction path.
+The legacy count bridge is retained for unmarked-household compatibility
+regressions only. Never mount it for measured households. The canonical
+mutation facade below delegates to the explicit v2 services instead.
 No duplicate ledger, permission bypass or new replay namespace.
 """
 from collections.abc import Mapping
@@ -187,3 +187,52 @@ class CountStockV2Bridge:
 
     def packing_additions(self, session_id, **scope):
         return page(self._packing.additions(session_id, **scope), placement)
+
+
+class CanonicalStockV2Writes:
+    """Unmounted v2 response facade; keep the authoritative receipt unchanged.
+
+    Concrete delegates are created here so callers cannot accidentally
+    inject a v1 service and bypass canonical input/household admission.
+    """
+
+    def __init__(self, engine, *, check_access, check_permission):
+        from .inventory_creates import InventoryCreateService
+        from .inventory_updates import InventoryUpdateService
+        from .stock_transfers import StockTransferService
+        scope = dict(check_access=check_access, check_permission=check_permission,
+                     canonical_quantities=True)
+        self._creates = InventoryCreateService(engine, **scope)
+        self._updates = InventoryUpdateService(engine, **scope)
+        self._stock = StockTransferService(engine, **scope)
+
+    def create_catalogue_item(self, payload, **scope):
+        return self._creates.create_catalogue_item(payload, **scope)
+
+    def update_catalogue_item(self, item_id, payload, **scope):
+        return self._updates.update_catalogue_item(item_id, payload, **scope)
+
+    def create_packed_placement(self, container_id, payload, **scope):
+        from .quantity_projections import quantity_response
+        return quantity_response(self._stock.create_packed_placement(container_id, payload, **scope))
+
+    def transfer_placement(self, placement_id, payload, **scope):
+        from .quantity_projections import quantity_response
+        result = self._stock.transfer_placement(placement_id, payload, **scope)
+        return {"remaining": quantity_response(result["remaining"]) if result["remaining"] is not None else None,
+                "destination": quantity_response(result["destination"])}
+
+    def consume_placement(self, placement_id, payload, **scope):
+        from .quantity_projections import quantity_response
+        return quantity_response(self._stock.consume_placement(placement_id, payload, **scope))
+
+    def update_stock_details(self, placement_id, payload, **scope):
+        from .quantity_projections import quantity_response
+        return quantity_response(self._updates.update_stock_details(placement_id, payload, **scope))
+
+    def set_placement_asset(self, placement_id, payload, **scope):
+        from .quantity_projections import quantity_response
+        return quantity_response(self._updates.set_placement_asset(placement_id, payload, **scope))
+
+    def undo_packing_addition(self, addition_id, payload, **scope):
+        return self._stock.undo_packing_addition(addition_id, payload, **scope)

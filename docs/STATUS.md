@@ -4,27 +4,27 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `c5ef86cf5859da547cf8eb33851a7ed55a0e78a5`.
-#146 owner squash-merged; all six final PR workflows passed. No open PR.
+**Verified base:** main `d6c210ec06ebf71f29a15d2062ff1e7efaf52705`.
+#147 owner squash-merged; all six final PR workflows passed, including
+real fractional transaction tests on both engines. No open PR.
 
-**Current candidate:** `guarded-measured-stock`. Migration 0030 guarded
-measured catalogue/placement/packing with marker and basis FKs, exact case,
-count-only assets and recipe/production. Internal explicit v2 stock
-admission, catalogue creation, acquisition/move/consume/allocate/undo and
-selected canonical reads; no mounted v2 or marker writer. Real-engine
-fractional conservation, history/replay, isolation and constraint tests
-authored; CI pending. No real household activated.
+**Current candidate:** `canonical-stock-projections`. Canonical read hooks across shared
+inventory queries, stock mutation response facade, immutable catalogue
+basis edits, opt-in local packing/recent/preferences and ordinary
+create/update admission. Count receipt and v1 shapes preserved; v2
+unmounted. Both-engine mixed projection/replay and local schema tests
+authored; CI pending. No schema migration or real activation.
 
-**Next concrete slice:** canonical search/scan/stock/packing/activity
-projections and complete v2 wire shape, then mixed-unit recipe/production,
-generated client/UI. Verify all routes, exclude old binaries and prove
-backup/restore before separately approved offline activation. Read
-MEASURED-INVENTORY.md, API-VERSIONING.md, database.py, models.py, 0026–0030,
-stock_transfers.py, inventory_creates.py, inventory_updates.py,
-measured_stock_reads.py and both-engine tests. Cost, waste, reversal and
-MealPlanner separate. #131/#111/#75/#105 device acceptance deferred/open.
-Local v1 draft.37/v2 candidate draft.1/shared 0030 candidate/auth 0003/
-hosted draft.8. No HA/GroundCore change.
+**Next concrete slice:** mixed-unit recipe/production with exact historical
+snapshots and both-engine acceptance, remaining media/route parity and
+generated v2 client/UI. Verify all routes and backup/restore, exclude
+obsolete writers before separately approved offline activation. Read
+MEASURED-INVENTORY.md, API-VERSIONING.md, quantity_projections.py,
+measured_stock_reads.py, stock_v2.py, production_recipes.py,
+production_events.py, models.py and migrations 0026–0030.
+Cost/waste/reversal/MealPlanner separate. #131/#111/#75/#105 device
+acceptance deferred/open. Local v1 draft.37/v2 candidate draft.1/shared
+0030 candidate/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

@@ -135,6 +135,19 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertFalse(positive.is_valid({"amount": "0.000000", "unit": "g"}))
         self.assertFalse(positive.is_valid({"amount": "0", "unit": "count"}))
         self.assertFalse(positive.is_valid({"amount": 1, "unit": "count"}))
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        canonical = CanonicalStockReadService(self.inventory, check_access=lambda a, g: g == GROUP)
+        for name, data in (
+            ("CatalogueItem", canonical.catalogue_items(**scope).items[0]),
+            ("Placement", canonical.container_placements(BOX, **scope).items[0]),
+            ("SearchMatch", canonical.placement_information(PLACEMENT, **scope)),
+            ("StockViewRow", canonical.stock_view(item_id=ITEM, **scope).items[0]),
+            ("StockDetailsState", canonical.stock_details(PLACEMENT, **scope)),
+            ("PlacementAssetState", canonical.placement_asset(PLACEMENT, **scope)),
+            ("ItemInformation", canonical.item_information(ITEM, **scope)),
+        ):
+            Draft202012Validator({"$ref": candidate.as_uri() + "#/components/schemas/" + name},
+                                 registry=registry, format_checker=FormatChecker()).validate(data)
         self.assertFalse(any(rule.rule.startswith("/api/boxtrack/v2") for rule in self.app.url_map.iter_rules()))
 
     def test_marked_household_denies_cached_v1_reads_writes_and_receipts(self):
