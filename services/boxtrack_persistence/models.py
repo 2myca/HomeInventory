@@ -166,6 +166,50 @@ class StockLot(HouseholdRecord, Base):
     )
 
 
+class ProductionRecipe(HouseholdRecord, Base):
+    """Stable identity and current revision; planning never owns stock."""
+    __tablename__ = "production_recipes"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_production_recipe_version"),
+    )
+
+
+class RecipeRevision(Base):
+    """Append-only recipe terms, kept independently of later edits."""
+    __tablename__ = "recipe_revisions"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    recipe_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "recipe_id"],
+                             [f"{SCHEMA}.production_recipes.group_id", f"{SCHEMA}.production_recipes.id"]),
+        CheckConstraint("version > 0", name="ck_recipe_revision_version"),
+    )
+
+
+class RecipeComponent(Base):
+    """An explicit planned input or output in existing whole-count units."""
+    __tablename__ = "recipe_components"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    recipe_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    recipe_version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    direction: Mapped[str] = mapped_column(String(8), primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    quantity: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "recipe_id", "recipe_version"],
+                             [f"{SCHEMA}.recipe_revisions.group_id", f"{SCHEMA}.recipe_revisions.recipe_id",
+                              f"{SCHEMA}.recipe_revisions.version"]),
+        ForeignKeyConstraint(["group_id", "item_id"],
+                             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
+        CheckConstraint("direction IN ('input', 'output')", name="ck_recipe_component_direction"),
+        CheckConstraint("quantity > 0", name="ck_recipe_component_quantity"),
+    )
+
+
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)

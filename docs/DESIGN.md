@@ -797,3 +797,19 @@ computed action colours, filters, overflow, clearance and axe. CI
 pending; no local or device test claimed. #130 approved separate
 functional scope after consumption or before further production/UI
 work, #131 manual/physical checks deferred. No production migration.
+
+## 2026-12-09 — Production recipe revision foundation (internal 0024)
+
+See [PRODUCTION-LINEAGE.md](PRODUCTION-LINEAGE.md). Shared recipe identity,
+append-only revisions and input/output components reference the existing
+household catalogue. No duplicate balances or stock changes on planning.
+Explicit positive whole counts only, bounded nonempty component lists,
+same item allowed once per direction, no unit inference. Create/revise
+require live add/update permission and scoped transactional receipts;
+revision requires current version and locks the recipe. Historical reads
+resolve exact immutable terms independently of the current head. Compound
+FKs and forced PostgreSQL RLS protect new tables; MariaDB scope explicit.
+No external wire/UI contract, actual production event, cost or measured
+units, migration of legacy data or hosted activation. Both-engine and
+unit regressions authored; CI pending. Next actual production lineage
+transaction, then local contract and UI.
