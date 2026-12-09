@@ -4,31 +4,34 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #122 squash-merged at
-`55c8883a3c6af170ec2684c2627e81631f202d45`. Both replacement Vue and
-modern Mac runtime workflows passed on
-`b737e8443337a9a2d4cc12d957bd33afa1094f01`. No open PR at start.
-#75/#105 device acceptance remains open.
+**Verified base:** PR #123 squash-merged at
+`36e2bb9976c19b891ace4eb4c3721c7fa6d332b1`. Vue and modern Mac
+runtime workflows both passed on `d757b34975abe48016246a7a5c2c309687784f20`.
+No open PR at start. #75/#105/#111 device acceptance remains open.
 
-**Current candidate:** `searchable-photo-library` (#111).
-Shared image library now has a debounced title search, Enter/Search,
-clear restoring contextual room/item/box name ranking, paginated
-authorized results, stale/error/expiry guards. Existing q contract
-ranks all visible images rather than filtering; UI explicitly says
-best title matches first and retains all library media. Preserve visual
-thumbnail grid rather than a text-only dropdown, and private-room
-restriction. Changing search invalidates selected photo; room save and
-item/box attachment require separate explicit action with selection
-summary and existing version guards. Tests authored; CI pending.
-No API/schema/dependency/HA/GroundCore change.
+**Current candidate:** `shared-controls-acceptance-audit` (#111).
+Audited all 37 Vue SFCs in apps/web/src: no remaining native select,
+radio or number input; binary settings use switches; integer quantities
+and durations use LocalNumberStepper; exact decimal/currency and other
+codes remain strings. Tighten common record picker keyboard identity:
+reset highlight on option identity/order changes and loading, close
+when disabled, ignore composing keys and reject stale choice IDs.
+Compact amount/currency input widths without coercing values.
+Gallery uses visual title-ranked search by explicit design; scoped
+stock page batches retain their known limitations. Add focused
+regressions and [UI-ACCEPTANCE.md](UI-ACCEPTANCE.md) owner checklist.
+CI pending. No live device validation, API/schema/dependency/HA/
+GroundCore change.
 
-**Next concrete slice:** finish remaining #111 audit and prepare owner
-Mac/desktop/tablet/mobile acceptance checklist (#75/#105). Actual
-device checks cannot be claimed from CI. Then warranty association
-design review: see WARRANTY-POLICY-ASSOCIATION.md, owner decisions on
-historical snapshot, actual dates and legacy mapping remain pending.
-Receipt/default currency independent. Scoped stock search and strict
-media title filtering possible separate spec-first enhancements.
+**Next concrete slice:** review #111/#75/#105 on actual Mac and
+responsive browser; physical phone/tablet testing requires a separately
+approved trusted HTTPS deployment (Mac is loopback-only). Keep issues
+open until acceptance; functional development can continue on the
+separately approved warranty association after owner reviews
+[WARRANTY-POLICY-ASSOCIATION.md](WARRANTY-POLICY-ASSOCIATION.md):
+freeze selected terms vs dynamic, actual dates separate, preserve
+ambiguous legacy evidence. Receipt/default currency independent.
+Scoped stock server filtering and strict media filtering deferred.
 Local draft.31/shared 0021/auth 0003/hosted draft.8 unchanged.
 
 **Owner UX priorities:** shared typed/category/capability-driven

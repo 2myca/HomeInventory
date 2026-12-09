@@ -22,6 +22,44 @@ describe('shared form controls', () => {
     wrapper.unmount()
   })
 
+  it('drops keyboard highlight on same-length async result replacement and while loading', async () => {
+    const wrapper = mount(LocalRecordPicker, { props: { id: 'stock', label: 'Stock', query: '', options: [{ id: 'a', label: 'First placement' }] } })
+    const input = wrapper.get('input[role=combobox]')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(input.attributes('aria-activedescendant')).toBeDefined()
+    await wrapper.setProps({ options: [{ id: 'b', label: 'Different placement' }] })
+    expect(input.attributes('aria-activedescendant')).toBeUndefined()
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('choose')).toBeUndefined()
+    expect(wrapper.emitted('search')).toHaveLength(1)
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await wrapper.setProps({ loading: true })
+    expect(input.attributes('aria-activedescendant')).toBeUndefined()
+    await wrapper.get('[role="option"]').trigger('click')
+    expect(wrapper.emitted('choose')).toBeUndefined()
+    await wrapper.setProps({ loading: false })
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('choose')).toEqual([['b']])
+    wrapper.unmount()
+  })
+
+  it('closes an open picker when disabled and does not react to composing keyboard events', async () => {
+    const wrapper = mount(LocalRecordPicker, { props: { id: 'room', label: 'Room', query: '', options: [{ id: 'a', label: 'Garage' }] } })
+    const input = wrapper.get('input[role=combobox]')
+    await input.trigger('focus')
+    await input.trigger('keydown', { key: 'Enter', isComposing: true })
+    expect(wrapper.emitted('search')).toBeUndefined()
+    await wrapper.setProps({ disabled: true })
+    expect(input.attributes('aria-expanded')).toBe('false')
+    expect(input.attributes('aria-activedescendant')).toBeUndefined()
+    await wrapper.setProps({ disabled: false })
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('choose')).toEqual([['a']])
+    wrapper.unmount()
+  })
+
   it('uses explicit pressed button choices and preserves empty unknown separately from known values', async () => {
     const wrapper = mount(LocalChoiceButtons, { props: { label: 'Contents knowledge', modelValue: '', options: [
       { value: '', label: 'Not assessed' }, { value: 'unknown', label: 'Unknown' }, { value: 'partial', label: 'Partially itemized' },

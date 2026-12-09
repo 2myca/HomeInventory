@@ -119,9 +119,9 @@ onBeforeUnmount(() => { active = false })
         <label for="purchase-date">Purchase date (optional)</label>
         <input id="purchase-date" type="date" v-model="purchaseDate" />
         <label for="purchase-amount">Total purchase amount for this unit (optional)</label>
-        <input id="purchase-amount" inputmode="decimal" maxlength="17" v-model="amount" />
+        <input id="purchase-amount" class="local-exact-amount" inputmode="decimal" maxlength="17" v-model="amount" />
         <label for="purchase-currency">Currency code (e.g. CAD)</label>
-        <input id="purchase-currency" maxlength="3" v-model="currency" />
+        <input id="purchase-currency" class="local-currency-code" maxlength="3" autocapitalize="characters" autocomplete="off" v-model="currency" />
         <label for="purchase-store">Store (optional)</label>
         <input id="purchase-store" maxlength="200" v-model="store" />
         <label for="warranty-duration">Manufacturer warranty duration (optional)</label>
