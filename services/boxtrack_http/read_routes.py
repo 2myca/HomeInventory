@@ -243,6 +243,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
             result = service.placement_information(_path_id(placement_id, "placementId", protocol), **scope(group_id))
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
+        @blueprint.get("/groups/<group_id>/placements/<placement_id>/stock-details", provide_automatic_options=False)
+        def stock_details(group_id, placement_id):
+            _query(protocol, paging=False)
+            result = service.stock_details(_path_id(placement_id, "placementId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
         @blueprint.get("/groups/<group_id>/placements/<placement_id>/purchase", provide_automatic_options=False)
         def asset_purchase(group_id, placement_id):
             _query(protocol, paging=False)

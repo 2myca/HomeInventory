@@ -149,6 +149,23 @@ class PurchaseWarrantySnapshot(Base):
     )
 
 
+class StockLot(HouseholdRecord, Base):
+    """Shared batch facts; placements alone own quantities."""
+    __tablename__ = "stock_lots"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    batch_code: Mapped[str | None] = mapped_column(String(200))
+    produced_on: Mapped[date | None] = mapped_column(Date)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    __table_args__ = (
+        UniqueConstraint("group_id", "item_id", "id", name="uq_stock_lot_item"),
+        ForeignKeyConstraint(["group_id", "item_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
+        CheckConstraint("version > 0", name="ck_stock_lot_version"),
+        CheckConstraint("produced_on IS NULL OR expires_on IS NULL OR produced_on <= expires_on", name="ck_stock_lot_dates"),
+    )
+
+
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
@@ -160,7 +177,14 @@ class Placement(HouseholdRecord, Base):
     quantity: Mapped[int] = mapped_column(Integer)
     notes: Mapped[str | None] = mapped_column(Text)
     asset_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    purpose: Mapped[str | None] = mapped_column(String(12))
     __table_args__ = (
+        ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
+                             [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"],
+                             name="fk_placement_lot"),
+        CheckConstraint("asset_id IS NULL OR lot_id IS NULL", name="ck_placement_asset_or_lot"),
+        CheckConstraint("purpose IS NULL OR purpose IN ('household','sale')", name="ck_placement_purpose"),
         UniqueConstraint("group_id", "asset_id", name="uq_placement_asset"),
         ForeignKeyConstraint(["group_id", "item_id", "asset_id"],
                              [f"{SCHEMA}.individual_assets.group_id", f"{SCHEMA}.individual_assets.item_id", f"{SCHEMA}.individual_assets.id"],

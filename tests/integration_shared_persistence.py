@@ -245,6 +245,84 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=other) as session:
                 self.assertIsNone(session.scalar(select(AssetPurchase).where(AssetPurchase.id == UUID(purchase_id))))
 
+    def test_lot_expiry_and_reversible_purpose_allocation(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import StockLot
+        group, other, account, item, pid, room, pantry = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": account}
+        access = lambda a, g: a == account and g in (group, other)
+        permissions = {"boxtrack.inventory.update"}
+        perm = lambda a, g, p: p in permissions
+        reads = InventoryReadService(self.engine, check_access=access)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=perm)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=perm)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Jam"),
+                             Location(group_id=group, id=room, name="Shelf"),
+                             Location(group_id=group, id=pantry, name="Pantry")])
+            session.flush()
+            session.add(Placement(group_id=group, id=pid, item_id=item, location_id=room, quantity=10))
+        original = reads.stock_details(pid, **scope)
+        self.assertIsNone(original["lot"])
+        self.assertIsNone(original["purpose"])
+        lot_body = {"action": "createLot", "batchCode": "JAM-001", "producedOn": "2026-12-01", "expiresOn": "2027-06-01"}
+        with self.assertRaises(ValueError):
+            writes.update_stock_details(pid, {**lot_body, "expiresOn": "2026-11-01"}, **scope, expected_version=1)
+        permissions.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.update_stock_details(pid, lot_body, **scope, expected_version=1)
+        permissions.add("boxtrack.inventory.update")
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.update_stock_details(pid, lot_body, **scope, expected_version=1)
+        self.assertEqual(reads.stock_details(pid, **scope), original)
+        created = writes.update_stock_details(pid, lot_body, **scope, expected_version=1)
+        self.assertEqual(created["quantity"], 10)
+        self.assertEqual(created["lot"]["batchCode"], "JAM-001")
+        sale = writes.update_stock_details(pid, {"action": "allocate", "quantity": 10, "purpose": "sale"}, **scope, expected_version=2)
+        self.assertEqual(sale["placementId"], str(pid))
+        body = {"action": "allocate", "quantity": 1, "purpose": "household"}
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.update_stock_details(pid, body, **scope, expected_version=3)
+        self.assertEqual(reads.stock_details(pid, **scope), sale)
+        household = writes.update_stock_details(pid, body, **scope, expected_version=3)
+        unit = UUID(household["placementId"])
+        self.assertNotEqual(unit, pid)
+        self.assertEqual(household["lot"], sale["lot"])
+        self.assertEqual(household["quantity"], 1)
+        self.assertEqual(reads.stock_details(pid, **scope)["quantity"], 9)
+        self.assertEqual(reads.stock_details(pid, **scope)["purpose"], "sale")
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 10)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.update_stock_details(pid, body, **scope, expected_version=3)
+        stock.transfer_placement(unit, {"quantity": 1, "locationId": str(pantry)}, **scope, expected_version=1)
+        moved = reads.stock_details(unit, **scope)
+        self.assertEqual(moved["lot"], sale["lot"])
+        self.assertEqual(moved["purpose"], "household")
+        correction = {**lot_body, "action": "editLot", "lotVersion": 1, "expiresOn": "2027-07-01"}
+        corrected = writes.update_stock_details(pid, correction, **scope, expected_version=4)
+        self.assertEqual(reads.stock_details(unit, **scope)["lot"], corrected["lot"])
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.update_stock_details(unit, correction, **scope, expected_version=2)
+        split = stock.transfer_placement(pid, {"quantity": 2, "locationId": str(pantry)}, **scope, expected_version=5)
+        split_state = reads.stock_details(UUID(split["destination"]["id"]), **scope)
+        self.assertEqual(split_state["lot"], corrected["lot"])
+        self.assertEqual(split_state["purpose"], "sale")
+        returned = writes.update_stock_details(unit, {"action": "allocate", "quantity": 1, "purpose": "sale"}, **scope, expected_version=2)
+        self.assertEqual(returned["lot"], corrected["lot"])
+        self.assertEqual(returned["purpose"], "sale")
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 10)
+        with self.assertRaises(ValueError):
+            writes.set_placement_asset(unit, {"serialNumber": None, "modelNumber": None}, **scope, expected_version=3)
+        with self.assertRaises(InventoryNotFound):
+            reads.stock_details(unit, account_id=account, group_id=other)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(StockLot).where(StockLot.group_id == group)), 1)
+        if self.postgres:
+            with inventory_session(self.engine, authorized_group_id=other) as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(StockLot)), 0)
+
     def test_purchase_warranty_snapshots_freeze_terms_and_preserve_stock(self):
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import PurchaseWarrantySnapshot
@@ -1818,8 +1896,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 18)
-            self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots"} <= protected)
+            self.assertEqual(len(protected), 19)
+            self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))

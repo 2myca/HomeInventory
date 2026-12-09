@@ -4,31 +4,31 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #126 squash-merged at
-`cb0356f799f76e868146fc5d20919bb8d2de3a07`. All nine workflows passed
-on `3e8048833174dfff94d814a4133c8c56a15ebba2`. No open PR at start.
+**Verified base:** PR #127 squash-merged at
+`186100c83e666507531d4444824c62b76c348fd9`. Both Vue and modern Mac
+runtime passed on `4ab107db7aa246c6df6f08571125ccc1dd187112`. No open PR.
 
-**Current candidate:** `purchase-warranty-ui`. Complete ordinary
-purchase-to-policy user flow in one increment: purchase modal stays
-open after save, reads authoritative saved estimates, shared searchable
-paged policy selector, contextual creation reuses Settings editor
-and original receipt retry, deliberate historical replace/remove,
-current-version warning, exact-unit details show both estimates.
-No implicit save on select/create and no invented client estimate.
-Existing purchase and policy saves remain explicit; close refreshes
-parent if any write committed. Stale/uncertain outcomes require review.
-Vue regressions authored, CI pending. No API/schema/dependency change.
+**Current candidate:** `stock-lots-and-purpose`, shared 0023/local
+draft.33. Complete batch facts and reversible intended-use allocation
+on exact stock: optional code/production/expiry, shared lot versioned
+correction, separate unassigned/household/sale purpose on placement,
+partial allocation shares lot and location, full allocation retains
+identity. Moves retain lot/purpose; undo protects association and
+versions. Existing anonymous stock remains unassigned. Exact-stock
+display and shareable /lot action use generated contract, choice
+buttons and compact stepper. No duplicate stock, no actual sale,
+consumption or eligibility claim. CI pending.
 
-**Next concrete slice:** move on to broader usable inventory features
-rather than fragmenting warranty implementation across many PRs.
-Actual warranty dates and ambiguous legacy review remain tracked;
-preserve raw evidence and do not infer overrides. Next functional
-inventory priority: lot/expiry and reversible purpose allocation
-(ten jars, nine sale + one pantry, ten total same lot), review
-ASSET-STOCK-METADATA.md and current requirements before spec-first
-implementation. Shared receipt/default currency remain independent
-decisions. Local draft.32/shared 0022/auth 0003/hosted draft.8.
-#111/#75/#105 physical acceptance open; no deployment.
+**Next concrete slice:** after verified merge, make purpose and expiry
+visible/filterable in workspace views and stock lists (Pantry and
+Make & Sell), then explicit consumption and production lineage;
+continue cohesive functional increments. Current scope reallocates at
+same location; physical moves are separate explicit operation. Batch
+identity and individually tracked asset are mutually exclusive for
+now; no existing-lot attach/merge or acquisition/recipe lineage yet.
+Actual warranty date overrides, legacy mapping, receipt/default
+currency deferred. #111/#75/#105 actual device acceptance open.
+Shared 0023/local draft.33/auth 0003/hosted draft.8; no deployment.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

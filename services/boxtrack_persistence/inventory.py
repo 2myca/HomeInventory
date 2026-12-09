@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, undefer
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot
 
 T = TypeVar("T")
 
@@ -166,6 +166,14 @@ class InventoryReader:
         return self._session.execute(select(Placement, AssetPurchase).outerjoin(
             AssetPurchase, and_(AssetPurchase.group_id == Placement.group_id,
                                 AssetPurchase.asset_id == Placement.asset_id),
+        ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
+
+    def stock_details(self, placement_id: UUID):
+        self._check_scope()
+        return self._session.execute(select(Placement, StockLot).outerjoin(
+            StockLot, and_(StockLot.group_id == Placement.group_id,
+                           StockLot.item_id == Placement.item_id,
+                           StockLot.id == Placement.lot_id),
         ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
 
     def purchase_warranty(self, placement_id: UUID):

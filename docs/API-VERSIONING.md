@@ -128,3 +128,37 @@ case-insensitive name substring q with real filtered pagination.
 Generated client methods and contract/transport regressions authored;
 CI pending. No new migration, hosted/auth change, actual-date override,
 legacy interpretation, dependency, deployment or GroundCore change.
+
+
+## 2026-12-09 — Shared batch/expiry and intended use (0023, local draft.33)
+
+Owner's ten-jars conservation example implemented as one cohesive
+feature. Nullable lot_id and purpose on existing placement, additive
+stock_lots table scoped by group and catalogue identity, versioned
+batch code, production and expiry calendar dates. Existing stock has
+no inferred lot/purpose. Lot correction changes shared facts across
+all placements in the batch and checks both versions. First slice
+keeps lot versus individual asset mutually exclusive; no attaching
+an independently created stock record to an existing lot, automatic
+merging, legacy backfill or acquisition/recipe/cost lineage yet.
+Purpose vocabulary deliberately minimal: null (unassigned), household,
+sale. Full allocation changes purpose in place; partial allocation
+splits exact quantity at same physical location, shares lot, advances
+source version and returns new exact destination identity. Move is a
+separate existing explicit action, retaining lot and purpose even on
+partial split; identify-one preserves purpose for non-lot stock.
+Allocation back to sale permitted as intent, not eligibility, and
+no consumption, sale, new acquisition or cloned lot. Explicit update
+uses strong placement If-Match and editLot additionally requires
+lotVersion. Versioned PATCH no auto retry; stale/uncertain result
+requires review. Packing undo guards associated acquisition and
+incompatible split segments; old receipts retain existing shape.
+GET/PATCH placements/{placementId}/stock-details, closed operation
+bodies, existing local auth/origin/CSRF/limits/errors, no hosted change.
+Vue exact stock shows purpose, code, dates; /lot action uses shared
+choice buttons and stepper, explicit save and exact returned split
+navigation. Both-engine, local HTTP and component regressions added;
+CI pending. No actual local device run, production migration or
+GroundCore change. Workspace filtering/aggregation, recipe lineage,
+consumption, additional purpose categories and combined move/allocation
+remain follow-up functionality.

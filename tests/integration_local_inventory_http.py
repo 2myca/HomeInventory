@@ -865,6 +865,52 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
                         CreationReceipt.operation == "createWarrantyPolicy"))
 
+    def test_stock_details_local_contract(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import StockLot
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        pid = uuid7()
+        path = f"/placements/{pid}/stock-details"
+        template = "/placements/{placementId}/stock-details"
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Placement(group_id=GROUP, id=pid, item_id=ITEM, quantity=10))
+        body = {"action": "createLot", "batchCode": "JAM-TEST", "producedOn": "2026-12-01", "expiresOn": "2027-06-01"}
+        ids = [pid]
+        lot_id = None
+        def change(payload, version='"1"', status=200):
+            return self.validate(browser.patch(BASE + path, base_url=ORIGIN, json=payload,
+                headers={**HEADERS, "If-Match": version}), template, status, method="patch")
+        try:
+            self.validate(browser.get(BASE + path, base_url=ORIGIN), template, 401)
+            change(body, status=401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            before = self.validate(browser.get(BASE + path, base_url=ORIGIN), template)["data"]
+            self.assertIsNone(before["lot"])
+            self.assertEqual(before["quantity"], 10)
+            change({**body, "expiresOn": "invalid"}, status=400)
+            saved = change(body)["data"]
+            lot_id = UUID(saved["lot"]["id"])
+            self.assertEqual(saved["version"], 2)
+            self.assertEqual(saved["quantity"], 10)
+            change({"action": "allocate", "quantity": 11, "purpose": "sale"}, version='"2"', status=400)
+            split = change({"action": "allocate", "quantity": 1, "purpose": "household"}, version='"2"')["data"]
+            ids.append(UUID(split["placementId"]))
+            self.assertEqual(split["lot"], saved["lot"])
+            self.assertEqual(split["quantity"], 1)
+            after = self.validate(browser.get(BASE + path, base_url=ORIGIN), template)["data"]
+            self.assertEqual(after["quantity"], 9)
+            self.assertEqual(after["lot"], split["lot"])
+            change({"action": "allocate", "quantity": 1, "purpose": "sale"}, version='"2"', status=412)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id.in_(ids)))
+                session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.id.in_(ids)))
+                if lot_id is not None:
+                    session.execute(delete(StockLot).where(StockLot.group_id == GROUP, StockLot.id == lot_id))
+
     def test_purchase_warranty_local_contract(self):
         from sqlalchemy import delete
         from uuid6 import uuid7
