@@ -1205,3 +1205,7 @@ persisted or fetched by the dashboard. A fresh session or missing/ambiguous
 association uses explicitly decorative fallback art; actual recent views and
 inventory counts still come from the existing APIs. Do not infer a room from a
 record name or an incomplete/multi-room placement list.
+
+## 2026-12-09 — Gallery recovery and actual render review (#129)
+
+The owner approved the Find visual direction, with persistent mobile bottom navigation. The 59183c2 CI artifact (run 48352484529, artifact 16309065629) was opened at desktop/mobile and scrolled sizes against the actual showcase; all three workflows passed. Text is legible in those captures, but the stronger halo and axe's unresolved gradient contrast require manual acceptance. The 15 prepared native 1536x1024 decorative WebPs are external and not yet installed; only laundry-room remains to generate. Preserve the exact IDs, existing gallery precedence and no-new-API boundary. After integration obtain fresh screenshots and audit; see design handoff. No new production code or behavior changes in this continuation.

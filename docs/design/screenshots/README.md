@@ -101,3 +101,7 @@ The earlier asset ZIP contains be3b1a1 screenshots; these are genuine but
 must not be described as final after the gallery changes. See
 [Find redesign handoff](../FIND-DASHBOARD-HANDOFF.md) for exact asset recovery,
 constraints, acceptance criteria and outstanding work.
+
+## Latest pre-gallery review — 59183c2
+
+[Run 48352484529 / artifact 16309065629](https://github.com/2myca/HomeInventory/actions/runs/48352484529/artifacts/16309065629) at 59183c29b2c6c77f077aaf729061d71678e4329c was retrieved and all four real captures reviewed alongside the repository reference. All three workflows succeeded. The fixed navigation remains at the bottom on the viewport and scrolled capture; last Recent items card is clear of it. Full-page capture places the fixed bar mid-image, as expected. Zero automated A/AA violations, computed 15.03:1 halo contrast; manual gradient contrast and physical-device testing remain open. These are **pre-gallery** screenshots; do not treat them as final. Fifteen validated room replacements remain external; laundry-room is missing. Recover the updated external package documented in the design handoff. After integration retain fresh evidence, never real inventory.

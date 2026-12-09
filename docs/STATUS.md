@@ -9,22 +9,22 @@ PR #128 merged. Shared 0023/local draft.33 implements exact-stock batch
 facts and reversible intended-use allocation. No production migration.
 
 **Current candidate:** draft PR #129, `find-dashboard-reference`.
-Owner requested one presentation-only Find redesign against the original
-showcase, and subsequently fixed bottom navigation on phones. Keep
-desktop sidebar, existing API calls, data and permissions. All three
-workflows passed on 2729e02c8e2bf3550bf47294865421ec29fb2da0,
-including rendered photo precedence, mobile scroll/geometry, keyboard
-checks and axe at 1440x900 and 390x844. Latest actual screenshots/audit:
-run 48349112671 artifact 16306767616. Resume using
-[Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) on this branch,
-not a fresh implementation. Nine of 16 high-resolution gallery images
-are in the separate owner-provided asset ZIP, not GitHub; seven remain.
-Permanent synthetic screenshots, manual photographic contrast and
-physical-device review are still outstanding. Cold-session photo
-precedence is constrained by existing authorized reads; no new API
-requests, persistent photo cache or contract changes are approved.
-Do not merge or start another feature PR while #129 awaits resolution.
-Owner alone reviews and squash-merges.
+Owner approved the Find visual direction and fixed bottom navigation on phones.
+All three workflows passed on `59183c29b2c6c77f077aaf729061d71678e4329c`: Python
+48352484509, Vue 48352484511, Mac runtime 48352484529. Actual desktop,
+mobile, scrolled and full-page screenshots and audit reviewed against
+original showcase (artifact 16309065629). These precede room replacements.
+[Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) is the current
+recovery entry point. 15 of 16 native 1536x1024 WebPs validated externally;
+only laundry-room.webp remains. All 16 existing repository files remain
+unchanged. Recover boxtrack-pr129-gallery-checkpoint-15of16.zip; do not
+regenerate the 15. Complete and integrate all 16, rerun final CI, review
+fresh actual screenshots and preserve evidence durably. Cold-session
+photo precedence remains constrained by existing authorized reads;
+manual photographic contrast and physical-device acceptance remain open.
+No new APIs, persistence or contract changes. Do not mark ready, merge,
+or begin another slice until the gates are complete or owner accepts
+specific remaining limitations. Owner alone squash-merges.
 
 **Next concrete slice:** after verified merge, make purpose and expiry
 visible/filterable in workspace views and stock lists (Pantry and
