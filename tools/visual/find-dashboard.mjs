@@ -79,6 +79,33 @@ try {
         if (!document.fonts.check('600 16px Inter') || ![...document.fonts].some(font => font.family === 'Inter' && font.status === 'loaded')) throw new Error('Self-hosted Inter failed to load')
         await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
       })
+      // WCAG contrast technique for text on a variable photograph: an opaque
+      // continuous dark halo forms the immediate background around the white
+      // glyphs. paint-order stroke fill preserves the white glyph interiors.
+      // Check the actual computed colors/opacity/geometry, not the source tokens.
+      // Axe cannot automatically evaluate a gradient/image background.
+      const heroContrast = await page.locator('.local-search-banner .welcome').evaluate(element => {
+        const luminance = color => {
+          const channels = color.match(/[\d.]+/g).map(Number)
+          if (channels.length !== 3 && !(channels.length === 4 && channels[3] === 1)) {
+            throw new Error('Expected an opaque computed hero text or halo color: ' + color)
+          }
+          return channels.slice(0, 3).map(channel => {
+            const s = channel / 255
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+        }
+        return [...element.querySelectorAll('h1, p')].map(node => {
+          const style = getComputedStyle(node)
+          const foreground = luminance(style.color)
+          const halo = luminance(style.webkitTextStrokeColor)
+          const ratio = (Math.max(foreground, halo) + 0.05) / (Math.min(foreground, halo) + 0.05)
+          return { element: node.tagName, ratio, strokeWidth: parseFloat(style.webkitTextStrokeWidth), paintOrder: style.paintOrder }
+        })
+      })
+      if (heroContrast.length !== 2 || heroContrast.some(result => result.ratio < 4.5 || result.strokeWidth < 2 || !result.paintOrder.startsWith('stroke'))) {
+        throw new Error('Hero text requires a continuous opaque halo at >=4.5:1 contrast')
+      }
       // Exercise keyboard disclosure and focus restoration without signing out.
       const account = page.getByRole('button', { name: 'Account options' })
       await account.focus()
@@ -122,6 +149,7 @@ try {
         }
         const contentEnd = await dashboard.evaluate(element => element.getBoundingClientRect().bottom)
         if (contentEnd > scrolled.top - 8) throw new Error('Mobile tab bar obscures the end of the dashboard')
+        await page.screenshot({ path: join(output, 'find-mobile-scrolled.png'), animations: 'disabled', fullPage: false })
         await page.evaluate(() => window.scrollTo(0, 0))
       } else {
         const desktop = await navGeometry()
@@ -141,7 +169,7 @@ try {
         const summarize = ({ id, impact, description, nodes }) => ({ id, impact, description, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })
         return { violations: result.violations.map(summarize), incomplete: result.incomplete.map(summarize), passedRules: result.passes.map(rule => rule.id) }
       })
-      auditResults.push({ viewport: name, width, height, ...audit })
+      auditResults.push({ viewport: name, width, height, heroContrast, ...audit })
       console.log('Captured ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
     } finally {
       await context.close()

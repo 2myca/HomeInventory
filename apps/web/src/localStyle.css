@@ -92,13 +92,13 @@
   /* Keep the account control beside the brand instead of consuming a third header row. */
   .local-shell .app-layout { position: relative; }
   .local-shell .sidebar .logo { min-height: 44px; padding-right: 58px; }
-  .local-main-chrome { position: absolute; top: 10px; right: 16px; min-height: 38px; margin: 0; z-index: 6; }
+  .local-main-chrome { position: absolute; top: calc(10px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); min-height: 38px; margin: 0; z-index: 6; }
 }
 .local-shell .local-search-banner { border-radius: var(--radius-lg); background: radial-gradient(ellipse at 50% 44%, rgba(22,28,18,.45) 0%, rgba(22,28,18,.32) 35%, transparent 77%), url('./assets/find-storage.webp') right center / cover; padding: clamp(23px,2.2vw,32px); color: var(--surface); }
 .local-shell .local-search-banner .welcome { max-width: none; text-align: center; }
 .local-shell .local-search-banner .eyebrow { color: var(--lime); font-size: 10px; letter-spacing: 1.5px; }
-.local-shell .local-search-banner h1 { color: var(--surface); font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 2px 7px rgba(0,0,0,.65); paint-order: stroke fill; -webkit-text-stroke: 1px rgba(0,0,0,.75); font-size: clamp(25px,3vw,38px); letter-spacing: -1.1px; margin-bottom: 8px; }
-.local-shell .local-search-banner p { color: var(--surface); text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 5px rgba(0,0,0,.85); paint-order: stroke fill; -webkit-text-stroke: 1px rgba(0,0,0,.85); max-width: none; font-size: 15px; }
+.local-shell .local-search-banner h1 { color: var(--surface); font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 2px 7px rgba(0,0,0,.65); paint-order: stroke fill; -webkit-text-stroke: 2px var(--ink); font-size: clamp(25px,3vw,38px); letter-spacing: -1.1px; margin-bottom: 8px; }
+.local-shell .local-search-banner p { color: var(--surface); text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 5px rgba(0,0,0,.85); paint-order: stroke fill; -webkit-text-stroke: 2px var(--ink); max-width: none; font-size: 15px; }
 .local-shell .search-form { margin: 17px auto 0; border: 0; border-radius: 999px; min-height: 56px; box-shadow: var(--shadow-card); max-width: 82%; gap: 5px; padding: 5px 9px; background: var(--surface); }
 .local-shell .search-form input { min-width: 0; color: var(--ink); }
 .local-shell .search-form input::placeholder { color: var(--muted); }
@@ -143,9 +143,9 @@
 .local-shell button:focus-visible, .local-shell input:focus-visible, .local-shell select:focus-visible, .local-shell textarea:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }
 @media (max-width: 1050px) { .local-shell .app-layout { grid-template-columns: 200px minmax(0,1fr); } }
 @media (max-width: 700px) {
-  .local-shell .topbar { padding: 0 15px; height: 64px; }
+  .local-shell .topbar { padding: env(safe-area-inset-top, 0px) max(15px, env(safe-area-inset-right, 0px)) 0 max(15px, env(safe-area-inset-left, 0px)); height: calc(64px + env(safe-area-inset-top, 0px)); }
   .local-shell .logo { font-size: 21px; }
-  .local-shell .sidebar { padding: 7px 10px; }
+  .local-shell .sidebar { padding: calc(7px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 7px max(10px, env(safe-area-inset-left, 0px)); }
   .local-shell .nav {
     position: fixed;
     inset: auto 0 0;
@@ -164,7 +164,7 @@
   .local-shell .nav-link svg { width: 22px; height: 22px; }
   .local-shell .nav-link:focus-visible { outline-offset: -3px; }
   .local-shell .local-nav-note { margin: 0; }
-  .local-shell .main { padding: 8px 16px calc(var(--mobile-nav-space) + 16px); }
+  .local-shell .main { padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(var(--mobile-nav-space) + 16px) max(16px, env(safe-area-inset-left, 0px)); }
   .local-shell .local-search-banner { padding: 23px 13px; background-position: center, 42% center; }
   .local-shell .search-form { margin-top: 16px; max-width: 100%; }
   .local-shell .search-form button { padding: 11px 12px; }

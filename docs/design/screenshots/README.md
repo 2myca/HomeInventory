@@ -55,7 +55,19 @@ the existing six task controls, without duplication, into a safe-area-aware
 fixed bottom bar at <=700px, reserves scroll space, fixes the generic-div
 ARIA labels, and tests navigation geometry, scroll persistence and the
 unobscured dashboard end. Desktop navigation remains in the sidebar.
-New captures and real-device verification are required.
+The f3aa2a0 capture (run 48339095536, artifact 16303131094) passed all
+three workflows and was visually reviewed. The mobile header is compact
+and the six tab buttons are persistent at the viewport bottom. The desktop
+sidebar and card layout are unchanged. Axe found zero violations on either
+viewport; generic-div ARIA labels are resolved, leaving the photographic
+text contrast check. The follow-up supplies an opaque 2px dark text stroke
+(painted under the fill, leaving a 1px exterior halo), tests the computed
+halo/text contrast at 4.5:1 or greater, enables modern-only viewport-fit
+cover with matching top/side/bottom inset padding, and records a scrolled
+mobile viewport screenshot. The full-page image is supplementary: a fixed
+tab bar can appear mid-image in a full-page capture. Real-device and manual
+visual acceptance remain required; the computed halo check complements axe
+rather than certifying every UI state as WCAG compliant.
 
 ## Decorative image provenance
 
