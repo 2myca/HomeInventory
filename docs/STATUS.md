@@ -4,32 +4,30 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #120 squash-merged at
-`fa9f1af9ced7cd936a0cc734f21ca8d9bc1c9dd5`. Both Vue and modern Mac
-runtime workflows passed on `66fa815f4acb369fa4faafb4ef3823fd8305b87c`.
-No open PR at start. #119 decoder merged, #75/#105 physical acceptance
-still open.
+**Verified base:** PR #121 squash-merged at
+`858134c4fdc895a77561ea48a9dd1f0b776cc1b3`. Both Vue and modern Mac
+runtime workflows passed on `32fe0211f2d47b4943a587a208e7724eab95adfe`.
+No open PR at start. #75/#105 device acceptance remains open.
 
-**Current candidate:** `quick-pack-stock-picker` (#111).
-Quick Pack replaces existing-stock radio choices with shared searchable
-record picker. Scope is selected catalogue ID or scanned authorized
-box; paged scoped reads, positive non-destination placements, validate
-household/item/container identity. Existing APIs lack scoped q; client
-search scans at most four actual server pages per batch, explicit
-previous/next source page boundaries, never global fallback or false
-whole-scope empty. Product scan inside box stays exact and scoped;
-never implicitly chooses placement or creates stock. Preserve explicit
-move, selected original version, quantity bound, packing session and
-exact replay/undo. Scanned creation UPC locked in Quick Pack too.
-Component regressions authored; CI pending, no independent device run.
-No API/schema/dependency/HA/GroundCore change.
+**Current candidate:** `static-control-audit` (#111). Warranty policy
+and purchase editor already use fixed-choice buttons and number
+steppers. No purchase-to-policy selector exists yet: association is
+deferred pending the spec-first policy/date/history decisions.
+Replace remaining inspected box-size/contents-knowledge and label
+media/orientation selects with shared LocalChoiceButtons; retain
+explicit null/unknown distinctions, exact saved values and physical
+print dimensions. Photo privacy becomes shared on/off switch;
+household remains default, replacement visibility unchanged.
+Responsive wrapping, focused regressions, no implicit saves/printing.
+No API/schema/dependency/HA/GroundCore change. CI pending; no
+independent browser/device acceptance.
 
-**Next concrete slice:** #111 remaining warranty policy and other
-created-record selectors; static/switch/numeric audit. Consider scoped
-server search for high-cardinality stock as separate spec-first slice.
-Keep #75/#105 open for owner camera and responsive device acceptance.
-Return to warranty association after UI rollout; historical policy/date/
-legacy decisions pending. Local draft.31/shared 0021/auth 0003/hosted
+**Next concrete slice:** finish remaining control audit, check
+desktop/tablet/mobile and #75/#105 actual camera acceptance. Next
+warranty association design review and spec-first increment; historical
+policy/date/legacy mapping decisions and receipt/default currency
+questions remain pending. Consider scoped server search for large
+stock scopes separately. Local draft.31/shared 0021/auth 0003/hosted
 draft.8 unchanged.
 
 **Owner UX priorities:** shared typed/category/capability-driven

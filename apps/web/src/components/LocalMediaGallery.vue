@@ -200,7 +200,10 @@ onBeforeUnmount(() => { active = false; ++generation })
       <template v-if="!showLibrary">
         <label for="media-title">Photo title</label>
         <input id="media-title" v-model="title" maxlength="200" :disabled="busy" />
-        <label v-if="editing === 'add'"><input v-model="privatePhoto" type="checkbox" :disabled="busy" /> Private — only I can view this photograph</label>
+        <label v-if="editing === 'add'" class="local-privacy-setting">
+          <span><strong>Private photograph</strong><small>Only I can view this photograph when enabled.</small></span>
+          <input v-model="privatePhoto" type="checkbox" role="switch" class="local-switch" :disabled="busy" />
+        </label>
         <p v-else-if="privatePhoto" class="subtle">Replacement remains private.</p>
         <label for="media-file">Choose photograph</label>
         <input id="media-file" type="file" accept="image/jpeg,image/png" :disabled="busy" @change="choose" />

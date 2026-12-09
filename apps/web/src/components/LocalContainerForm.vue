@@ -3,6 +3,7 @@ import LocalModal from './LocalModal.vue'
 import LocalLocationPicker from './LocalLocationPicker.vue'
 import LocalLocationCreate from './LocalLocationCreate.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
+import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import { labelCode } from '../labelCode'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
@@ -200,18 +201,23 @@ onBeforeUnmount(() => { active = false })
         </button>
         <div v-if="expanded" class="local-form-grid">
           <div><label for="box-type">Physical type</label><input id="box-type" v-model="containerType" maxlength="200" placeholder="Plastic tote, cardboard…" /></div>
-          <div><label for="box-size">Relative size</label><select id="box-size" v-model="size">
-            <option value="">Not recorded</option><option value="extra-small">Extra small</option><option value="small">Small</option>
-            <option value="medium">Medium</option><option value="large">Large</option><option value="extra-large">Extra large</option>
-          </select></div>
+          <div class="local-form-wide"><label>Relative size</label>
+            <LocalChoiceButtons v-model="size" label="Relative size" :options="[
+              { value: '', label: 'Not recorded' }, { value: 'extra-small', label: 'Extra small' },
+              { value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' },
+              { value: 'large', label: 'Large' }, { value: 'extra-large', label: 'Extra large' }]" />
+          </div>
           <div><label for="box-body-color">Body colour</label><input id="box-body-color" v-model="bodyColor" maxlength="100" /></div>
           <div><label for="box-lid-color">Lid colour</label><input id="box-lid-color" v-model="lidColor" maxlength="100" /></div>
           <div><label for="box-stored-for">Stored for</label><input id="box-stored-for" v-model="storedFor" maxlength="200" />
             <span class="subtle">A descriptive note, not an access permission.</span></div>
-          <div><label for="box-contents-status">Contents knowledge</label><select id="box-contents-status" v-model="contentsStatus">
-            <option value="">Not assessed</option><option value="unknown">Unknown</option><option value="summary">Summary only</option>
-            <option value="partial">Partially itemized</option><option value="itemized">Itemized</option>
-          </select><span class="subtle">Your assessment, not a count or automatic completeness check.</span></div>
+          <div class="local-form-wide"><label>Contents knowledge</label>
+            <LocalChoiceButtons v-model="contentsStatus" label="Contents knowledge" :options="[
+              { value: '', label: 'Not assessed' }, { value: 'unknown', label: 'Unknown' },
+              { value: 'summary', label: 'Summary only' }, { value: 'partial', label: 'Partially itemized' },
+              { value: 'itemized', label: 'Itemized' }]" />
+            <span class="subtle">Your assessment, not a count or automatic completeness check.</span>
+          </div>
         </div>
       </fieldset>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>

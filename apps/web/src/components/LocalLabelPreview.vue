@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import LocalModal from './LocalModal.vue'
+import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import { labelMedia, labelLayout, type LabelMedia, type LabelOrientation } from '../labelMedia'
 import { labelCode, qrGeometry } from '../labelCode'
 import type { LocalInventory } from '../localApi'
@@ -24,6 +25,9 @@ const expanded = computed({
 })
 const media = ref<LabelMedia>('50x30')
 const orientation = ref<LabelOrientation>('landscape')
+const mediaOptions = (Object.keys(labelMedia) as LabelMedia[]).map(value => ({
+  value, label: value.replace('x', ' × ') + ' mm',
+}))
 const paper = ref<HTMLElement | null>(null)
 const printError = ref('')
 const layout = computed(() => labelLayout(media.value, orientation.value, geometry.value?.size ?? 49))
@@ -75,17 +79,13 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
     <LocalModal v-if="geometry" title="Print QR label" @close="expanded = false">
     <section aria-label="QR label preview">
       <div class="label-options">
-        <label>Label size
-          <select v-model="media">
-            <option v-for="(_, key) in labelMedia" :key="key" :value="key">{{ key.replace('x', ' × ') }} mm</option>
-          </select>
-        </label>
-        <label>Orientation
-          <select v-model="orientation">
-            <option value="landscape">Landscape</option>
-            <option value="portrait">Portrait</option>
-          </select>
-        </label>
+        <div><label>Label size</label>
+          <LocalChoiceButtons v-model="media" label="Label size" :options="mediaOptions" />
+        </div>
+        <div><label>Orientation</label>
+          <LocalChoiceButtons v-model="orientation" label="Orientation" :options="[
+            { value: 'landscape', label: 'Landscape' }, { value: 'portrait', label: 'Portrait' }]" />
+        </div>
       </div>
       <div ref="paper" class="local-label-paper" :style="paperStyle">
         <svg :viewBox="'0 0 ' + geometry.size + ' ' + geometry.size" role="img" :style="{ width: layout.qr + 'mm', height: layout.qr + 'mm' }" aria-label="BoxTrack QR code" shape-rendering="crispEdges">
