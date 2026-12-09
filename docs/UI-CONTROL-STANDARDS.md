@@ -302,3 +302,15 @@ household default and replacement visibility unchanged. Tests cover
 pressed states, null vs explicit unknown, print size/no implicit print,
 private upload and box replay. No contract/schema/dependency/deploy
 changes. CI and actual responsive/device acceptance pending.
+
+
+## #122 CI correction — 2026-12-08
+
+Initial head 6bd7dff30f4570359c1cfaa916ff3f5e20dd357d: Mac runtime
+passed; Vue dependency installation, decoder integrity, generated types
+and typecheck passed; 166/167 tests passed. LocalLabelLookup.test.ts
+still tried to set the two removed native selects. Exercise actual
+accessible size/orientation buttons and pressed state, retaining all
+40 × 70 mm dimensions, identical QR path, no implicit print, blocked
+popup and no printed-event assertions. No production source change.
+Replacement CI pending; browser/device acceptance remains open.

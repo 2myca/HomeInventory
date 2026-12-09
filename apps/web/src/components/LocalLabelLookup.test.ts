@@ -48,9 +48,13 @@ describe('label previews and manual lookup', () => {
     try {
       await wrapper.get('button').trigger('click')
       const original = wrapper.get('svg path').attributes('d')
-      const selects = wrapper.findAll('select')
-      await selects[0].setValue('40x70')
-      await selects[1].setValue('portrait')
+      expect(wrapper.find('select').exists()).toBe(false)
+      const size = wrapper.get('[role="group"][aria-label="Label size"]')
+      await size.findAll('button').find(button => button.text() === '40 × 70 mm')!.trigger('click')
+      expect(size.get('[aria-pressed="true"]').text()).toBe('40 × 70 mm')
+      const orientation = wrapper.get('[role="group"][aria-label="Orientation"]')
+      await orientation.findAll('button').find(button => button.text() === 'Portrait')!.trigger('click')
+      expect(orientation.get('[aria-pressed="true"]').text()).toBe('Portrait')
       const paper = wrapper.get('.local-label-paper').element as HTMLElement
       expect(paper.style.width).toBe('40mm')
       expect(paper.style.height).toBe('70mm')

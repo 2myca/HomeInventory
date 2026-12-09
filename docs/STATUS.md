@@ -22,6 +22,12 @@ Responsive wrapping, focused regressions, no implicit saves/printing.
 No API/schema/dependency/HA/GroundCore change. CI pending; no
 independent browser/device acceptance.
 
+**Initial CI correction:** Mac runtime passed; Vue install, generated
+types and typecheck passed; 166/167 tests passed. One existing label
+lookup regression still targeted removed selects. Exercise actual
+choice buttons without weakening dimension/QR/no-print assertions.
+Replacement CI pending; no production code change.
+
 **Next concrete slice:** finish remaining control audit, check
 desktop/tablet/mobile and #75/#105 actual camera acceptance. Next
 warranty association design review and spec-first increment; historical
