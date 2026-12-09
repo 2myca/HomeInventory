@@ -21,6 +21,7 @@ const busy = ref(false)
 const imageLoading = ref(false)
 const editing = ref<'add' | 'manage' | null>(null)
 const showLibrary = ref(false)
+const libraryChoice = shallowRef<Entry | null>(null)
 const file = ref<File | null>(null)
 const title = ref('')
 const privatePhoto = ref(false)
@@ -100,6 +101,7 @@ function open(mode: 'add' | 'manage') {
   if (busy.value || !gallery.value || mode === 'manage' && !current.value) return
   editing.value = mode
   showLibrary.value = false
+  libraryChoice.value = null
   file.value = null
   privatePhoto.value = mode === 'manage' && current.value?.visibility === 'private'
   title.value = (mode === 'manage' ? current.value?.title : props.resourceTitle)?.slice(0, 200) || 'Photograph'
@@ -125,6 +127,7 @@ async function change(payload: LocalInventory['MediaChange']) {
     if (!active) return
     editing.value = null
     showLibrary.value = false
+    libraryChoice.value = null
     file.value = null
     const added = payload.action === 'upload' || payload.action === 'attach'
     const page = added
@@ -160,7 +163,12 @@ async function upload() {
   if (mode === 'manage') await change({ action: 'replace', mediaId, title: name, image })
   else await change({ action: 'upload', title: name, image, visibility: privatePhoto.value ? 'private' : 'household' })
 }
-function attach(entry: Entry) {
+function chooseLibrary(entry: Entry) {
+  if (!busy.value && editing.value === 'add' && showLibrary.value) libraryChoice.value = entry
+}
+function attach() {
+  const entry = libraryChoice.value
+  if (!entry || busy.value || editing.value !== 'add' || !showLibrary.value) return
   void change({ action: 'attach', mediaId: entry.id })
 }
 function remove() {
@@ -213,14 +221,17 @@ onBeforeUnmount(() => { active = false; ++generation })
         <p v-if="busy" role="status">Preparing or saving photo…</p>
         <div class="local-form-actions">
           <button type="button" class="local-primary" :disabled="busy || !file || !title.trim()" @click="upload">{{ editing === 'manage' ? 'Replace photo' : 'Upload photo' }}</button>
-          <button v-if="editing === 'add'" type="button" class="small-action" :disabled="busy" @click="showLibrary = true">Choose from library</button>
+          <button v-if="editing === 'add'" type="button" class="small-action" :disabled="busy" @click="libraryChoice = null; showLibrary = true">Choose from library</button>
           <button v-if="editing === 'manage'" type="button" class="small-action" :disabled="busy" @click="remove">Remove photo</button>
         </div>
         <p v-if="editing === 'manage'" class="subtle">Replacing or removing affects this resource only. The original stays in the library.</p>
       </template>
       <template v-else>
-        <button type="button" class="small-action" :disabled="busy" @click="showLibrary = false">Back to upload</button>
-        <LocalMediaPicker :inventory="inventory" :context-name="resourceTitle" :disabled="busy" @selected="attach" @expired="emit('expired')" />
+        <button type="button" class="small-action" :disabled="busy" @click="libraryChoice = null; showLibrary = false">Back to upload</button>
+        <LocalMediaPicker :inventory="inventory" :context-name="resourceTitle" :selected-id="libraryChoice?.id" :disabled="busy"
+          @selected="chooseLibrary" @clear="libraryChoice = null" @expired="emit('expired')" />
+        <p v-if="libraryChoice" class="subtle">Selected: {{ libraryChoice.title }} · {{ libraryChoice.visibility === 'private' ? 'Private — only you' : libraryChoice.visibility === 'system' ? 'System' : 'Household' }}</p>
+        <button type="button" class="local-primary" :disabled="busy || !libraryChoice" @click="attach">Attach selected photo</button>
       </template>
       <p v-if="inputError" role="alert">{{ inputError }}</p>
     </LocalModal>

@@ -1398,3 +1398,22 @@ accessible size/orientation buttons and pressed state, retaining all
 40 × 70 mm dimensions, identical QR path, no implicit print, blocked
 popup and no printed-event assertions. No production source change.
 Replacement CI pending; browser/device acceptance remains open.
+
+
+## 2026-12-08 — Searchable shared media picker (#111)
+
+Retain the visual thumbnail grid because choosing a photograph depends
+on appearance. A single editable title query debounces and supports
+explicit search/clear and server paging. Existing authorized /media q
+ranks all visible images; do not misrepresent it as a strict filter or
+invent a filtered count. Clear returns to contextual name relevance,
+matching room names first. Discard stale results, invalidate prior
+choice on query edits, show loading/error/retry/expiry. No hidden
+library copy, category silo, new permission or privacy change. Shared
+room image cannot be private; selection is explicit with Save image.
+Item/box attachment now selects a visible thumbnail then requires an
+explicit Attach selected photo action, preserving original versioned
+change path. Search, page, choice and cancellation do not write.
+Existing uploads, system media, private visibility and room custom
+image behavior unchanged. Tests authored; CI and device acceptance
+pending. No contract/schema/dependency/deployment changes.

@@ -4,37 +4,32 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #121 squash-merged at
-`858134c4fdc895a77561ea48a9dd1f0b776cc1b3`. Both Vue and modern Mac
-runtime workflows passed on `32fe0211f2d47b4943a587a208e7724eab95adfe`.
-No open PR at start. #75/#105 device acceptance remains open.
+**Verified base:** PR #122 squash-merged at
+`55c8883a3c6af170ec2684c2627e81631f202d45`. Both replacement Vue and
+modern Mac runtime workflows passed on
+`b737e8443337a9a2d4cc12d957bd33afa1094f01`. No open PR at start.
+#75/#105 device acceptance remains open.
 
-**Current candidate:** `static-control-audit` (#111). Warranty policy
-and purchase editor already use fixed-choice buttons and number
-steppers. No purchase-to-policy selector exists yet: association is
-deferred pending the spec-first policy/date/history decisions.
-Replace remaining inspected box-size/contents-knowledge and label
-media/orientation selects with shared LocalChoiceButtons; retain
-explicit null/unknown distinctions, exact saved values and physical
-print dimensions. Photo privacy becomes shared on/off switch;
-household remains default, replacement visibility unchanged.
-Responsive wrapping, focused regressions, no implicit saves/printing.
-No API/schema/dependency/HA/GroundCore change. CI pending; no
-independent browser/device acceptance.
+**Current candidate:** `searchable-photo-library` (#111).
+Shared image library now has a debounced title search, Enter/Search,
+clear restoring contextual room/item/box name ranking, paginated
+authorized results, stale/error/expiry guards. Existing q contract
+ranks all visible images rather than filtering; UI explicitly says
+best title matches first and retains all library media. Preserve visual
+thumbnail grid rather than a text-only dropdown, and private-room
+restriction. Changing search invalidates selected photo; room save and
+item/box attachment require separate explicit action with selection
+summary and existing version guards. Tests authored; CI pending.
+No API/schema/dependency/HA/GroundCore change.
 
-**Initial CI correction:** Mac runtime passed; Vue install, generated
-types and typecheck passed; 166/167 tests passed. One existing label
-lookup regression still targeted removed selects. Exercise actual
-choice buttons without weakening dimension/QR/no-print assertions.
-Replacement CI pending; no production code change.
-
-**Next concrete slice:** finish remaining control audit, check
-desktop/tablet/mobile and #75/#105 actual camera acceptance. Next
-warranty association design review and spec-first increment; historical
-policy/date/legacy mapping decisions and receipt/default currency
-questions remain pending. Consider scoped server search for large
-stock scopes separately. Local draft.31/shared 0021/auth 0003/hosted
-draft.8 unchanged.
+**Next concrete slice:** finish remaining #111 audit and prepare owner
+Mac/desktop/tablet/mobile acceptance checklist (#75/#105). Actual
+device checks cannot be claimed from CI. Then warranty association
+design review: see WARRANTY-POLICY-ASSOCIATION.md, owner decisions on
+historical snapshot, actual dates and legacy mapping remain pending.
+Receipt/default currency independent. Scoped stock search and strict
+media title filtering possible separate spec-first enhancements.
+Local draft.31/shared 0021/auth 0003/hosted draft.8 unchanged.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

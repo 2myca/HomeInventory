@@ -469,3 +469,8 @@
 .local-privacy-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .local-privacy-setting small { display: block; color: var(--muted); margin-top: 4px; }
 .local-privacy-setting input.local-switch { appearance: none; width: 44px; height: 26px; flex: none; padding: 0; border: 0; margin: 0; }
+
+/* Gallery search is a visual picker: preserve image tiles, use a single title query. */
+.shared-media-search { display: grid; gap: 6px; margin: 12px 0; }
+.shared-media-search .local-record-input { flex-wrap: wrap; }
+.shared-media-search input { min-height: 44px; flex: 1 1 160px; min-width: 0; box-sizing: border-box; }
