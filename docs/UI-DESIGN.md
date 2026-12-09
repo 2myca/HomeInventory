@@ -11,14 +11,52 @@ visual refinement later. This is a sequencing decision, not acceptance
 of the current visual design. Do not describe it as final, and do not
 let the current CSS become the design specification.
 
+## Integrated Find visual review — 2026-12-09
+
+Integrated application revision `f96e5260428cec2c558e2c5194dae83d3c8f056b`: [Python](https://github.com/2myca/HomeInventory/actions/runs/48363142395), [Vue](https://github.com/2myca/HomeInventory/actions/runs/48363142193) and [modern Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/48363142945) all completed successfully. Job steps confirm Python inventory/migration/API tests, Vue generated types/typecheck/component tests/both builds and ARM/x64 real local runtime smoke; x64 alone executed and uploaded authenticated visual captures. Existing component tests cover QR modal cancel and focus restoration, explicit camera start, and custom/room/decorative photo precedence. These are component tests, not physical-device/browser-modal interaction tests.
+
+Downloaded genuine synthetic-fixture artifact [16313653401](https://github.com/2myca/HomeInventory/actions/runs/48363142945/artifacts/16313653401), verified archive SHA-256 `878506eb60853e420bb6d9bc91ebe27c42194037f2b78f656c290c96120cc20f`, and compared all four captures against the repository showcase PNG (matching Git blob `ce803f3a204f534298334127c54afcb12563acf8`). Desktop 1440x900: proportionate sidebar, brand, 212px photographic hero, wide search, real workspace chips, three continuation/recent columns. Mobile 390x844 and scrolled 390x844: compact header, stacked cards, persistent bottom six-tab navigation, clear last card, no horizontal overflow; full-page 390x1474 capture places the fixed bar at its initial viewport position, not a layout defect. The mobile placeholder is clipped inside the search field. Only Storage/More and actual authorized fixture data are shown; no invented workspace, offline/sync badge or record imagery. The integrated storage-room photograph is visible. Hero outline is heavier than the mockup but visibly legible. No further wholesale redesign indicated.
+
+Fresh audit: zero automated WCAG 2.0/2.1 A/AA violations in each viewport, 15.026:1 computed white text-to-opaque-halo contrast (2px stroke, stroke paint order). Both retain the incomplete color-contrast rule for h1 and subtitle on gradient/photo. Manual visual inspection finds visible separation on both tested backgrounds; not a complete WCAG conformance audit. Runtime checks verified keyboard account disclosure, Escape and focus restoration, visible account focus, accessible search/scan names, single nav landmark, active state and scroll/clearance. Full keyboard traversal and real browser scanner modal interaction are not established by the screenshot runner; no physical iOS/Android test performed.
+
+Owner decision still required: explicitly accept deferring cold-session photograph precedence (generic artwork until existing authorized reads supply metadata; no new requests or persistent cache) or approve a separate functional scope. Also explicitly accept deferring outstanding manual/physical-device accessibility checks, or complete them: on iOS Safari and Android Chrome with the disposable fixture, confirm safe area and bottom tabs in portrait/landscape; focus search, type, dismiss keyboard and confirm no covered controls or jump; open scanner, check manual field and camera permission/cancel, focus return and dialog above navigation; keyboard Tab/Shift+Tab navigation and visible focus, Escape dismissal; check text legibility with device font scaling. Automated checks alone do not satisfy these limitations. Owner approval of visual direction is not acceptance of these deferrals.
+
+Keep PR #129 draft until explicit owner decisions and any remaining gates are satisfied. The evidence-only follow-up commit does not change application source, API calls, permissions, data, gallery IDs, legacy preview, HA or GroundCore. No production deployment/migration. Owner alone squash-merges.
+
+See [permanent integrated evidence](design/screenshots/f96e526/) and [the screenshot README](design/screenshots/README.md). Earlier pre-gallery descriptions below are historical.
+
+## Design tokens
+
+The modern local-shell palette and geometry are defined in
+[apps/web/src/tokens.css](../apps/web/src/tokens.css). The visual source of
+truth for Find is the desktop screen at the top centre of
+[BoxTrack Inventory App Showcase](design/reference/boxtrack-showcase.png),
+not the prose in this document or the earlier dark-sidebar implementation.
+Decorative imagery (hero, room gallery, generic card photographs) is allowed.
+Do not fabricate inventory data, counts, history, or record photo associations.
+Use [the screenshot runner](design/screenshots/README.md) to compare actual
+desktop and mobile renders. Do not claim visual acceptance without captures.
+
+## Responsive navigation — owner correction 2026-12-09
+
+The six existing task destinations (Find, Locations, Pack, Labels, Items,
+Settings) stay in the left sidebar above 700px. At 700px and below, keep
+the brand and account control in the top header and place the same single
+navigation landmark in a fixed bottom tab bar, with icon and label for each
+destination and the existing active/disabled states. Reserve bottom content
+space and respect available device safe-area insets; do not duplicate
+navigation or change routes, permissions or action handlers. Native modal
+dialogs stay above the bar. Real iOS/Android keyboard and safe-area behavior
+still requires physical-device acceptance.
+
 ## Current design baseline
 
 Warm ivory/off-white canvas and panels, near-black forest green text,
 deep forest sidebar, lime active/primary accents, generous but compact
 rounded panels, simple consistent line icons and a recognizable cube
 BoxTrack brand. Desktop keeps navigation visible beside the content;
-small screens use the same four working destinations in a compact
-navigation row. Search is the central action with a wide rounded
+small screens use the same six working destinations in the persistent
+bottom navigation bar described above. Search is the central action with a wide rounded
 search field. Storage workspace chip, clear content sections, explicit
 contextual actions, approachable hierarchy and restrained typography.
 Do not claim offline or sync readiness, show unavailable workspace
@@ -1174,3 +1212,18 @@ move confirmation. Location-first retains destination for subsequent
 boxes. Existing routes and local draft.31/shared 0021/auth 0003/
 hosted draft.8 unchanged; no dependency or migration.
 Vue regressions authored; CI and device acceptance pending.
+
+Find artwork may reuse already-authorized gallery responses in a bounded,
+revision-checked, in-memory cache scoped to the authenticated shell. Nothing is
+persisted or fetched by the dashboard. A fresh session or missing/ambiguous
+association uses explicitly decorative fallback art; actual recent views and
+inventory counts still come from the existing APIs. Do not infer a room from a
+record name or an incomplete/multi-room placement list.
+
+## 2026-12-09 — Gallery recovery and actual render review (#129)
+
+The owner approved the Find visual direction, with persistent mobile bottom navigation. The 59183c2 CI artifact (run 48352484529, artifact 16309065629) was opened at desktop/mobile and scrolled sizes against the actual showcase; all three workflows passed. Text is legible in those captures, but the stronger halo and axe's unresolved gradient contrast require manual acceptance. The 15 prepared native 1536x1024 decorative WebPs are external and not yet installed; only laundry-room remains to generate. Preserve the exact IDs, existing gallery precedence and no-new-API boundary. After integration obtain fresh screenshots and audit; see design handoff. No new production code or behavior changes in this continuation.
+
+## 2026-12-09 — Complete native room gallery integrated (#129)
+
+All 16 existing room asset paths now contain individually generated, visually reviewed native 1536x1024 WebPs, each below 150000 bytes (2287852 bytes combined). The newly generated standalone laundry room completes the set. The two owner-supplied archives were checked against recorded SHA-256 digests and all 34 manifest entries verified. Shared images were byte-identical. All 16 replacement Git blob hashes were verified against the local bytes before integration. Decorative artwork only; no application logic, IDs, inventory, API calls, permissions or database changes. Earlier visual evidence is pre-gallery. Obtain fresh CI and fixture screenshots; manual accessibility and cold-session limitations remain.

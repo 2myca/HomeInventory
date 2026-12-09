@@ -1,34 +1,35 @@
 # BoxTrack — Status
 
-Updated 2026-12-08. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
+Updated 2026-12-09. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #127 squash-merged at
-`186100c83e666507531d4444824c62b76c348fd9`. Both Vue and modern Mac
-runtime passed on `4ab107db7aa246c6df6f08571125ccc1dd187112`. No open PR.
+**Verified base:** main `e829252d1247c28e987d6e572246c90d937d053c`;
+PR #128 merged. Shared 0023/local draft.33 implements exact-stock batch
+facts and reversible intended-use allocation. No production migration.
 
-**Current candidate:** `stock-lots-and-purpose`, shared 0023/local
-draft.33. Complete batch facts and reversible intended-use allocation
-on exact stock: optional code/production/expiry, shared lot versioned
-correction, separate unassigned/household/sale purpose on placement,
-partial allocation shares lot and location, full allocation retains
-identity. Moves retain lot/purpose; undo protects association and
-versions. Existing anonymous stock remains unassigned. Exact-stock
-display and shareable /lot action use generated contract, choice
-buttons and compact stepper. No duplicate stock, no actual sale,
-consumption or eligibility claim. CI pending.
+**Current candidate:** draft PR #129, `find-dashboard-reference`.
+Owner approved the Find visual direction and fixed bottom navigation on phones.
+Pre-gallery review: all three workflows passed on `59183c29b2c6c77f077aaf729061d71678e4329c`: Python
+48352484509, Vue 48352484511, Mac runtime 48352484529. Actual desktop,
+mobile, scrolled and full-page screenshots and audit reviewed against
+original showcase (artifact 16309065629). These precede room replacements.
+[Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) is the current
+recovery entry point. All 16 native 1536x1024 WebP room replacements
+are included in this commit with verified exact Git blob hashes, each
+under 150000 bytes. No gallery IDs changed. Integrated head `f96e5260428cec2c558e2c5194dae83d3c8f056b` passed all three workflows (48363142395, 48363142193, 48363142945). Fresh actual screenshots were compared against the original PNG and are retained with the audit in [integrated evidence](design/screenshots/README.md#integrated-evidence--tested-application-f96e5260428cec2c558e2c5194dae83d3c8f056b). Zero automated A/AA violations; 15.03:1 computed halo contrast; manual visual inspection found legible text, but gradient contrast remains an incomplete axe rule. Do not regenerate or re-upload the gallery. Explicit owner acceptance of cold-session photo limitations and outstanding full keyboard, modal and physical-device checks is still required.
+No new APIs, persistence or contract changes. Do not mark ready, merge,
+or begin another slice until the gates are complete or owner accepts
+specific remaining limitations. Owner alone squash-merges.
 
 **Next concrete slice:** after verified merge, make purpose and expiry
 visible/filterable in workspace views and stock lists (Pantry and
-Make & Sell), then explicit consumption and production lineage;
-continue cohesive functional increments. Current scope reallocates at
-same location; physical moves are separate explicit operation. Batch
-identity and individually tracked asset are mutually exclusive for
-now; no existing-lot attach/merge or acquisition/recipe lineage yet.
-Actual warranty date overrides, legacy mapping, receipt/default
-currency deferred. #111/#75/#105 actual device acceptance open.
-Shared 0023/local draft.33/auth 0003/hosted draft.8; no deployment.
+Make & Sell), then explicit consumption and production lineage.
+Preserve one inventory, stock conservation and exact receipt/version
+semantics. Existing lot attach/merge, acquisition/recipe lineage and
+actual warranty date overrides remain deferred. #111/#75/#105 actual
+device acceptance open. Shared 0023/local draft.33/auth 0003/hosted
+draft.8; no deployment.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

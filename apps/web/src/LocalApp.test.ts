@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
+import LocalFindDashboard from './components/LocalFindDashboard.vue'
+import { createFindArtwork, findArtworkKey } from './findArtwork'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
 import { labelCode } from './labelCode'
 import { roomGallery, rankedRoomGallery } from './roomGallery'
@@ -667,6 +669,7 @@ describe('modern authenticated Vue entry', () => {
     f.failLogout()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
+    await wrapper.get('[aria-label="Account options"]').trigger('click')
     await wrapper.get('.local-signout').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Sign-out could not be confirmed')
@@ -685,6 +688,7 @@ describe('modern authenticated Vue entry', () => {
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
+    await wrapper.get('[aria-label="Account options"]').trigger('click')
     await wrapper.get('.local-signout').trigger('click')
     await flushPromises()
     expect(wrapper.text()).not.toContain('Camping tote')
@@ -1637,7 +1641,7 @@ describe('first Mac feedback', () => {
     window.history.replaceState(null, '', '#/find')
     const reopened = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
-    await reopened.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')
+    await reopened.findAll('button').find(button => button.text().includes('Keep packing'))!.trigger('click')
     await flushPromises()
     expect(reopened.get('[aria-label="Packing additions"]').findAll('li')).toHaveLength(2)
     expect(reopened.get('[aria-label="Packing additions"]').text()).toContain('Lantern × 3')
@@ -1690,7 +1694,7 @@ describe('first Mac feedback', () => {
     const second = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     expect(second.get('[aria-label="Find dashboard"]').text()).toContain('Packing in progress')
-    await second.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')
+    await second.findAll('button').find(button => button.text().includes('Keep packing'))!.trigger('click')
     await flushPromises()
     expect(second.find('#movement-item').exists()).toBe(true)
     await second.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
@@ -1709,7 +1713,8 @@ describe('first Mac feedback', () => {
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
-    expect(wrapper.get('.find-workspaces').text()).toContain('Pantry')
+    expect(wrapper.get('.find-workspaces').text()).not.toContain('Pantry')
+    expect(wrapper.get('.find-workspaces').text()).toContain('More')
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
     await flushPromises()
     const settings = wrapper.get('[aria-label="Settings"]')
@@ -1725,7 +1730,11 @@ describe('first Mac feedback', () => {
     const second = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     expect(second.get('.find-workspaces').text()).not.toContain('Pantry')
-    expect(second.get('.find-workspaces').text()).toContain('Crafts')
+    expect(second.get('.find-workspaces').text()).not.toContain('Crafts')
+    await second.get('.find-workspaces button').trigger('click')
+    await flushPromises()
+    const restoredPantry = second.get('[aria-label="Settings"]').findAll('label').find(row => row.text().includes('Pantry'))!
+    expect((restoredPantry.get('input').element as HTMLInputElement).checked).toBe(false)
     second.unmount()
   })
 
@@ -2088,6 +2097,55 @@ describe('first Mac feedback', () => {
     expect(window.location.hash).toBe(parent)
     expect(reload.get('.detail-meta').isVisible()).toBe(true)
     reload.unmount()
+  })
+
+  it('renders authorized custom photos before selected room art and decorative fallback', async () => {
+    const artwork = createFindArtwork()
+    const custom = 'data:image/jpeg;base64,YWJj'
+    const gallery = roomGallery.find(entry => entry.id === 'garage')!.url!
+    const meta = { requestId: 'fixture', page: 1, pageSize: 12, totalCount: 1 }
+    const photo: LocalInventory['MediaEntry'] = {
+      id: 'media-1', title: 'Photo', category: 'item', thumbnail: 'YWJj', visibility: 'household', systemKey: null,
+    }
+    artwork.rememberRoom(room.id, room.version, null, gallery)
+    artwork.rememberItemPlace(item, {
+      data: [{ item, placement, container: box, effectiveLocationId: room.id }], meta,
+    })
+    const wrapper = mount(LocalFindDashboard, {
+      props: {
+        packing: { box, sessionId: 'fixture-session' }, packingBusy: false, packingError: '',
+        preferences: null, boxes: [box], locations: [room], allLocations: [room], items: [item],
+        loading: false, unavailable: false,
+      },
+      global: { provide: { [findArtworkKey as symbol]: artwork } },
+    })
+    const image = (kind: string) => wrapper.get('.' + kind + '-art img').attributes('src')
+    try {
+      expect(image('packing')).toBe(gallery)
+      expect(image('item')).toBe(gallery)
+      expect(image('location')).toBe(gallery)
+      expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
+      artwork.rememberMedia('item', item.id, { data: { version: item.version, photos: [photo] }, meta })
+      artwork.rememberMedia('box', box.id, { data: { version: box.version, photos: [photo] }, meta })
+      artwork.rememberRoom(room.id, room.version, custom, gallery)
+      await flushPromises()
+      expect(image('packing')).toBe(custom)
+      expect(image('item')).toBe(custom)
+      expect(image('location')).toBe(custom)
+      expect(wrapper.get('.find-recent-thumbnail').attributes('src')).toBe(custom)
+      // Stale data and revoked links must not masquerade as current photos.
+      artwork.forgetMedia('item', item.id)
+      artwork.forgetMedia('box', box.id)
+      artwork.forgetRoom(room.id)
+      artwork.clearItemPlaces()
+      await flushPromises()
+      expect(image('packing')).not.toBe(custom)
+      expect(image('item')).not.toBe(custom)
+      expect(image('location')).not.toBe(custom)
+      expect(image('item')).not.toBe(gallery)
+      expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
+      expect(wrapper.get('.item-art img').classes()).toContain('find-generic-item')
+    } finally { wrapper.unmount() }
   })
 
   it('shows the dashboard reference layout without fabricated recents and remembers real box visits', async () => {

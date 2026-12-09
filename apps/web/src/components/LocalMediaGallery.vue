@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalModal from './LocalModal.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMediaPicker from './LocalMediaPicker.vue'
 import { mediaPreview } from '../mediaPreview'
+import { findArtworkKey } from '../findArtwork'
 import { validPhoto, encodePhoto, photoInputError, photoPreparationError } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
@@ -13,6 +14,7 @@ const props = defineProps<{
   kind: Entry['category']; resourceId: string; resourceTitle: string
   inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 }>()
+const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ expired: []; changed: [number, number]; editing: [boolean] }>()
 const gallery = shallowRef<LocalInventory['MediaGalleryEnvelope'] | null>(null)
 const selectedId = ref('')
@@ -78,12 +80,14 @@ async function load(page = 1, preferred = selectedId.value, edge: 'first' | 'las
     }
     if (!active) return
     gallery.value = result
+    artwork?.rememberMedia(props.kind, props.resourceId, result)
     const target = result.data.photos.find(row => row.id === preferred) ?? (edge === 'last' ? result.data.photos.at(-1) : result.data.photos[0])
     selectedId.value = target?.id ?? ''
     if (target) void select(target)
   } catch (cause) {
     if (!active) return
     gallery.value = null
+    artwork?.forgetMedia(props.kind, props.resourceId)
     selectedId.value = ''
     if (!expired(cause)) error.value = 'Photographs could not be loaded.'
   } finally { if (active) busy.value = false }
@@ -122,6 +126,7 @@ async function change(payload: LocalInventory['MediaChange']) {
   if (!before || busy.value) return
   busy.value = true
   inputError.value = ''
+  artwork?.forgetMedia(props.kind, props.resourceId)
   try {
     const result = await props.inventory.changeMedia(props.kind, props.resourceId, payload, before.data.version)
     if (!active) return

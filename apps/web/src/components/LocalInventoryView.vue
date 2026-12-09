@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onMounted, onBeforeUnmount, provide, ref, shallowRef } from 'vue'
 import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
@@ -14,6 +14,7 @@ import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
+import { createFindArtwork, findArtworkKey } from '../findArtwork'
 import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
 import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
 import LocalBoxActivity from './LocalBoxActivity.vue'
@@ -30,6 +31,9 @@ type CatalogueItem = LocalInventory['CatalogueItem']
 
 const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
 const emit = defineEmits<{ expired: [] }>()
+const dev = import.meta.env.DEV
+const findArtwork = createFindArtwork()
+provide(findArtworkKey, findArtwork)
 const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
 const preferencesLoading = ref(false)
 const preferencesSaving = ref(false)
@@ -648,6 +652,7 @@ async function lookupNames<T>(read: (page: { page: number; pageSize: number }) =
   return records
 }
 async function loadLookups() {
+  findArtwork.clearItemPlaces()
   const request = ++lookupGeneration
   lookupLoading.value = true
   lookupError.value = ''
@@ -1074,6 +1079,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-layout">
     <aside class="sidebar">
+      <div class="logo"><div class="logo-icon"><LocalIcon name="brand" /></div><span>BoxTrack</span></div>
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: !manager && task === 'find' }"
           :aria-current="!manager && task === 'find' ? 'page' : undefined"
@@ -1098,10 +1104,11 @@ onBeforeUnmount(() => {
         <button class="nav-link" :class="{ active: !manager && task === 'settings' }" :aria-current="!manager && task === 'settings' ? 'page' : undefined" :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing || preferencesSaving" type="button" @click="navigate('settings')"><LocalIcon name="settings" /> Settings</button>
       </nav>
       <p v-if="form || movement || scanPlacement || boxItemEditor || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
-      <div class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
+      <div v-if="dev" class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
         <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
     </aside>
     <main class="main">
+      <div class="local-main-chrome"><slot name="account" /></div>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
       <section v-if="routeError" aria-label="Link unavailable" class="detail">
         <p role="alert">{{ routeError }}</p>
@@ -1150,7 +1157,7 @@ onBeforeUnmount(() => {
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
-        :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
+        :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
       <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
@@ -1328,7 +1335,7 @@ onBeforeUnmount(() => {
         :inventory="inventory" :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @changed="refreshEditedBoxItem" @close="closeBoxItemEditor" @expired="failed(new LocalApiError(401, undefined, null))" />
       </template>
-      <footer class="page-foot">BoxTrack · Authenticated local preview</footer>
+      <footer v-if="dev" class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
   </div>
 </template>

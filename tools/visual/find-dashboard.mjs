@@ -1,0 +1,182 @@
+import { chromium } from 'playwright'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+const base = new URL(process.env.BOXTRACK_VISUAL_URL || 'https://127.0.0.1:58443')
+if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
+  throw new Error('Use only a disposable local BoxTrack dev fixture.')
+}
+const username = process.env.BOXTRACK_VISUAL_USERNAME || 'owner'
+const password = process.env.BOXTRACK_VISUAL_PASSWORD
+if (!password) throw new Error('Set BOXTRACK_VISUAL_PASSWORD to the disposable fixture password.')
+const output = fileURLToPath(new URL('../../docs/design/screenshots/', import.meta.url))
+await mkdir(output, { recursive: true })
+
+// CI only: open existing synthetic records through the real app. This creates
+// genuine recent-view history and an empty active packing session, not stock.
+async function exerciseFixture(page) {
+  const response = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
+  if (!response.ok()) throw new Error('Fixture session unavailable: HTTP ' + response.status())
+  const { groupId } = await response.json()
+  const api = '/api/boxtrack/v1/groups/' + groupId
+  async function records(path) {
+    const result = await page.request.get(new URL(api + path, base).href)
+    if (!result.ok()) throw new Error('Fixture read failed: ' + path)
+    return (await result.json()).data
+  }
+  const recent = (id) => page.waitForResponse(response =>
+    response.url().endsWith('/recent-views') &&
+    response.request().method() === 'POST' &&
+    response.ok() &&
+    response.request().postDataJSON().resourceId === id
+  )
+  const locations = (await records('/locations')).slice(0, 3)
+  const items = (await records('/catalogue-items')).slice(0, 3)
+  const boxes = (await records('/containers')).slice(0, 3)
+  if (!locations.length || !items.length || !boxes.length) throw new Error('Expected populated CI fixture')
+  // Use existing shareable resource routes: duplicate names or parent-path
+  // labels must not make the fixture's record selection ambiguous.
+  for (const [kind, entries] of [['locations', locations], ['items', items], ['boxes', boxes]]) {
+    for (const record of entries) {
+      await Promise.all([recent(record.id), page.goto(new URL('/#/groups/' + groupId + '/' + kind + '/' + record.id, base).href)])
+    }
+  }
+  const packing = page.waitForResponse(response => response.url().endsWith('/packing-continuation') && response.request().method() === 'POST' && response.ok())
+  await Promise.all([packing, page.getByRole('button', { name: 'Add items to box', exact: true }).click()])
+  // Reload Find, keeping the persisted packing session and actual recent views.
+  await page.goto(new URL('/?visual=1#/find', base).href)
+}
+
+// Automated WCAG checks complement rather than replace manual assessment of
+// the photographic background, keyboard order and all other UI states.
+const auditResults = []
+const browser = await chromium.launch()
+try {
+  for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+    const context = await browser.newContext({
+      viewport: { width, height }, deviceScaleFactor: 1,
+      ignoreHTTPSErrors: true,
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto(base.href)
+      await page.getByLabel('Username', { exact: true }).fill(username)
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
+      if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await exerciseFixture(page)
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true }).click()
+      const dashboard = page.getByRole('region', { name: 'Find dashboard' })
+      await dashboard.waitFor({ state: 'visible' })
+      await page.getByText('Loading recent activity…', { exact: true }).waitFor({ state: 'hidden' })
+      await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
+      if (await dashboard.getByRole('alert').count()) throw new Error('Fixture dashboard reported a loading error.')
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        if (!document.fonts.check('600 16px Inter') || ![...document.fonts].some(font => font.family === 'Inter' && font.status === 'loaded')) throw new Error('Self-hosted Inter failed to load')
+        await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
+      })
+      // WCAG contrast technique for text on a variable photograph: an opaque
+      // continuous dark halo forms the immediate background around the white
+      // glyphs. paint-order stroke fill preserves the white glyph interiors.
+      // Check the actual computed colors/opacity/geometry, not the source tokens.
+      // Axe cannot automatically evaluate a gradient/image background.
+      const heroContrast = await page.locator('.local-search-banner .welcome').evaluate(element => {
+        const luminance = color => {
+          const channels = color.match(/[\d.]+/g).map(Number)
+          if (channels.length !== 3 && !(channels.length === 4 && channels[3] === 1)) {
+            throw new Error('Expected an opaque computed hero text or halo color: ' + color)
+          }
+          return channels.slice(0, 3).map(channel => {
+            const s = channel / 255
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+        }
+        return [...element.querySelectorAll('h1, p')].map(node => {
+          const style = getComputedStyle(node)
+          const foreground = luminance(style.color)
+          const halo = luminance(style.webkitTextStrokeColor)
+          const ratio = (Math.max(foreground, halo) + 0.05) / (Math.min(foreground, halo) + 0.05)
+          return { element: node.tagName, ratio, strokeWidth: parseFloat(style.webkitTextStrokeWidth), paintOrder: style.paintOrder }
+        })
+      })
+      if (heroContrast.length !== 2 || heroContrast.some(result => result.ratio < 4.5 || result.strokeWidth < 2 || !result.paintOrder.startsWith('stroke'))) {
+        throw new Error('Hero text requires a continuous opaque halo at >=4.5:1 contrast')
+      }
+      // Exercise keyboard disclosure and focus restoration without signing out.
+      const account = page.getByRole('button', { name: 'Account options' })
+      await account.focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor({ state: 'visible' })
+      if (await account.getAttribute('aria-expanded') !== 'true') throw new Error('Account disclosure did not expand')
+      await page.keyboard.press('Escape')
+      if (await account.getAttribute('aria-expanded') !== 'false') throw new Error('Escape did not close account disclosure')
+      if (!(await account.evaluate(element => element === document.activeElement))) throw new Error('Account focus was not restored')
+      const focus = await account.evaluate(element => {
+        const style = getComputedStyle(element)
+        return element.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
+      })
+      if (!focus) throw new Error('Account keyboard focus indicator is missing')
+      await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
+      await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
+      // Remove the test-only focus ring before capturing the resting layout.
+      await account.evaluate(element => element.blur())
+      // The same six navigation actions become a persistent bottom tab bar
+      // on phones, without a duplicate landmark or changed route handlers.
+      const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+      if (await navigation.count() !== 1 || await navigation.getByRole('button').count() !== 6) {
+        throw new Error('Expected one navigation landmark with six task buttons')
+      }
+      if (await navigation.getByRole('button', { name: 'Find', exact: true }).getAttribute('aria-current') !== 'page') {
+        throw new Error('Find navigation state is not exposed')
+      }
+      const navGeometry = () => navigation.evaluate(element => {
+        const rect = element.getBoundingClientRect()
+        return { top: rect.top, bottom: rect.bottom, right: rect.right, position: getComputedStyle(element).position, viewport: window.innerHeight }
+      })
+      if (name === 'mobile') {
+        const first = await navGeometry()
+        if (first.position !== 'fixed' || Math.abs(first.bottom - first.viewport) > 1 || first.top < first.viewport - 100) {
+          throw new Error('Mobile navigation must be fixed at the bottom of the viewport')
+        }
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        const scrolled = await navGeometry()
+        if (Math.abs(scrolled.top - first.top) > 1 || Math.abs(scrolled.bottom - first.bottom) > 1) {
+          throw new Error('Mobile navigation moved with scrolling content')
+        }
+        const contentEnd = await dashboard.evaluate(element => element.getBoundingClientRect().bottom)
+        if (contentEnd > scrolled.top - 8) throw new Error('Mobile tab bar obscures the end of the dashboard')
+        await page.screenshot({ path: join(output, 'find-mobile-scrolled.png'), animations: 'disabled', fullPage: false })
+        await page.evaluate(() => window.scrollTo(0, 0))
+      } else {
+        const desktop = await navGeometry()
+        const mainLeft = await page.locator('.local-shell .main').evaluate(element => element.getBoundingClientRect().left)
+        if (desktop.position === 'fixed' || desktop.right > mainLeft) throw new Error('Desktop navigation must stay in the sidebar')
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+      if (overflow) throw new Error(name + ': page overflows horizontally')
+      await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
+      if (name === 'mobile') await page.screenshot({ path: join(output, 'find-mobile-full.png'), animations: 'disabled', fullPage: true })
+      // Execute the locally installed audit in Playwright's evaluation world.
+      // The application's CSP remains enabled, including during screenshots.
+      // Avoid an inline <script> element, which script-src 'self' correctly blocks.
+      await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
+      const audit = await page.evaluate(async () => {
+        const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
+        const summarize = ({ id, impact, description, nodes }) => ({ id, impact, description, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })
+        return { violations: result.violations.map(summarize), incomplete: result.incomplete.map(summarize), passedRules: result.passes.map(rule => rule.id) }
+      })
+      auditResults.push({ viewport: name, width, height, heroContrast, ...audit })
+      console.log('Captured ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
+    } finally {
+      await context.close()
+    }
+  }
+} finally {
+  await browser.close()
+  await writeFile(join(output, 'find-accessibility.json'), JSON.stringify(auditResults, null, 2) + '\n')
+}
+if (auditResults.some(result => result.violations.length)) throw new Error('Find accessibility violations; review find-accessibility.json')
