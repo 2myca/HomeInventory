@@ -16,6 +16,13 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
     }
   })
+  it('round trips scoped stock view filters and rejects ambiguous filters', () => {
+    const route = { kind: 'stock-view', groupId, view: 'all', purpose: 'unassigned', expiresBy: '2027-06-01', q: 'jam %', barcode: '000123', containerId: id, page: 2 } as const
+    expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    const prefix = '#/groups/' + groupId + '/stock-view/pantry'
+    for (const bad of ['?purpose=sale', '?expiry=unknown&expiresBy=2027-01-01', '?page=0', '?barcode=abc', '?q=a&q=b', '?save=true'])
+      expect(parseLocalRoute(prefix + bad)).toBeNull()
+  })
   it('round trips scoped warranty policy list, create, detail and edit routes', () => {
     for (const route of [
       { kind: 'warranty-policy', groupId },

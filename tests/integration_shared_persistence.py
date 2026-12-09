@@ -245,6 +245,40 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=other) as session:
                 self.assertIsNone(session.scalar(select(AssetPurchase).where(AssetPurchase.id == UUID(purchase_id))))
 
+    def test_stock_view_filters_before_paging_and_preserves_shared_lot(self):
+        from datetime import date
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import StockLot
+        group, other, account, item, lot, room, box, sale, home, unknown, zero = (uuid7() for _ in range(11))
+        scope = {"group_id": group, "account_id": account}
+        reads = InventoryReadService(self.engine, check_access=lambda a, g: a == account and g in (group, other))
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Jam", upc="000123"),
+                             Location(group_id=group, id=room, name="Pantry")])
+            session.flush()
+            session.add(StockLot(group_id=group, id=lot, item_id=item, batch_code="JAM%1", expires_on=date(2027, 6, 1)))
+            session.add(Container(group_id=group, id=box, number=99, label="Jam box", location_id=room))
+            session.flush()
+            session.add_all([Placement(group_id=group, id=sale, item_id=item, container_id=box, quantity=9, purpose="sale", lot_id=lot),
+                             Placement(group_id=group, id=home, item_id=item, location_id=room, quantity=1, purpose="household", lot_id=lot),
+                             Placement(group_id=group, id=unknown, item_id=item, quantity=2),
+                             Placement(group_id=group, id=zero, item_id=item, quantity=0)])
+        result = reads.stock_view(**scope, page_size=1)
+        self.assertEqual(result.total_count, 3)
+        self.assertEqual(len(result.items), 1)
+        due = reads.stock_view(**scope, expires_by=date(2027, 6, 1), query="JAM%", barcode="000123")
+        self.assertEqual(due.total_count, 2)
+        self.assertEqual(sum(row["details"]["quantity"] for row in due.items), 10)
+        self.assertEqual({row["details"]["lot"]["id"] for row in due.items}, {str(lot)})
+        self.assertEqual(reads.stock_view(**scope, expires_by=date(2027, 5, 31)).total_count, 0)
+        self.assertEqual(reads.stock_view(**scope, purpose="sale", container_id=box).items[0]["details"]["quantity"], 9)
+        self.assertEqual(reads.stock_view(**scope, purpose="household", item_id=item).items[0]["details"]["quantity"], 1)
+        self.assertEqual(reads.stock_view(**scope, purpose="unassigned", unknown_expiry=True).total_count, 1)
+        self.assertEqual(reads.stock_view(**scope, barcode="123").total_count, 0)
+        self.assertEqual(reads.stock_view(account_id=account, group_id=other).total_count, 0)
+        with self.assertRaises(InventoryNotFound):
+            reads.stock_view(account_id=account, group_id=other, container_id=box)
+
     def test_lot_expiry_and_reversible_purpose_allocation(self):
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import StockLot

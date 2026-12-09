@@ -4,31 +4,38 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `62cbcbe4d22a972ff32236bbf0456c2b5058b856`;
-PR #129 owner squash-merged. Main push Python 48372642887 and Vue
-48372643176 completed successfully; runtime workflow has no push trigger.
-All three PR-head checks passed at `2335e916fdc5ff2eb85c580773cd8805e1f4a095`
-(48368140289, 48368140562, 48368140302). Owner accepted separate cold-session
-photograph scope (#130) and deferred manual/physical-device accessibility
-(#131); see merged PR description. Permanent integrated evidence is in
-[design/screenshots/f96e526](design/screenshots/f96e526/). No production migration.
+**Verified base:** main `888270f37833dc83840667df99ef5eeddb26d593`.
+#128 (all nine checks), #129 (all three) and #132 (all three) owner
+squash-merged. Main push Python 48377598353 and Vue 48377598505
+passed. #132 runtime 48375951859 passed including authenticated
+Playwright/axe; main runtime is PR-only. No open PR at start.
+#130 separate cold-session photo fix approved; #131 manual/device
+accessibility explicitly deferred. #111/#75/#105 device checks open.
 
-**Current candidate:** UI-only action-colour alignment on
-`ui-action-colour-alignment`, following the reference README: forest
-primary, lime scan/place/print only, distinct darker hover. The existing
-Find Playwright runner additionally verifies actual button colours and
-captures box detail and unsaved Create box in synthetic fixtures.
-CI and fresh visual evidence must be verified before requesting merge.
-No API, data, permissions or feature changes.
+**Current candidate:** `stock-purpose-expiry-views`, local draft.34,
+shared 0023 unchanged. Scoped read-only positive stock projection joins
+lot facts and exact placement context; purpose, inclusive expiry cutoff
+or unknown expiry, literal name/batch search, exact stored barcode,
+box and item scope filter before bounded paging. Pantry shows household
+allocation, Make & Sell shows sale allocation, not inferred category or
+eligibility. All stock accessible from Items and filtered exact item
+stock list. Shareable scoped filter URLs, explicit drilldown and return,
+existing scanner/manual fallback, no stock write. Existing tokens,
+gallery, nav and dashboard layout preserved; only implemented chips
+activated. Both-engine, HTTP, Vue route/app and authenticated visual
+runner regressions authored; CI pending. Original showcase board
+opened and inspected. No new migration or production deployment.
 
-**Next concrete slice:** after the UI alignment PR is owner-merged and verified, make purpose and expiry
-visible/filterable in workspace views and stock lists (Pantry and
-Make & Sell), then explicit consumption and production lineage.
-Preserve one inventory, stock conservation and exact receipt/version
-semantics. Existing lot attach/merge, acquisition/recipe lineage and
-actual warranty date overrides remain deferred. #111/#75/#105 actual
-device acceptance open. Shared 0023/local draft.33/auth 0003/hosted
-draft.8; no deployment.
+**Next concrete slice:** explicit quantity-reducing consumption
+with receipt/version semantics and stock conservation, then
+production/recipe lineage. Schedule approved #130 cold-session photo
+precedence as a separate functional increment (after consumption or
+before further production/UI work); no inferred private associations
+or persistent cache. #131/#111/#75/#105 actual device acceptance
+remains deferred/open. Existing-lot attachment/merge, combined
+move/allocation, broader capability classification, acquisition/cost
+lineage and actual warranty dates remain future work. Local draft.34/
+shared 0023/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

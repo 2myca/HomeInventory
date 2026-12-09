@@ -516,3 +516,21 @@
    Keep this after contextual card styling so lime never inherits a gradient. */
 .local-shell button.local-scan-action { background: var(--lime); color: var(--forest-hover); border-color: var(--lime); }
 .local-shell button.local-scan-action:hover:not(:disabled) { background: var(--lime-hover); color: var(--forest-hover); border-color: var(--lime-hover); }
+
+/* Shared stock views use the modern shell's existing palette and geometry. */
+.local-stock-view { display:grid; gap:12px; min-width:0; max-width:920px; }
+.local-stock-view > h1, .local-stock-view > p { margin:0; }
+.local-stock-view > .text-button { justify-self:start; }
+.stock-view-filters { display:grid; gap:12px; min-width:0; }
+.stock-view-query { display:flex; align-items:center; gap:8px; min-width:0; }
+.stock-view-query input { flex:1; min-width:0; box-sizing:border-box; }
+.stock-view-query button { flex:none; min-width:44px; min-height:44px; }
+.stock-view-cutoff { display:grid; gap:8px; }
+.stock-view-cutoff input { width:min(100%, 16ch); box-sizing:border-box; }
+.stock-view-filters > .local-primary { justify-self:start; }
+.stock-view-results { list-style:none; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); padding:0; margin:0; gap:12px; }
+.stock-view-row { min-width:0; display:grid; gap:10px; border-radius:var(--radius-md); border:1px solid var(--line); background:var(--surface); box-shadow:var(--shadow-card); overflow-wrap:anywhere; }
+.stock-view-row p { margin:0; }
+.stock-view-row-title { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.stock-view-row-title span { flex:none; color:var(--forest); font-weight:650; }
+.stock-view-row > button { justify-self:start; min-height:44px; }

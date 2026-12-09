@@ -18,7 +18,9 @@ export type LocalTaskRoute =
   | { kind: 'task'; action: 'item-action'; operation: ItemAction; groupId: string; id: string }
   | { kind: 'task'; action: PlacementTask; groupId: string }
 export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; policyId?: string; operation?: 'new' | 'edit' }
+export type StockViewRoute = { kind: 'stock-view'; groupId: string; view: 'all' | 'pantry' | 'make-sell'; purpose?: 'household' | 'sale' | 'unassigned'; expiry?: 'unknown'; expiresBy?: string; q?: string; barcode?: string; containerId?: string; itemId?: string; page?: number }
 export type LocalRoute =
+  | StockViewRoute
   | WarrantyPolicyRoute
   | { kind: 'workspace'; page: Workspace }
   | { kind: 'resource'; resource: Resource; groupId: string; id: string }
@@ -50,6 +52,28 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (/\s/.test(hash)) return null
   const workspace = /^#\/(find|pack|locations|items|labels|settings)$/.exec(hash)
   if (workspace) return { kind: 'workspace', page: workspace[1] as Workspace }
+  const stockView = new RegExp('^#/groups/(' + uuid7 + ')/stock-view/(all|pantry|make-sell)(?:\\?([^#]+))?$').exec(hash)
+  if (stockView) {
+    const params = new URLSearchParams(stockView[3] ?? '')
+    const keys = ['purpose', 'expiry', 'expiresBy', 'q', 'barcode', 'containerId', 'itemId', 'page']
+    for (const key of params.keys()) if (!keys.includes(key) || params.getAll(key).length !== 1) return null
+    const route: StockViewRoute = { kind: 'stock-view', groupId: stockView[1]!, view: stockView[2] as StockViewRoute['view'] }
+    const purpose = params.get('purpose'), expiry = params.get('expiry'), expiresBy = params.get('expiresBy')
+    const q = params.get('q'), barcode = params.get('barcode'), containerId = params.get('containerId'), itemId = params.get('itemId'), page = params.get('page')
+    if (purpose !== null) {
+      if (route.view !== 'all' || !['household', 'sale', 'unassigned'].includes(purpose)) return null
+      route.purpose = purpose as StockViewRoute['purpose']
+    }
+    if (expiry !== null) { if (expiry !== 'unknown' || expiresBy !== null) return null; route.expiry = expiry }
+    if (expiresBy !== null) { if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresBy)) return null; route.expiresBy = expiresBy }
+    if (q !== null) { if (!q.trim() || q.length > 200) return null; route.q = q }
+    if (barcode !== null) { if (!/^[0-9]{1,64}$/.test(barcode)) return null; route.barcode = barcode }
+    const idPattern = new RegExp('^' + uuid7 + '$')
+    if (containerId !== null) { if (!idPattern.test(containerId)) return null; route.containerId = containerId }
+    if (itemId !== null) { if (!idPattern.test(itemId)) return null; route.itemId = itemId }
+    if (page !== null) { if (!/^[1-9][0-9]{0,8}$/.test(page)) return null; route.page = Number(page) }
+    return route
+  }
   const warranty = warrantyPolicyPattern.exec(hash)
   if (warranty) return { kind: 'warranty-policy', groupId: warranty[1]!,
     ...(warranty[3] ? { policyId: warranty[3] } : {}),
@@ -86,6 +110,15 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
 export function localRouteHash(route: LocalRoute): string {
   if (route.kind === 'workspace') return '#/' + route.page
   const prefix = '#/groups/' + route.groupId
+  if (route.kind === 'stock-view') {
+    const params = new URLSearchParams()
+    for (const key of ['purpose', 'expiry', 'expiresBy', 'q', 'barcode', 'containerId', 'itemId', 'page'] as const) {
+      const value = route[key]
+      if (value !== undefined) params.set(key, String(value))
+    }
+    const query = params.toString()
+    return prefix + '/stock-view/' + route.view + (query ? '?' + query : '')
+  }
   if (route.kind === 'warranty-policy') return prefix + '/settings/warranty-policies' +
     (route.policyId ? '/' + route.policyId : '') + (route.operation ? '/' + route.operation : '')
   if (route.kind === 'section') return prefix + '/' + route.resource + '/' + route.id + '/' + route.section

@@ -114,6 +114,7 @@ jobs:
           name: find-dashboard-screenshots
           path: |
             docs/design/screenshots/find-*.png
+            docs/design/screenshots/stock-*.png
             docs/design/screenshots/find-accessibility.json
             docs/design/reference/boxtrack-showcase.png
           if-no-files-found: error

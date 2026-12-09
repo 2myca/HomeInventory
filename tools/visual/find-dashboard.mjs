@@ -224,6 +224,40 @@ try {
       auditResults.push({ viewport: name, width, height, heroContrast, ...audit })
       console.log('Captured ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await captureCreateBox(page)
+      if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+        const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
+        const { groupId } = await session.json()
+        await page.goto(new URL('/#/groups/' + groupId + '/stock-view/all', base).href)
+        const stock = page.getByRole('region', { name: 'Recorded stock' })
+        await stock.getByRole('heading', { name: 'Stock records', exact: true }).waitFor({ state: 'visible' })
+        if (name === 'desktop') {
+          await checkActionColour(page, stock.getByRole('button', { name: 'Apply filters', exact: true }), 'primary')
+          await checkActionColour(page, stock.getByRole('button', { name: 'Scan stock code', exact: true }), 'scan')
+        }
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.screenshot({ path: join(output, 'stock-view-' + name + '.png'), animations: 'disabled', fullPage: false })
+        await stock.getByRole('button', { name: 'Expiring by date', exact: true }).click()
+        await stock.getByLabel('Expiry on or before', { exact: true }).fill('2027-06-01')
+        const filtered = page.waitForResponse(response => response.url().includes('/stock?') && response.url().includes('expiresBy=2027-06-01') && response.ok())
+        await Promise.all([filtered, stock.getByRole('button', { name: 'Apply filters', exact: true }).click()])
+        await stock.getByRole('heading', { name: 'Stock records', exact: true }).waitFor({ state: 'visible' })
+        if (!page.url().includes('expiresBy=2027-06-01')) throw new Error('Stock filter not reflected in shareable URL')
+        if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error(name + ': stock view overflows horizontally')
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        if (name === 'mobile') {
+          const clearance = await stock.evaluate(element => document.querySelector('nav[aria-label="Main navigation"]').getBoundingClientRect().top - element.getBoundingClientRect().bottom)
+          if (clearance < 8) throw new Error('Mobile navigation obscures stock content')
+        }
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
+        const result = await page.evaluate(async () => {
+          const audit = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
+          return { violations: audit.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })),
+            incomplete: audit.incomplete.map(({ id }) => id) }
+        })
+        auditResults.push({ viewport: 'stock-' + name, width, height, ...result })
+        await page.screenshot({ path: join(output, 'stock-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
+      }
     } finally {
       await context.close()
     }

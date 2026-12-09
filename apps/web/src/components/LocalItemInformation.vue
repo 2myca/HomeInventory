@@ -19,7 +19,7 @@ type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
 const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string }>()
 const artwork = inject(findArtworkKey, null)
-const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: [] }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: []; stockList: [string] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
 const loading = ref(false)
@@ -425,7 +425,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
         <button type="button" :aria-pressed="tab === 'details'" @click="selectSection('details')">Details</button>
       </div>
       <section v-if="tab === 'stock' && !selectedStockId" aria-label="Item stock locations" class="item-detail-section">
-        <h2>Where it is stored</h2>
+        <div class="section-heading"><h2>Where it is stored</h2><button type="button" class="small-action" @click="emit('stockList', itemId)">Filter stock by batch or intended use</button></div>
         <p v-if="pageLoading" role="status">Loading stock locations…</p>
         <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
         <p v-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>

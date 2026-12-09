@@ -11,7 +11,7 @@ from uuid import UUID, RFC_4122
 from sqlalchemy.engine import Engine
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.inventory import InventoryReader, Page
+from services.boxtrack_persistence.inventory import InventoryReader, Page, SearchMatch
 from .records import location_record, container_record, catalogue_record, placement_record, search_record, placement_asset_record, asset_purchase_record
 from .activity import activity_record
 from .label_codes import parse_label_code
@@ -170,6 +170,24 @@ class InventoryReadService:
             if result is None:
                 raise InventoryNotFound("Inventory not found")
             return asset_purchase_record(*result)
+
+    def stock_view(self, *, account_id: UUID, group_id: UUID, purpose=None, expires_by=None,
+                   unknown_expiry=False, query=None, barcode=None, container_id=None,
+                   item_id=None, page=1, page_size=50) -> Page[dict]:
+        from .stock_details import stock_details_record
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            for value, name in ((container_id, "container ID"), (item_id, "item ID")):
+                if value is not None:
+                    _require_uuidv7(value, name)
+            result = reader.stock_view(purpose=purpose, expires_by=expires_by, unknown_expiry=unknown_expiry,
+                query=query, barcode=barcode, container_id=container_id, item_id=item_id, page=page, page_size=page_size)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            def project(row):
+                item, placement, container, lot = row
+                return {"match": search_record(SearchMatch(item, placement, container)),
+                        "details": stock_details_record(placement, lot)}
+            return _mapped_page(result, project)
 
     def stock_details(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         from .stock_details import stock_details_record

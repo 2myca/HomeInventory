@@ -354,3 +354,30 @@ CI pending. No actual local device run, production migration or
 GroundCore change. Workspace filtering/aggregation, recipe lineage,
 consumption, additional purpose categories and combined move/allocation
 remain follow-up functionality.
+
+
+## 2026-12-09 — Stock views, purpose and expiry (local draft.34)
+
+Resume functional work after verified owner merges #128/#129/#132.
+One authorized read-only GET /groups/{groupId}/stock projection:
+positive placements joined to scoped catalogue, container and optional
+lot; exact stock identity/version/quantity, lot code and dates, purpose.
+Filters combine before server paging: all/household/sale/unassigned,
+known expiry <= explicit calendar date or unknown expiry, literal
+name/category/batch/box substring, exact barcode and optional exact
+box/item. Null expiry is not expired; known dates sort first and then
+placement ID. No new stock table, quantity mutation, category-based
+ACL or hosted/receipt shape change. Pantry initially shows explicitly
+household-allocated stock (not inferred food); Make & Sell shows sale
+intent only. All-stock view accessible from catalogue and exact-item
+stock list; filters and page in scoped fragment, exact stock drilldown
+returns to filters. Shared choice controls, neutral/forest ordinary
+filter action, lime explicit scan, contextual existing code scanner,
+box scope + exact barcode, no inferred matches or mutation. Existing
+visual reference inspected and tokens/mobile nav/gallery preserved.
+Tests authored for both engines, HTTP validation, route/app workflow;
+existing visual runner extended for stock desktop/mobile screenshots,
+computed action colours, filters, overflow, clearance and axe. CI
+pending; no local or device test claimed. #130 approved separate
+functional scope after consumption or before further production/UI
+work, #131 manual/physical checks deferred. No production migration.

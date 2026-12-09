@@ -34,8 +34,9 @@ guess private repository state.
    are evidence of earlier checkpoints, not current instructions.
    Read [UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md) for required form and selector standards. Read [MODERN-MAC.md](MODERN-MAC.md) for observed Mac failures and
    operator recovery, and [UI-DESIGN.md](UI-DESIGN.md) for the original
-   mockups and deferred visual work. The current styling is interim, not
-   owner acceptance of the mockup fidelity.
+   mockups and deferred visual work. Use the approved #129/#132 shared design foundation;
+   review the relevant original board for new screens, without restarting
+   the Find redesign. Preserve the documented deferred #130/#131 gates.
 2. Verify the main HEAD, open PRs, most recent relevant merged PR and
    workflow results for its actual head SHA. Read any open PR body, changed
    files, review comments and failed job logs. If a PR awaits owner merge,

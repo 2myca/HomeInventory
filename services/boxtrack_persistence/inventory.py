@@ -5,6 +5,7 @@ authorization decisions are accepted here. HTTP envelopes remain the job of
 the future API adapter using the GroundCore package.
 """
 from dataclasses import dataclass
+from datetime import date
 from typing import Generic, TypeVar
 from uuid import UUID
 
@@ -227,6 +228,57 @@ class InventoryReader:
             .where(Placement.group_id == self._group, Placement.id == placement_id))
         row = self._session.execute(statement).one_or_none()
         return SearchMatch(*row) if row is not None else None
+
+    def stock_view(self, *, purpose=None, expires_by=None, unknown_expiry=False,
+                   query=None, barcode=None, container_id=None, item_id=None,
+                   page=1, page_size=50):
+        """One row per positive placement, with a scoped optional lot join."""
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if purpose not in (None, "household", "sale", "unassigned"):
+            raise ValueError("Invalid stock purpose")
+        if (expires_by is not None and type(expires_by) is not date) or (unknown_expiry and expires_by is not None):
+            raise ValueError("Invalid expiry filter")
+        if query is not None and (not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip()):
+            raise ValueError("Invalid search query")
+        if barcode is not None and (not isinstance(barcode, str) or not 1 <= len(barcode) <= 64 or not barcode.isascii() or not barcode.isdecimal()):
+            raise ValueError("Invalid barcode")
+        if container_id is not None and self.container(container_id) is None:
+            return None
+        if item_id is not None and self._session.scalar(select(CatalogueItem.id).where(
+            CatalogueItem.group_id == self._group, CatalogueItem.id == item_id,
+        )) is None:
+            return None
+        statement = (select(CatalogueItem, Placement, Container, StockLot)
+            .select_from(Placement)
+            .join(CatalogueItem, and_(CatalogueItem.group_id == Placement.group_id,
+                                    CatalogueItem.id == Placement.item_id))
+            .outerjoin(Container, and_(Container.group_id == Placement.group_id,
+                                       Container.id == Placement.container_id))
+            .outerjoin(StockLot, and_(StockLot.group_id == Placement.group_id,
+                                      StockLot.item_id == Placement.item_id,
+                                      StockLot.id == Placement.lot_id))
+            .where(Placement.group_id == self._group, Placement.quantity > 0))
+        if purpose == "unassigned":
+            statement = statement.where(Placement.purpose.is_(None))
+        elif purpose is not None:
+            statement = statement.where(Placement.purpose == purpose)
+        if unknown_expiry:
+            statement = statement.where(StockLot.expires_on.is_(None))
+        elif expires_by is not None:
+            statement = statement.where(StockLot.expires_on <= expires_by)
+        if query is not None:
+            fields = (CatalogueItem.name, CatalogueItem.category, StockLot.batch_code, Container.label)
+            statement = statement.where(or_(*(field.icontains(query.strip(), autoescape=True, escape="!") for field in fields)))
+        if barcode is not None:
+            statement = statement.where(CatalogueItem.upc == barcode)
+        if container_id is not None:
+            statement = statement.where(Placement.container_id == container_id)
+        if item_id is not None:
+            statement = statement.where(Placement.item_id == item_id)
+        count = self._session.scalar(select(func.count()).select_from(statement.subquery()))
+        window = statement.order_by(StockLot.expires_on.is_(None), StockLot.expires_on, Placement.id).offset((page - 1) * page_size).limit(page_size)
+        return Page(tuple(self._session.execute(window)), count, page, page_size)
 
     def item_placements(self, item_id: UUID, *, page: int = 1,
                         page_size: int = 50) -> Page[SearchMatch] | None:

@@ -865,6 +865,21 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
                         CreationReceipt.operation == "createWarrantyPolicy"))
 
+    def test_stock_view_local_contract(self):
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        template = "/stock"
+        self.validate(browser.get(BASE + template, base_url=ORIGIN), template, 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+            json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        for suffix in ("", "?purpose=unassigned&pageSize=1", "?expiry=unknown", "?expiresBy=2027-06-01", "?barcode=000123"):
+            result = self.validate(browser.get(BASE + template + suffix, base_url=ORIGIN), template)
+            self.assertTrue(all(row["details"]["quantity"] > 0 for row in result["data"]))
+        for suffix in ("?purpose=other", "?expiry=unknown&expiresBy=2027-01-01", "?expiresBy=2027-02-30",
+                       "?barcode=abc", "?purpose=sale&purpose=household", "?groupId=bad"):
+            self.validate(browser.get(BASE + template + suffix, base_url=ORIGIN), template, 400)
+        self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/stock", base_url=ORIGIN), template, 404)
+
     def test_stock_details_local_contract(self):
         from sqlalchemy import delete
         from uuid6 import uuid7
