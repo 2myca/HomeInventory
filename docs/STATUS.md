@@ -14,7 +14,12 @@ fail closed for a marked household (no v2 admission or marker writer).
 Unmapped exact Decimal adapter with strict bind validation and both-engine
 SQL round-trip test. Current ORM and count-only constraints remain;
 HTTP v1 503 reload guidance, no activation or measured row writes.
-Unit, migration, old-client/replay and isolation tests authored; CI pending.
+Unit, migration, old-client/replay and isolation tests authored. Initial
+#145 Python and isolated HTTP passed. MariaDB migration failed because the
+integer singleton PK implicitly emitted AUTO_INCREMENT with a CHECK;
+PostgreSQL RLS table-count regression expected 25 instead of 26. Explicit
+non-autoincrement in migration and ORM, DDL unit regression and updated
+RLS assertion including the new household table. Corrected CI pending.
 
 **Next concrete slice:** safe v2 admission and catalogue basis storage,
 map exact amount columns and explicitly project count vs measured in all

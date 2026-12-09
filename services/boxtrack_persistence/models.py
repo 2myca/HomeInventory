@@ -24,7 +24,7 @@ class Base(DeclarativeBase):
 class QuantityContractGate(Base):
     """Installation-wide shared lock for compatibility admission."""
     __tablename__ = "quantity_contract_gate"
-    singleton: Mapped[int] = mapped_column(Integer, primary_key=True)
+    singleton: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     __table_args__ = (CheckConstraint("singleton = 1", name="ck_quantity_contract_gate_singleton"),)
 
 

@@ -2466,7 +2466,9 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 25)
+            self.assertEqual(len(protected), 26)
+            self.assertIn("quantity_household_modes", protected)
+            self.assertNotIn("quantity_contract_gate", protected)  # global singleton has no tenant data
             self.assertTrue({"production_events", "production_inputs", "production_outputs"} <= protected)
             self.assertTrue({"production_recipes", "recipe_revisions", "recipe_components"} <= protected)
             self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)

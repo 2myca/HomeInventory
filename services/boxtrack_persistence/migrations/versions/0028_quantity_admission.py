@@ -13,7 +13,7 @@ def upgrade():
     uuid = sa.Uuid().with_variant(sa.Uuid(native_uuid=False), "mysql", "mariadb")
     gate = op.create_table(
         "quantity_contract_gate",
-        sa.Column("singleton", sa.Integer(), primary_key=True),
+        sa.Column("singleton", sa.Integer(), primary_key=True, autoincrement=False),
         sa.CheckConstraint("singleton = 1", name="ck_quantity_contract_gate_singleton"),
         schema=SCHEMA,
     )

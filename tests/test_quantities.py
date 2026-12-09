@@ -79,6 +79,18 @@ class QuantityTests(unittest.TestCase):
                     valid = False
                 self.assertEqual(bool(re.search(pattern, value)), valid, (unit, value))
 
+    def test_compatibility_singleton_ddl_never_autoincrements(self):
+        from sqlalchemy.dialects import mysql, postgresql
+        from sqlalchemy.schema import CreateTable
+        from services.boxtrack_persistence.models import QuantityContractGate
+        table = QuantityContractGate.__table__
+        self.assertIs(table.c.singleton.autoincrement, False)
+        for dialect in (mysql.dialect(), postgresql.dialect()):
+            ddl = str(CreateTable(table).compile(dialect=dialect)).upper()
+            self.assertNotIn("AUTO_INCREMENT", ddl)
+            self.assertNotIn("SERIAL", ddl)
+            self.assertIn("CHECK (SINGLETON = 1)", ddl)
+
     def test_candidate_exact_adapter_rejects_rounding_and_does_not_infer_count(self):
         adapter = ExactQuantityColumn()
         with localcontext() as context:
