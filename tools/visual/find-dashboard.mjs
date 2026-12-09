@@ -1,5 +1,5 @@
 import { chromium } from 'playwright'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 import { fileURLToPath } from 'node:url'
@@ -101,7 +101,10 @@ try {
       if (overflow) throw new Error(name + ': page overflows horizontally')
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
       if (name === 'mobile') await page.screenshot({ path: join(output, 'find-mobile-full.png'), animations: 'disabled', fullPage: true })
-      await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') })
+      // Execute the locally installed audit in Playwright's evaluation world.
+      // The application's CSP remains enabled, including during screenshots.
+      // Avoid an inline <script> element, which script-src 'self' correctly blocks.
+      await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
       const audit = await page.evaluate(async () => {
         const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
         const summarize = ({ id, impact, description, nodes }) => ({ id, impact, description, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })
