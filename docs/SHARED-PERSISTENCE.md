@@ -318,3 +318,32 @@ Next: map exact amount columns and explicit unit-aware projections, implement
 safe v2 admission and catalogue basis persistence with DB constraints and
 real-engine measured stock/undo acceptance, then mixed-unit production,
 generated v2 client/UI and coordinated activation. No GroundCore changes.
+
+## 2026-12-09 — Exact mapped stock amounts and placement basis (candidate 0029)
+
+#145 owner squash-merged at 6c56732; all five final workflows passed,
+including both engines, local HTTP and both Mac architectures. Migration
+0029 adds a count-default placement quantity_unit and compound catalogue
+basis FK (group_id, item_id, quantity_unit), retaining the existing
+identity FK and every count/asset constraint. Catalogue basis unique key
+supports the new FK. No measured unit can yet be stored. Existing count
+rows retain their amount, identity, version and unit default.
+All six widened amount fields now map through ExactQuantityColumn, with
+explicit unit-aware row projections preserving legacy integer count shape
+and Decimal measured shape even for integral amounts. SQL expression
+results are Decimal; explicit basis projection is required. Packing history
+uses its historical unit; v1 item totals reject fractional or measured
+values rather than truncate. Placement writes propagate the authoritative
+catalogue basis, and shared stock snapshot/debit checks row basis. Current
+stock services still use count admission. No v2 activation or runtime
+marker writer. Unit and real-engine tests authored for mapped exact values,
+compound FK, historical migration, old count projection and database
+rejection of fractional writes. Negative CHECK regression uses scoped raw
+SQL because the exact adapter now rejects invalid binds. CI pending.
+
+Next: guarded internal v2 admission and measured catalogue/placement
+constraints (including case-sensitive unit semantics on MariaDB and
+count-only asset eligibility), canonical measured read projections and
+real-engine measured acquire/move/consume/allocate/undo with synthetic
+fixtures. Complete mixed-unit recipe/production, generated client and UI
+before any operator activation. No production migration or GroundCore work.

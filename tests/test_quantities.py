@@ -91,6 +91,31 @@ class QuantityTests(unittest.TestCase):
             self.assertNotIn("SERIAL", ddl)
             self.assertIn("CHECK (SINGLETON = 1)", ddl)
 
+    def test_mapped_amount_projections_are_explicit_for_every_stock_snapshot(self):
+        from services.boxtrack_persistence.models import (
+            Placement, RecipeComponent, ProductionInput, ProductionOutput, PackingAddition,
+        )
+        from services.boxtrack_persistence.quantity_column import project_storage_amount
+        from services.boxtrack_application.records import placement_record
+        for model in (Placement, RecipeComponent, ProductionInput, ProductionOutput, PackingAddition):
+            self.assertIsInstance(model.__table__.c.quantity.type, ExactQuantityColumn)
+            counted = model(quantity=Decimal("1.000000"), quantity_unit="count")
+            measured = model(quantity=Decimal("1.000000"), quantity_unit="g")
+            self.assertIs(type(counted.quantity), int)
+            self.assertIs(type(measured.quantity), Decimal)
+            measured.quantity = Decimal("0.125000")
+            self.assertEqual(measured.quantity, Decimal("0.125000"))
+            with self.assertRaises(ValueError):
+                model(quantity=Decimal("0.125000"), quantity_unit="count").quantity
+        self.assertIsInstance(ProductionInput.__table__.c.before_quantity.type, ExactQuantityColumn)
+        self.assertIs(type(ProductionInput(before_quantity=Decimal("2"), quantity_unit="count").before_quantity), int)
+        self.assertIs(type(ProductionInput(before_quantity=Decimal("2"), quantity_unit="mL").before_quantity), Decimal)
+        self.assertEqual(project_storage_amount(Decimal("2147483648"), "count", aggregate=True), 2147483648)
+        with self.assertRaises(ValueError):
+            project_storage_amount(Decimal("0.125"), "count", aggregate=True)
+        with self.assertRaises(ValueError):
+            placement_record(Placement(quantity=Decimal("1"), quantity_unit="g"))
+
     def test_candidate_exact_adapter_rejects_rounding_and_does_not_infer_count(self):
         adapter = ExactQuantityColumn()
         with localcontext() as context:
