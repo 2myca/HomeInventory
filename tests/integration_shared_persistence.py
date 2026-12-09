@@ -328,7 +328,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(reads.stock_details(second, **scope)["quantity"], 7)
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 7)
         self.assertEqual(reads.stock_view(item_id=item, **scope).total_count, 1)
-        self.assertEqual([event["kind"] for event in reads.item_activity(item, **scope).data],
+        self.assertEqual([event["kind"] for event in reads.item_activity(item, **scope).items],
                          ["stock_consumed", "stock_consumed"])
 
     def test_lot_expiry_and_reversible_purpose_allocation(self):
