@@ -217,6 +217,33 @@ class PersistenceTests(unittest.TestCase):
             with migration_fixture_session(self.engine, A) as session:
                 session.add(QuantityContractGate(singleton=1))
 
+    def test_placement_quantity_basis_fk_and_exact_mapped_column(self):
+        from decimal import Decimal
+        from sqlalchemy import inspect
+        fks = inspect(self.engine).get_foreign_keys("placements", schema="boxtrack_inventory")
+        basis = next(row for row in fks if row["name"] == "fk_placement_quantity_basis")
+        self.assertEqual(basis["constrained_columns"], ["group_id", "item_id", "quantity_unit"])
+        self.assertEqual(basis["referred_columns"], ["group_id", "id", "quantity_unit"])
+        group = identifier(960)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            row = session.get(Placement, (group, identifier(963)))
+            self.assertIs(type(row.quantity), int)
+            self.assertEqual(row.quantity_unit, "count")
+            raw = session.scalar(select(Placement.quantity).where(
+                Placement.group_id == group, Placement.id == identifier(963)))
+            self.assertIs(type(raw), Decimal)
+            self.assertEqual(raw, Decimal("2147483647.000000"))
+        # A measured value is rejected by the still-authoritative DB gate,
+        # even though the mapped exact amount column can represent it.
+        def fractional():
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                row = session.get(Placement, (group, identifier(963)))
+                row.quantity = Decimal("0.125000")
+                session.flush()
+        self.assert_constraint_violation(fractional, kind="check")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.get(Placement, (group, identifier(963))).quantity, 2147483647)
+
     def test_exact_adapter_round_trips_decimal_without_enabling_measured_stock(self):
         from decimal import Decimal
         from sqlalchemy import cast, literal
@@ -239,6 +266,7 @@ class PersistenceTests(unittest.TestCase):
             for pid, expected in ((962, 0), (963, 2147483647)):
                 row = session.get(Placement, (group, identifier(pid)))
                 self.assertIs(type(row.quantity), int)
+                self.assertEqual(row.quantity_unit, "count")
                 self.assertEqual(row.quantity, expected)
                 self.assertEqual(row.version, 1)
             row = session.get(RecipeComponent, (group, identifier(964), 1, "input", identifier(961)))
@@ -260,6 +288,7 @@ class PersistenceTests(unittest.TestCase):
         for statement in (
             "UPDATE boxtrack_inventory.catalogue_items SET quantity_unit='g'",
             "UPDATE boxtrack_inventory.placements SET quantity=0.5",
+            "UPDATE boxtrack_inventory.placements SET quantity_unit='g'",
             "UPDATE boxtrack_inventory.placements SET quantity=2147483648",
             "UPDATE boxtrack_inventory.recipe_components SET quantity=1.5",
         ):
@@ -2418,7 +2447,6 @@ class PersistenceTests(unittest.TestCase):
             ("foreign_key", Placement(group_id=A, id=identifier(32), item_id=identifier(22), quantity=1)),
             ("foreign_key", Placement(group_id=A, id=identifier(32), item_id=identifier(12), container_id=identifier(21), quantity=1)),
             ("foreign_key", Placement(group_id=A, id=identifier(32), item_id=identifier(12), location_id=identifier(20), quantity=1)),
-            ("check", Placement(group_id=A, id=identifier(32), item_id=identifier(12), quantity=-1)),
         )
         for kind, candidate in candidates:
             with self.subTest(model=type(candidate).__name__, constraint=kind):
@@ -2428,6 +2456,17 @@ class PersistenceTests(unittest.TestCase):
                         session.flush()
 
                 self.assert_constraint_violation(insert_candidate, kind=kind)
+
+        # The exact adapter now rejects negative binds before SQL; bypass
+        # only the adapter with scoped raw SQL to retain the database CHECK
+        # regression (not a weaker assertion against Python validation).
+        def negative_quantity():
+            with inventory_session(self.engine, authorized_group_id=A) as session:
+                predicate = "group_id=CAST(:group AS uuid)" if self.postgres else "group_id=:group"
+                value = str(A) if self.postgres else A.hex
+                session.execute(text("UPDATE boxtrack_inventory.placements SET quantity=-1 WHERE " + predicate),
+                                {"group": value})
+        self.assert_constraint_violation(negative_quantity, kind="check")
 
     def test_database_rejects_non_uuidv7_group_even_without_application_validation(self):
         invalid = UUID("018f0000-0000-4000-8000-000000000099")

@@ -25,9 +25,10 @@ SCOPE = {"group_id": ID, "account_id": ID}
 
 
 class StockQuantityTests(TestCase):
-    def row(self, quantity, asset_id=None):
+    def row(self, quantity, asset_id=None, unit=None):
         return Placement(group_id=ID, id=PID, version=3, item_id=ITEM,
-                         quantity=quantity, asset_id=asset_id, notes="keep")
+                         quantity=quantity, quantity_unit=unit or ("g" if isinstance(quantity, Decimal) else "count"),
+                         asset_id=asset_id, notes="keep")
 
     def test_measured_transition_preserves_exact_amount_and_receipt(self):
         source = self.row(Decimal("1000.000000"))
@@ -86,7 +87,7 @@ class StockQuantityTests(TestCase):
             catalogue_basis(session, ID, ITEM)
 
     def test_internal_fractional_consume_uses_same_receipt_and_version_path(self):
-        source = self.row(Decimal("1000.000000"))
+        source = self.row(Decimal("1000.000000"), unit="mL")
         service = StockTransferService(Mock(), check_access=lambda *_: True,
                                        check_permission=lambda *_: True, canonical_quantities=True)
         session = Mock()

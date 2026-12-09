@@ -8,9 +8,9 @@ from sqlalchemy import (
     UniqueConstraint, Uuid, text,
 )
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, synonym
 
-from .quantity_column import CountQuantityColumn
+from .quantity_column import ExactQuantityColumn, project_storage_amount
 
 SCHEMA = "boxtrack_inventory"
 # Native PostgreSQL UUID, portable CHAR(32) on MariaDB (including older releases).
@@ -37,6 +37,26 @@ class QuantityHouseholdMode(Base):
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     minimum_contract: Mapped[int] = mapped_column(Integer, nullable=False)
     __table_args__ = (CheckConstraint("minimum_contract = 2", name="ck_quantity_household_minimum_contract"),)
+
+
+def _unit_amount_property(attribute):
+    """One physical exact column; explicit row basis selects Python projection.
+
+    A transient legacy count row may not have received its server default
+    yet. SQL expressions use the exact column and must project with a unit
+    explicitly rather than inferring one from an integral Decimal.
+    """
+    def get(row):
+        value = getattr(row, attribute)
+        if value is None:
+            return None
+        unit = row.quantity_unit if row.quantity_unit is not None else "count"
+        return project_storage_amount(value, unit)
+
+    def set_(row, value):
+        setattr(row, attribute, value)
+
+    return synonym(attribute, descriptor=property(get, set_))
 
 
 class HouseholdRecord:
@@ -98,6 +118,7 @@ class CatalogueItem(HouseholdRecord, Base):
     __table_args__ = (
         CheckConstraint("version > 0", name="ck_catalogue_items_version"),
         CheckConstraint("quantity_unit = 'count'", name="ck_catalogue_count_only"),
+        UniqueConstraint("group_id", "id", "quantity_unit", name="uq_catalogue_quantity_basis"),
     )
 
 
@@ -222,7 +243,8 @@ class RecipeComponent(Base):
     recipe_version: Mapped[int] = mapped_column(Integer, primary_key=True)
     direction: Mapped[str] = mapped_column(String(8), primary_key=True)
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
-    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    _quantity: Mapped[Decimal] = mapped_column("quantity", ExactQuantityColumn())
+    quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     __table_args__ = (
         CheckConstraint("quantity_unit = 'count'", name="ck_recipe_components_unit_count_only"),
@@ -265,9 +287,11 @@ class ProductionInput(Base):
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     source_version: Mapped[int] = mapped_column(Integer)
-    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    _quantity: Mapped[Decimal] = mapped_column("quantity", ExactQuantityColumn())
+    quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
-    before_quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    _before_quantity: Mapped[Decimal] = mapped_column("before_quantity", ExactQuantityColumn())
+    before_quantity = _unit_amount_property("_before_quantity")
     __table_args__ = (
         CheckConstraint("quantity_unit = 'count'", name="ck_production_inputs_unit_count_only"),
         CheckConstraint("before_quantity = FLOOR(before_quantity) AND before_quantity <= 2147483647",
@@ -294,7 +318,8 @@ class ProductionOutput(Base):
     event_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
-    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    _quantity: Mapped[Decimal] = mapped_column("quantity", ExactQuantityColumn())
+    quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     # Historical initial destination/purpose/batch facts; not live metadata.
     initial_facts: Mapped[dict] = mapped_column(JSON)
@@ -319,12 +344,18 @@ class Placement(HouseholdRecord, Base):
     container_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     location_note: Mapped[str | None] = mapped_column(Text)
-    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    _quantity: Mapped[Decimal] = mapped_column("quantity", ExactQuantityColumn())
+    quantity = _unit_amount_property("_quantity")
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
     asset_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     purpose: Mapped[str | None] = mapped_column(String(12))
     __table_args__ = (
+        CheckConstraint("quantity_unit = 'count'", name="ck_placements_unit_count_only"),
+        ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
+                             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id",
+                              f"{SCHEMA}.catalogue_items.quantity_unit"], name="fk_placement_quantity_basis"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
                         name="ck_placements_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
@@ -506,7 +537,8 @@ class PackingAddition(HouseholdRecord, Base):
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     item_name: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(16))
-    quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    _quantity: Mapped[Decimal] = mapped_column("quantity", ExactQuantityColumn())
+    quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
     source_before: Mapped[dict | None] = mapped_column(JSON)

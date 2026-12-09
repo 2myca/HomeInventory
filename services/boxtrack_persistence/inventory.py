@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session, undefer
 
 from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot
 
+from .quantity_column import project_storage_amount
+
 T = TypeVar("T")
 
 
@@ -214,7 +216,11 @@ class InventoryReader:
         quantity, count = self._session.execute(select(
             func.coalesce(func.sum(Placement.quantity), 0), func.count(),
         ).where(Placement.group_id == self._group, Placement.item_id == item_id)).one()
-        return item, int(quantity), count
+        # V1 reader must never truncate a fractional sum or emit a Decimal
+        # as if it were a counted balance. V2 will explicitly project totals.
+        if item.quantity_unit != "count":
+            raise ValueError("Measured aggregate requires a newer inventory contract")
+        return item, project_storage_amount(quantity, item.quantity_unit, aggregate=True), count
 
     def placement_information(self, placement_id: UUID) -> SearchMatch | None:
         """One exact placement and its current ordinary catalogue/box context."""

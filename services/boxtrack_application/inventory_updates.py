@@ -229,7 +229,8 @@ class InventoryUpdateService:
                         result = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
                                            container_id=source.container_id, location_id=source.location_id,
                                            location_note=source.location_note, notes=source.notes,
-                                           quantity=storage_amount(requested), lot_id=source.lot_id, purpose=purpose)
+                                           quantity=storage_amount(requested), quantity_unit=unit,
+                                           lot_id=source.lot_id, purpose=purpose)
                         session.add(result)
                 source.version += 1
                 session.flush()

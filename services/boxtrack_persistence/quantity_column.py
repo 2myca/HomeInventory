@@ -33,7 +33,7 @@ class CountQuantityColumn(TypeDecorator):
 
 
 class ExactQuantityColumn(TypeDecorator):
-    """Candidate exact storage adapter, deliberately not mapped yet.
+    """Exact mapped storage adapter; Python projections require an explicit unit.
 
     It never infers a unit from an integral amount. Unit-aware projections
     must use the catalogue/snapshot basis. Reject lossy binds before SQL
@@ -67,3 +67,30 @@ class ExactQuantityColumn(TypeDecorator):
         if not result.is_finite() or result < 0:
             raise ValueError("Invalid database quantity")
         return result
+
+
+def project_storage_amount(value, unit, *, aggregate=False):
+    """Project persisted numeric facts without guessing the stock dimension."""
+    if type(value) not in (int, Decimal):
+        raise ValueError("Exact database quantity required")
+    amount = Decimal(value)
+    if not amount.is_finite() or amount < 0:
+        raise ValueError("Invalid database quantity")
+    if unit == "count":
+        if amount != amount.to_integral_value() or (not aggregate and amount > 2147483647):
+            raise ValueError("Invalid stored count")
+        return int(amount)
+    if unit not in ("g", "mL", "mm"):
+        raise ValueError("Unknown stored quantity basis")
+    # The exact column validates persisted row amounts; the aggregate may
+    # exceed a single row. Never silently round a database result.
+    from decimal import localcontext
+    maximum = Decimal("99999999999999999999999999999999.999999") if aggregate else Decimal("999999999999.999999")
+    if amount > maximum:
+        raise ValueError("Stored quantity outside bounds")
+    with localcontext() as context:
+        context.prec = 50
+        fixed = amount.quantize(Decimal("0.000001"))
+        if fixed != amount:
+            raise ValueError("Stored quantity loses precision")
+        return abs(fixed) if fixed == 0 else fixed

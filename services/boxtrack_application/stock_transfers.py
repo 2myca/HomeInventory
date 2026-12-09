@@ -104,7 +104,7 @@ class StockTransferService:
                 unit = catalogue_basis(session, group_id, item_id)
                 require_basis(unit, requested.unit)
                 placement = Placement(group_id=group_id, id=uuid7(), item_id=item_id,
-                                      container_id=container_id, quantity=quantity, notes=notes)
+                                      container_id=container_id, quantity=quantity, quantity_unit=unit, notes=notes)
                 session.add(placement)
                 session.flush()
                 append_activity(session, account_id=account_id, kind="contents_changed",
@@ -199,7 +199,7 @@ class StockTransferService:
                     session.flush()
                     destination = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
                                             container_id=container, location_id=location,
-                                            quantity=quantity, notes=source.notes,
+                                            quantity=quantity, quantity_unit=unit, notes=source.notes,
                                             lot_id=source.lot_id, purpose=source.purpose)
                     session.add(destination)
                     session.flush()

@@ -71,10 +71,14 @@ def placement_asset_record(row: Placement, asset):
                 "modelNumber": asset.model_number}}
 
 
-def placement_record(row: Placement):
+def placement_record(row: Placement, *, quantity=None):
+    if quantity is None:
+        quantity = row.quantity
+        if type(quantity) is not int:
+            raise ValueError("Measured placement requires a newer inventory contract")
     return {**_identity(row), "version": row.version, "itemId": str(row.item_id),
             "containerId": _uuid(row.container_id), "locationId": _uuid(row.location_id),
-            "locationNote": row.location_note, "quantity": row.quantity, "notes": row.notes}
+            "locationNote": row.location_note, "quantity": quantity, "notes": row.notes}
 
 
 def search_record(row: SearchMatch):

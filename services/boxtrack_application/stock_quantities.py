@@ -11,6 +11,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from services.boxtrack_persistence.models import CatalogueItem
+from services.boxtrack_persistence.quantity_column import project_storage_amount
 from .inventory_reads import InventoryNotFound
 from .quantities import CANONICAL, Quantity, require_count
 from .records import placement_record
@@ -47,7 +48,7 @@ def require_basis(unit, expected):
 
 def stored_quantity(value, unit):
     if unit == "count":
-        return Quantity(Decimal(require_count(value, allow_zero=True)), unit)
+        return Quantity(Decimal(project_storage_amount(value, unit)), unit)
     if type(value) is not Decimal:
         raise StockConflict("Measured stock requires exact decimal storage")
     return Quantity(value, unit)
@@ -68,8 +69,8 @@ def snapshot_amount(value, unit):
 
 
 def placement_snapshot(row, unit):
-    return {**placement_record(row),
-            "quantity": receipt_amount(stored_quantity(row.quantity, unit))}
+    require_basis(row.quantity_unit if row.quantity_unit is not None else "count", unit)
+    return placement_record(row, quantity=receipt_amount(stored_quantity(row.quantity, unit)))
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class StockDebit:
 
 def debit_stock(row, requested, unit, *, allow_full_asset=False):
     require_basis(unit, requested.unit)
+    require_basis(row.quantity_unit if row.quantity_unit is not None else "count", unit)
     before = stored_quantity(row.quantity, unit)
     if row.asset_id is not None:
         if unit != "count" or not allow_full_asset or before.amount != 1 or requested != before:

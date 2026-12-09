@@ -4,40 +4,28 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `4adb95854b09ab9492c746ad935c48358b833715`.
-#144 owner squash-merged; all six corrected PR workflows passed, including
-both-engine rollback/concurrency. No open PR at recovery.
+**Verified base:** main `6c56732a63ef851dd29cb6c212429c1d54b40ed2`.
+#145 owner squash-merged; all five final PR workflows passed, including
+both engines and both Mac runtime runners. No open PR at recovery.
 
-**Current candidate:** `quantity-contract-admission`. Migration 0028 persistent singleton
-shared admission lock and household marker; all current scoped transactions
-fail closed for a marked household (no v2 admission or marker writer).
-Unmapped exact Decimal adapter with strict bind validation and both-engine
-SQL round-trip test. Current ORM and count-only constraints remain;
-HTTP v1 503 reload guidance, no activation or measured row writes.
-Unit, migration, old-client/replay and isolation tests authored. Initial
-#145 Python and isolated HTTP passed. MariaDB migration failed because the
-integer singleton PK implicitly emitted AUTO_INCREMENT with a CHECK;
-PostgreSQL RLS table-count regression expected 25 instead of 26. Explicit
-non-autoincrement in migration and ORM, DDL unit regression and updated
-RLS assertion including the new household table. On d7b6052, both-engine
-persistence, HA-local HTTP, Python and isolated HTTP passed. Both Mac
-runtime runners failed at synthetic inventory initialization: the new
-migration-seeded singleton was counted as user inventory. The fixture now
-excludes only the validated singleton row, retaining checks on all household
-markers and every other domain row. No reset or existing-data override.
-Corrected CI pending.
+**Current candidate:** `exact-quantity-storage`. Migration 0029 adds explicit placement
+basis and compound catalogue FK with count defaults. All six widened
+quantity columns map through exact Decimal storage and unit-aware row
+projections; count wire shapes unchanged. SQL aggregate/raw projections
+explicit, no truncation. Count-only constraints and admission retained.
+Unit and real-engine migration/FK/precision regressions authored; CI pending.
 
-**Next concrete slice:** safe v2 admission and catalogue basis storage,
-map exact amount columns and explicitly project count vs measured in all
-reads/snapshots, maintain DB count/asset/tenant checks. Real-engine
-fractional acquire/move/consume/allocate/undo tests, then mixed-unit
-production and generated v2 client/UI. Offline old-instance exclusion
-and backup/restore gate before activation. Read MEASURED-INVENTORY.md,
-API-VERSIONING.md, database.py, quantity_column.py, 0026–0028,
-stock_quantities.py, stock_transfers.py, inventory_reads.py, candidate v2
-contract and real-engine tests. Cost, waste, reversal, MealPlanner separate.
+**Next concrete slice:** guarded internal v2 admission, catalogue/placement
+basis constraints including case-sensitive unit semantics, safe measured
+read projection, real-engine measured acquire/move/consume/allocate/undo
+in disposable fixtures. Then mixed-unit recipe/production and generated
+v2 client/UI. Keep operator activation offline/disabled; exclude old
+binaries and verify backup/restore before cutover. Read MEASURED-INVENTORY.md,
+API-VERSIONING.md, database.py, quantity_column.py, models.py, 0026–0029,
+stock_quantities.py, stock_transfers.py, inventory_reads.py and candidate
+v2 contract. Cost, waste, reversal, MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37,
-v2 candidate draft.1, shared 0028 candidate/auth 0003/hosted draft.8.
+v2 candidate draft.1, shared 0029 candidate/auth 0003/hosted draft.8.
 No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
