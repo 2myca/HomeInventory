@@ -57,18 +57,33 @@
 .local-shell .environment { color: var(--muted); letter-spacing: 1px; }
 .local-shell .local-username { color: var(--forest); }
 .local-shell .local-signout { border-color: var(--line); color: var(--forest); font-size: 13px; font-weight: 650; }
-.local-shell .app-layout { max-width: none; grid-template-columns: 224px minmax(0,1fr); min-height: calc(100vh - 68px); }
-.local-shell .sidebar { background: var(--surface-muted); color: var(--ink); border: 0; border-right: 1px solid var(--line); padding: 26px 16px; gap: 15px; }
+.local-shell .app-layout { max-width: none; grid-template-columns: 224px minmax(0,1fr); min-height: 100vh; }
+.local-shell .sidebar { background: var(--bg); color: var(--ink); border: 0; border-right: 1px solid var(--line); padding: 26px 16px; gap: 15px; }
 .local-shell .sidebar-label { color: var(--muted); letter-spacing: 1.4px; }
 .local-shell .nav-link { color: var(--ink); padding: 13px 12px; border-radius: var(--radius-md); gap: 10px; font-weight: 600; }
-.local-shell .nav-link:hover { background: var(--surface-muted); }
+.local-shell .nav-link:hover { background: var(--sage-active); }
 .local-shell .nav-link.active { color: var(--forest-hover); background: var(--sage-active); }
 .local-shell .nav-link:disabled { opacity: .55; cursor: default; }
 .local-shell .local-icon { flex-shrink: 0; }
 .local-shell .local-nav-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .local-shell .sidebar-foot { border-color: var(--line); }
 .local-shell .sidebar-foot > span:last-child { color: var(--muted); }
-.local-shell .main { padding: clamp(16px, 2vw, 30px); width: 100%; max-width: 1500px; }
+.local-shell .main { padding: 14px clamp(16px, 2vw, 30px) 30px; width: 100%; max-width: 1500px; }
+.local-shell .sidebar .logo { margin-bottom: 10px; color: var(--ink); }
+.local-shell .sidebar .nav-link:last-child { margin-top: 12px; }
+.local-main-chrome { display: flex; justify-content: flex-end; align-items: center; min-height: 42px; margin-bottom: 10px; }
+.local-main-chrome:empty { display: none; }
+.local-main-chrome .local-account { position: relative; }
+.local-avatar { display: grid; place-items: center; border: 1px solid var(--forest); width: 38px; height: 38px; border-radius: 50%; background: var(--forest); color: var(--surface); font-size: 15px; font-weight: 700; }
+.local-avatar:hover { background: var(--forest-hover); }
+.local-account-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 5; display: grid; gap: 10px; padding: 12px; min-width: 160px; max-width: min(280px, 80vw); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+.local-account-panel .local-username { max-width: none; font-size: 13px; }
+.local-account-panel .local-signout { text-align: left; }
+@media (max-width: 700px) {
+  .local-shell .sidebar .logo { margin: 0; }
+  .local-shell .sidebar .nav-link:last-child { margin-top: 0; }
+  .local-main-chrome { min-height: 38px; margin-bottom: 8px; }
+}
 .local-shell .local-search-banner { border-radius: 18px; background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.webp') center / cover; padding: clamp(24px,3.2vw,44px); color: var(--surface); }
 .local-shell .local-search-banner .welcome { max-width: none; text-align: center; }
 .local-shell .local-search-banner .eyebrow { color: var(--lime); font-size: 10px; letter-spacing: 1.5px; }
