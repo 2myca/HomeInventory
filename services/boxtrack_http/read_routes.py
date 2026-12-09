@@ -1,5 +1,7 @@
 """Deployment-neutral inventory routes; response protocol is explicit."""
 from collections.abc import Callable
+from datetime import date
+import re
 from uuid import RFC_4122, UUID, uuid4
 
 from flask import Blueprint, Request, g, jsonify, request
@@ -27,8 +29,8 @@ def _path_id(value: str, field: str, protocol) -> UUID:
     return parsed
 
 
-def _query(protocol, *, paging: bool, search: bool = False, optional_search: bool = False):
-    allowed = ({"page", "pageSize"} if paging else set()) | ({"q"} if search or optional_search else set())
+def _query(protocol, *, paging: bool, search: bool = False, optional_search: bool = False, extra=()):
+    allowed = ({"page", "pageSize"} if paging else set()) | ({"q"} if search or optional_search else set()) | set(extra)
     # Reject ambiguity and undeclared parameters, particularly household overrides.
     # Do not reflect arbitrary client-provided keys in error responses.
     if set(request.args) - allowed:
@@ -171,6 +173,36 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
                 raise protocol.validation("q", "Barcode must be 1 to 64 ASCII digits.")
             return list_response(service.catalogue_by_barcode(code, **identity,
                 page=page.page, page_size=page.page_size))
+
+        @blueprint.get("/groups/<group_id>/stock", provide_automatic_options=False)
+        def stock_view(group_id):
+            identity = scope(group_id)
+            page, query = _query(protocol, paging=True, optional_search=True,
+                extra=("purpose", "expiresBy", "expiry", "barcode", "containerId", "itemId"))
+            purpose = request.args.get("purpose")
+            expiry = request.args.get("expiry")
+            cutoff = request.args.get("expiresBy")
+            barcode = request.args.get("barcode")
+            if purpose not in (None, "household", "sale", "unassigned"):
+                raise protocol.validation("purpose", "Invalid purpose filter.")
+            if expiry not in (None, "unknown") or (expiry is not None and cutoff is not None):
+                raise protocol.validation("expiry", "Choose unknown expiry or a date cutoff.")
+            if cutoff is not None:
+                try:
+                    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", cutoff):
+                        raise ValueError()
+                    cutoff = date.fromisoformat(cutoff)
+                    if cutoff.year < 1000:
+                        raise ValueError()
+                except ValueError:
+                    raise protocol.validation("expiresBy", "Enter a valid calendar date.") from None
+            if barcode is not None and not re.fullmatch(r"[0-9]{1,64}", barcode):
+                raise protocol.validation("barcode", "Barcode must be 1 to 64 ASCII digits.")
+            ids = {field: _path_id(request.args[field], field, protocol) if field in request.args else None
+                   for field in ("containerId", "itemId")}
+            return list_response(service.stock_view(**identity, page=page.page, page_size=page.page_size,
+                purpose=purpose, expires_by=cutoff, unknown_expiry=expiry == "unknown", query=query,
+                barcode=barcode, container_id=ids["containerId"], item_id=ids["itemId"]))
 
         @blueprint.get("/groups/<group_id>/stock/by-barcode", provide_automatic_options=False)
         def stock_by_barcode(group_id):
