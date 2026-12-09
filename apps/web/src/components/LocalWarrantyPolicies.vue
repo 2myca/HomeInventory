@@ -11,11 +11,11 @@ import LocalNumberStepper from './LocalNumberStepper.vue'
 type Policy = LocalInventory['WarrantyPolicy']
 type Body = LocalInventory['SetWarrantyPolicy']
 type Unit = 'days' | 'months' | 'years'
-const props = defineProps<{ route: WarrantyPolicyRoute; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
-const emit = defineEmits<{ navigate: [policyId?: string, operation?: 'new' | 'edit']; back: []; editing: [boolean]; expired: [] }>()
+const props = defineProps<{ route: WarrantyPolicyRoute; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; contextual?: boolean; initialName?: string }>()
+const emit = defineEmits<{ navigate: [policyId?: string, operation?: 'new' | 'edit']; back: []; editing: [boolean]; expired: []; created: [Policy] }>()
 const page = shallowRef<LocalInventory['WarrantyPolicyPage'] | null>(null)
 const original = shallowRef<Policy | null>(null)
-const name = ref('')
+const name = ref(props.initialName?.slice(0, 200) ?? '')
 const mode = ref<'fixed' | 'double'>('double')
 const fixedDuration = ref<number | string>(1)
 const fixedUnit = ref<Unit>('years')
@@ -124,8 +124,17 @@ async function save() {
       : await create(payload)
     if (!active) return
     if (result.data.groupId !== props.route.groupId || (original.value && result.data.id !== original.value.id)) throw new Error('Unexpected saved policy')
-    pending.value = null
-    finish(result.data.id)
+    if (props.contextual && !original.value) {
+      // A creation receipt must describe the original confirmed definition,
+      // not another record or a newer mutable version.
+      if (result.data.version !== 1 || Object.entries(payload).some(([key, value]) =>
+          result.data[key as keyof Body] !== value)) throw new Error('Unexpected created policy')
+      pending.value = null
+      emit('created', result.data)
+    } else {
+      pending.value = null
+      finish(result.data.id)
+    }
   } catch (cause) {
     if (!active || expired(cause)) return
     const status = cause instanceof LocalApiError ? cause.status : undefined
@@ -156,9 +165,11 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
 
 <template>
   <section class="local-settings" aria-label="Warranty policies">
-    <button type="button" class="text-button" :disabled="editor" @click="emit('back')">← Settings</button>
-    <h1>Warranty policies</h1>
-    <p class="subtle">Reusable household extension rules. A policy does not prove that a purchase qualifies. Use a descriptive name, never a card number.</p>
+    <template v-if="!contextual">
+      <button type="button" class="text-button" :disabled="editor" @click="emit('back')">← Settings</button>
+      <h1>Warranty policies</h1>
+      <p class="subtle">Reusable household extension rules. A policy does not prove that a purchase qualifies. Use a descriptive name, never a card number.</p>
+    </template>
     <template v-if="!editor">
       <p v-if="loading" role="status">Loading warranty policies…</p>
       <p v-else-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load()">Retry</button></p>
@@ -184,6 +195,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
     </template>
     <LocalModal v-else :title="route.operation === 'new' ? 'Add warranty policy' : 'Edit warranty policy'" :close-blocked="closeBlocked" @close="cancel">
       <section class="local-container-form">
+        <p v-if="contextual" class="subtle">Create a reusable policy with the terms that apply to this purchase. Use a descriptive name, never a card number.</p>
         <p v-if="loading" role="status">Loading policy…</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <button v-if="!loading && !original && route.operation === 'edit'" type="button" class="small-action" @click="load()">Retry</button>

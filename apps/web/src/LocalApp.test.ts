@@ -48,6 +48,7 @@ function fixture() {
   let exactStockQuantity: number | undefined
   let mismatchedStockItem = false
   let purchase: LocalInventory['AssetPurchase'] | null = null
+  let warrantySnapshot: LocalInventory['PurchaseWarrantyPolicy'] | null = null
   let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
   let packing: LocalInventory['PackingContinuation'] = { box: null, sessionId: null }
@@ -170,7 +171,8 @@ function fixture() {
         if (losePolicyCreate) { losePolicyCreate = false; throw new TypeError('lost policy creation response') }
         return json({ data: policy, meta: { requestId: 'fixture' } }, 201)
       }
-      return json(page(policy ? [policy] : [], url))
+      const q = url.searchParams.get('q')?.toLowerCase()
+      return json(page(policy && (!q || policy.name.toLowerCase().includes(q)) ? [policy] : [], url))
     }
     if (path === base + '/warranty-policies/' + policyId && policy) {
       if (request.method === 'PATCH') {
@@ -317,6 +319,22 @@ function fixture() {
       const result = page(events, url)
       return json({ data: events.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize), meta: result.meta })
     }
+    if (path === base + '/placements/' + placement.id + '/warranty-policy' && individualPlacement) {
+      if (request.method === 'PATCH') {
+        if (!purchase) return json({ code: 'INVALID' }, 400)
+        if (request.headers.get('If-Match') !== '"' + assetState.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
+        const body = await request.clone().json() as LocalInventory['SetPurchaseWarranty']
+        if (body.policy) {
+          if (!policy || body.policy.policyId !== policy.id || body.policy.policyVersion !== policy.version) return json({ code: 'VERSION_MISMATCH' }, 412)
+          const { groupId: _group, ...terms } = policy
+          warrantySnapshot = { ...terms, currentVersion: policy.version }
+        } else warrantySnapshot = null
+        assetState = { ...assetState, version: assetState.version + 1 }
+      }
+      return json({ data: { placementId: placement.id, version: assetState.version, assetId: assetState.asset?.id ?? null, purchase,
+        policy: warrantySnapshot ? { ...warrantySnapshot, currentVersion: policy?.version ?? warrantySnapshot.version } : null,
+        estimatedExtendedExpiry: warrantySnapshot && purchase?.estimatedManufacturerExpiry === '2026-02-28' ? '2027-02-28' : null }, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/placements/' + placement.id + '/purchase' && individualPlacement) {
       if (request.method === 'PATCH') {
         if (request.headers.get('If-Match') !== '"' + assetState.version + '"') return json({ code: 'VERSION_MISMATCH' }, 412)
@@ -344,8 +362,8 @@ function fixture() {
     }
     if (isolatedUnit && path === base + '/placements/' + isolatedId + '/asset' && request.method === 'GET')
       return json({ data: isolatedUnit, meta: { requestId: 'fixture' } })
-    if (isolatedUnit && path === base + '/placements/' + isolatedId + '/purchase' && request.method === 'GET')
-      return json({ data: { placementId: isolatedId, version: isolatedUnit.version, assetId: isolatedUnit.asset?.id, purchase: null }, meta: { requestId: 'fixture' } })
+    if (isolatedUnit && [base + '/placements/' + isolatedId + '/purchase', base + '/placements/' + isolatedId + '/warranty-policy'].includes(path) && request.method === 'GET')
+      return json({ data: { placementId: isolatedId, version: isolatedUnit.version, assetId: isolatedUnit.asset?.id, purchase: null, policy: null, estimatedExtendedExpiry: null }, meta: { requestId: 'fixture' } })
     if (path === base + '/placements/' + placement.id + '/asset' && individualPlacement) {
       if (request.method === 'GET') return json({ data: assetState, meta: { requestId: 'fixture' } })
       if (request.method === 'PATCH') {
@@ -554,6 +572,7 @@ function fixture() {
     loseCatalogueCreate: () => { loseCatalogueCreate = true },
     losePolicyCreate: () => { losePolicyCreate = true },
     stalePolicyEdit: () => { stalePolicyEdit = true },
+    renamePolicy: () => { if (policy) policy = { ...policy, name: 'Revised card', version: policy.version + 1 } },
     loseReferenceCreate: () => { loseReferenceCreate = true }, staleReferenceEdit: () => { staleReferenceEdit = true },
     loseCreate: () => { loseCreate = true }, staleEdit: () => { staleEdit = true }, expireWrite: () => { expireWrite = true },
     failLogout: () => { logoutFails = true }, failSession: () => { sessionFails = true },
@@ -1791,9 +1810,8 @@ describe('first Mac feedback', () => {
     expect(form().get('[aria-label="Manufacturer warranty estimate"]').text()).toContain('Save the purchase details')
     await form().trigger('submit')
     await flushPromises()
-    expect(window.location.hash).toBe(parent)
-    expect(detail().text()).toContain('1 recorded')
-    await open('Purchase & warranty')
+    expect(window.location.hash).toBe(stock + '/purchase')
+    expect(detail().text()).toContain('Purchase details saved')
     expect((form().get('#purchase-amount').element as HTMLInputElement).value).toBe('12345678.9012')
     const estimate = () => form().get('[aria-label="Manufacturer warranty estimate"]')
     expect(estimate().get('time').attributes('datetime')).toBe('2026-02-28')
@@ -1805,6 +1823,66 @@ describe('first Mac feedback', () => {
     expect(requests).toHaveLength(1)
     expect(requests[0].headers.get('If-Match')).toBe('"1"')
     expect(await requests[0].clone().json()).toMatchObject({ amount: '12345678.9012', currency: 'CAD', warrantyDuration: 24, warrantyUnit: 'months' })
+    await detail().findAll('button').find(button => button.text() === 'Done')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent)
+    wrapper.unmount()
+  })
+
+  it('creates and explicitly associates a policy, shows frozen expiry, and clears without changing purchase facts', async () => {
+    const f = fixture()
+    f.individualPlacement()
+    f.signIn()
+    const stock = '#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id
+    window.history.replaceState(null, '', stock + '/purchase')
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    const form = () => wrapper.get('form[aria-label="Asset purchase and warranty"]')
+    const ext = () => wrapper.get('[aria-label="Extended warranty"]')
+    const writes = () => f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'PATCH' && new URL(request.url).pathname.endsWith('/warranty-policy'))
+    await form().get('#purchase-date').setValue('2024-02-29')
+    await form().get('#warranty-duration').setValue('24')
+    await form().get('[aria-label="Warranty duration unit"]').findAll('button').find(button => button.text() === 'Months')!.trigger('click')
+    await form().trigger('submit')
+    await flushPromises()
+    const input = ext().get('input[role="combobox"]')
+    await input.setValue('Example card')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await ext().findAll('button').find(button => button.text().startsWith('+ New policy'))!.trigger('click')
+    await flushPromises()
+    const policyForm = wrapper.get('form[aria-label="Warranty policy details"]')
+    expect((policyForm.get('#policy-name').element as HTMLInputElement).value).toBe('Example card')
+    await policyForm.get('[aria-label="Maximum warranty duration"]').findAll('button').find(button => button.text() === 'Additional duration')!.trigger('click')
+    await policyForm.trigger('submit')
+    await flushPromises()
+    expect(writes()).toHaveLength(0)
+    expect(ext().text()).toContain('Selected: Example card')
+    expect((form().get('#purchase-date').element as HTMLInputElement).value).toBe('2024-02-29')
+    await ext().findAll('button').find(button => button.text() === 'Save warranty policy')!.trigger('click')
+    await flushPromises()
+    expect(writes()).toHaveLength(1)
+    expect(writes()[0]!.headers.get('If-Match')).toBe('"2"')
+    expect(await writes()[0]!.clone().json()).toEqual({ policy: { policyId: '018f0000-0000-7000-8000-000000000995', policyVersion: 1 } })
+    expect(ext().get('time').attributes('datetime')).toBe('2027-02-28')
+    await wrapper.findAll('button').find(button => button.text() === 'Done')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Details for this unit"]').text()).toContain('2027-02-28')
+    f.renamePolicy()
+    await wrapper.get('[aria-label="Stock actions"]').findAll('button').find(button => button.text() === 'Purchase & warranty')!.trigger('click')
+    await flushPromises()
+    expect(ext().text()).toContain('Example card')
+    expect(ext().text()).toContain('current version 2')
+    expect(ext().get('time').attributes('datetime')).toBe('2027-02-28')
+    await ext().findAll('button').find(button => button.text() === 'Remove policy')!.trigger('click')
+    expect(writes()).toHaveLength(1)
+    await ext().findAll('button').find(button => button.text() === 'Confirm removal')!.trigger('click')
+    await flushPromises()
+    expect(writes()).toHaveLength(2)
+    expect(await writes()[1]!.clone().json()).toEqual({ policy: null })
+    expect(ext().text()).toContain('No extension policy selected')
+    expect(form().get('[aria-label="Manufacturer warranty estimate"]').get('time').attributes('datetime')).toBe('2026-02-28')
     wrapper.unmount()
   })
 
