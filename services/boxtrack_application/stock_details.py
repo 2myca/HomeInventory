@@ -4,6 +4,7 @@ from datetime import date
 import re
 
 from .write_validation import normalize_text
+from .quantities import require_count
 
 
 def normalize_stock_details(payload):
@@ -14,9 +15,9 @@ def normalize_stock_details(payload):
         if set(payload) != {"action", "quantity", "purpose"}:
             raise ValueError("Explicit quantity and purpose required")
         quantity, purpose = payload["quantity"], payload["purpose"]
-        if type(quantity) is not int or not 1 <= quantity <= 2147483647 or purpose not in (None, "household", "sale"):
+        if purpose not in (None, "household", "sale"):
             raise ValueError("Invalid allocation")
-        return action, {"quantity": quantity, "purpose": purpose}
+        return action, {"quantity": require_count(quantity), "purpose": purpose}
     keys = {"action", "batchCode", "producedOn", "expiresOn"}
     if action not in ("createLot", "editLot") or set(payload) != (keys | {"lotVersion"} if action == "editLot" else keys):
         raise ValueError("Explicit lot facts required")

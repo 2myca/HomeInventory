@@ -124,12 +124,76 @@ class PersistenceTests(unittest.TestCase):
                     group_id=group, id=identifier(953), name="Legacy item"))
                 session.flush()
                 session.add(ItemPhoto(group_id=group, item_id=identifier(953), slot=4, image=jpeg))
+        upgrade(cls.engine, revision="0025_production_events")
+        # Synthetic 0025 fixture, using only pre-0026 fields. In addition
+        # to earlier legacy receipts, exercise zero and maximum counts.
+        from services.boxtrack_persistence.models import ProductionRecipe, RecipeRevision, RecipeComponent
+        group = identifier(960)
+        with inventory_session(cls.engine, authorized_group_id=group) as session:
+            session.execute(CatalogueItem.__table__.insert().inline().values(
+                group_id=group, id=identifier(961), name="Count migration"))
+            session.execute(Placement.__table__.insert().inline(), [
+                {"group_id": group, "id": identifier(962), "item_id": identifier(961), "quantity": 0},
+                {"group_id": group, "id": identifier(963), "item_id": identifier(961), "quantity": 2147483647},
+            ])
+            session.execute(ProductionRecipe.__table__.insert().inline().values(group_id=group, id=identifier(964)))
+            session.execute(RecipeRevision.__table__.insert().values(group_id=group, recipe_id=identifier(964),
+                            version=1, name="Count recipe"))
+            session.execute(RecipeComponent.__table__.insert().values(group_id=group, recipe_id=identifier(964),
+                            recipe_version=1, direction="input", item_id=identifier(961), quantity=2147483647))
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
+
+    def test_count_only_quantity_migration_preserves_exact_old_data_and_blocks_activation(self):
+        from decimal import Decimal
+        from services.boxtrack_persistence.models import RecipeComponent
+        group = identifier(960)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            item = session.get(CatalogueItem, (group, identifier(961)))
+            self.assertEqual(item.quantity_unit, "count")
+            self.assertEqual(item.version, 1)
+            for pid, expected in ((962, 0), (963, 2147483647)):
+                row = session.get(Placement, (group, identifier(pid)))
+                self.assertIs(type(row.quantity), int)
+                self.assertEqual(row.quantity, expected)
+                self.assertEqual(row.version, 1)
+            row = session.get(RecipeComponent, (group, identifier(964), 1, "input", identifier(961)))
+            self.assertIs(type(row.quantity), int)
+            self.assertEqual(row.quantity, 2147483647)
+            self.assertEqual(session.scalar(select(func.sum(Placement.quantity)).where(
+                Placement.group_id == group)), 2147483647)
+            # Cast bypasses the count adapter, proving actual fixed-point storage.
+            from sqlalchemy import cast, Numeric
+            raw = session.scalar(select(cast(Placement.quantity, Numeric(18, 6))).where(
+                Placement.group_id == group, Placement.id == identifier(963)))
+            self.assertEqual(raw, Decimal("2147483647.000000"))
+        reads = InventoryReadService(self.engine, check_access=lambda a, g: g == group)
+        result = reads.item_information(identifier(961), group_id=group, account_id=identifier(965))
+        self.assertIs(type(result["recordedQuantity"]), int)
+        self.assertEqual(result["recordedQuantity"], 2147483647)
+        json.dumps(result)
+        for statement in (
+            "UPDATE boxtrack_inventory.catalogue_items SET quantity_unit='g'",
+            "UPDATE boxtrack_inventory.placements SET quantity=0.5",
+            "UPDATE boxtrack_inventory.placements SET quantity=2147483648",
+            "UPDATE boxtrack_inventory.recipe_components SET quantity=1.5",
+        ):
+            # Restrict raw SQL to the isolated fixture tenant on MariaDB too.
+            def invalid():
+                with inventory_session(self.engine, authorized_group_id=group) as session:
+                    # UUID columns have different native wire formats.
+                    predicate = "group_id=CAST(:group AS uuid)" if self.postgres else "group_id=:group"
+                    value = str(group) if self.postgres else group.hex
+                    session.execute(text(statement + " WHERE " + predicate), {"group": value})
+            with self.subTest(statement=statement):
+                self.assert_constraint_violation(invalid, kind="check")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.get(CatalogueItem, (group, identifier(961))).quantity_unit, "count")
+            self.assertEqual(session.get(Placement, (group, identifier(963))).quantity, 2147483647)
 
     def test_exact_placement_information_uses_scoped_joins_and_current_location(self):
         from uuid6 import uuid7

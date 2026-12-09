@@ -206,3 +206,19 @@ unchanged. Existing ordinary item activity now projects production input
 and output labels; no arbitrary details. Generated Vue client transport,
 real local HTTP and client tests authored; CI pending. No production UI
 yet, new migration, deployment or hosted contract change.
+
+## Local measured quantity version boundary — 2026-12-09
+
+Recommend an explicit /api/boxtrack/v2 local inventory namespace rather
+than changing JSON types under v1. Canonical quantity component at
+spec/boxtrack-quantity-v2.schema.json; no mounted v2 routes yet. Reuse
+current cookie authentication, live scope, Origin/CSRF, version and
+permission checks. Until full compatibility tests, 0026 database gate
+rejects all measured basis/amounts; v1 behavior remains count-only.
+Before measured activation, old v1 inventory requests must fail closed
+for measured-enabled households (including cached tabs and writes),
+not hide or round records. Login/session may remain on existing auth
+contract. Define the persistent household gate, transaction and race
+semantics, cross-version receipt/reload review, error and complete
+operation schemas in next PR; do not expose v2 piecemeal. Hosted and
+legacy HA interfaces remain separate and unchanged.

@@ -1,0 +1,94 @@
+"""Executable tests of the actual shared exact quantity and count adapter."""
+from decimal import Decimal, localcontext
+import json
+from pathlib import Path
+import re
+import unittest
+
+from services.boxtrack_application.quantities import Quantity, total_wire, require_count
+from services.boxtrack_persistence.quantity_column import CountQuantityColumn
+from test_measured_quantity_proposal import normalize_entry
+
+
+class QuantityTests(unittest.TestCase):
+    def test_proposal_oracle_and_runtime_implementation_agree(self):
+        for amount, unit, expected in (
+            ("0.25", "kg", "g"), ("250", "g", "g"), ("250000", "mg", "g"),
+            ("1.25", "L", "mL"), ("2.5", "m", "mm"), ("1", "count", "count"),
+            ("0.001", "mg", "g"), ("999999999999.999999", "g", "g"),
+        ):
+            value = Quantity.from_entry(amount, unit, expected_unit=expected)
+            self.assertEqual(value.to_wire(), normalize_entry(amount, unit, expected))
+            self.assertEqual(Quantity.from_wire(value.to_wire(), expected_unit=expected), value)
+        self.assertEqual(Quantity.from_entry("0.25", "kg", expected_unit="g"),
+                         Quantity.from_entry("250", "g", expected_unit="g"))
+
+    def test_exact_conservation_and_separate_total_bounds(self):
+        with localcontext() as context:
+            context.prec = 4
+            stock = Quantity.from_entry("1", "kg", expected_unit="g")
+            used = Quantity.from_entry("250", "g", expected_unit="g")
+            remaining = stock.subtract(used)
+            self.assertEqual(remaining.to_wire(), {"amount": "750.000000", "unit": "g"})
+            self.assertEqual(remaining.add(used), stock)
+            self.assertEqual(stock.subtract(stock).to_wire(), {"amount": "0.000000", "unit": "g"})
+            a = Quantity.from_entry("0.1", "g", expected_unit="g")
+            b = Quantity.from_entry("0.2", "g", expected_unit="g")
+            self.assertEqual(a.add(b).to_wire()["amount"], "0.300000")
+            maximum = Quantity.from_wire({"amount": "999999999999.999999", "unit": "g"}, expected_unit="g")
+            self.assertEqual(total_wire([maximum] * 10000, unit="g"),
+                             {"amount": "9999999999999999.990000", "unit": "g"})
+            with self.assertRaises(ValueError):
+                maximum.add(a)
+        with self.assertRaises(ValueError):
+            used.subtract(stock)
+        with self.assertRaises(ValueError):
+            stock.subtract(Quantity.from_entry("1", "L", expected_unit="mL"))
+
+    def test_strict_wire_and_dimension_guards(self):
+        for value in ("1", "1.0", "01.000000", "1.0000000", "1e3", "1.000000\n",
+                      "NaN", "-1.000000", "0.000000", 1, True, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Quantity.from_wire({"amount": value, "unit": "g"}, expected_unit="g")
+        for payload in ({"amount": "1.000000", "unit": "kg"},
+                        {"amount": "1.000000", "unit": "mL"},
+                        {"amount": "1.000000", "unit": ["g"]},
+                        {"amount": "1.000000", "unit": "g", "unknown": 0}):
+            with self.assertRaises(ValueError):
+                Quantity.from_wire(payload, expected_unit="g")
+        for amount, unit, expected in (("0.000001", "mg", "g"), ("1.0", "count", "count"),
+                                      ("2147483648", "count", "count"), ("1", "mL", "g")):
+            with self.assertRaises(ValueError):
+                Quantity.from_entry(amount, unit, expected_unit=expected)
+        self.assertEqual(Quantity.from_wire({"amount": "0", "unit": "count"},
+                                            expected_unit="count", allow_zero=True).amount, 0)
+
+    def test_canonical_schema_patterns_match_domain_bounds(self):
+        schema = json.loads((Path(__file__).resolve().parents[1] / "spec" /
+                             "boxtrack-quantity-v2.schema.json").read_text())
+        count, measured = [branch["properties"]["amount"]["pattern"] for branch in schema["oneOf"]]
+        for unit, pattern, values in (("count", count, ["0", "1", "2147483647", "2147483648",
+                                                       "9999999999", "01", "1.0", "1\n"]),
+                                      ("g", measured, ["0.000000", "1.000000", "999999999999.999999",
+                                                       "1000000000000.000000", "1", "0.0000001", "1.000000\n"])):
+            for value in values:
+                try:
+                    Quantity.from_wire({"unit": unit, "amount": value}, expected_unit=unit, allow_zero=True)
+                    valid = True
+                except ValueError:
+                    valid = False
+                self.assertEqual(bool(re.search(pattern, value)), valid, (unit, value))
+
+    def test_existing_integer_contract_and_fail_closed_database_projection(self):
+        adapter = CountQuantityColumn()
+        self.assertEqual(adapter.process_bind_param(3, None), Decimal(3))
+        self.assertIs(type(adapter.process_result_value(Decimal("3.000000"), None)), int)
+        self.assertEqual(adapter.process_result_value(Decimal("999999999999.000000"), None), 999999999999)
+        for invalid in (True, 1.5, "3", Decimal("3.000000")):
+            with self.assertRaises(ValueError):
+                require_count(invalid)
+            with self.assertRaises(ValueError):
+                adapter.process_bind_param(invalid, None)
+        for invalid in (Decimal("3.5"), Decimal("NaN"), 1.0):
+            with self.assertRaises(ValueError):
+                adapter.process_result_value(invalid, None)
