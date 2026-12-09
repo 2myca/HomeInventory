@@ -93,16 +93,24 @@ async function complete() {
   try {
     const { data } = await props.inventory.completeProduction(action.body, action.key)
     if (!active) return
+    // History orders outputs by lot identity, not the submitted line index.
+    // Compare the complete multiset, allowing repeated identical output facts.
+    const unmatched = [...data.outputs]
+    const outputsMatch = action.body.outputs.every(output => {
+      const index = unmatched.findIndex(row => !!row.lotId && !!row.placementId &&
+        row.itemId === output.itemId && row.quantity === output.quantity &&
+        row.containerId === output.containerId && row.locationId === output.locationId && row.purpose === output.purpose &&
+        row.producedOn === output.producedOn && row.expiresOn === output.expiresOn && row.batchCode === output.batchCode)
+      if (index < 0) return false
+      unmatched.splice(index, 1)
+      return true
+    })
     // A malformed success is uncertain, not permission to submit a new key.
     if (!data.id || data.recipe?.id !== action.body.recipe?.id || data.recipe?.version !== action.body.recipe?.version ||
       data.inputs.length !== action.body.inputs.length || data.outputs.length !== action.body.outputs.length ||
       action.body.inputs.some(input => !data.inputs.some(row => row.placementId === input.placementId && row.version === input.version && row.quantity === input.quantity)) ||
-      action.body.outputs.some((output, index) => {
-        const row = data.outputs[index]
-        return !row || !row.lotId || !row.placementId || row.itemId !== output.itemId || row.quantity !== output.quantity ||
-          row.containerId !== output.containerId || row.locationId !== output.locationId || row.purpose !== output.purpose ||
-          row.producedOn !== output.producedOn || row.expiresOn !== output.expiresOn || row.batchCode !== output.batchCode
-      })) throw new Error('Unexpected completion')
+      !outputsMatch || new Set(data.outputs.map(row => row.lotId)).size !== data.outputs.length ||
+      new Set(data.outputs.map(row => row.placementId)).size !== data.outputs.length) throw new Error('Unexpected completion')
     pending.value = null; busy.value = false; leave(data.id)
   } catch (cause) {
     if (!active || expire(cause)) return

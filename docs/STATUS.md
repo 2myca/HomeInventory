@@ -6,7 +6,7 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 **Verified base:** main `ea152249b4c2d3e900a9566f6a66f2407855dc05`.
 #139 owner squash-merged; final Vue and modern Mac runtime workflows passed.
-Main Vue push workflow running at recovery. No open PR at start.
+Main Vue push workflow subsequently passed. No open PR at start.
 
 **Current candidate:** `production-completion-workspace`, local draft.37/shared
 0025 unchanged. Addressable ad hoc or exact-recipe production completion

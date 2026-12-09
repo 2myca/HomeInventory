@@ -19,7 +19,7 @@ function source(id: string, quantity: number, assetId: string | null = null): Lo
 }
 const meta = { requestId: 'fixture', page: 1, pageSize: 16, totalCount: 3 }
 function response(data: unknown, status = 200) { return new Response(JSON.stringify({ data, meta }), { status, headers: { 'Content-Type': 'application/json' } }) }
-function fixture(status?: number) {
+function fixture(status?: number, withRecipe = false) {
   const writes: { key: string | null; body: LocalInventory['CompleteProduction'] }[] = []
   const fetcher = vi.fn<typeof fetch>(async input => {
     const req = input as Request
@@ -33,11 +33,12 @@ function fixture(status?: number) {
         inputs: body.inputs.map(row => ({ ...row, itemId, lotId: null, beforeQuantity: 5, remainingQuantity: 5 - row.quantity })),
         outputs: body.outputs.map(row => ({ ...row, placementId: secondId, lotId })) }, 201)
     }
+    if (path.endsWith('/revisions/2')) return response({ id: itemId, name: 'Jam', version: 2, inputs: [{ itemId, quantity: 3 }], outputs: [{ itemId, quantity: 10 }] })
     if (path.endsWith('/stock')) return response([source(sourceId, 5), source(secondId, 5), source(lotId, 1, itemId)])
     if (path.endsWith('/locations')) return response([room])
     return response([item])
   })
-  const wrapper = mount(LocalProductionCompletion, { props: { route: { kind: 'production', groupId, view: 'events', operation: 'new' }, inventory: createLocalApi(fetcher).forSession(session), locations: [room] } })
+  const wrapper = mount(LocalProductionCompletion, { props: { route: { kind: 'production', groupId, view: 'events', operation: 'new', ...(withRecipe ? { recipeId: itemId, revision: 2 } : {}) }, inventory: createLocalApi(fetcher).forSession(session), locations: [room] } })
   return { wrapper, writes }
 }
 async function fill(wrapper: ReturnType<typeof fixture>['wrapper']) {
@@ -73,6 +74,27 @@ describe('production completion', () => {
     expect(writes[0]).toEqual(writes[1])
     expect(writes[0]?.key).toBeTruthy()
     expect(writes[0]?.body).toEqual({ recipe: null, inputs: [{ placementId: sourceId, version: 4, quantity: 3 }], outputs: [{ itemId, quantity: 10, containerId: null, locationId: roomId, purpose: 'sale', producedOn: '2026-12-09', expiresOn: null, batchCode: 'Jam-1' }] })
+    expect(wrapper.emitted('navigate')?.[0]).toEqual([{ kind: 'production', groupId, view: 'events', eventId }])
+    wrapper.unmount()
+  })
+  it('records multiple distinct source placements against an exact historical recipe revision', async () => {
+    const { wrapper, writes } = fixture(undefined, true)
+    await fill(wrapper)
+    expect(wrapper.text()).toContain('exact revision 2')
+    await wrapper.findAll('button').find(button => button.text() === '+ Add input')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#source-3').trigger('focus')
+    const second = wrapper.findAll('.local-record-picker')[1]!
+    expect(second.findAll('[role="option"]')).toHaveLength(1)
+    await second.get('[role="option"]').trigger('click')
+    await wrapper.get('#input-count-3').setValue('2')
+    await wrapper.get('form').trigger('submit')
+    expect(writes).toHaveLength(0)
+    const confirm = () => wrapper.get('[aria-label="Review actual production"]').get('button').trigger('click')
+    await confirm(); await flushPromises()
+    await confirm(); await flushPromises()
+    expect(writes[1]?.body.recipe).toEqual({ id: itemId, version: 2 })
+    expect(writes[1]?.body.inputs).toEqual([{ placementId: sourceId, version: 4, quantity: 3 }, { placementId: secondId, version: 4, quantity: 2 }])
     expect(wrapper.emitted('navigate')?.[0]).toEqual([{ kind: 'production', groupId, view: 'events', eventId }])
     wrapper.unmount()
   })

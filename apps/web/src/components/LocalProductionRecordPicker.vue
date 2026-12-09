@@ -93,7 +93,7 @@ function choose(id: string) {
   if (!loading.value && row) select(row)
 }
 function closeScan() {
-  scanning.value = false; scanBusy.value = false; ++generation
+  scanning.value = false; scanBusy.value = false; loading.value = false; ++generation
   void nextTick(() => { if (active) picker.value?.focus() })
 }
 async function scan(code: string) {
@@ -120,6 +120,7 @@ async function scan(code: string) {
   } catch (cause) { if (active && request === generation && !expired(cause)) scanError.value = 'Code could not be resolved.' }
   finally { if (active && request === generation) scanBusy.value = false }
 }
+function cancelScan() { closeScan(); if (!props.modelValue) void load() }
 function clearScope() { box.value = null; changed(''); void load() }
 onMounted(() => { void load() })
 onBeforeUnmount(() => { active = false; ++generation; clearTimeout(timer) })
@@ -138,5 +139,5 @@ onBeforeUnmount(() => { active = false; ++generation; clearTimeout(timer) })
     </template>
   </LocalRecordPicker>
   <button v-if="box" type="button" class="small-action" :disabled="disabled" @click="clearScope">{{ boxLabel(box) }} · Clear box scope ×</button>
-  <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" :box-only="kind === 'container'" :location-only="kind === 'location'" @code="scan" @close="closeScan" />
+  <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" :box-only="kind === 'container'" :location-only="kind === 'location'" @code="scan" @close="cancelScan" />
 </template>
