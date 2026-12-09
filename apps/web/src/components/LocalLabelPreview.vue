@@ -73,7 +73,7 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
 </script>
 <template>
   <div class="local-label-preview">
-    <button type="button" class="small-action" :aria-expanded="expanded" @click="expanded = true">
+    <button type="button" class="local-scan-action" :aria-expanded="expanded" @click="expanded = true">
       Print QR label
     </button>
     <LocalModal v-if="geometry" title="Print QR label" @close="expanded = false">
@@ -97,7 +97,7 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
       <label class="subtle">Label code
         <input :value="code" readonly @focus="($event.target as HTMLInputElement).select()" />
       </label>
-      <button type="button" class="small-action" @click="printLabel">Print label</button>
+      <button type="button" class="local-scan-action" @click="printLabel">Print label</button>
       <p v-if="printError" role="alert">{{ printError }}</p>
       <p class="subtle">Generating a QR does not print, attach or confirm a physical label. In system printing, select matching media, actual size (100%), no margins or headers. Long text may be clipped; scan the QR for live details. Printer calibration is not verified.</p>
     </section>

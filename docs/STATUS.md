@@ -4,25 +4,24 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `e829252d1247c28e987d6e572246c90d937d053c`;
-PR #128 merged. Shared 0023/local draft.33 implements exact-stock batch
-facts and reversible intended-use allocation. No production migration.
+**Verified base:** main `62cbcbe4d22a972ff32236bbf0456c2b5058b856`;
+PR #129 owner squash-merged. Main push Python 48372642887 and Vue
+48372643176 completed successfully; runtime workflow has no push trigger.
+All three PR-head checks passed at `2335e916fdc5ff2eb85c580773cd8805e1f4a095`
+(48368140289, 48368140562, 48368140302). Owner accepted separate cold-session
+photograph scope (#130) and deferred manual/physical-device accessibility
+(#131); see merged PR description. Permanent integrated evidence is in
+[design/screenshots/f96e526](design/screenshots/f96e526/). No production migration.
 
-**Current candidate:** draft PR #129, `find-dashboard-reference`.
-Owner approved the Find visual direction and fixed bottom navigation on phones.
-Pre-gallery review: all three workflows passed on `59183c29b2c6c77f077aaf729061d71678e4329c`: Python
-48352484509, Vue 48352484511, Mac runtime 48352484529. Actual desktop,
-mobile, scrolled and full-page screenshots and audit reviewed against
-original showcase (artifact 16309065629). These precede room replacements.
-[Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) is the current
-recovery entry point. All 16 native 1536x1024 WebP room replacements
-are included in this commit with verified exact Git blob hashes, each
-under 150000 bytes. No gallery IDs changed. Integrated head `f96e5260428cec2c558e2c5194dae83d3c8f056b` passed all three workflows (48363142395, 48363142193, 48363142945). Fresh actual screenshots were compared against the original PNG and are retained with the audit in [integrated evidence](design/screenshots/README.md#integrated-evidence--tested-application-f96e5260428cec2c558e2c5194dae83d3c8f056b). Zero automated A/AA violations; 15.03:1 computed halo contrast; manual visual inspection found legible text, but gradient contrast remains an incomplete axe rule. Do not regenerate or re-upload the gallery. Explicit owner acceptance of cold-session photo limitations and outstanding full keyboard, modal and physical-device checks is still required.
-No new APIs, persistence or contract changes. Do not mark ready, merge,
-or begin another slice until the gates are complete or owner accepts
-specific remaining limitations. Owner alone squash-merges.
+**Current candidate:** UI-only action-colour alignment on
+`ui-action-colour-alignment`, following the reference README: forest
+primary, lime scan/place/print only, distinct darker hover. The existing
+Find Playwright runner additionally verifies actual button colours and
+captures box detail and unsaved Create box in synthetic fixtures.
+CI and fresh visual evidence must be verified before requesting merge.
+No API, data, permissions or feature changes.
 
-**Next concrete slice:** after verified merge, make purpose and expiry
+**Next concrete slice:** after the UI alignment PR is owner-merged and verified, make purpose and expiry
 visible/filterable in workspace views and stock lists (Pantry and
 Make & Sell), then explicit consumption and production lineage.
 Preserve one inventory, stock conservation and exact receipt/version

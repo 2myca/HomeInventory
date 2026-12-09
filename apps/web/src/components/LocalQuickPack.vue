@@ -553,7 +553,7 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); cancelSourceTimer()
         <label for="movement-quantity">Quantity {{ mode === 'add' ? 'to add' : 'to move' }}</label>
         <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maximum" :digits="2" :disabled="locked || maximum < 1" />
         <details v-if="mode === 'add'"><summary>Notes (optional)</summary><textarea id="movement-notes" v-model="notes" maxlength="2000" rows="2" aria-label="Packing notes" /></details>
-        <button type="submit" class="local-primary" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
+        <button type="submit" :class="mode === 'add' ? 'local-scan-action' : 'local-primary'" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
       </form>
     </fieldset>
     <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" @code="scan" @close="closeScanner" />

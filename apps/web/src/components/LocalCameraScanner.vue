@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="local-camera-scanner">
-    <button v-if="!active" type="button" class="small-action" @click="start">Scan with camera</button>
+    <button v-if="!active" type="button" class="local-scan-action" @click="start">Scan with camera</button>
     <template v-else>
       <button type="button" class="small-action" @click="stop">Stop camera</button>
       <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
