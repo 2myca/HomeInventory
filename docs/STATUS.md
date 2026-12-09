@@ -10,7 +10,7 @@ runtime workflows both passed on `d757b34975abe48016246a7a5c2c309687784f20`.
 No open PR at start. #75/#105/#111 device acceptance remains open.
 
 **Current candidate:** `shared-controls-acceptance-audit` (#111).
-Audited all 36 Vue SFCs in apps/web/src: no remaining native select,
+Audited all 37 Vue SFCs in apps/web/src: no remaining native select,
 radio or number input; binary settings use switches; integer quantities
 and durations use LocalNumberStepper; exact decimal/currency and other
 codes remain strings. Tighten common record picker keyboard identity:

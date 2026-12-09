@@ -17,7 +17,7 @@ checks below are **pending** until an owner records actual results.
 | Photo library | Visual grid with title relevance search, actual server paging and explicit attach/save |
 | Warranty | Definition editor exists; purchase association/chooser intentionally not implemented pending owner review |
 
-Reviewed the 36 Vue SFCs under apps/web/src on the verified base:
+Reviewed the 37 Vue SFCs under apps/web/src on the verified base:
 no native select, radio, or number input remains. Source audit does
 not certify layout, browser accessibility, all feature semantics or
 future controls. Stock scope searches bounded batches, photo query
