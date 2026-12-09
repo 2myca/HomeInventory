@@ -187,3 +187,21 @@ then remaining catalogue/stock selectors and static/control audit.
 Cross-browser barcode software decoder remains outstanding (#75).
 Both-engine, HTTP and Vue cases authored; CI and browser acceptance
 pending.
+
+
+## 2026-12-08 — Contextual location creation (#111)
+
+Use one receipt-backed location creation form from standalone Locations
+and box creation/movement selectors. Prefill unmatched name; an existing
+match does not prevent deliberate creation of a separately named location.
+Require explicit top-level or nested parent selection, with scoped paged
+name search and typed location QR for parent. Do not recursively create
+parents in this modal. Keep outer form draft and quantity, block its
+actions while the child is open, select the confirmed matching household
+record only; separate explicit save for any box or stock movement.
+Cancel preserves draft. Uncertain create retains exact body and key;
+review discards retry key and searches existing locations, not a new
+write. No new route, schema, dependency or hosted contract. Existing
+standalone shareable creation route remains; contextual draft stays
+in its existing task URL. Scan-placement manual selector follows next.
+Vue regression cases authored; CI and device acceptance pending.

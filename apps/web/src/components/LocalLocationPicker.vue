@@ -10,9 +10,9 @@ const props = defineProps<{
   id: string; label: string; modelValue: string
   inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
   locations: Location[]; lookupWarning?: boolean; excludeId?: string | null
-  disabled?: boolean; optional?: boolean
+  disabled?: boolean; optional?: boolean; allowCreate?: boolean
 }>()
-const emit = defineEmits<{ 'update:modelValue': [string]; scan: []; expired: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [string]; scan: []; expired: []; create: [string] }>()
 const picker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const page = shallowRef<LocalInventory['LocationPage'] | null>(null)
 const learned = shallowRef<Location[]>([])
@@ -112,6 +112,17 @@ function startScan() {
   loading.value = false
   emit('scan')
 }
+function openCreation() {
+  if (!props.allowCreate || props.disabled || loading.value || error.value) return
+  clearTimer()
+  ++generation
+  picker.value?.close()
+  emit('create', props.modelValue ? '' : query.value.trim())
+}
+function reviewCreation(name: string) {
+  changed(name)
+  void load(1, name)
+}
 function validSelection() {
   return props.modelValue
     ? props.modelValue !== props.excludeId && known.value.some(row => row.id === props.modelValue && eligible(row))
@@ -119,7 +130,7 @@ function validSelection() {
 }
 watch(() => props.modelValue, (value) => { if (value) query.value = selectedTitle() })
 onBeforeUnmount(() => { active = false; ++generation; clearTimer() })
-defineExpose({ select, validSelection })
+defineExpose({ select, validSelection, reviewCreation })
 </script>
 <template>
   <LocalRecordPicker :id="id" ref="picker" :label="label" :query="query" :selected-id="modelValue" :options="choices"
@@ -132,6 +143,7 @@ defineExpose({ select, validSelection })
         <LocalPageNav v-if="page" :meta="page.meta" label="Location matches" @page="load($event, submitted)" />
         <button v-if="!page || submitted" type="button" class="small-action" @click="load(1, '')">Browse all locations</button>
         <p v-if="lookupWarning && !page" class="subtle">Cached choices may be incomplete. Search or browse all locations.</p>
+        <button v-if="allowCreate" type="button" class="small-action" @click="openCreation">+ New location{{ !modelValue && query.trim() ? ': ' + query.trim() : '' }}</button>
         <button v-if="optional" type="button" class="small-action" @click="clear">Not assigned</button>
       </template>
     </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
 import LocalLocationPicker from './LocalLocationPicker.vue'
+import LocalLocationCreate from './LocalLocationCreate.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 import { labelCode } from '../labelCode'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
@@ -25,7 +26,9 @@ const label = ref(initial?.label ?? props.initialLabel ?? '')
 const description = ref(initial?.description ?? '')
 const locationId = ref('')
 const locationPicker = ref<InstanceType<typeof LocalLocationPicker> | null>(null)
+const creationName = ref<string | null>(null)
 const scanning = ref(false)
+const childOpen = computed(() => scanning.value || creationName.value !== null)
 const scanBusy = ref(false)
 const scanError = ref('')
 const containerType = ref(initial?.containerType ?? '')
@@ -72,7 +75,7 @@ function changes(): Details {
 }
 
 function openScanner() {
-  if (locked.value || scanning.value) return
+  if (locked.value || childOpen.value) return
   scanError.value = ''
   scanning.value = true
 }
@@ -95,8 +98,22 @@ async function scanned(code: string) {
     else scanError.value = 'Unable to resolve this location label. Try again.'
   } finally { if (active) scanBusy.value = false }
 }
+function openLocationCreation(name: string) {
+  if (!locked.value && !childOpen.value) creationName.value = name
+}
+function createdLocation(row: LocalInventory['Location']) {
+  if (!active || creationName.value === null) return
+  creationName.value = null
+  if (!locationPicker.value?.select(row)) {
+    error.value = 'Creation response did not match this inventory. Review existing locations.'
+  }
+}
+function reviewLocations(name: string) {
+  creationName.value = null
+  locationPicker.value?.reviewCreation(name)
+}
 async function save() {
-  if (busy.value || blocked.value || scanning.value) return
+  if (busy.value || blocked.value || childOpen.value) return
   error.value = ''
   if (!initial && !pending.value && !locationPicker.value?.validSelection()) {
     error.value = 'Choose a location or clear the search to leave it unassigned.'
@@ -160,21 +177,21 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
-  <LocalModal :title="initial ? 'Edit box details' : 'Add a box'" :close-blocked="locked || scanning" @close="emit('cancel')">
+  <LocalModal :title="initial ? 'Edit box details' : 'Add a box'" :close-blocked="locked || childOpen" @close="emit('cancel')">
   <section class="detail local-container-form" :aria-label="initial ? 'Edit box' : 'Create box'">
     <div class="eyebrow">{{ initial ? 'BOX ' + initial.number : 'QUICK ADD' }}</div>
     <h2>{{ initial ? 'Edit box details' : 'Add a box' }}</h2>
     <p class="subtle">A title or short summary is enough to get started. Label setup is a separate step; no QR label or item list required.</p>
     <form @submit.prevent="save">
-      <fieldset :disabled="locked || scanning">
+      <fieldset :disabled="locked || childOpen">
         <label for="box-label">Title (optional)</label>
         <input id="box-label" v-model="label" maxlength="200" placeholder="Camping gear" />
         <label for="box-summary">Contents summary (optional)</label>
         <textarea id="box-summary" v-model="description" maxlength="2000" rows="3" placeholder="Unsorted equipment, inherited kitchen items…" />
         <template v-if="!initial">
-          <LocalLocationPicker id="box-location" ref="locationPicker" v-model="locationId" label="Expected location" optional
-            :inventory="inventory" :locations="locations" :lookup-warning="locationWarning" :disabled="locked || scanning"
-            @scan="openScanner" @expired="emit('expired')" />
+          <LocalLocationPicker id="box-location" ref="locationPicker" v-model="locationId" label="Expected location" optional allow-create
+            :inventory="inventory" :locations="locations" :lookup-warning="locationWarning" :disabled="locked || childOpen"
+            @scan="openScanner" @create="openLocationCreation" @expired="emit('expired')" />
         </template>
         <p v-else class="subtle">Location and contents movement are separate actions. Box number stays unchanged.</p>
         <button type="button" class="text-button" :aria-expanded="expanded" @click="expanded = !expanded">
@@ -198,13 +215,15 @@ onBeforeUnmount(() => { active = false })
       </fieldset>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <div class="local-form-actions">
-        <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy || scanning">{{ busy ? 'Saving…' : pending ? 'Retry same request' : initial ? 'Save changes' : 'Create box' }}</button>
-        <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy || scanning" @click="emit('cancel')">Cancel</button>
-        <button v-else type="button" class="small-action" :disabled="busy || scanning" @click="emit('review', initial?.id ?? null)">{{ initial ? 'Review current box' : 'Review existing boxes' }}</button>
+        <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy || childOpen">{{ busy ? 'Saving…' : pending ? 'Retry same request' : initial ? 'Save changes' : 'Create box' }}</button>
+        <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy || childOpen" @click="emit('cancel')">Cancel</button>
+        <button v-else type="button" class="small-action" :disabled="busy || childOpen" @click="emit('review', initial?.id ?? null)">{{ initial ? 'Review current box' : 'Review existing boxes' }}</button>
       </div>
       <p v-if="pending || blocked" class="subtle">Review before repeating an uncertain action. Leaving this form discards the in-memory draft and retry key.</p>
     </form>
     <LocalCodePicker v-if="scanning" location-only :busy="scanBusy" :error="scanError" @code="scanned" @close="scanning = false" />
+    <LocalLocationCreate v-if="creationName !== null" :inventory="inventory" :locations="locations" :lookup-warning="locationWarning"
+      :initial-name="creationName" @created="createdLocation" @cancel="creationName = null" @review="reviewLocations" @expired="emit('expired')" />
   </section>
   </LocalModal>
 </template>
