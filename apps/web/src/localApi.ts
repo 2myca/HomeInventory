@@ -201,6 +201,36 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async itemPlacements(itemId: string, query?: InventoryPaths['/groups/{groupId}/catalogue-items/{itemId}/placements']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/placements', { params: { path: { groupId, itemId }, query } }))
         },
+        async productionRecipes(query?: InventoryPaths['/groups/{groupId}/production-recipes']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/production-recipes', { params: { path: { groupId }, query } }))
+        },
+        async productionRecipe(recipeId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/production-recipes/{recipeId}', { params: { path: { groupId, recipeId } } }))
+        },
+        async productionRecipeRevisions(recipeId: string, query?: InventoryPaths['/groups/{groupId}/production-recipes/{recipeId}/revisions']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/production-recipes/{recipeId}/revisions', { params: { path: { groupId, recipeId }, query } }))
+        },
+        async productionRecipeRevision(recipeId: string, revision: number) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/production-recipes/{recipeId}/revisions/{revision}', { params: { path: { groupId, recipeId, revision } } }))
+        },
+        async createProductionRecipe(body: LocalInventory['SetProductionRecipe'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/production-recipes', { params: { path: { groupId }, header: createHeaders(key) }, body }))
+        },
+        async reviseProductionRecipe(recipeId: string, body: LocalInventory['SetProductionRecipe'], version: number, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/production-recipes/{recipeId}', { params: { path: { groupId, recipeId }, header: moveHeaders(version, key) }, body }))
+        },
+        async productionEvents(query?: InventoryPaths['/groups/{groupId}/production-events']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/production-events', { params: { path: { groupId }, query } }))
+        },
+        async productionEvent(eventId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/production-events/{eventId}', { params: { path: { groupId, eventId } } }))
+        },
+        async productionProducer(lotId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/stock-lots/{lotId}/producer', { params: { path: { groupId, lotId } } }))
+        },
+        async completeProduction(body: LocalInventory['CompleteProduction'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/production-events', { params: { path: { groupId }, header: createHeaders(key) }, body }))
+        },
         async warrantyPolicies(query?: InventoryPaths['/groups/{groupId}/warranty-policies']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/warranty-policies', { params: { path: { groupId }, query } }))
         },

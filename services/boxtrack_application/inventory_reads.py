@@ -310,6 +310,8 @@ class InventoryReadService:
                             "undo_acquire": "stock_addition_undone",
                             "undo_transfer": "stock_move_undone",
                             "consume": "stock_consumed",
+                            "production_input": "stock_production_input",
+                            "production_output": "stock_production_output",
                         }[row.details["operation"]]
                 return {"kind": kind, "occurredAt": activity_record(row)["occurredAt"]}
 
