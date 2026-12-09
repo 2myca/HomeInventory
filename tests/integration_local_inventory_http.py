@@ -169,6 +169,14 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(search["data"][0]["effectiveLocationId"], str(ROOM))
         for query in ("?page=0", "?pageSize=201", "?page=1&page=2", "?groupId=spoof", "?page=%C2%B2"):
             self.validate(get("/locations" + query), "/locations", 400)
+        filtered = self.validate(get("/locations?q=GARAGE&pageSize=1"), "/locations")
+        self.assertEqual(filtered["meta"]["totalCount"], 1)
+        self.assertEqual(filtered["data"][0]["name"], "Garage")
+        self.assertEqual(self.validate(get("/locations?q=%25"), "/locations")["data"], [])
+        for invalid in ("?q=", "?q=%20", "?q=garage&q=garage"):
+            self.validate(get("/locations" + invalid), "/locations", 400)
+        self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/locations?q=garage", base_url=ORIGIN),
+                      "/locations", 404)
         self.validate(get("/containers?q="), "/containers", 400)
         self.validate(get("/search"), "/search", 400)
         missing = self.validate(get(f"/containers/{identifier(900)}"), "/containers/{containerId}", 404)

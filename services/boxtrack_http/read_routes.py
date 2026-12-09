@@ -114,6 +114,11 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
 
     @blueprint.get("/groups/<group_id>/locations", provide_automatic_options=False)
     def locations(group_id):
+        if local_item_information:
+            identity = scope(group_id)
+            page, query = _query(protocol, paging=True, optional_search=True)
+            return list_response(service.locations(**identity, page=page.page,
+                page_size=page.page_size, query=query))
         return list_response(service.locations(**list_args(group_id)))
 
     @blueprint.get("/groups/<group_id>/containers", provide_automatic_options=False)

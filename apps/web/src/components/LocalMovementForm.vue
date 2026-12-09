@@ -5,6 +5,7 @@ import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
+import LocalLocationPicker from './LocalLocationPicker.vue'
 import { labelCode } from '../labelCode'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
@@ -32,6 +33,9 @@ const quantity = ref('1')
 const notes = ref('')
 const targetKind = ref<'location' | 'container'>('location')
 const locationId = ref(props.initialLocationId ?? '')
+const locationPicker = ref<InstanceType<typeof LocalLocationPicker> | null>(null)
+const scanKind = ref<'container' | 'location'>('container')
+const excludeLocation = action.kind === 'relocate' ? action.box.locationId : action.kind === 'transfer' && !action.placement.containerId ? action.placement.locationId : null
 const containerId = ref('')
 const selectedBox = shallowRef<Container | null>(null)
 const boxQuery = ref('')
@@ -58,9 +62,6 @@ const matchingItems = computed(() => {
   return props.catalogue.filter(item => item.id === itemId.value || !term ||
     [item.name, item.upc, item.category].some(value => value?.toLowerCase().includes(term)))
 })
-const locations = computed(() => props.locations.filter(location =>
-  action.kind === 'relocate' ? location.id !== action.box.locationId :
-    action.kind !== 'transfer' || !!action.placement.containerId || location.id !== action.placement.locationId))
 const destinationBoxes = computed(() => action.kind === 'transfer'
   ? (boxPage.value?.data ?? []).filter(box => box.id !== action.placement.containerId) : [])
 let active = true
@@ -144,11 +145,12 @@ function destinationChanged(value: 'location' | 'container') {
   boxError.value = ''
   if (value === 'container') void loadBoxes()
 }
-function openScanner() {
+function openScanner(kind: 'container' | 'location' = 'container') {
   if (locked.value || childOpen.value) return
   clearBoxTimer()
   ++generation
   boxLoading.value = false
+  scanKind.value = kind
   scanError.value = ''
   scanning.value = true
 }
@@ -156,7 +158,7 @@ function closeScanner() {
   if (scanBusy.value) return
   ++scanGeneration
   scanning.value = false
-  if (!selectedBox.value && !boxPage.value) void loadBoxes()
+  if (scanKind.value === 'container' && !selectedBox.value && !boxPage.value) void loadBoxes()
 }
 async function scanned(code: string) {
   if (!scanning.value || scanBusy.value) return
@@ -166,6 +168,15 @@ async function scanned(code: string) {
   try {
     const result = await props.inventory.resolveLabel(code)
     if (!active || request !== scanGeneration) return
+    if (scanKind.value === 'location') {
+      if (result.data.kind !== 'location' || labelCode('location', result.data.location) !== code ||
+          !locationPicker.value?.select(result.data.location)) {
+        scanError.value = 'Choose a different destination location in this inventory.'
+        return
+      }
+      scanning.value = false
+      return
+    }
     if (result.data.kind !== 'container' || !eligibleBox(result.data.container) ||
         labelCode('container', result.data.container) !== code) {
       scanError.value = 'Choose a different destination box in this inventory.'
@@ -174,7 +185,7 @@ async function scanned(code: string) {
     selectBox(result.data.container)
     scanning.value = false
   } catch (cause) {
-    if (active && request === scanGeneration && !unauthorized(cause)) scanError.value = 'Unable to resolve this box label. Try again.'
+    if (active && request === scanGeneration && !unauthorized(cause)) scanError.value = 'Unable to resolve this label. Try again.'
   } finally {
     if (active && request === scanGeneration) scanBusy.value = false
   }
@@ -212,7 +223,7 @@ function makeAction() {
     return () => props.inventory.confirmLocation(id, body, version, key)
   }
   if (action.kind === 'relocate') {
-    if (!locations.value.some(location => location.id === locationId.value)) throw new Error('Choose a different destination location.')
+    if (!locationPicker.value?.validSelection()) throw new Error('Choose a different destination location.')
     const body: LocalInventory['RelocateContainer'] = { locationId: locationId.value }
     const { id, version } = action.box
     return () => props.inventory.relocate(id, body, version, key)
@@ -229,7 +240,7 @@ function makeAction() {
   }
   let body: LocalInventory['TransferPlacement']
   if (targetKind.value === 'location') {
-    if (!locations.value.some(location => location.id === locationId.value)) throw new Error('Choose a destination location.')
+    if (!locationPicker.value?.validSelection()) throw new Error('Choose a destination location.')
     body = { quantity: amount, locationId: locationId.value }
   } else {
     if (!selectedBox.value || selectedBox.value.id !== containerId.value || containerId.value === action.placement.containerId) {
@@ -330,17 +341,15 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
             @update:model-value="destinationChanged" />
         </template>
         <template v-if="action.kind === 'relocate' || action.kind === 'transfer' && targetKind === 'location'">
-          <label for="movement-location">Destination location</label>
-          <select id="movement-location" v-model="locationId" :disabled="!!initialLocationId" required>
-            <option value="">Choose a location</option>
-            <option v-for="location in locations" :key="location.id" :value="location.id">{{ locationPath(location.id, props.locations) }}</option>
-          </select>
+          <LocalLocationPicker id="movement-location" ref="locationPicker" v-model="locationId" label="Destination location"
+            :inventory="inventory" :locations="props.locations" :lookup-warning="lookupWarning" :exclude-id="excludeLocation"
+            :disabled="locked || childOpen || !!initialLocationId" @scan="openScanner('location')" @expired="emit('expired')" />
         </template>
         <template v-if="action.kind === 'transfer' && targetKind === 'container'">
           <LocalRecordPicker id="movement-box" ref="boxPicker" label="Destination box" :query="boxQuery" :selected-id="containerId"
             :options="destinationBoxes.map(row => ({ id: row.id, label: boxLabel(row), detail: row.locationId ? locationPath(row.locationId, props.locations) : 'Location not assigned' }))"
             :loading="boxLoading" :disabled="locked || childOpen" scannable placeholder="Search box number, title or description"
-            @query="boxQueryChanged" @choose="chooseBox" @search="loadBoxes()" @scan="openScanner">
+            @query="boxQueryChanged" @choose="chooseBox" @search="loadBoxes()" @scan="openScanner('container')">
             <template #results>
               <p v-if="boxError" role="alert">{{ boxError }} <button type="button" class="small-action" @click="loadBoxes()">Retry</button></p>
               <template v-if="boxPage && !boxLoading">
@@ -360,7 +369,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
       </div>
       <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review current inventory before repeating an uncertain action.</p>
     </form>
-    <LocalCodePicker v-if="scanning" box-only :busy="scanBusy" :error="scanError" @code="scanned" @close="closeScanner" />
+    <LocalCodePicker v-if="scanning" :box-only="scanKind === 'container'" :location-only="scanKind === 'location'" :busy="scanBusy" :error="scanError" @code="scanned" @close="closeScanner" />
     <LocalContainerForm v-if="creatingBox" :inventory="inventory" :container="null" :locations="props.locations"
       :location-warning="lookupWarning" :initial-label="selectedBox ? '' : boxQuery.trim()"
       @saved="createdBox" @cancel="creatingBox = false" @review="reviewBoxes" @expired="emit('expired')" />
