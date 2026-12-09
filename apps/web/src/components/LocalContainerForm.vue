@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
+import LocalLocationPicker from './LocalLocationPicker.vue'
+import LocalCodePicker from './LocalCodePicker.vue'
+import { labelCode } from '../labelCode'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
 
-import { locationPath } from '../locationPath'
 
 type Container = LocalInventory['Container']
 type Details = LocalInventory['UpdateContainerDetails']
@@ -22,6 +24,10 @@ const initial = props.container
 const label = ref(initial?.label ?? props.initialLabel ?? '')
 const description = ref(initial?.description ?? '')
 const locationId = ref('')
+const locationPicker = ref<InstanceType<typeof LocalLocationPicker> | null>(null)
+const scanning = ref(false)
+const scanBusy = ref(false)
+const scanError = ref('')
 const containerType = ref(initial?.containerType ?? '')
 const size = ref<NonNullable<Details['size']> | ''>(initial?.size ?? '')
 const bodyColor = ref(initial?.bodyColor ?? '')
@@ -65,9 +71,37 @@ function changes(): Details {
   return result
 }
 
+function openScanner() {
+  if (locked.value || scanning.value) return
+  scanError.value = ''
+  scanning.value = true
+}
+async function scanned(code: string) {
+  if (!scanning.value || scanBusy.value) return
+  scanBusy.value = true
+  scanError.value = ''
+  try {
+    const result = await props.inventory.resolveLabel(code)
+    if (!active) return
+    if (result.data.kind !== 'location' || labelCode('location', result.data.location) !== code ||
+        !locationPicker.value?.select(result.data.location)) {
+      scanError.value = 'Choose a location in this inventory.'
+      return
+    }
+    scanning.value = false
+  } catch (cause) {
+    if (!active) return
+    if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
+    else scanError.value = 'Unable to resolve this location label. Try again.'
+  } finally { if (active) scanBusy.value = false }
+}
 async function save() {
-  if (busy.value || blocked.value) return
+  if (busy.value || blocked.value || scanning.value) return
   error.value = ''
+  if (!initial && !pending.value && !locationPicker.value?.validSelection()) {
+    error.value = 'Choose a location or clear the search to leave it unassigned.'
+    return
+  }
   if (pending.value) {
     const elapsed = Date.now() - pending.value.started
     if (elapsed < 0 || elapsed >= retryWindow) {
@@ -126,24 +160,21 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
-  <LocalModal :title="initial ? 'Edit box details' : 'Add a box'" :close-blocked="locked" @close="emit('cancel')">
+  <LocalModal :title="initial ? 'Edit box details' : 'Add a box'" :close-blocked="locked || scanning" @close="emit('cancel')">
   <section class="detail local-container-form" :aria-label="initial ? 'Edit box' : 'Create box'">
     <div class="eyebrow">{{ initial ? 'BOX ' + initial.number : 'QUICK ADD' }}</div>
     <h2>{{ initial ? 'Edit box details' : 'Add a box' }}</h2>
     <p class="subtle">A title or short summary is enough to get started. Label setup is a separate step; no QR label or item list required.</p>
     <form @submit.prevent="save">
-      <fieldset :disabled="locked">
+      <fieldset :disabled="locked || scanning">
         <label for="box-label">Title (optional)</label>
         <input id="box-label" v-model="label" maxlength="200" placeholder="Camping gear" />
         <label for="box-summary">Contents summary (optional)</label>
         <textarea id="box-summary" v-model="description" maxlength="2000" rows="3" placeholder="Unsorted equipment, inherited kitchen items…" />
         <template v-if="!initial">
-          <label for="box-location">Expected location</label>
-          <select id="box-location" v-model="locationId">
-            <option value="">Not assigned</option>
-            <option v-for="room in locations" :key="room.id" :value="room.id">{{ locationPath(room.id, locations) }}</option>
-          </select>
-          <p v-if="locationWarning" class="subtle">Location list may be incomplete. You can leave this unassigned.</p>
+          <LocalLocationPicker id="box-location" ref="locationPicker" v-model="locationId" label="Expected location" optional
+            :inventory="inventory" :locations="locations" :lookup-warning="locationWarning" :disabled="locked || scanning"
+            @scan="openScanner" @expired="emit('expired')" />
         </template>
         <p v-else class="subtle">Location and contents movement are separate actions. Box number stays unchanged.</p>
         <button type="button" class="text-button" :aria-expanded="expanded" @click="expanded = !expanded">
@@ -167,12 +198,13 @@ onBeforeUnmount(() => { active = false })
       </fieldset>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <div class="local-form-actions">
-        <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Saving…' : pending ? 'Retry same request' : initial ? 'Save changes' : 'Create box' }}</button>
-        <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy" @click="emit('cancel')">Cancel</button>
-        <button v-else type="button" class="small-action" :disabled="busy" @click="emit('review', initial?.id ?? null)">{{ initial ? 'Review current box' : 'Review existing boxes' }}</button>
+        <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy || scanning">{{ busy ? 'Saving…' : pending ? 'Retry same request' : initial ? 'Save changes' : 'Create box' }}</button>
+        <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy || scanning" @click="emit('cancel')">Cancel</button>
+        <button v-else type="button" class="small-action" :disabled="busy || scanning" @click="emit('review', initial?.id ?? null)">{{ initial ? 'Review current box' : 'Review existing boxes' }}</button>
       </div>
       <p v-if="pending || blocked" class="subtle">Review before repeating an uncertain action. Leaving this form discards the in-memory draft and retry key.</p>
     </form>
+    <LocalCodePicker v-if="scanning" location-only :busy="scanBusy" :error="scanError" @code="scanned" @close="scanning = false" />
   </section>
   </LocalModal>
 </template>
