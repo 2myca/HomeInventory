@@ -132,3 +132,13 @@ with v-if/v-for/slot is different from a plain nested HTML template.
 Record full browser acceptance separately from jsdom; consider
 real-browser smoke for the subsequent detail redesign. Owner's
 blank item regression takes priority over new stock routing.
+
+
+## Delivery cadence (owner feedback 2026-12-09)
+
+Prefer a cohesive, demonstrable user-facing feature in one reviewable
+PR over a sequence of tiny persistence/API/UI PRs. Reuse existing
+services, tests and controls; retain spec-first contracts, real-engine
+checks when persistence changes, and owner-only merge/deployment.
+Do not let optional edge-case enhancements block unrelated core
+functionality; keep deferred work explicit in STATUS/issues.

@@ -719,3 +719,20 @@ case-insensitive name substring q with real filtered pagination.
 Generated client methods and contract/transport regressions authored;
 CI pending. No new migration, hosted/auth change, actual-date override,
 legacy interpretation, dependency, deployment or GroundCore change.
+
+
+## 2026-12-09 — Usable purchase warranty flow
+
+Owner requested faster delivery and fewer tiny warranty PRs. Combine
+related backend/UI work into cohesive user-visible increments while
+retaining spec-first, tests and data boundaries. Existing draft.32
+purchase action stays open after saving purchase facts, refreshes
+exact authoritative state, and offers searchable paged policy choice.
+Contextual New policy uses the same Settings editor and receipt retry;
+selection/creation does not associate until separate explicit save.
+Historical terms and version-change warning, deliberate replacement
+or clear, both server estimates in exact unit details. Changing input
+hides stale estimate; unrelated purchase edits do not replace terms.
+No new migration/API/dependency or deployment; Vue CI pending.
+Actual dates and legacy review remain separate backlog, not a reason
+to block broader functional development. No auto legacy conversion.

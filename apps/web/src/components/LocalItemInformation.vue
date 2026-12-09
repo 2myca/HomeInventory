@@ -29,7 +29,7 @@ const stockLoading = ref(false)
 const stockError = ref('')
 const stockActionError = ref('')
 const unitAsset = shallowRef<LocalInventory['PlacementAssetState'] | null>(null)
-const unitPurchase = shallowRef<LocalInventory['AssetPurchaseState'] | null>(null)
+const unitPurchase = shallowRef<LocalInventory['PurchaseWarrantyState'] | null>(null)
 const unitLoading = ref(false)
 const unitError = ref('')
 let stockGeneration = 0
@@ -98,7 +98,7 @@ async function loadSelectedStock() {
       unitLoading.value = true
       try {
         const [assetResult, purchaseResult] = await Promise.all([
-          props.inventory.placementAsset(id), props.inventory.assetPurchase(id),
+          props.inventory.placementAsset(id), props.inventory.purchaseWarranty(id),
         ])
         if (!active || request !== stockGeneration) return
         const asset = assetResult.data
@@ -340,6 +340,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
                   <div><span>Purchase price</span><strong>{{ unitPurchase.purchase?.amount != null ? unitPurchase.purchase.currency + ' ' + unitPurchase.purchase.amount : 'Not recorded' }}</strong></div>
                   <div><span>Manufacturer warranty</span><strong>{{ unitPurchase.purchase?.warrantyDuration != null ? unitPurchase.purchase.warrantyDuration + ' ' + unitPurchase.purchase.warrantyUnit : 'Not recorded' }}</strong></div>
                   <div><span>Estimated manufacturer expiry</span><strong>{{ unitPurchase.purchase?.estimatedManufacturerExpiry || 'Not recorded' }}</strong></div>
+                  <div><span>Extension policy</span><strong>{{ unitPurchase.policy ? unitPurchase.policy.name + ' · v' + unitPurchase.policy.version : 'Not selected' }}</strong><small v-if="unitPurchase.policy && unitPurchase.policy.currentVersion !== unitPurchase.policy.version">Historical terms preserved</small></div>
+                  <div><span>Estimated extended expiry</span><strong>{{ unitPurchase.estimatedExtendedExpiry || 'Not recorded' }}</strong><small v-if="unitPurchase.estimatedExtendedExpiry">Estimate, not verified coverage</small></div>
                 </div>
               </section>
               <p v-else class="subtle">{{ selectedStock.placement.quantity > 1 ? 'Multiple units are counted together here. Identify one item to record its serial number or individual warranty without changing the total.' : 'No recorded unit here to attach individual details to.' }}</p>

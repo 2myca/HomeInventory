@@ -4,29 +4,31 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #125 squash-merged at
-`dbf89393ad1fb9c5d03788aaf33a597e49912d49`. All six workflows
-passed on `b8f9d8a7b7214422c20b470ae1d557d1429b923f`, including both
-database engines. No open PR at start.
+**Verified base:** PR #126 squash-merged at
+`cb0356f799f76e868146fc5d20919bb8d2de3a07`. All nine workflows passed
+on `3e8048833174dfff94d814a4133c8c56a15ebba2`. No open PR at start.
 
-**Current candidate:** `local-warranty-association-api`, local draft.32.
-Separate GET/PATCH placements/{placementId}/warranty-policy exposes
-frozen terms, current version, purchase and server expiry; explicit
-{policy:{policyId,policyVersion}} or {policy:null}, strong placement
-If-Match, live scoped access/update permission, existing origin/CSRF
-and error boundary. Ordinary purchase endpoint remains compatible.
-Purchase must exist before association; two explicit saves, not a
-pretend atomic operation. Policy list optional literal name q with
-real filtered pagination. Generated client methods and HTTP/transport
-tests authored; CI pending. No new migration or Vue screen yet.
+**Current candidate:** `purchase-warranty-ui`. Complete ordinary
+purchase-to-policy user flow in one increment: purchase modal stays
+open after save, reads authoritative saved estimates, shared searchable
+paged policy selector, contextual creation reuses Settings editor
+and original receipt retry, deliberate historical replace/remove,
+current-version warning, exact-unit details show both estimates.
+No implicit save on select/create and no invented client estimate.
+Existing purchase and policy saves remain explicit; close refreshes
+parent if any write committed. Stale/uncertain outcomes require review.
+Vue regressions authored, CI pending. No API/schema/dependency change.
 
-**Next concrete slice:** searchable policy chooser in exact-unit
-purchase/warranty UI, contextual policy creation, explicit save
-association, frozen version warning, remove/reselect and stale review.
-Display manufacturer and extended estimates separately. Actual date
-overrides and ambiguous legacy reconciliation later. Receipt/default
-currency independent. Local draft.32/shared 0022/auth 0003/hosted
-draft.8. #111/#75/#105 device acceptance open. No deployment.
+**Next concrete slice:** move on to broader usable inventory features
+rather than fragmenting warranty implementation across many PRs.
+Actual warranty dates and ambiguous legacy review remain tracked;
+preserve raw evidence and do not infer overrides. Next functional
+inventory priority: lot/expiry and reversible purpose allocation
+(ten jars, nine sale + one pantry, ten total same lot), review
+ASSET-STOCK-METADATA.md and current requirements before spec-first
+implementation. Shared receipt/default currency remain independent
+decisions. Local draft.32/shared 0022/auth 0003/hosted draft.8.
+#111/#75/#105 physical acceptance open; no deployment.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

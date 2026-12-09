@@ -480,3 +480,8 @@
 .local-container-form input.local-currency-code { width: min(100%, calc(3ch + 26px)); box-sizing: border-box; text-transform: uppercase; }
 .local-record-options li[aria-disabled=true] { cursor: default; opacity: .65; }
 .local-record-options li[aria-disabled=true]:hover { background: transparent; }
+
+.local-warranty-association { border-top: 1px solid #e5e2da; margin: 20px 0 16px; padding-top: 16px; display: grid; gap: 8px; }
+.local-warranty-association h3,.local-warranty-association p { margin: 0; }
+.local-warranty-association .local-record-input input { box-sizing: border-box; min-height: 44px; }
+.local-warranty-association .local-form-actions { flex-wrap: wrap; }
