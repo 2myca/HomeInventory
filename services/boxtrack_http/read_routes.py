@@ -101,9 +101,18 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         return {**identity, "page": page.page, "page_size": page.page_size}
 
     if local_warranty_policies:
+        @blueprint.get("/groups/<group_id>/placements/<placement_id>/warranty-policy", provide_automatic_options=False)
+        def purchase_warranty(group_id, placement_id):
+            _query(protocol, paging=False)
+            result = service.purchase_warranty(_path_id(placement_id, "placementId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
         @blueprint.get("/groups/<group_id>/warranty-policies", provide_automatic_options=False)
         def warranty_policies(group_id):
-            return list_response(service.warranty_policies(**list_args(group_id)))
+            identity = scope(group_id)
+            page, query = _query(protocol, paging=True, optional_search=True)
+            return list_response(service.warranty_policies(**identity, page=page.page,
+                page_size=page.page_size, query=query))
 
         @blueprint.get("/groups/<group_id>/warranty-policies/<policy_id>", provide_automatic_options=False)
         def warranty_policy(group_id, policy_id):

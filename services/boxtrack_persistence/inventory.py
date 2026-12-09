@@ -237,8 +237,19 @@ class InventoryReader:
             .order_by(Placement.id))
         return self._page(statement, page, page_size, search=True)
 
-    def warranty_policies(self, *, page: int = 1, page_size: int = 50) -> Page[WarrantyPolicy]:
-        return self._list(WarrantyPolicy, page, page_size)
+    def warranty_policies(self, *, page: int = 1, page_size: int = 50,
+                          query: str | None = None) -> Page[WarrantyPolicy]:
+        if query is None:
+            return self._list(WarrantyPolicy, page, page_size)
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip():
+            raise ValueError("Search query must contain 1 to 200 characters")
+        statement = select(WarrantyPolicy).where(
+            WarrantyPolicy.group_id == self._group,
+            WarrantyPolicy.name.icontains(query.strip(), autoescape=True, escape="!"),
+        ).order_by(WarrantyPolicy.id)
+        return self._page(statement, page, page_size)
 
     def warranty_policy(self, policy_id: UUID) -> WarrantyPolicy | None:
         self._check_scope()

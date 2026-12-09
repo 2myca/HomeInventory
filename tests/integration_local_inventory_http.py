@@ -832,6 +832,10 @@ class LocalInventoryHttpTests(unittest.TestCase):
             create({**body, "name": "Other"}, 409)
             result = self.validate(browser.get(BASE + path + "?page=1&pageSize=1", base_url=ORIGIN), path)
             self.assertEqual(result["data"], [saved])
+            self.assertEqual(self.validate(browser.get(BASE + path + "?q=EXTENSION", base_url=ORIGIN), path)["data"], [saved])
+            self.assertEqual(self.validate(browser.get(BASE + path + "?q=%25", base_url=ORIGIN), path)["data"], [])
+            for invalid in ("?q=", "?q=%20", "?q=x&q=y"):
+                self.validate(browser.get(BASE + path + invalid, base_url=ORIGIN), path, 400)
             exact = path + "/" + str(pid)
             template = path + "/{policyId}"
             self.assertEqual(self.validate(browser.get(BASE + exact, base_url=ORIGIN), template)["data"], saved)
@@ -860,6 +864,80 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     session.execute(delete(WarrantyPolicy).where(WarrantyPolicy.group_id == GROUP, WarrantyPolicy.id == pid))
                     session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
                         CreationReceipt.operation == "createWarrantyPolicy"))
+
+    def test_purchase_warranty_local_contract(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        pid, policy_id = uuid7(), uuid7()
+        path = f"/placements/{pid}/warranty-policy"
+        template = "/placements/{placementId}/warranty-policy"
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(Placement(group_id=GROUP, id=pid, item_id=ITEM, quantity=1))
+            session.add(WarrantyPolicy(group_id=GROUP, id=policy_id, name="Fixture card", mode="double",
+                                       cap_duration=1, cap_unit="years", cap_basis="additional"))
+        selection = {"policy": {"policyId": str(policy_id), "policyVersion": 1}}
+        def read(status=200, suffix=""):
+            return self.validate(browser.get(BASE + path + suffix, base_url=ORIGIN), template, status)
+        def change(body, version='"1"', status=200, headers=None, media=None):
+            h = dict(HEADERS if headers is None else headers)
+            if version is not None:
+                h["If-Match"] = version
+            return self.validate(browser.patch(BASE + path, base_url=ORIGIN, json=body, headers=h),
+                                 template, status, media=media, method="patch")
+        purchase = {"purchaseDate": "2024-02-29", "amount": None, "currency": None,
+                    "store": None, "warrantyDuration": 2, "warrantyUnit": "years"}
+        try:
+            read(401)
+            change(selection, status=401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            empty = read()["data"]
+            self.assertEqual(empty, {"placementId": str(pid), "version": 1, "assetId": None,
+                                    "purchase": None, "policy": None, "estimatedExtendedExpiry": None})
+            read(400, "?q=x")
+            change(selection, status=400)
+            change(selection, version=None, status=428)
+            change(selection, status=403, headers={"Origin": ORIGIN}, media="application/json")
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}" + path, base_url=ORIGIN), template, 404)
+            saved = self.validate(browser.patch(BASE + f"/placements/{pid}/purchase", base_url=ORIGIN,
+                headers={**HEADERS, "If-Match": '"1"'}, json=purchase), "/placements/{placementId}/purchase",
+                method="patch")["data"]
+            self.assertEqual(saved["version"], 2)
+            for invalid in ({}, {"policy": {}}, {"policy": {"policyId": str(policy_id), "policyVersion": None}},
+                            {**selection, "estimatedExtendedExpiry": "2030-01-01"}):
+                change(invalid, version='"2"', status=400)
+            change({"policy": {"policyId": str(uuid7()), "policyVersion": 1}}, version='"2"', status=404)
+            change({"policy": {"policyId": str(policy_id), "policyVersion": 2}}, version='"2"', status=412)
+            associated = change(selection, version='"2"')["data"]
+            self.assertEqual(associated["version"], 3)
+            self.assertEqual(associated["purchase"], saved["purchase"])
+            self.assertEqual(associated["policy"]["name"], "Fixture card")
+            self.assertEqual(associated["policy"]["currentVersion"], 1)
+            self.assertEqual(associated["estimatedExtendedExpiry"], "2027-02-28")
+            self.assertEqual(read()["data"], associated)
+            change({"policy": None}, version='"2"', status=412)
+            cleared = change({"policy": None}, version='"3"')["data"]
+            self.assertEqual(cleared["version"], 4)
+            self.assertIsNone(cleared["policy"])
+            self.assertIsNone(cleared["estimatedExtendedExpiry"])
+            self.assertEqual(cleared["purchase"], saved["purchase"])
+            self.assertEqual(read()["data"], cleared)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_id == pid))
+                placement = session.get(Placement, (GROUP, pid))
+                aid = placement.asset_id
+                session.execute(delete(PurchaseWarrantySnapshot).where(PurchaseWarrantySnapshot.group_id == GROUP,
+                    PurchaseWarrantySnapshot.policy_id == policy_id))
+                session.delete(placement)
+                session.flush()
+                if aid is not None:
+                    session.execute(delete(AssetPurchase).where(AssetPurchase.group_id == GROUP, AssetPurchase.asset_id == aid))
+                    session.execute(delete(IndividualAsset).where(IndividualAsset.group_id == GROUP, IndividualAsset.id == aid))
+                session.execute(delete(WarrantyPolicy).where(WarrantyPolicy.group_id == GROUP, WarrantyPolicy.id == policy_id))
 
     def test_asset_purchase_local_contract(self):
         from sqlalchemy import delete

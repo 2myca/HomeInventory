@@ -1453,3 +1453,22 @@ uses existing assetPurchase field, no raw terms. Existing HTTP and Vue
 remain unchanged; next local contract and UI. No actual dates, legacy
 mapping, receipt/currency changes or production deployment. Both-engine
 regression authored; CI pending. No independent DB run.
+
+
+## 2026-12-08 — Local purchase warranty association (draft.32)
+
+GET/PATCH /groups/{groupId}/placements/{placementId}/warranty-policy
+exposes existing frozen snapshot service. Explicit closed object
+{policy:{policyId,policyVersion}} or {policy:null}; strong placement
+If-Match, current policy version, existing live access/update permission,
+Origin/CSRF, no-store, request limits and error mapping. No implicit
+purchase creation, write on GET or retry. Return exact purchase facts,
+placement version, historical policy terms/name/version/currentVersion
+and nullable estimatedExtendedExpiry. Ordinary purchase GET/PATCH
+unchanged; explicit existing-purchase operation preserves snapshot on
+normal edits. UI must present two explicit saves for new purchases,
+not pretend atomicity. Policy listing supports optional literal
+case-insensitive name substring q with real filtered pagination.
+Generated client methods and contract/transport regressions authored;
+CI pending. No new migration, hosted/auth change, actual-date override,
+legacy interpretation, dependency, deployment or GroundCore change.

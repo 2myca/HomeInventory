@@ -64,10 +64,10 @@ class InventoryReadService:
             yield InventoryReader(session)
 
     def warranty_policies(self, *, account_id: UUID, group_id: UUID,
-                          page: int = 1, page_size: int = 50) -> Page[dict]:
+                          page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         from .warranty_policy import warranty_policy_record
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.warranty_policies(page=page, page_size=page_size),
+            return _mapped_page(reader.warranty_policies(page=page, page_size=page_size, query=query),
                                 warranty_policy_record)
 
     def warranty_policy(self, policy_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
@@ -172,7 +172,7 @@ class InventoryReadService:
             return asset_purchase_record(*result)
 
     def purchase_warranty(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
-        """Internal projection; not exposed by the existing purchase HTTP contract."""
+        """Read frozen terms without changing the ordinary purchase contract."""
         from .warranty_policy import purchase_warranty_record
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(placement_id, "placement ID")

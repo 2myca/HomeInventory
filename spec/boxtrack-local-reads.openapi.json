@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory API",
-    "version": "1.0.0-draft.31",
+    "version": "1.0.0-draft.32",
     "description": "Isolated dedicated HTTPS origin only. Local cookie authentication and live household authorization. Creates, metadata edits and counted-stock movement require exact Origin, X-CSRF and live operation permission. Shared domain schemas reference the generated hosted inventory contract, not its security scheme. No deployed runtime or hosted token. Explicit physical confirmation is available locally; not a generic activity feed."
   },
   "servers": [
@@ -6792,6 +6792,17 @@
               "maximum": 200,
               "default": 50
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Literal case-insensitive policy name substring."
           }
         ],
         "responses": {
@@ -6874,7 +6885,7 @@
             }
           }
         },
-        "description": "List current named household warranty extension definitions. No purchase associations or eligibility inference."
+        "description": "List current named household warranty extension definitions, optionally filtered by literal name substring. No purchase associations or eligibility inference."
       },
       "post": {
         "operationId": "createWarrantyPolicy",
@@ -7713,6 +7724,299 @@
           }
         },
         "description": "Paged positive recorded stock for exact stored numeric product code, including duplicate catalogue definitions. Preserve leading zeros; no substring, name or box-description match. No mutation."
+      }
+    },
+    "/groups/{groupId}/placements/{placementId}/warranty-policy": {
+      "get": {
+        "operationId": "getPurchaseWarranty",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "placementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseWarrantyEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "description": "Read exact placement version, purchase facts, frozen selected policy terms, current policy version and server-calculated extended estimate. No association or asset creation on read."
+      },
+      "patch": {
+        "operationId": "setPurchaseWarranty",
+        "description": "Select, replace or clear an existing individual purchase's frozen policy. Explicit policy ID and current definition version, or null, required; strong placement If-Match. No automatic policy selection, stock changes, purchase creation or eligibility claim. Review current state after uncertain response.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "placementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,9}\"$"
+            },
+            "description": "One strong quoted version in 1..2147483647, e.g. \"7\". Missing 428, stale 412. No wildcard, weak tag, list, or replay key."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPurchaseWarranty"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated resource, version advanced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseWarrantyEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version range exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Placement or selected policy version mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -9965,6 +10269,277 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "WarrantyPolicySelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policyId",
+          "policyVersion"
+        ],
+        "properties": {
+          "policyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policyVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "SetPurchaseWarranty": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy"
+        ],
+        "properties": {
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WarrantyPolicySelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explicitly select current terms or remove existing selection. Null does not clear purchase facts."
+          }
+        }
+      },
+      "PurchaseWarrantyPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "name",
+          "mode",
+          "fixedDuration",
+          "fixedUnit",
+          "capDuration",
+          "capUnit",
+          "capBasis",
+          "currentVersion"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "double"
+            ]
+          },
+          "fixedDuration": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "fixedUnit": {
+            "enum": [
+              null,
+              "days",
+              "months",
+              "years"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capDuration": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "capUnit": {
+            "enum": [
+              null,
+              "days",
+              "months",
+              "years"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "capBasis": {
+            "enum": [
+              null,
+              "total",
+              "additional"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currentVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Current definition version; frozen version and terms remain unchanged."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "fixed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "fixedDuration": {
+                  "type": "integer"
+                },
+                "fixedUnit": {
+                  "type": "string"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "fixedDuration": {
+                  "type": "null"
+                },
+                "fixedUnit": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "capDuration": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "capUnit": {
+                  "type": "null"
+                },
+                "capBasis": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "capUnit": {
+                  "type": "string"
+                },
+                "capBasis": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "description": "Historical snapshot of selected definition, not verified applicability."
+      },
+      "PurchaseWarrantyState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "placementId",
+          "version",
+          "assetId",
+          "purchase",
+          "policy",
+          "estimatedExtendedExpiry"
+        ],
+        "properties": {
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "assetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purchase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetPurchase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseWarrantyPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimatedExtendedExpiry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "readOnly": true,
+            "description": "Server calendar estimate from the recorded purchase and frozen policy terms, null when not calculable. Never shorter than manufacturer estimate; not verified coverage."
+          }
+        }
+      },
+      "PurchaseWarrantyEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PurchaseWarrantyState"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
           }
         }
       }
