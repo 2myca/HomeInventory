@@ -11,6 +11,18 @@ visual refinement later. This is a sequencing decision, not acceptance
 of the current visual design. Do not describe it as final, and do not
 let the current CSS become the design specification.
 
+## Design tokens
+
+The modern local-shell palette and geometry are defined in
+[apps/web/src/tokens.css](../apps/web/src/tokens.css). The visual source of
+truth for Find is the desktop screen at the top centre of
+[BoxTrack Inventory App Showcase](design/reference/boxtrack-showcase.png),
+not the prose in this document or the earlier dark-sidebar implementation.
+Decorative imagery (hero, room gallery, generic card photographs) is allowed.
+Do not fabricate inventory data, counts, history, or record photo associations.
+Use [the screenshot runner](design/screenshots/README.md) to compare actual
+desktop and mobile renders. Do not claim visual acceptance without captures.
+
 ## Current design baseline
 
 Warm ivory/off-white canvas and panels, near-black forest green text,
