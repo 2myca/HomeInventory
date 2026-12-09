@@ -91,3 +91,13 @@ is a decorative crop of the open-box scene in the owner's earlier BoxTrack
 Dashboard with QR Scanner mockup; resampled to 552×488. Neither image is
 associated with a real inventory record. Existing room gallery imagery remains
 low resolution and requires a genuine new high-resolution generation pass.
+
+## Handoff checkpoint — 2026-12-09
+
+All three workflows passed on 2729e02c8e2bf3550bf47294865421ec29fb2da0,
+including the rendered photo precedence regression. Latest fixture artifact:
+[run 48349112671 / artifact 16306767616](https://github.com/2myca/HomeInventory/actions/runs/48349112671/artifacts/16306767616).
+The earlier asset ZIP contains be3b1a1 screenshots; these are genuine but
+must not be described as final after the gallery changes. See
+[Find redesign handoff](../FIND-DASHBOARD-HANDOFF.md) for exact asset recovery,
+constraints, acceptance criteria and outstanding work.

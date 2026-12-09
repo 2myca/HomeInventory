@@ -11,17 +11,20 @@ facts and reversible intended-use allocation. No production migration.
 **Current candidate:** draft PR #129, `find-dashboard-reference`.
 Owner requested one presentation-only Find redesign against the original
 showcase, and subsequently fixed bottom navigation on phones. Keep
-desktop sidebar, existing API calls, data and permissions. Verified
-all three CI workflows on be3b1a1, including mobile scroll/geometry,
-keyboard checks and axe at 1440x900 and 390x844. Actual screenshots and
-audit in run 48339983917 artifact 16302133655; see
-[visual evidence](design/screenshots/README.md).
-Remaining: genuine high-resolution replacements for all 16 gallery
-assets and durable synthetic screenshot attachments; cold-session photo
-precedence is limited to existing authorized reads, not new requests;
-physical device and manual photographic contrast review. Do not merge
-or start another feature PR while #129 is awaiting resolution. Owner
-alone reviews and squash-merges.
+desktop sidebar, existing API calls, data and permissions. All three
+workflows passed on 2729e02c8e2bf3550bf47294865421ec29fb2da0,
+including rendered photo precedence, mobile scroll/geometry, keyboard
+checks and axe at 1440x900 and 390x844. Latest actual screenshots/audit:
+run 48349112671 artifact 16306767616. Resume using
+[Find redesign handoff](design/FIND-DASHBOARD-HANDOFF.md) on this branch,
+not a fresh implementation. Nine of 16 high-resolution gallery images
+are in the separate owner-provided asset ZIP, not GitHub; seven remain.
+Permanent synthetic screenshots, manual photographic contrast and
+physical-device review are still outstanding. Cold-session photo
+precedence is constrained by existing authorized reads; no new API
+requests, persistent photo cache or contract changes are approved.
+Do not merge or start another feature PR while #129 awaits resolution.
+Owner alone reviews and squash-merges.
 
 **Next concrete slice:** after verified merge, make purpose and expiry
 visible/filterable in workspace views and stock lists (Pantry and
