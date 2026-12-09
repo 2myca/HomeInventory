@@ -317,6 +317,18 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         def update_location(group_id, location_id):
             return update(group_id, location_id, "locationId", updates.update_location)
 
+        @blueprint.patch("/groups/<group_id>/placements/<placement_id>/warranty-policy", provide_automatic_options=False)
+        def set_purchase_warranty(group_id, placement_id):
+            def set_selection(resource_id, payload, **kwargs):
+                if set(payload) != {"policy"}:
+                    raise ValueError("Explicit policy selection or null required")
+                selection = payload["policy"]
+                if selection is not None and (not isinstance(selection, dict)
+                        or type(selection.get("policyVersion")) is not int):
+                    raise ValueError("Policy version required")
+                return updates.set_purchase_warranty(resource_id, selection, **kwargs)
+            return update(group_id, placement_id, "placementId", set_selection)
+
         @blueprint.patch("/groups/<group_id>/placements/<placement_id>/purchase", provide_automatic_options=False)
         def set_asset_purchase(group_id, placement_id):
             return update(group_id, placement_id, "placementId", updates.set_asset_purchase)

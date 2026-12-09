@@ -4,31 +4,29 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #124 squash-merged at
-`a936fc132a2a5c2eed32fc5410f03ba5193a9ed7`. Both Vue and modern Mac
-runtime passed on `86cfa3e8379bf6be1a0d906f52c016cd8cd6de09`.
-No open PR at start. Owner approved warranty defaults on 2026-12-08.
-#111/#75/#105 device acceptance remains open.
+**Verified base:** PR #125 squash-merged at
+`dbf89393ad1fb9c5d03788aaf33a597e49912d49`. All six workflows
+passed on `b8f9d8a7b7214422c20b470ae1d557d1429b923f`, including both
+database engines. No open PR at start.
 
-**Current candidate:** `warranty-purchase-snapshots`. Add shared
-migration 0022 and internal purchase snapshot relation with compound
-household/acquisition and household/policy FKs, portable complete-term
-checks and forced PG RLS. Explicit select/replace/clear for existing
-individual purchase, locked placement/version and selected policy
-version, snapshot label and terms, separate read projection and
-server calendar estimate; ordinary purchase edits preserve snapshot,
-moves preserve identity. No new HTTP or Vue surface, no legacy
-promotion, no actual-date overrides or production migration.
-Both-engine regression authored; CI pending.
+**Current candidate:** `local-warranty-association-api`, local draft.32.
+Separate GET/PATCH placements/{placementId}/warranty-policy exposes
+frozen terms, current version, purchase and server expiry; explicit
+{policy:{policyId,policyVersion}} or {policy:null}, strong placement
+If-Match, live scoped access/update permission, existing origin/CSRF
+and error boundary. Ordinary purchase endpoint remains compatible.
+Purchase must exist before association; two explicit saves, not a
+pretend atomic operation. Policy list optional literal name q with
+real filtered pagination. Generated client methods and HTTP/transport
+tests authored; CI pending. No new migration or Vue screen yet.
 
-**Next concrete slice:** after verified merge, expose spec-first local
-association read/write API, choose atomic purchase-and-association vs
-explicit existing-purchase operation based on current transaction
-boundary (do not fake atomicity), then searchable paged policy chooser
-with contextual creation and explicit historical correction/clear.
-Keep actual dates separate and preserve ambiguous legacy evidence;
-receipt/default currency independent decisions. Local draft.31/
-shared 0022/auth 0003/hosted draft.8. Keep device acceptance open.
+**Next concrete slice:** searchable policy chooser in exact-unit
+purchase/warranty UI, contextual policy creation, explicit save
+association, frozen version warning, remove/reselect and stale review.
+Display manufacturer and extended estimates separately. Actual date
+overrides and ambiguous legacy reconciliation later. Receipt/default
+currency independent. Local draft.32/shared 0022/auth 0003/hosted
+draft.8. #111/#75/#105 device acceptance open. No deployment.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

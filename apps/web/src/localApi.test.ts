@@ -74,6 +74,32 @@ describe('authenticated generated client', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
+  it('reads and explicitly selects or clears a frozen purchase policy with versioned transport', async () => {
+    const { fetcher, api, last } = transport()
+    const inventory = api.forSession(session)
+    const placementId = room.id
+    const state: LocalInventory['PurchaseWarrantyState'] = { placementId, version: 7, assetId: null,
+      purchase: null, policy: null, estimatedExtendedExpiry: null }
+    fetcher.mockResolvedValueOnce(json({ data: state, meta: { requestId: 'fixture' } }))
+    expect((await inventory.purchaseWarranty(placementId)).data).toEqual(state)
+    expect(last().method).toBe('GET')
+    expect(new URL(last().url).pathname).toBe('/api/boxtrack/v1/groups/' + session.groupId + '/placements/' + placementId + '/warranty-policy')
+    const selection: LocalInventory['SetPurchaseWarranty'] = { policy: { policyId: room.id, policyVersion: 2 } }
+    fetcher.mockResolvedValueOnce(json({ code: 'VERSION_MISMATCH' }, 412))
+    await expect(inventory.setPurchaseWarranty(placementId, selection, 7)).rejects.toMatchObject({ status: 412 })
+    expect(last().headers.get('If-Match')).toBe('"7"')
+    expect(last().headers.get('X-CSRF')).toBe('1')
+    expect(last().headers.get('Idempotency-Key')).toBeNull()
+    expect(await last().json()).toEqual(selection)
+    fetcher.mockResolvedValueOnce(json({ data: { ...state, version: 8 }, meta: { requestId: 'fixture' } }))
+    await inventory.setPurchaseWarranty(placementId, { policy: null }, 7)
+    expect(await last().json()).toEqual({ policy: null })
+    fetcher.mockResolvedValueOnce(json({ data: [], meta: { requestId: 'fixture', page: 2, pageSize: 24, totalCount: 0 } }))
+    await inventory.warrantyPolicies({ q: 'Card', page: 2, pageSize: 24 })
+    expect(new URL(last().url).searchParams.get('q')).toBe('Card')
+    expect(fetcher).toHaveBeenCalledTimes(4)
+  })
+
   it('does not turn expired sessions, rate limits or failed logout into success', async () => {
     const { fetcher, api } = transport()
     fetcher.mockResolvedValueOnce(json({ code: 'UNAUTHORIZED', message: 'Sign in required' }, 401))
