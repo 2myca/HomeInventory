@@ -19,6 +19,8 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 from .activity import append_activity, activity_record, optional_id
 from .asset_purchase import normalize_asset_purchase
 from .stock_details import normalize_stock_details, stock_details_record
+from .stock_quantities import (catalogue_basis, require_basis, requested_quantity, debit_stock,
+                               receipt_amount, stored_quantity, storage_amount)
 from .warranty_policy import (POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record,
                               purchase_warranty_record)
 from .room_gallery import normalize_gallery_image
@@ -52,12 +54,15 @@ class InventoryUpdateService:
     """Shared update use cases with mandatory live access and permission checks."""
 
     def __init__(self, engine: Engine, *, check_access: ReadAccessCheck,
-                 check_permission: PermissionCheck):
+                 check_permission: PermissionCheck, canonical_quantities: bool = False):
         if not callable(check_access) or not callable(check_permission):
             raise TypeError("Trusted inventory access and permission checks are required")
         self._engine = engine
         self._check_access = check_access
         self._check_permission = check_permission
+        if type(canonical_quantities) is not bool:
+            raise TypeError("Explicit internal quantity contract required")
+        self._canonical_quantities = canonical_quantities
 
     def _authorize(self, account_id, group_id, record_id, expected_version):
         authorize_write(self._check_access, self._check_permission, account_id, group_id,
@@ -162,7 +167,8 @@ class InventoryUpdateService:
     def update_stock_details(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                              group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, placement_id, expected_version)
-        action, fields = normalize_stock_details(payload)
+        action, fields = normalize_stock_details(payload, quantity_parser=lambda value:
+            requested_quantity(value, canonical=self._canonical_quantities))
         if action == "editLot":
             if type(payload["lotVersion"]) is not int:
                 raise ValueError("Current lot version required")
@@ -178,7 +184,10 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if source.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
-                if source.quantity <= 0:
+                unit = catalogue_basis(session, group_id, source.item_id)
+                if not self._canonical_quantities:
+                    require_basis(unit, "count")
+                if stored_quantity(source.quantity, unit).amount <= 0:
                     raise ValueError("Positive recorded stock required")
                 lot = None
                 if source.lot_id is not None:
@@ -208,20 +217,19 @@ class InventoryUpdateService:
                         setattr(lot, field, value)
                     lot.version += 1
                 else:
-                    quantity, purpose = fields["quantity"], fields["purpose"]
-                    if quantity > source.quantity or purpose == source.purpose:
-                        raise ValueError("Select available quantity and a different purpose")
-                    if quantity == source.quantity:
+                    requested, purpose = fields["quantity"], fields["purpose"]
+                    if purpose == source.purpose:
+                        raise ValueError("Select a different purpose")
+                    change = debit_stock(source, requested, unit, allow_full_asset=True)
+                    if change.full:
                         source.purpose = purpose
                     else:
-                        if source.asset_id is not None:
-                            raise ValueError("An individual asset cannot be split")
-                        source.quantity -= quantity
+                        change.apply(source)
                         changed.append("quantity")
                         result = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
                                            container_id=source.container_id, location_id=source.location_id,
                                            location_note=source.location_note, notes=source.notes,
-                                           quantity=quantity, lot_id=source.lot_id, purpose=purpose)
+                                           quantity=storage_amount(requested), lot_id=source.lot_id, purpose=purpose)
                         session.add(result)
                 source.version += 1
                 session.flush()
@@ -234,7 +242,8 @@ class InventoryUpdateService:
                                     subject_type="placement", subject_id=result.id,
                                     details={"itemId": str(result.item_id), "fields": ["purpose", "quantity"],
                                              "version": result.version})
-                return stock_details_record(result, lot)
+                return {**stock_details_record(result, lot),
+                        "quantity": receipt_amount(stored_quantity(result.quantity, unit))}
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
@@ -253,6 +262,7 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
+                require_basis(catalogue_basis(session, group_id, placement.item_id), "count")
                 if placement.quantity != 1 or placement.lot_id is not None:
                     raise ValueError("Purchase details require exactly one non-lot recorded unit")
                 created_asset = placement.asset_id is None
@@ -311,6 +321,7 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
+                require_basis(catalogue_basis(session, group_id, placement.item_id), "count")
                 if placement.quantity != 1 or placement.asset_id is None:
                     raise ValueError("Warranty policy requires an individual purchase")
                 purchase = session.scalar(select(AssetPurchase).where(
@@ -377,6 +388,7 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
+                require_basis(catalogue_basis(session, group_id, placement.item_id), "count")
                 if placement.lot_id is not None:
                     raise ValueError("Lot stock cannot be converted to an individual asset")
                 if identify_one:

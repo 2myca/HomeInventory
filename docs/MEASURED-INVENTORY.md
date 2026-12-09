@@ -245,3 +245,33 @@ is unmounted; other routes including mixed-unit recipes/production need
 implementation before activation. No generated client yet because no v2
 transport is exposed. Unit, both-engine replay/conservation and local schema
 regressions authored; CI pending. No production migration or GroundCore work.
+
+## 2026-12-09 — Unit-aware shared stock transitions (candidate 0027)
+
+#143 owner squash-merged; all nine PR workflows passed. Acquisition,
+transfer, consumption, purpose allocation and packing undo now use the
+same exact Quantity basis checks, stock debit and snapshot helpers within
+the existing scoped transactions. Default services still parse only v1
+integers. An internal, unmounted canonical mode parses v2 requests and
+uses the authoritative catalogue unit in the transaction; count payloads
+and receipts remain byte-compatible. Measured amounts use Decimal and
+canonical JSON snapshots; no float coercion. Count-only asset guards
+explicitly check catalogue basis. Counted production uses the shared
+debit and rejects a mismatched output basis. Migration 0027 adds
+count-default historical unit snapshots to packing additions, recipe
+components, production inputs/outputs, with count-only checks retained.
+No actual measured DB writes are enabled: 0026 storage adapter and count
+checks remain, and no canonical-mode service is mounted. Unit tests
+exercise fractional transition and consumption with synthetic rows and
+mocked transaction boundaries; real-engine tests exercise counted paths,
+receipt compatibility, migration and explicit basis rejection. CI pending.
+
+Next: implement persistent household activation and old-client transaction
+guard before lifting count-only schema checks. Keep mode changes offline
+with all writers stopped and schema/rollback verification; no runtime
+activation endpoint. Decide how every scoped inventory session obtains a
+version-compatible admission decision and prevents old instances from
+starting after activation. Implement exact storage/result adapters and
+real-engine fractional write/read/undo tests before mounting v2; complete
+mixed-unit production, generated client and UI. No legacy or hosted
+activation, production migration, deployment or GroundCore change.

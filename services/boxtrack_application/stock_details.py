@@ -7,7 +7,7 @@ from .write_validation import normalize_text
 from .quantities import require_count
 
 
-def normalize_stock_details(payload):
+def normalize_stock_details(payload, *, quantity_parser=require_count):
     if not isinstance(payload, Mapping):
         raise ValueError("Invalid stock details")
     action = payload.get("action")
@@ -17,7 +17,7 @@ def normalize_stock_details(payload):
         quantity, purpose = payload["quantity"], payload["purpose"]
         if purpose not in (None, "household", "sale"):
             raise ValueError("Invalid allocation")
-        return action, {"quantity": require_count(quantity), "purpose": purpose}
+        return action, {"quantity": quantity_parser(quantity), "purpose": purpose}
     keys = {"action", "batchCode", "producedOn", "expiresOn"}
     if action not in ("createLot", "editLot") or set(payload) != (keys | {"lotVersion"} if action == "editLot" else keys):
         raise ValueError("Explicit lot facts required")

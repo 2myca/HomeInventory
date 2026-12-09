@@ -164,6 +164,7 @@ class PersistenceTests(unittest.TestCase):
             row = session.get(RecipeComponent, (group, identifier(964), 1, "input", identifier(961)))
             self.assertIs(type(row.quantity), int)
             self.assertEqual(row.quantity, 2147483647)
+            self.assertEqual(row.quantity_unit, "count")
             self.assertEqual(session.scalar(select(func.sum(Placement.quantity)).where(
                 Placement.group_id == group)), 2147483647)
             # Cast bypasses the count adapter, proving actual fixed-point storage.
@@ -245,6 +246,58 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 8)
         with self.assertRaises(InventoryNotFound):
             bridge.item_information(item, account_id=account, group_id=uuid7())
+
+    def test_internal_canonical_stock_path_preserves_count_replay_and_rejects_wrong_basis(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.stock_transfers import StockTransferService
+        from services.boxtrack_application.inventory_updates import InventoryUpdateService
+        from services.boxtrack_persistence.models import PackingContinuation, PackingAddition
+        from services.boxtrack_application.packing_history import list_additions, scope_history
+        group, account, item, box, room, token = (uuid7() for _ in range(6))
+        scope = {"group_id": group, "account_id": account}
+        access = lambda a, g: a == account and g == group
+        permission = lambda a, g, p: access(a, g)
+        legacy = StockTransferService(self.engine, check_access=access, check_permission=permission)
+        internal = StockTransferService(self.engine, check_access=access, check_permission=permission,
+                                        canonical_quantities=True)
+        update = InventoryUpdateService(self.engine, check_access=access, check_permission=permission,
+                                        canonical_quantities=True)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Count fixture"),
+                             Location(group_id=group, id=room, name="Shelf"),
+                             Container(group_id=group, id=box, number=1)])
+            session.flush()
+            session.add(PackingContinuation(group_id=group, account_id=account,
+                        session_id=token, container_id=box))
+        counted = lambda n: {"amount": str(n), "unit": "count"}
+        body = {"itemId": str(item), "quantity": 10, "packingSessionId": str(token)}
+        acquired = legacy.create_packed_placement(box, body, **scope, idempotency_key="old-acquire")
+        self.assertEqual(internal.create_packed_placement(box, {**body, "quantity": counted(10)},
+                         **scope, idempotency_key="old-acquire"), acquired)
+        pid = UUID(acquired["id"])
+        with self.assertRaises(StockConflict):
+            internal.consume_placement(pid, {"quantity": {"amount": "1.000000", "unit": "g"}},
+                                       **scope, expected_version=1, idempotency_key="wrong")
+        moved = internal.transfer_placement(pid, {"quantity": counted(3), "locationId": str(room)},
+                                           **scope, expected_version=1, idempotency_key="move")
+        self.assertEqual(moved["remaining"]["quantity"], 7)
+        dest = UUID(moved["destination"]["id"])
+        allocated = update.update_stock_details(dest, {"action": "allocate", "quantity": counted(2),
+                       "purpose": "sale"}, **scope, expected_version=1)
+        self.assertEqual(allocated["quantity"], 2)
+        consumed = internal.consume_placement(UUID(allocated["placementId"]), {"quantity": counted(1)},
+                       **scope, expected_version=allocated["version"], idempotency_key="consume")
+        self.assertEqual(consumed["quantity"], 1)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.sum(Placement.quantity)).where(
+                Placement.group_id == group, Placement.item_id == item)), 9)
+            scope_history(session, account)
+            historical = session.scalar(select(PackingAddition).where(
+                PackingAddition.group_id == group, PackingAddition.account_id == account))
+            self.assertEqual(historical.quantity_unit, "count")
+            self.assertEqual(historical.result["quantity"], 10)
+            self.assertEqual(list_additions(session, **scope, session_id=token,
+                             page=1, page_size=10).items[0]["quantity"], 10)
 
     def test_exact_placement_information_uses_scoped_joins_and_current_location(self):
         from uuid6 import uuid7
