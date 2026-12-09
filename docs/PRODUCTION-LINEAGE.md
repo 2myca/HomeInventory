@@ -39,7 +39,7 @@ slice. No GroundCore implementation or MealPlanner integration yet.
   MariaDB and PostgreSQL schema, explicit scoped queries plus forced RLS.
   New tables only; no existing record changed, no inferred historical data.
 
-## Proposed next increment: completed production
+## Internal completed production — 0025 (review candidate)
 
 A completion records one stable event with an optional explicit recipe ID and
 exact immutable revision. Recipe terms are planned quantities, not a claim of
@@ -79,3 +79,34 @@ both engines, concurrent updates, replay, subsequent output-as-input and
 rollback before exposing a local spec and UI. Explicit separate review for
 measured quantities, waste, corrections/reversal, expiry propagation, cost
 basis and recipe import/integration.
+
+## Implemented 0025 details and remaining exposure
+
+The internal service now implements the atomic completion described above.
+The payload is closed: nullable recipe reference (id/version), 1–50
+unique exact source placements (id/version/count), 1–50 actual output
+lines, each with a positive count, one explicit room or box, explicit
+purpose (including null), mandatory production calendar date and optional
+batch code/expiry. Repeated output item IDs are permitted and create
+separate lots, not inferred merges. The chosen explicit destination and
+batch facts are historical snapshots, not changing current metadata.
+The event points to the immutable recipe revision even if it is no longer
+current. Actual inputs and outputs can differ from the plan; the completed
+event is not a claim of adherence to a recipe. Zero-count sources survive.
+
+The new tables use household compound foreign keys for event, item, lot and
+recipe revision, and forced PostgreSQL RLS. Historical placement IDs are
+snapshots rather than live foreign keys, so later inventory changes cannot
+rewrite the past. Output lot primary key prevents multiple producer events
+for one lot. Producer lookup walks one hop; earlier events can be found
+from input lot IDs, never a recursive unbounded response. Non-produced lots
+return no producer; foreign/missing lots fail closed. No historical edits
+or delete route. Receipt retry uses existing 24-hour semantics; stale source
+versions also block late duplicate completion. Activity operation names
+production_input/production_output are stored but not projected by the
+existing reviewed local item activity summary until the API/UI slice.
+
+Next: public local contract and generated types, paginated list and exact
+historical reads, shared selectors and explicit production review, safe
+replay/review, source/output lineage navigation and real local HTTP/UI tests.
+No measured units, costs, waste, reversal or deployment approval inferred.

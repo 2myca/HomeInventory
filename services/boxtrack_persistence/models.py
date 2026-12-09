@@ -210,6 +210,69 @@ class RecipeComponent(Base):
     )
 
 
+class ProductionEvent(HouseholdRecord, Base):
+    """Completed production, never a plan or a second inventory balance."""
+    __tablename__ = "production_events"
+    actor_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
+    recipe_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    recipe_version: Mapped[int | None] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "recipe_id", "recipe_version"],
+            [f"{SCHEMA}.recipe_revisions.group_id", f"{SCHEMA}.recipe_revisions.recipe_id",
+             f"{SCHEMA}.recipe_revisions.version"]),
+        CheckConstraint("(recipe_id IS NULL AND recipe_version IS NULL) OR "
+                        "(recipe_id IS NOT NULL AND recipe_version IS NOT NULL AND recipe_version > 0)",
+                        name="ck_production_event_recipe"),
+        Index("production_events_time_idx", "group_id", "occurred_at_ms", "id"),
+    )
+
+
+class ProductionInput(Base):
+    """Immutable actual source identity and quantity, not a current stock join."""
+    __tablename__ = "production_inputs"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    source_version: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[int] = mapped_column(Integer)
+    before_quantity: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "event_id"],
+            [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"]),
+        ForeignKeyConstraint(["group_id", "item_id"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"]),
+        ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
+            [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"]),
+        CheckConstraint("quantity > 0 AND before_quantity >= quantity AND source_version > 0",
+                        name="ck_production_input_count"),
+        Index("production_inputs_lot_idx", "group_id", "lot_id"),
+    )
+
+
+class ProductionOutput(Base):
+    """Each new lot has exactly one producing event; later splits retain it."""
+    __tablename__ = "production_outputs"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    lot_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    quantity: Mapped[int] = mapped_column(Integer)
+    # Historical initial destination/purpose/batch facts; not live metadata.
+    initial_facts: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "event_id"],
+            [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"]),
+        ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
+            [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"]),
+        CheckConstraint("quantity > 0", name="ck_production_output_count"),
+        Index("production_outputs_event_idx", "group_id", "event_id"),
+    )
+
+
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)

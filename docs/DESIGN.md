@@ -813,3 +813,21 @@ No external wire/UI contract, actual production event, cost or measured
 units, migration of legacy data or hosted activation. Both-engine and
 unit regressions authored; CI pending. Next actual production lineage
 transaction, then local contract and UI.
+
+## 2026-12-09 — Atomic counted production and durable lineage (internal 0025)
+
+See [PRODUCTION-LINEAGE.md](PRODUCTION-LINEAGE.md). Live add and update
+permission, required scoped receipt, exact source versions, deterministic
+source locks, all-or-nothing decrement/new output lot and placement.
+Historical input rows retain source placement, item, optional lot,
+version and consumed/before counts. Output rows map each new lot to one
+producing event and preserve initial facts; later allocation and
+consumption retain that identity. Optional exact recipe revision or
+explicit ad hoc production; actual counts are not forced to match plans.
+Whole counts, 1–50 input/output lines, one explicit room or box per output,
+explicit purpose including null, production date required, expiry optional.
+No per-item unit conversion, sale, waste, cost, undo, public API or UI.
+Internal scoped event/producer reads; activity written in transaction,
+new production activity labels not yet exposed by local summary API.
+Both-engine and unit regressions authored; CI pending. No production
+migration or GroundCore change.
