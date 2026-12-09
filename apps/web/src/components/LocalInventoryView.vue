@@ -14,6 +14,7 @@ import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
+import LocalStockView from './LocalStockView.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
 import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
 import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
@@ -22,7 +23,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
+import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
 
 type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
@@ -234,6 +235,8 @@ const manager = ref<'locations' | 'catalogue' | null>(null)
 const managerEditing = ref(false)
 const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
 const warrantyRoute = shallowRef<WarrantyPolicyRoute | null>(null)
+const stockViewRoute = shallowRef<StockViewRoute | null>(null)
+const returnStockView = shallowRef<StockViewRoute | null>(null)
 const initialLocation = shallowRef<Location | null>(null)
 const scanPlacement = ref<'box' | 'location' | null>(null)
 const packingEntry = ref(false)
@@ -270,6 +273,8 @@ function setRoute(route: LocalRoute, replace = false) {
   routeNotice.value = ''
 }
 function workspace(page: Workspace) {
+  stockViewRoute.value = null
+  returnStockView.value = null
   warrantyRoute.value = null
   referenceReturn = null
   boxAction.value = null
@@ -445,6 +450,8 @@ async function restoreRoute(force = false) {
   closeManager(false, false)
   closeBox()
   task.value = 'find'
+  stockViewRoute.value = null
+  returnStockView.value = null
   warrantyRoute.value = null
   query.value = ''
   packQuery.value = ''
@@ -472,6 +479,7 @@ async function restoreRoute(force = false) {
     routeError.value = 'This link belongs to a different household.'
     return
   }
+  if (route.kind === 'stock-view') { stockViewRoute.value = route; return }
   if (route.kind === 'barcode') {
     void searchBarcode(route.code, 1, 1, !!route.create)
     return
@@ -711,6 +719,26 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
     else workspace(kind === 'catalogue' ? 'items' : 'locations')
   }
 }
+function openStockView(view: StockViewRoute['view'] = 'all', itemId?: string) {
+  if (blockedNavigation()) return
+  if (manager.value) closeManager(false, false)
+  closeBox()
+  task.value = 'find'
+  returnStockView.value = null
+  stockViewRoute.value = { kind: 'stock-view', groupId: props.groupId, view, ...(itemId ? { itemId } : {}) }
+  setRoute(stockViewRoute.value)
+}
+function changeStockView(route: StockViewRoute) {
+  if (route.groupId !== props.groupId || blockedNavigation()) return
+  stockViewRoute.value = route
+  setRoute(route)
+}
+function openStockViewItem(itemId: string, placementId: string) {
+  if (blockedNavigation() || !stockViewRoute.value) return
+  returnStockView.value = stockViewRoute.value
+  stockViewRoute.value = null
+  viewItem(itemId, placementId)
+}
 function viewItem(itemId: string, placementId: string) {
   openManager('catalogue', null, null, true, true, itemId, undefined, placementId)
 }
@@ -749,6 +777,13 @@ function closeManager(restore = true, refresh = true) {
   returnSearch.value = null
   returnBarcode.value = null
   if (refresh) void loadLookups()
+  if (restore && returnStockView.value) {
+    stockViewRoute.value = returnStockView.value
+    returnStockView.value = null
+    setRoute(stockViewRoute.value)
+    return
+  }
+  if (!restore) returnStockView.value = null
   if (restore) {
     if (!id) workspace(task.value === 'pack' ? 'pack' : 'find')
     if (code) void searchBarcode(code)
@@ -765,6 +800,8 @@ function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
   if (blockedNavigation()) return
+  stockViewRoute.value = null
+  returnStockView.value = null
   searchScanner.value = false
   if (barcodeCode.value) {
     ++viewGeneration
@@ -1120,8 +1157,8 @@ onBeforeUnmount(() => {
         :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :return-label="returnBoxId ? 'Back to box' : returnSearch ? 'Back to search results' : undefined" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
-        @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
+         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :return-label="returnStockView ? 'Back to stock list' : returnBoxId ? 'Back to box' : returnSearch ? 'Back to search results' : undefined" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
+        @stock-list="openStockView('all', $event)" @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
         <template #location-actions>
           <div class="local-form-actions">
             <button type="button" class="local-scan-action" @click="startPlacement('box')">Place box — box first</button>
@@ -1129,6 +1166,8 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </LocalReferenceManager>
+      <LocalStockView v-else-if="stockViewRoute" :route="stockViewRoute" :inventory="inventory" :locations="locations"
+        @change="changeStockView" @open="openStockViewItem" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalWarrantyPolicies v-else-if="task === 'settings' && warrantyRoute" :key="localRouteHash(warrantyRoute)" :route="warrantyRoute" :inventory="inventory" @navigate="openWarrantyPolicies" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalWorkspaceSettings v-else-if="task === 'settings'" :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError" @save="savePreferences" @retry="loadPreferences" @warranty="openWarrantyPolicies()" />
       <section v-else-if="task === 'labels'" aria-label="Labels">
@@ -1159,7 +1198,7 @@ onBeforeUnmount(() => {
       <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
         :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
-        @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" />
+        @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
         <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
         <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>

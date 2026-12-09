@@ -38,7 +38,7 @@ const props = defineProps<{
   initialCreate?: boolean
   groupId?: string
 }>()
-const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; itemSection: [string, ItemSection]; stockAction: [string, string, StockAction]; routeAction: [Kind, string, ReferenceAction]; routeCreate: [Kind]; actionClosed: [] }>()
+const emit = defineEmits<{ close: []; changed: []; expired: []; editing: [boolean]; box: [string]; locationViewed: [Location]; itemViewed: [Item]; routeSelection: [string]; stockSelection: [string, string]; itemSection: [string, ItemSection]; stockAction: [string, string, StockAction]; routeAction: [Kind, string, ReferenceAction]; routeCreate: [Kind]; actionClosed: []; stockList: [string?] }>()
 const refreshKey = ref(0)
 const selectedItemId = ref(props.initialItemDetails ? props.initialItem?.id ?? props.initialItemId ?? '' : '')
 const selectedLocationId = ref(props.initialLocation?.id ?? '')
@@ -271,7 +271,7 @@ onBeforeUnmount(() => { active = false; ++generation })
   <section class="local-reference-manager" :aria-label="title">
     <LocalItemInformation v-if="!editorOnly && kind === 'catalogue' && selectedItemId"
       :key="selectedItemId" :back-label="returnLabel" :refresh-key="refreshKey" :item-id="selectedItemId" :initial-stock-id="initialStockId" :initial-stock-action="initialStockAction" :initial-section="initialItemSection" :initial-action="initialAction === 'edit' || initialAction === 'edit-text' ? initialAction : undefined" :group-id="groupId" :inventory="inventory" :locations="locations" :location-warning="locationWarning"
-      @back="returnLabel ? emit('close') : (selectedItemId = '', load())" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
+      @stock-list="emit('stockList', $event)" @back="returnLabel ? emit('close') : (selectedItemId = '', load())" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
       @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" @section-selection="emit('itemSection', selectedItemId, $event)" @stock-selection="emit('stockSelection', selectedItemId, $event)" @stock-action="(id, operation) => emit('stockAction', selectedItemId, id, operation)" @stock-action-closed="emit('actionClosed')" />
     <template v-else-if="!editorOnly">
       <div class="local-form-actions">
@@ -283,6 +283,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <div class="section-heading"><h2>{{ title }}</h2><span v-if="page" class="subtle">{{ page.meta.totalCount }} records</span></div>
       <p class="subtle">{{ kind === 'locations' ? 'Create rooms, shelves and nested storage locations.' : 'Define items once, then record quantities when packing. Creating a definition does not add stock.' }}</p>
       <slot v-if="kind === 'locations'" name="location-actions" />
+      <button v-else type="button" class="small-action" @click="emit('stockList')">Browse recorded stock</button>
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="error && !editor" class="alert" role="alert">{{ error }} <button type="button" class="text-button" @click="load()">Retry list</button></p>
       <p v-if="loading" class="loading-card" role="status">Loading records…</p>

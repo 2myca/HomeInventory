@@ -11,7 +11,7 @@ type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
 const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
-const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: [] }>()
+const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell'] }>()
 const dev = import.meta.env.DEV
 const artwork = inject(findArtworkKey, null)
 type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
@@ -44,10 +44,12 @@ function itemThumbnail(record: Item) { return artwork?.photo('item', record) }
 <template>
   <section class="find-dashboard" aria-label="Find dashboard">
     <div class="find-workspaces" role="group" aria-label="Inventory workspaces">
-      <span v-for="workspace in visible" :key="workspace.id" class="find-workspace"
-        :class="{ active: workspace.id === 'storage' }">
-        <LocalIcon :name="workspace.id === 'storage' ? 'box' : workspace.id" /> {{ workspace.name }}
-      </span>
+      <template v-for="workspace in visible" :key="workspace.id">
+        <button v-if="workspace.id === 'pantry' || workspace.id === 'make-sell'" type="button" class="find-workspace" @click="emit('workspace', workspace.id)">
+          <LocalIcon :name="workspace.id" /> {{ workspace.name }}
+        </button>
+        <span v-else class="find-workspace" :class="{ active: workspace.id === 'storage' }"><LocalIcon :name="workspace.id === 'storage' ? 'box' : workspace.id" /> {{ workspace.name }}</span>
+      </template>
       <button type="button" class="find-workspace" @click="emit('settings')"><LocalIcon name="plus" /> More</button>
     </div>
     <div class="find-section-heading"><h2>Continue where you left off</h2><button type="button" class="find-view-all" aria-label="View all recent records shown on Find" @click="viewRecent">View all →</button></div>

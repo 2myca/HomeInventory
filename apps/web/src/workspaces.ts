@@ -1,9 +1,9 @@
 export const workspaces = [
   { id: 'storage', name: 'Storage', available: true },
-  { id: 'pantry', name: 'Pantry', available: false },
+  { id: 'pantry', name: 'Pantry', available: true },
   { id: 'belongings', name: 'Belongings', available: false },
   { id: 'crafts', name: 'Crafts', available: false },
-  { id: 'make-sell', name: 'Make & Sell', available: false },
+  { id: 'make-sell', name: 'Make & Sell', available: true },
   { id: 'garden', name: 'Garden', available: false },
   { id: 'digital', name: 'Digital', available: false },
   { id: 'camping', name: 'Camping/RV', available: false },
