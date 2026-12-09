@@ -33,11 +33,22 @@ def _reject_constant(_value):
     raise ValueError("Nonfinite JSON number")
 
 
-def _body():
+def _body(*, limit=None):
     if request.mimetype != "application/json":
         raise LocalValidation("body", "JSON object required.")
     try:
-        value = json.loads(request.get_data().decode("utf-8"),
+        if limit is None:
+            raw = request.get_data()
+        else:
+            # Only explicitly registered larger endpoints use this bounded
+            # stream; keep the auth/ordinary 4096-byte limit unchanged.
+            from werkzeug.wsgi import get_input_stream
+            if request.content_length is None or request.content_length > limit:
+                raise RequestEntityTooLarge()
+            raw = get_input_stream(request.environ, max_content_length=limit).read(limit + 1)
+            if len(raw) > limit:
+                raise RequestEntityTooLarge()
+        value = json.loads(raw.decode("utf-8"),
                            object_pairs_hook=_unique_object, parse_constant=_reject_constant)
         # Reject unpaired surrogate escapes rather than passing invalid text to SQL.
         json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -74,7 +85,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -110,17 +121,17 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def too_large(_error):
         return protocol.problem(413, "VALIDATION_FAILED", "Request body is too large.")
 
-    def create(group_id, operation, *resource_ids, success_status=201):
+    def create(group_id, operation, *resource_ids, success_status=201, body_limit=None):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         if request.args:
             raise LocalValidation("query", "Unsupported query parameter.")
         if "If-Match" in request.headers:
             raise LocalValidation("If-Match", "Not supported on creation.")
-        payload, key = _body(), _key()
+        payload, key = _body(limit=body_limit), _key()
         try:
             result = operation(*resource_ids, payload, **scope, idempotency_key=key)
-        except (CreationConflict, NumberSequenceExhausted, StockConflict):
+        except (CreationConflict, NumberSequenceExhausted, StockConflict, InventoryVersionMismatch):
             raise
         except ValueError:
             # Domain validation messages can contain user input; do not reflect them.
@@ -143,14 +154,14 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def container(group_id):
         return create(group_id, service.create_container)
 
-    def move(group_id, resource_id, field, operation, *, project=lambda result: result):
+    def move(group_id, resource_id, field, operation, *, project=lambda result: result, body_limit=None):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         resource_id = _path_id(resource_id, field, protocol)
         if request.args:
             raise LocalValidation("query", "Unsupported query parameter.")
         version = _expected_version()
-        payload, key = _body(), _key()
+        payload, key = _body(limit=body_limit), _key()
         try:
             result = operation(resource_id, payload, **scope, expected_version=version,
                                idempotency_key=key)
@@ -160,6 +171,20 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         except ValueError:
             raise LocalValidation("body", "Invalid movement request.") from None
         return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
+
+    if production_recipes is not None:
+        @blueprint.post("/groups/<group_id>/production-recipes", provide_automatic_options=False)
+        def create_production_recipe(group_id):
+            return create(group_id, production_recipes.create, body_limit=262144)
+
+        @blueprint.patch("/groups/<group_id>/production-recipes/<recipe_id>", provide_automatic_options=False)
+        def revise_production_recipe(group_id, recipe_id):
+            return move(group_id, recipe_id, "recipeId", production_recipes.revise, body_limit=262144)
+
+    if production_events is not None:
+        @blueprint.post("/groups/<group_id>/production-events", provide_automatic_options=False)
+        def complete_production(group_id):
+            return create(group_id, production_events.complete, body_limit=262144)
 
     if packing_continuation is not None:
         @blueprint.post("/groups/<group_id>/packing-continuation", provide_automatic_options=False)

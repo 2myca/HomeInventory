@@ -115,15 +115,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -873,6 +873,108 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     session.execute(delete(WarrantyPolicy).where(WarrantyPolicy.group_id == GROUP, WarrantyPolicy.id == pid))
                     session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP,
                         CreationReceipt.operation == "createWarrantyPolicy"))
+
+    def test_production_recipe_and_event_contract(self):
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import (ProductionRecipe, RecipeRevision, RecipeComponent,
+            ProductionEvent, ProductionInput, ProductionOutput, StockLot, CreationReceipt)
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        source, product, old_lot = uuid7(), uuid7(), uuid7()
+        recipes, events = "/production-recipes", "/production-events"
+        plan = {"name": "Fixture jam", "inputs": [{"itemId": str(ITEM), "quantity": 3}],
+                "outputs": [{"itemId": str(product), "quantity": 10}]}
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=product, name="Fixture output"))
+            session.add(StockLot(group_id=GROUP, id=old_lot, item_id=ITEM))
+            session.flush()
+            session.add(Placement(group_id=GROUP, id=source, item_id=ITEM, quantity=5, lot_id=old_lot))
+        def read(path, template=None, status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}" + path, base_url=ORIGIN),
+                                 template or path, status)
+        def write(path, body, template=None, status=201, key="production-recipe-fixture", version=None, method="post"):
+            headers = dict(HEADERS)
+            if key is not None:
+                headers["Idempotency-Key"] = key
+            if version is not None:
+                headers["If-Match"] = version
+            return self.validate(getattr(browser, method)(BASE + path, base_url=ORIGIN, headers=headers,
+                json=body), template or path, status, method=method)
+        rid = None
+        try:
+            read(recipes, status=401)
+            write(recipes, plan, status=401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            write(recipes, plan, status=400, key=None)
+            saved = write(recipes, plan)["data"]
+            rid = UUID(saved["id"])
+            self.assertEqual(write(recipes, plan)["data"], saved)
+            write(recipes, {**plan, "name": "Other"}, status=409)
+            summary = {"id": str(rid), "name": plan["name"], "version": 1}
+            self.assertEqual(read(recipes + "?q=FIXTURE&pageSize=1", recipes)["data"], [summary])
+            self.assertEqual(read(recipes + "?q=%25", recipes)["data"], [])
+            exact, template = recipes + "/" + str(rid), recipes + "/{recipeId}"
+            self.assertEqual(read(exact, template)["data"], saved)
+            changed = {**plan, "name": "Revised fixture"}
+            write(exact, changed, template, 428, key="revise", method="patch")
+            updated = write(exact, changed, template, 200, key="revise", version='"1"', method="patch")["data"]
+            self.assertEqual(updated["version"], 2)
+            self.assertEqual(write(exact, changed, template, 200, key="revise", version='"1"', method="patch")["data"], updated)
+            write(exact, changed, template, 412, key="other-revise", version='"1"', method="patch")
+            self.assertEqual(read(exact + "/revisions/1", template + "/revisions/{revision}")["data"], saved)
+            self.assertEqual(read(exact + "/revisions?pageSize=1", template + "/revisions")["meta"]["totalCount"], 2)
+            read(exact + "/revisions/0", template + "/revisions/{revision}", 400)
+            read(exact, template, 404, group=OTHER)
+            self.assertIsNone(read("/stock-lots/" + str(old_lot) + "/producer", "/stock-lots/{lotId}/producer")["data"])
+            body = {"recipe": {"id": str(rid), "version": 1},
+                    "inputs": [{"placementId": str(source), "version": 1, "quantity": 3}],
+                    "outputs": [{"itemId": str(product), "quantity": 10, "containerId": None,
+                                 "locationId": str(ROOM), "purpose": "sale", "batchCode": "JAM",
+                                 "producedOn": "2026-12-09", "expiresOn": None}]}
+            write(events, body, status=400, key=None)
+            write(events, body, status=400, key="make", version='"1"')
+            # A valid, whitespace-padded request can exceed the old ordinary limit.
+            large = browser.post(BASE + events, base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "make", "Content-Type": "application/json"},
+                data=json.dumps(body) + " " * 5000)
+            finished = self.validate(large, events, 201, method="post")["data"]
+            self.assertEqual(finished["inputs"][0]["remainingQuantity"], 2)
+            self.assertEqual(write(events, body, key="make")["data"], finished)
+            write(events, body, status=412, key="different-make")
+            write(events, {**body, "outputs": [{**body["outputs"][0], "quantity": 11}]}, status=409, key="make")
+            event_id, lot_id = finished["id"], finished["outputs"][0]["lotId"]
+            self.assertEqual(read(events + "/" + event_id, events + "/{eventId}")["data"], finished)
+            self.assertEqual(read(events + "?pageSize=1", events)["data"][0]["id"], event_id)
+            self.assertEqual(read("/stock-lots/" + lot_id + "/producer", "/stock-lots/{lotId}/producer")["data"], finished)
+            read("/stock-lots/" + lot_id + "/producer", "/stock-lots/{lotId}/producer", 404, group=OTHER)
+            read(events + "?q=jam", events, 400)
+            activity = read("/catalogue-items/" + str(product) + "/activity", "/catalogue-items/{itemId}/activity")["data"]
+            self.assertEqual(activity[0]["kind"], "stock_production_output")
+            oversized = browser.post(BASE + recipes, base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "large", "Content-Type": "application/json"},
+                data=json.dumps(plan) + " " * 262144)
+            self.validate(oversized, recipes, 413, method="post")
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                scope = lambda model: model.group_id == GROUP
+                output_ids = session.scalars(select(ProductionOutput.placement_id).where(scope(ProductionOutput))).all()
+                event_ids = session.scalars(select(ProductionEvent.id).where(scope(ProductionEvent))).all()
+                session.execute(delete(ProductionInput).where(scope(ProductionInput)))
+                session.execute(delete(ProductionOutput).where(scope(ProductionOutput)))
+                session.execute(delete(ProductionEvent).where(scope(ProductionEvent)))
+                session.execute(delete(InventoryActivity).where(scope(InventoryActivity),
+                    InventoryActivity.subject_id.in_([source, *output_ids, *event_ids] + ([rid] if rid else []))))
+                session.execute(delete(Placement).where(scope(Placement), Placement.id.in_([source, *output_ids])))
+                session.execute(delete(StockLot).where(scope(StockLot),
+                    (StockLot.item_id == product) | (StockLot.id == old_lot)))
+                session.execute(delete(RecipeComponent).where(scope(RecipeComponent)))
+                session.execute(delete(RecipeRevision).where(scope(RecipeRevision)))
+                session.execute(delete(ProductionRecipe).where(scope(ProductionRecipe)))
+                session.execute(delete(CatalogueItem).where(scope(CatalogueItem), CatalogueItem.id == product))
+                session.execute(delete(CreationReceipt).where(scope(CreationReceipt),
+                    CreationReceipt.operation.in_(("createProductionRecipe", "reviseProductionRecipe", "completeProduction"))))
 
     def test_consume_stock_local_contract(self):
         from sqlalchemy import delete

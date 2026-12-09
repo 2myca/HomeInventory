@@ -1,8 +1,8 @@
-"""Internal recipe planning; no stock mutation or exposed transport."""
+"""Recipe planning; never mutates stock."""
 from collections.abc import Mapping
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, and_
 from sqlalchemy.orm.exc import StaleDataError
 from uuid6 import uuid7
 
@@ -16,6 +16,8 @@ from .inventory_creates import ADD_PERMISSION
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, InventoryVersionMismatch, require_expected_version
 from .write_validation import authorize_write, normalize_text, normalize_idempotency_key, parse_body_uuid
+
+from .production_pages import summary_page
 
 MAX_COMPONENTS = 50
 
@@ -68,6 +70,41 @@ class ProductionRecipeService:
         self._engine = engine
         self._access = check_access
         self._permission = check_permission
+
+    @staticmethod
+    def _summary(row):
+        return {"id": str(row.recipe_id), "version": row.version, "name": row.name}
+
+    def _read_scope(self, account_id, group_id):
+        _require_uuidv7(account_id, "account ID")
+        _require_uuidv7(group_id, "household ID")
+        if self._access(account_id, group_id) is not True:
+            raise InventoryNotFound("Inventory not found")
+
+    def list(self, *, account_id, group_id, page=1, page_size=50, query=None):
+        self._read_scope(account_id, group_id)
+        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            statement = select(RecipeRevision).join(ProductionRecipe, and_(
+                RecipeRevision.group_id == ProductionRecipe.group_id,
+                RecipeRevision.recipe_id == ProductionRecipe.id,
+                RecipeRevision.version == ProductionRecipe.version,
+            )).where(RecipeRevision.group_id == group_id)
+            if query is not None:
+                query = normalize_text(query, "query", 200)
+                statement = statement.where(RecipeRevision.name.icontains(query, autoescape=True, escape="!"))
+            return summary_page(session, statement.order_by(RecipeRevision.recipe_id),
+                                self._summary, page, page_size)
+
+    def revisions(self, recipe_id, *, account_id, group_id, page=1, page_size=50):
+        self._read_scope(account_id, group_id)
+        _require_uuidv7(recipe_id, "recipe ID")
+        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            if session.get(ProductionRecipe, (group_id, recipe_id)) is None:
+                raise InventoryNotFound("Inventory not found")
+            statement = select(RecipeRevision).where(
+                RecipeRevision.group_id == group_id, RecipeRevision.recipe_id == recipe_id
+            ).order_by(RecipeRevision.version.desc())
+            return summary_page(session, statement, self._summary, page, page_size)
 
     def get(self, recipe_id, *, account_id, group_id, version=None):
         _require_uuidv7(recipe_id, "recipe ID")

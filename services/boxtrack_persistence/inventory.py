@@ -407,7 +407,7 @@ class InventoryReader:
                          event.kind == "move",
                          and_(event.kind == "contents_changed",
                               event.details["operation"].as_string().in_(
-                                  ("acquire", "undo_acquire", "undo_transfer", "consume"))),
+                                  ("acquire", "undo_acquire", "undo_transfer", "consume", "production_input", "production_output"))),
                      )),
             ),
         ).order_by(event.occurred_at_ms.desc(), event.id.desc())

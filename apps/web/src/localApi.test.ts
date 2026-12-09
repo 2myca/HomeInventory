@@ -100,6 +100,39 @@ describe('authenticated generated client', () => {
     expect(fetcher).toHaveBeenCalledTimes(4)
   })
 
+  it('uses generated production transport with exact historical versions and explicit receipt', async () => {
+    const { fetcher, api, last } = transport()
+    const inventory = api.forSession(session)
+    const plan: LocalInventory['SetProductionRecipe'] = { name: 'Recipe', inputs: [{ itemId: room.id, quantity: 3 }], outputs: [{ itemId: session.accountId, quantity: 10 }] }
+    const historical = { id: room.id, version: 1, ...plan }
+    fetcher.mockResolvedValueOnce(json({ data: historical, meta: { requestId: 'fixture' } }, 201))
+    expect((await inventory.createProductionRecipe(plan, 'recipe-key')).data).toEqual(historical)
+    expect(last().headers.get('Idempotency-Key')).toBe('recipe-key')
+    expect(last().headers.get('If-Match')).toBeNull()
+    fetcher.mockResolvedValueOnce(json({ data: { ...historical, version: 2 }, meta: { requestId: 'fixture' } }))
+    await inventory.reviseProductionRecipe(room.id, plan, 1, 'revise-key')
+    expect(last().method).toBe('PATCH')
+    expect(last().headers.get('If-Match')).toBe('"1"')
+    expect(last().headers.get('Idempotency-Key')).toBe('revise-key')
+    fetcher.mockResolvedValueOnce(json({ data: historical, meta: { requestId: 'fixture' } }))
+    await inventory.productionRecipeRevision(room.id, 1)
+    expect(new URL(last().url).pathname).toContain('/production-recipes/' + room.id + '/revisions/1')
+    const body: LocalInventory['CompleteProduction'] = {
+      recipe: { id: room.id, version: 1 },
+      inputs: [{ placementId: room.id, version: 7, quantity: 3 }],
+      outputs: [{ itemId: session.accountId, quantity: 10, containerId: null, locationId: room.id,
+        purpose: 'sale', batchCode: null, producedOn: '2026-12-09', expiresOn: null }],
+    }
+    fetcher.mockResolvedValueOnce(json({ code: 'VERSION_MISMATCH' }, 412))
+    await expect(inventory.completeProduction(body, 'production-key')).rejects.toMatchObject({ status: 412 })
+    expect(last().headers.get('Idempotency-Key')).toBe('production-key')
+    expect(last().headers.get('If-Match')).toBeNull()
+    expect(await last().json()).toEqual(body)
+    expect(fetcher).toHaveBeenCalledTimes(4)
+    fetcher.mockResolvedValueOnce(json({ data: null, meta: { requestId: 'fixture' } }))
+    expect((await inventory.productionProducer(room.id)).data).toBeNull()
+  })
+
   it('does not turn expired sessions, rate limits or failed logout into success', async () => {
     const { fetcher, api } = transport()
     fetcher.mockResolvedValueOnce(json({ code: 'UNAUTHORIZED', message: 'Sign in required' }, 401))

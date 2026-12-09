@@ -56,7 +56,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -101,6 +101,50 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         identity = scope(group_id)
         page, _ = _query(protocol, paging=True)
         return {**identity, "page": page.page, "page_size": page.page_size}
+
+    if production_recipes is not None:
+        @blueprint.get("/groups/<group_id>/production-recipes", provide_automatic_options=False)
+        def list_production_recipes(group_id):
+            page, query = _query(protocol, paging=True, optional_search=True)
+            return list_response(production_recipes.list(**scope(group_id), page=page.page,
+                page_size=page.page_size, query=query))
+
+        @blueprint.get("/groups/<group_id>/production-recipes/<recipe_id>", provide_automatic_options=False)
+        def get_production_recipe(group_id, recipe_id):
+            _query(protocol, paging=False)
+            record = production_recipes.get(_path_id(recipe_id, "recipeId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(record, g.boxtrack_request_id))
+
+        @blueprint.get("/groups/<group_id>/production-recipes/<recipe_id>/revisions", provide_automatic_options=False)
+        def list_recipe_revisions(group_id, recipe_id):
+            return list_response(production_recipes.revisions(
+                _path_id(recipe_id, "recipeId", protocol), **list_args(group_id)))
+
+        @blueprint.get("/groups/<group_id>/production-recipes/<recipe_id>/revisions/<revision>", provide_automatic_options=False)
+        def get_recipe_revision(group_id, recipe_id, revision):
+            _query(protocol, paging=False)
+            if not re.fullmatch(r"[1-9][0-9]{0,9}", revision) or int(revision) > 2147483647:
+                raise protocol.validation("revision", "Expected a positive integer revision.")
+            record = production_recipes.get(_path_id(recipe_id, "recipeId", protocol),
+                version=int(revision), **scope(group_id))
+            return jsonify(protocol.detail_body(record, g.boxtrack_request_id))
+
+    if production_events is not None:
+        @blueprint.get("/groups/<group_id>/production-events", provide_automatic_options=False)
+        def list_production_events(group_id):
+            return list_response(production_events.list(**list_args(group_id)))
+
+        @blueprint.get("/groups/<group_id>/production-events/<event_id>", provide_automatic_options=False)
+        def get_production_event(group_id, event_id):
+            _query(protocol, paging=False)
+            record = production_events.get(_path_id(event_id, "eventId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(record, g.boxtrack_request_id))
+
+        @blueprint.get("/groups/<group_id>/stock-lots/<lot_id>/producer", provide_automatic_options=False)
+        def get_production_producer(group_id, lot_id):
+            _query(protocol, paging=False)
+            record = production_events.for_output_lot(_path_id(lot_id, "lotId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(record, g.boxtrack_request_id))
 
     if local_warranty_policies:
         @blueprint.get("/groups/<group_id>/placements/<placement_id>/warranty-policy", provide_automatic_options=False)

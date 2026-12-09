@@ -4,29 +4,26 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `bdf6aade9d446ca3bfff88d6bfd75eb2593e2b56`.
-#136 owner squash-merged; six PR workflows passed on 67e7686 and
+**Verified base:** main `0bf57de1d78a6fea4e42dbe187ccc8337779c292`.
+#137 owner squash-merged; six PR workflows passed on f07ef6f and
 five main push workflows passed. No open PR at start.
 
-**Current candidate:** `atomic-production-transformations`, shared 0025,
-local draft.36 unchanged. Explicit actual whole-count production with
-optional immutable recipe revision, current source versions, required
-receipt and live add+update permission. One transaction locks/decrements
-sources, preserves zero stock, creates ordinary output lots/placements,
-appends historical input/output lineage and activity. Output lot lookup
-resolves its immediate producing event. Unit and both-engine regressions
-authored; CI pending. No HTTP/UI, backfill or production migration.
+**Current candidate:** `local-production-api`, local draft.37,
+shared 0025 unchanged. Local-only recipe list/current/history/create/revise,
+production event list/exact/complete and immediate lot producer routes.
+Paginated summary projections, existing live auth/version/receipt boundaries,
+scoped 256 KiB body limit only on new writes, generated-client methods and
+production activity labels. Authenticated HTTP and Vue client tests authored,
+CI pending. No new UI, migration or hosted change.
 
-**Next concrete slice:** local spec-first recipe/production API and
-shareable UI, including current and historical recipe reads, recipe
-management, explicit completion, stock selectors, before/after review,
-receipt/conflict handling and lot lineage details. Review
-PRODUCTION-LINEAGE.md, production_recipes.py, production_events.py and
-0024/0025 tests. Current recipe list/history and production list paging
-to be designed before public exposure. Measured stock units, cost,
-waste, reversal and MealPlanner integration remain separate.
+**Next concrete slice:** addressable production/recipe management UI, shared
+selectors and stepper, history navigation, explicit actual input/output
+before/after review, receipt/conflict handling and lot lineage details.
+Read PRODUCTION-LINEAGE.md, UI-CONTROL-STANDARDS.md, localApi.ts,
+localRoutes.ts, stock views and existing recipe/production contracts/tests.
+Measured units, cost, waste, reversal and MealPlanner remain separate.
 #131/#111/#75/#105 device acceptance deferred/open.
-Local draft.36/shared 0025/auth 0003/hosted draft.8. No HA/GroundCore change.
+Local draft.37/shared 0025/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

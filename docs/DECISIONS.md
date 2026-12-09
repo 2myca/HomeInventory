@@ -1622,3 +1622,20 @@ Internal scoped event/producer reads; activity written in transaction,
 new production activity labels not yet exposed by local summary API.
 Both-engine and unit regressions authored; CI pending. No production
 migration or GroundCore change.
+
+## 2026-12-09 — Local recipe and completed production transport (draft.37)
+
+Local-only authenticated /production-recipes list/create, exact current
+GET/PATCH with strong If-Match + required receipt, paged /revisions and
+exact revision GET; /production-events list/complete and exact event GET;
+ /stock-lots/{lotId}/producer GET (null for existing non-produced lot,
+404 missing/inaccessible). Lists return bounded summaries, not N+1 detail
+reads; current recipes optionally filter literal case-insensitive name.
+Existing scoped access, no-store, origin/CSRF and replay boundaries.
+Completion carries exact versions per input, no global If-Match, returns
+201 on success/replay; stale input 412, conflict 409. Only new writes have
+a bounded 262144-byte JSON stream with known content length; other limits
+unchanged. Existing ordinary item activity now projects production input
+and output labels; no arbitrary details. Generated Vue client transport,
+real local HTTP and client tests authored; CI pending. No production UI
+yet, new migration, deployment or hosted contract change.

@@ -19,6 +19,7 @@ from .inventory_creates import ADD_PERMISSION
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, InventoryVersionMismatch, require_expected_version
 from .production_recipes import MAX_COMPONENTS
+from .production_pages import summary_page
 from .stock_details import normalize_stock_details
 from .stock_transfers import StockConflict, _quantity, _require_record
 from .write_validation import authorize_write, normalize_idempotency_key, parse_body_uuid
@@ -75,6 +76,13 @@ def normalize_completion(payload):
     return {"recipe": recipe, "inputs": [inputs[key] for key in sorted(inputs)], "outputs": outputs}
 
 
+def event_summary(event):
+    seconds, millis = divmod(event.occurred_at_ms, 1000)
+    occurred = datetime.fromtimestamp(seconds, tz=timezone.utc).replace(microsecond=millis * 1000)
+    return {"id": str(event.id), "occurredAt": occurred.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "recipe": None if event.recipe_id is None else {"id": str(event.recipe_id), "version": event.recipe_version}}
+
+
 def event_record(session, group_id, event):
     inputs = session.scalars(select(ProductionInput).where(
         ProductionInput.group_id == group_id, ProductionInput.event_id == event.id
@@ -82,10 +90,7 @@ def event_record(session, group_id, event):
     outputs = session.scalars(select(ProductionOutput).where(
         ProductionOutput.group_id == group_id, ProductionOutput.event_id == event.id
     ).order_by(ProductionOutput.lot_id)).all()
-    seconds, millis = divmod(event.occurred_at_ms, 1000)
-    occurred = datetime.fromtimestamp(seconds, tz=timezone.utc).replace(microsecond=millis * 1000)
-    return {"id": str(event.id), "occurredAt": occurred.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-        "recipe": None if event.recipe_id is None else {"id": str(event.recipe_id), "version": event.recipe_version},
+    return {**event_summary(event),
         "inputs": [{"placementId": str(row.placement_id), "itemId": str(row.item_id),
             "lotId": optional_id(row.lot_id), "version": row.source_version,
             "quantity": row.quantity, "beforeQuantity": row.before_quantity,
@@ -107,6 +112,13 @@ class ProductionEventService:
         _require_uuidv7(group_id, "household ID")
         if self._access(account_id, group_id) is not True:
             raise InventoryNotFound("Inventory not found")
+
+    def list(self, *, account_id, group_id, page=1, page_size=50):
+        self._read_scope(account_id, group_id)
+        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            statement = select(ProductionEvent).where(ProductionEvent.group_id == group_id).order_by(
+                ProductionEvent.occurred_at_ms.desc(), ProductionEvent.id.desc())
+            return summary_page(session, statement, event_summary, page, page_size)
 
     def get(self, event_id, *, account_id, group_id):
         self._read_scope(account_id, group_id)
