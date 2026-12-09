@@ -329,6 +329,10 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                 return updates.set_purchase_warranty(resource_id, selection, **kwargs)
             return update(group_id, placement_id, "placementId", set_selection)
 
+        @blueprint.patch("/groups/<group_id>/placements/<placement_id>/stock-details", provide_automatic_options=False)
+        def update_stock_details(group_id, placement_id):
+            return update(group_id, placement_id, "placementId", updates.update_stock_details)
+
         @blueprint.patch("/groups/<group_id>/placements/<placement_id>/purchase", provide_automatic_options=False)
         def set_asset_purchase(group_id, placement_id):
             return update(group_id, placement_id, "placementId", updates.set_asset_purchase)

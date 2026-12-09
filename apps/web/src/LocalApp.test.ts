@@ -319,6 +319,15 @@ function fixture() {
       const result = page(events, url)
       return json({ data: events.slice((result.meta.page - 1) * result.meta.pageSize, result.meta.page * result.meta.pageSize), meta: result.meta })
     }
+    if (request.method === 'GET' && path.endsWith('/stock-details')) {
+      const id = path.split('/').at(-2)
+      if (id === isolatedId && isolatedUnit) return json({ data: { placementId: id, itemId: item.id, version: isolatedUnit.version,
+        quantity: 1, assetId: isolatedUnit.asset?.id ?? null, lot: null, purpose: null }, meta: { requestId: 'fixture' } })
+      if (id !== placement.id) return json({ code: 'NOT_FOUND' }, 404)
+      return json({ data: { placementId: id, itemId: item.id, version: groupedIdentification ? groupedVersion : individualPlacement ? assetState.version : placement.version,
+        quantity: exactStockQuantity ?? (groupedIdentification ? (isolatedUnit ? 2 : 3) : individualPlacement ? 1 : placement.quantity),
+        assetId: assetState.asset?.id ?? null, lot: null, purpose: null }, meta: { requestId: 'fixture' } })
+    }
     if (path === base + '/placements/' + placement.id + '/warranty-policy' && individualPlacement) {
       if (request.method === 'PATCH') {
         if (!purchase) return json({ code: 'INVALID' }, 400)
@@ -1317,7 +1326,7 @@ describe('first Mac feedback', () => {
     expect(selected().text()).toContain('2 recorded across all stock')
     expect(selected().text()).toContain('Garage shelf')
     expect(selected().get('[aria-label="Stock actions"]').findAll('button').map(button => button.text()))
-      .toEqual(['Move items', 'Open box', 'Serial & model', 'Purchase & warranty'])
+      .toEqual(['Move items', 'Open box', 'Serial & model', 'Purchase & warranty', 'Batch & intended use'])
     expect(overview().find('[aria-label="Catalogue summary"]').exists()).toBe(false)
     expect(wrapper.findAll('button').some(button => ['Consume', 'Allocate for sale', 'Print label'].includes(button.text()))).toBe(false)
     expect(window.location.hash).toBe(parent + '/stock/' + placement.id)

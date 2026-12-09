@@ -171,6 +171,15 @@ class InventoryReadService:
                 raise InventoryNotFound("Inventory not found")
             return asset_purchase_record(*result)
 
+    def stock_details(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        from .stock_details import stock_details_record
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(placement_id, "placement ID")
+            result = reader.stock_details(placement_id)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return stock_details_record(*result)
+
     def purchase_warranty(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         """Read frozen terms without changing the ordinary purchase contract."""
         from .warranty_policy import purchase_warranty_record

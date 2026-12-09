@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
@@ -18,6 +18,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 
 from .activity import append_activity, activity_record, optional_id
 from .asset_purchase import normalize_asset_purchase
+from .stock_details import normalize_stock_details, stock_details_record
 from .warranty_policy import (POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record,
                               purchase_warranty_record)
 from .room_gallery import normalize_gallery_image
@@ -158,6 +159,85 @@ class InventoryUpdateService:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
         return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record, account_id, "catalogueItem")
 
+    def update_stock_details(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
+                             group_id: UUID, expected_version: int | None = None) -> dict:
+        self._authorize(account_id, group_id, placement_id, expected_version)
+        action, fields = normalize_stock_details(payload)
+        if action == "editLot":
+            if type(payload["lotVersion"]) is not int:
+                raise ValueError("Current lot version required")
+            require_expected_version(payload["lotVersion"])
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                source = session.scalar(select(Placement).where(
+                    Placement.group_id == group_id, Placement.id == placement_id,
+                ).with_for_update())
+                if source is None:
+                    raise InventoryNotFound("Inventory not found")
+                if source.version != expected_version:
+                    raise InventoryVersionMismatch("Inventory version changed")
+                if source.version == MAX_VERSION:
+                    raise OverflowError("Inventory version exhausted")
+                if source.quantity <= 0:
+                    raise ValueError("Positive recorded stock required")
+                lot = None
+                if source.lot_id is not None:
+                    lot = session.scalar(select(StockLot).where(
+                        StockLot.group_id == group_id, StockLot.item_id == source.item_id,
+                        StockLot.id == source.lot_id,
+                    ).with_for_update())
+                    if lot is None:
+                        raise InventoryNotFound("Inventory not found")
+                result = source
+                changed = ["purpose"] if action == "allocate" else ["lot"]
+                if action == "createLot":
+                    if lot is not None or source.asset_id is not None:
+                        raise ValueError("Stock already has an individual or lot identity")
+                    lot = StockLot(group_id=group_id, id=uuid7(), item_id=source.item_id, **fields)
+                    session.add(lot)
+                    session.flush()
+                    source.lot_id = lot.id
+                elif action == "editLot":
+                    if lot is None:
+                        raise ValueError("No recorded lot")
+                    if lot.version != payload["lotVersion"]:
+                        raise InventoryVersionMismatch("Lot version changed")
+                    if lot.version == MAX_VERSION:
+                        raise OverflowError("Lot version exhausted")
+                    for field, value in fields.items():
+                        setattr(lot, field, value)
+                    lot.version += 1
+                else:
+                    quantity, purpose = fields["quantity"], fields["purpose"]
+                    if quantity > source.quantity or purpose == source.purpose:
+                        raise ValueError("Select available quantity and a different purpose")
+                    if quantity == source.quantity:
+                        source.purpose = purpose
+                    else:
+                        if source.asset_id is not None:
+                            raise ValueError("An individual asset cannot be split")
+                        source.quantity -= quantity
+                        changed.append("quantity")
+                        result = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
+                                           container_id=source.container_id, location_id=source.location_id,
+                                           location_note=source.location_note, notes=source.notes,
+                                           quantity=quantity, lot_id=source.lot_id, purpose=purpose)
+                        session.add(result)
+                source.version += 1
+                session.flush()
+                append_activity(session, account_id=account_id, kind="metadata_changed",
+                                subject_type="placement", subject_id=source.id,
+                                details={"itemId": str(source.item_id), "fields": changed,
+                                         "version": source.version})
+                if result is not source:
+                    append_activity(session, account_id=account_id, kind="metadata_changed",
+                                    subject_type="placement", subject_id=result.id,
+                                    details={"itemId": str(result.item_id), "fields": ["purpose", "quantity"],
+                                             "version": result.version})
+                return stock_details_record(result, lot)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
+
     def set_asset_purchase(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                            group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, placement_id, expected_version)
@@ -173,8 +253,8 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
-                if placement.quantity != 1:
-                    raise ValueError("Purchase details require exactly one recorded unit")
+                if placement.quantity != 1 or placement.lot_id is not None:
+                    raise ValueError("Purchase details require exactly one non-lot recorded unit")
                 created_asset = placement.asset_id is None
                 if created_asset:
                     # Explicit purchase save, not a read: establish identity atomically.
@@ -297,6 +377,8 @@ class InventoryUpdateService:
                     raise InventoryVersionMismatch("Inventory version changed")
                 if placement.version == MAX_VERSION:
                     raise OverflowError("Inventory version exhausted")
+                if placement.lot_id is not None:
+                    raise ValueError("Lot stock cannot be converted to an individual asset")
                 if identify_one:
                     if placement.quantity <= 1 or placement.asset_id is not None:
                         raise ValueError("Identify one requires grouped stock")
@@ -312,7 +394,7 @@ class InventoryUpdateService:
                     unit = Placement(group_id=group_id, id=uuid7(), item_id=placement.item_id,
                                      container_id=placement.container_id, location_id=placement.location_id,
                                      location_note=placement.location_note, notes=placement.notes,
-                                     quantity=1, asset_id=asset.id)
+                                     quantity=1, asset_id=asset.id, purpose=placement.purpose)
                     session.add(unit)
                     session.flush()
                     append_activity(session, account_id=account_id, kind="metadata_changed",

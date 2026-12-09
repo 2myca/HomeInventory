@@ -188,7 +188,8 @@ class StockTransferService:
                     session.flush()
                     destination = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
                                             container_id=container, location_id=location,
-                                            quantity=quantity, notes=source.notes)
+                                            quantity=quantity, notes=source.notes,
+                                            lot_id=source.lot_id, purpose=source.purpose)
                     session.add(destination)
                     session.flush()
                     append_activity(session, account_id=account_id, kind="move",
@@ -250,8 +251,8 @@ class StockTransferService:
                         raise StockConflict("Packing receipt does not match stock")
                     subject_id = target.id
                     if row.kind == "acquire":
-                        if target.asset_id is not None:
-                            raise StockConflict("An associated asset cannot be removed by undo")
+                        if target.asset_id is not None or target.lot_id is not None or target.purpose is not None:
+                            raise StockConflict("Associated or allocated stock cannot be removed by undo")
                         # Only the unchanged row created by this particular
                         # acquisition is removed. Catalogue and media survive.
                         session.delete(target)
@@ -269,8 +270,9 @@ class StockTransferService:
                         if remaining is not None:
                             if source.quantity + target.quantity != before["quantity"]:
                                 raise StockConflict("Transfer quantity changed")
-                            if target.asset_id is not None or source.asset_id is not None:
-                                raise StockConflict("An associated asset cannot be merged by undo")
+                            if (target.asset_id is not None or source.asset_id is not None
+                                    or source.lot_id != target.lot_id or source.purpose != target.purpose):
+                                raise StockConflict("Incompatible stock cannot be merged by undo")
                             session.delete(target)
                         elif source.quantity != before["quantity"]:
                             raise StockConflict("Transfer quantity changed")
