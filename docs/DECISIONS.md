@@ -1570,3 +1570,21 @@ action, same-key retry for uncertain response within a conservative
 window, review on conflict. No mutation on opening a link.
 Both-engine, local HTTP and Vue tests authored; CI pending. No production
 deployment, HA changes or GroundCore work.
+
+## 2026-12-09 — Cold-session Find photograph precedence (#130, local draft.36)
+
+Read-only GET /groups/{groupId}/find-artwork derives bounded targets from
+the authenticated account's current recents (three items, one location)
+and active packing box. Uses the shared media visibility predicates,
+explicit household/owner audience, existing PostgreSQL RLS setting,
+ranked per-kind thumbnail queries (not per-card gallery requests), no
+full images or arbitrary caller-selected IDs. A box's actual room or
+a recent item's complete positive stock in a single known effective
+room permits explicitly selected gallery fallback; no name matching or
+private room photo propagation. Location card may show its own authorized
+custom photo. Live Find refreshes on mount/return and relevant record
+changes; clears old previews before refresh, ignores late results,
+matches ID/version, uses decorative fallback on missing/revoked/error.
+No persistent browser cache, new dependencies, database or hosted changes.
+Synthetic both-engine, local HTTP and Vue cold/warm regressions added;
+CI pending. #131 physical/manual acceptance remains deferred.

@@ -247,6 +247,11 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
                 _path_id(container_id, "containerId", protocol), **list_args(group_id)))
 
     if shared_media is not None:
+        @blueprint.get("/groups/<group_id>/find-artwork", provide_automatic_options=False)
+        def find_artwork(group_id):
+            _query(protocol, paging=False)
+            return jsonify(protocol.detail_body(shared_media.find_artwork(**scope(group_id)), g.boxtrack_request_id))
+
         @blueprint.get("/groups/<group_id>/media", provide_automatic_options=False)
         def media_library(group_id):
             page, query = _query(protocol, paging=True, optional_search=True)

@@ -1245,3 +1245,21 @@ The owner approved the Find visual direction, with persistent mobile bottom navi
 ## 2026-12-09 — Complete native room gallery integrated (#129)
 
 All 16 existing room asset paths now contain individually generated, visually reviewed native 1536x1024 WebPs, each below 150000 bytes (2287852 bytes combined). The newly generated standalone laundry room completes the set. The two owner-supplied archives were checked against recorded SHA-256 digests and all 34 manifest entries verified. Shared images were byte-identical. All 16 replacement Git blob hashes were verified against the local bytes before integration. Decorative artwork only; no application logic, IDs, inventory, API calls, permissions or database changes. Earlier visual evidence is pre-gallery. Obtain fresh CI and fixture screenshots; manual accessibility and cold-session limitations remain.
+
+## 2026-12-09 — Cold-session Find photograph precedence (#130, local draft.36)
+
+Read-only GET /groups/{groupId}/find-artwork derives bounded targets from
+the authenticated account's current recents (three items, one location)
+and active packing box. Uses the shared media visibility predicates,
+explicit household/owner audience, existing PostgreSQL RLS setting,
+ranked per-kind thumbnail queries (not per-card gallery requests), no
+full images or arbitrary caller-selected IDs. A box's actual room or
+a recent item's complete positive stock in a single known effective
+room permits explicitly selected gallery fallback; no name matching or
+private room photo propagation. Location card may show its own authorized
+custom photo. Live Find refreshes on mount/return and relevant record
+changes; clears old previews before refresh, ignores late results,
+matches ID/version, uses decorative fallback on missing/revoked/error.
+No persistent browser cache, new dependencies, database or hosted changes.
+Synthetic both-engine, local HTTP and Vue cold/warm regressions added;
+CI pending. #131 physical/manual acceptance remains deferred.

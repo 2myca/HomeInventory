@@ -4,11 +4,12 @@ import re
 from contextlib import contextmanager
 from uuid import UUID
 from uuid6 import uuid7
-from sqlalchemy import select, func, or_, and_, text, case
+from sqlalchemy import select, func, or_, and_, text, case, cast, String
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import MediaAsset, MediaLink, CatalogueItem, Location, Container
+from services.boxtrack_persistence.models import (MediaAsset, MediaLink, CatalogueItem, Location, Container,
+                                                   Placement, RecentView, PackingContinuation)
 from services.boxtrack_persistence.inventory import Page
 from .activity import append_activity
 from .custom_images import normalize_custom_image, media_thumbnail
@@ -119,6 +120,72 @@ class SharedMediaService:
         if self.check_access(account_id, group_id) is not True:
             raise InventoryNotFound("Inventory not found")
         return self._transaction(account_id, group_id)
+
+    def find_artwork(self, *, account_id, group_id):
+        """Bounded account-selected dashboard previews; no arbitrary target inputs."""
+        with self._read(account_id, group_id) as session:
+            def recent(model, kind, limit):
+                return session.scalars(select(model).join(RecentView, and_(
+                    RecentView.group_id == model.group_id, RecentView.resource_id == model.id
+                )).where(RecentView.group_id == group_id, RecentView.account_id == account_id,
+                         RecentView.kind == kind).order_by(RecentView.viewed_at_ms.desc(),
+                         RecentView.resource_id.desc()).limit(limit)).all()
+
+            items = recent(CatalogueItem, "catalogue", 3)
+            rooms = recent(Location, "location", 1)
+            boxes = session.scalars(select(Container).join(PackingContinuation, and_(
+                PackingContinuation.group_id == Container.group_id,
+                PackingContinuation.container_id == Container.id
+            )).where(PackingContinuation.group_id == group_id,
+                     PackingContinuation.account_id == account_id)).all()
+
+            # Match ordinary search semantics: a box overrides a redundant
+            # legacy location. Only a complete set of positive placements
+            # in one known room permits item fallback, never a name guess.
+            item_places = {}
+            if items:
+                effective = case((Placement.container_id.is_not(None), Container.location_id),
+                                 else_=Placement.location_id)
+                rows = session.execute(select(Placement.item_id, func.min(cast(effective, String(36))))
+                    .outerjoin(Container, and_(Container.group_id == Placement.group_id,
+                                               Container.id == Placement.container_id))
+                    .where(Placement.group_id == group_id, Placement.item_id.in_([row.id for row in items]),
+                           Placement.quantity > 0)
+                    .group_by(Placement.item_id)
+                    .having(func.count() == func.count(effective),
+                            func.count(func.distinct(effective)) == 1)).all()
+                item_places = {item_id: UUID(location) for item_id, location in rows}
+
+            room_ids = {row.id for row in rooms} | set(item_places.values()) | {
+                row.location_id for row in boxes if row.location_id is not None}
+            gallery = dict(session.execute(select(Location.id, Location.gallery_image_id).where(
+                Location.group_id == group_id, Location.id.in_(room_ids))).all()) if room_ids else {}
+            result = []
+            for kind, records in (("item", items), ("location", rooms), ("box", boxes)):
+                if not records:
+                    continue
+                target = getattr(MediaLink, TARGETS[kind][1])
+                # One ranked query per target kind, not one gallery request per
+                # card. Reuse gallery audience/position ordering and ACL.
+                ranked = (select(target.label("resource_id"), MediaAsset.thumbnail.label("thumbnail"),
+                    func.row_number().over(partition_by=target, order_by=(
+                        MediaLink.audience_id, MediaLink.position)).label("rank"))
+                    .join(MediaAsset, and_(MediaLink.asset_group_id == MediaAsset.group_id,
+                                           MediaLink.media_id == MediaAsset.id))
+                    .where(MediaLink.group_id == group_id, target.in_([row.id for row in records]),
+                           MediaLink.audience_id.in_((GLOBAL, account_id)),
+                           visible_assets(group_id, account_id), MediaAsset.system_key.is_(None),
+                           MediaAsset.thumbnail.is_not(None))).subquery()
+                thumbs = dict(session.execute(select(ranked.c.resource_id, ranked.c.thumbnail)
+                                              .where(ranked.c.rank == 1)).all())
+                for row in records:
+                    room_id = (row.id if kind == "location" else row.location_id if kind == "box"
+                               else item_places.get(row.id))
+                    thumb = thumbs.get(row.id)
+                    result.append({"kind": kind, "id": str(row.id), "version": row.version,
+                                   "thumbnail": base64.b64encode(thumb).decode("ascii") if thumb else None,
+                                   "roomGalleryKey": gallery.get(room_id)})
+            return result
 
     def list(self, *, account_id, group_id, page, page_size, query=None):
         with self._read(account_id, group_id) as session:

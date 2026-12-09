@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { roomGallery } from '../roomGallery'
 import { findArtworkKey } from '../findArtwork'
 import packingArt from '../assets/find-packing.webp'
 import neutralShelfArt from '../assets/find-storage.webp'
 import LocalIcon from './LocalIcon.vue'
 import { workspaces } from '../workspaces'
-import type { LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = LocalInventory['CatalogueItem']
-const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean }>()
-const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell'] }>()
+const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean; inventory?: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
+const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
 const dev = import.meta.env.DEV
 const artwork = inject(findArtworkKey, null)
 type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
@@ -30,15 +30,49 @@ function selectedRoom(id?: string | null) {
   const location = props.allLocations.find(row => row.id === id)
   return artwork?.room(location)?.gallery
 }
-const packingImage = computed(() => artwork?.photo('box', props.packing?.box) ?? selectedRoom(props.packing?.box?.locationId) ?? packingArt)
-const actualItemArt = computed(() => artwork?.photo('item', props.items[0]) ?? selectedRoom(artwork?.itemPlace(props.items[0])))
+// The live shell always supplies the inventory client. Fresh, account-scoped
+// results supersede the detail-read cache, even when no image is returned.
+const previews = shallowRef<LocalInventory['FindArtworkPreview'][]>([])
+let generation = 0
+watch(() => [props.loading, props.packingBusy, props.unavailable, props.packingError,
+  props.packing?.box, props.locations[0], props.items] as const, async () => {
+  const request = ++generation
+  previews.value = []
+  if (!props.inventory || props.loading || props.packingBusy ||
+      (!props.packing?.box && !props.locations.length && !props.items.length)) return
+  try {
+    const { data } = await props.inventory.findArtwork()
+    if (request === generation) previews.value = data
+  } catch (cause) {
+    if (request === generation && cause instanceof LocalApiError && cause.status === 401) emit('expired')
+  }
+}, { immediate: true })
+onBeforeUnmount(() => { ++generation; previews.value = [] })
+function preview(kind: LocalInventory['FindArtworkPreview']['kind'], record?: { id: string; version: number } | null) {
+  return previews.value.find(row => row.kind === kind && row.id === record?.id && row.version === record?.version)
+}
+function thumbnail(kind: LocalInventory['FindArtworkPreview']['kind'], record?: { id: string; version: number } | null) {
+  const row = preview(kind, record)
+  return row?.thumbnail ? 'data:image/jpeg;base64,' + row.thumbnail : null
+}
+function roomFallback(kind: LocalInventory['FindArtworkPreview']['kind'], record?: { id: string; version: number } | null) {
+  const key = preview(kind, record)?.roomGalleryKey
+  return roomGallery.find(row => row.id === key)?.url ?? null
+}
+const packingImage = computed(() => (props.inventory
+  ? thumbnail('box', props.packing?.box) ?? roomFallback('box', props.packing?.box)
+  : artwork?.photo('box', props.packing?.box) ?? selectedRoom(props.packing?.box?.locationId)) ?? packingArt)
+const actualItemArt = computed(() => props.inventory
+  ? thumbnail('item', props.items[0]) ?? roomFallback('item', props.items[0])
+  : artwork?.photo('item', props.items[0]) ?? selectedRoom(artwork?.itemPlace(props.items[0])))
 const itemImage = computed(() => actualItemArt.value ?? neutralShelfArt)
 const locationImage = computed(() => {
   const location = props.locations[0]
+  if (props.inventory) return thumbnail('location', location) ?? roomFallback('location', location) ?? shelfArt
   const room = artwork?.room(location)
   return room?.custom ?? artwork?.photo('location', location) ?? room?.gallery ?? shelfArt
 })
-function itemThumbnail(record: Item) { return artwork?.photo('item', record) }
+function itemThumbnail(record: Item) { return props.inventory ? thumbnail('item', record) : artwork?.photo('item', record) }
 
 </script>
 <template>

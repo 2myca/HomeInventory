@@ -61,6 +61,7 @@ function fixture() {
   const policyId = '018f0000-0000-7000-8000-000000000995'
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
+  let dashboardPreviews: LocalInventory['FindArtworkPreview'][] = []
   let showContents = false
   let looseStock: LocalInventory['Placement'] | null = null
   const packedStock: LocalInventory['Placement'][] = []
@@ -189,6 +190,7 @@ function fixture() {
       if (request.method === 'POST') preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
       return json({ data: preferences, meta: { requestId: 'fixture' } })
     }
+    if (path === base + '/find-artwork') return json({ data: dashboardPreviews, meta: { requestId: 'fixture' } })
     if (path === base + '/recent-views') {
       if (request.method === 'POST') {
         const body = await request.clone().json() as LocalInventory['RecentViewInput']
@@ -578,6 +580,12 @@ function fixture() {
   })
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
+    dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
+      dashboardPreviews = rows
+      recents.items = [item]
+      recents.locations = [room]
+      packing = { box, sessionId: 'fixture-session' }
+    },
     showContents: () => { showContents = true },
     barcodeItems: () => { items = [{ ...item, upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000994', name: 'Second matching product', upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000993', name: 'Substring only', upc: '1000123' }] },
     addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
@@ -2245,6 +2253,42 @@ describe('first Mac feedback', () => {
       expect(document.activeElement).toBe(trigger.element)
       expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' || new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
     } finally { wrapper.unmount() }
+  })
+
+  it('uses authorized cold dashboard thumbnails and room fallback without visiting records', async () => {
+    const f = fixture()
+    f.signIn()
+    const custom = 'data:image/jpeg;base64,YWJj'
+    const gallery = roomGallery.find(entry => entry.id === 'garage')!.url!
+    f.dashboardArtwork([
+      { kind: 'item', id: item.id, version: item.version, thumbnail: 'YWJj', roomGalleryKey: 'garage' },
+      { kind: 'location', id: room.id, version: room.version, thumbnail: null, roomGalleryKey: 'garage' },
+      { kind: 'box', id: box.id, version: box.version, thumbnail: null, roomGalleryKey: 'garage' },
+    ])
+    window.history.replaceState(null, '', '#/find')
+    const first = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(first.get('.item-art img').attributes('src')).toBe(custom)
+    expect(first.get('.location-art img').attributes('src')).toBe(gallery)
+    expect(first.get('.packing-art img').attributes('src')).toBe(gallery)
+    expect(first.get('.find-recent-thumbnail').attributes('src')).toBe(custom)
+    const reads = () => f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url).pathname)
+    expect(reads().filter(path => path === base + '/find-artwork')).toHaveLength(1)
+    expect(reads().some(path => path.includes('/media-links/'))).toBe(false)
+    // Return to Find after authorization changes; no reuse of a stale private
+    // thumbnail even if the ordinary item version has not advanced.
+    await first.findAll('.nav-link').find(button => button.text() === 'Items')!.trigger('click')
+    await flushPromises()
+    f.dashboardArtwork([])
+    await first.findAll('.nav-link').find(button => button.text() === 'Find')!.trigger('click')
+    await flushPromises()
+    expect(first.get('.item-art img').attributes('src')).not.toBe(custom)
+    expect(first.find('.find-recent-thumbnail').exists()).toBe(false)
+    first.unmount()
+    const second = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(second.get('.item-art img').attributes('src')).not.toBe(custom)
+    second.unmount()
   })
 
   it('restores recent views in a fresh authenticated app instance', async () => {
