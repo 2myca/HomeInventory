@@ -5,13 +5,38 @@ export function isStoredBarcode(value: string): boolean {
 
 /** Camera-decoded GTINs must have the expected format and check digit. */
 export function isCameraBarcode(value: string, format: string): boolean {
-  const lengths: Record<string, number> = { ean_8: 8, upc_a: 12, ean_13: 13 }
+  const lengths: Record<string, number> = { ean_8: 8, upc_a: 12, ean_13: 13, upc_e: 8 }
+  if (format === 'code_128') return isStoredBarcode(value)
   if (value.length !== lengths[format] || !isStoredBarcode(value)) return false
+  if (format === 'upc_e') return expandUpce(value) !== null
   let sum = 0
   for (let index = value.length - 2, weight = 3; index >= 0; index--, weight = 4 - weight) {
     sum += Number(value[index]) * weight
   }
   return (10 - sum % 10) % 10 === Number(value.at(-1))
+}
+
+/** Expand UPC-E to UPC-A and validate its check digit. */
+export function expandUpce(value: string): string | null {
+  if (value.length !== 8 || !isStoredBarcode(value)) return null
+  const [system, a, b, c, d, e, last, check] = value
+  if (system !== '0' && system !== '1') return null
+  const expanded = last === '0' || last === '1' || last === '2'
+    ? system + a + b + last + '0000' + c + d + e + check
+    : last === '3' ? system + a + b + c + '00000' + d + e + check
+    : last === '4' ? system + a + b + c + d + '00000' + e + check
+    : system + a + b + c + d + e + '0000' + last + check
+  return isCameraBarcode(expanded, 'upc_a') ? expanded : null
+}
+
+/** A zero-prefixed EAN-13 symbol is physically identical to UPC-A.
+ * Prefer the printed 12-digit UPC-A form for camera results only. */
+export function cameraProductCode(value: string, format: string): string | null {
+  if (format === 'upc_a' && value.length === 13 && value.startsWith('0')) {
+    return isCameraBarcode(value, 'ean_13') ? value.slice(1) : null
+  }
+  if (!isCameraBarcode(value, format)) return null
+  return format === 'ean_13' && value.startsWith('0') ? value.slice(1) : value
 }
 
 interface DetectedBarcode { rawValue: string; format: string }
@@ -31,7 +56,7 @@ export async function nativeProductDetector(
   if (!Detector) return null
   try {
     const supported = await Detector.getSupportedFormats()
-    const formats = ['ean_8', 'ean_13', 'upc_a'].filter(format => supported.includes(format))
+    const formats = ['ean_8', 'ean_13', 'upc_a', 'upc_e', 'code_128'].filter(format => supported.includes(format))
     return formats.length ? new Detector({ formats }) : null
   } catch { return null }
 }
@@ -40,7 +65,7 @@ export async function nativeProductDetector(
 export async function decodeProductBarcode(detector: NativeBarcodeDetector, canvas: HTMLCanvasElement) {
   try {
     const rows = await detector.detect(canvas)
-    const codes = new Set(rows.filter(row => isCameraBarcode(row.rawValue, row.format)).map(row => row.rawValue))
+    const codes = new Set(rows.map(row => cameraProductCode(row.rawValue, row.format)).filter(code => code !== null))
     return codes.size === 1 ? [...codes][0]! : null
   } catch { return null }
 }

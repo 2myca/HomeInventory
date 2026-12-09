@@ -1287,3 +1287,45 @@ move confirmation. Location-first retains destination for subsequent
 boxes. Existing routes and local draft.31/shared 0021/auth 0003/
 hosted draft.8 unchanged; no dependency or migration.
 Vue regressions authored; CI and device acceptance pending.
+
+
+## 2026-12-08 — Shared product barcode software decoder (#75)
+
+Owner moved #75 forward. Candidate zxing-wasm 3.1.8 from the active
+ZXing-C++ WASM wrapper, not the older JavaScript port. barcode-detector
+uses the same reader plus a browser API shim; direct reader avoids that
+extra abstraction and allows our existing camera lifecycle. Keep jsQR
+for typed BoxTrack QR; lazy reader for product-enabled contexts only.
+The wrapper is MIT, upstream ZXing-C++ Apache-2.0 (writer uses Zint,
+BSD-3-Clause). Use matching local Vite WASM asset, never CDN. Native
+BarcodeDetector optional fallback on initialization failure. UPC-A/E,
+EAN-8/13 checksum, numeric Code128; preserve decoder text/leading zeros
+and exact stored lookup. UPC-A vs zero-prefixed EAN-13 may be reported
+by a decoder in a different valid symbology; no automatic alias or
+catalogue mutation. Unknown codes explicit creation only; arbitrary
+QR URLs/text ignored. Existing typed box/location contexts reject
+product codes, because UPC does not identify a unique box or location.
+No outbound product lookup. Real encoded pixel tests, CI dependency/
+lock evidence, same-origin build and actual iOS/Android/Desktop
+camera acceptance required. Local npm DNS EAI_AGAIN; no fabricated
+package lock. No schema, API, hosted or deployment changes.
+
+
+## #119 CI correction — 2026-12-08
+
+Initial head 98c052112bfac72c1051820dc56e363b23ba14b3: Mac runtime
+passed; Vue dependency install, generated lock and typecheck passed,
+151/156 tests passed, five encoded-symbol tests returned null. Verified
+upstream tag v3.1.8: writer.symbol is one-channel luminance, not RGBA;
+reader expects width * height * 4. Rasterize actual symbol modules
+with quiet zones/scale/bar height; assert rendered PNG and RGBA decode,
+reject malformed buffers instead of masking decoder errors. ZXing-C++
+normalizes UPC-E to GTIN-13; validate extra.UPCE against expanded GTIN.
+Camera-only policy prefers 12-digit UPC-A for indistinguishable zero-
+prefixed EAN-13; no other leading zero removal, alias lookup or stored
+barcode mutation. Manual exact entry remains. Initial CI lock artifact
+16242437918 downloaded and SHA256 verified; resolved MIT zxing-wasm
+3.1.8 and @types/emscripten 1.41.6. Local registry still EAI_AGAIN.
+Replacement CI pending; full lock remains CI artifact, not committed.
+Real browser/device acceptance remains outstanding. No server decoding,
+API/schema, HA deployment or GroundCore changes.
