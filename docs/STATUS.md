@@ -4,43 +4,32 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #113 squash-merged at
-`5f5eafd4c34d5fc594a34afc9c33132f604286a7`.
-All nine workflows passed on
-`c881f43ebc6a9afb2c536f46f072d2568cb1b658` (both real engines,
-HTTP, Vue, runtime, migration and generated spec). No open PR at start.
+**Verified base:** PR #114 squash-merged at
+`7dadbe9b716d1e5a8cb8c0ba6e2023545be070d2`.
+All nine replacement workflows passed on
+`6055f9f35179966b71d773b48788c9a8b253d49d`. No open PR at start.
 
-**Current candidate:** `universal-find-barcode`.
-Local draft.30 exact positive stock by numeric barcode, independent
-catalogue matches including unplaced definitions. Universal Find
-scan accepts numeric code and scoped QR, preserves leading zeros,
-separate exact physical and definition links, no fuzzy fallback.
-Shareable scoped barcode and unknown-code /new routes, recheck
-no matches, prefilled fixed code, explicit receipt-backed creation.
-No quantity change on lookup or definition creation. Contextual
-return to exact results; Pack top-level remains box QR only.
-No new dependency or migration; shared 0021/auth 0003/hosted draft.8.
-Registry recheck failed EAI_AGAIN for @zxing/library@0.21.3; native
-camera capability unchanged. Both-engine, HTTP and Vue regressions
-authored. Initial CI on 206f9edbe49e16763491c32f0e9aaa9ef00027e8:
-eight of nine workflows passed, including both engines, HTTP, Python,
-runtime and migration. Vue type-check passed; 137/138 tests passed.
-One existing LocalLabelLookup test failed because QR-only invalid-code
-wording no longer explicitly mentioned legacy URLs, despite correctly
-rejecting the URL without a fetch. Restore explicit wording in QR-only
-and product-code modes without changing validation or weakening tests.
-Replacement CI pending; no independent full build/device run.
+**Current candidate:** `searchable-movement-destination`.
+Move items destination type choice buttons, integrated searchable
+destination box selector, paged authorized reads, exact source-excluding
+QR selection, contextual New box creation with query prefill. Preserve
+movement quantity and explicit transfer/version/receipt guards. No
+schema, API or dependency change; local draft.30/shared 0021/auth
+0003/hosted draft.8 unchanged. Regression cases authored; full CI
+pending, no independent full build or physical device test.
 
-**Next concrete slice:** #75 cross-browser software decoder with
-verified package and dependency resolution, actual encoded fixtures,
-camera acceptance. If registry remains inaccessible, proceed with
-independent #111 remaining searchable selectors (box/room/stock/
-policy etc.), contextual creation and static/switch/numeric audit.
-Apply UI-CONTROL-STANDARDS.md. Keep #105 owner acceptance open.
-Return to warranty association only after UI rollout; owner
-historical policy/date/legacy decisions remain pending
-(WARRANTY-POLICY-ASSOCIATION.md). Shared receipts, lots/expiry and
-reversible allocation follow. No production or GroundCore changes.
+**Next concrete slice:** #111 searchable location selectors, including
+movement and box creation, paged server-side lookup (current location
+list does not accept q), typed location QR and contextual location
+creation. Then remaining catalogue/stock/policy selectors and
+static/switch/numeric audit. #75 cross-browser decoder: npm registry
+recheck failed EAI_AGAIN; verified package/lock, real encoded fixtures
+and device acceptance still required. Apply UI-CONTROL-STANDARDS.md.
+Keep #105 owner acceptance open. Return to warranty association
+only after UI rollout; owner historical policy/date/legacy decisions
+remain pending (WARRANTY-POLICY-ASSOCIATION.md). Shared receipts,
+lots/expiry and reversible allocation follow. No production or
+GroundCore changes.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

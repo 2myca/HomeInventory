@@ -144,3 +144,21 @@ open for other selectors and control rollout. Local draft.30, shared
 0021/auth 0003, hosted draft.8 unchanged otherwise; no migration.
 Both-engine, local HTTP, route and Vue regressions authored; CI
 pending, no independently executed full build or real devices.
+
+## 2026-12-08 — Movement destination box picker (#111)
+
+Move items uses visible destination-type buttons and the shared searchable
+record picker for destination boxes: debounced server-side query, independent
+paging, direct ID selection and location context. Changing the query clears
+the old selection; reject the current source box and foreign/mismatched QR
+resolution. Existing camera QR or manual/hardware label input uses the
+contextual code modal. Explicit New box opens the existing receipt-backed
+box creation form with query prefilled, preserves movement quantity/draft,
+and selects the returned eligible box after success. No movement occurs
+until the separate explicit transfer save, with existing version and receipt
+protections. Creation can be cancelled; unresolved outcome uses existing
+review/retry and never initiates a transfer. No schema or API change.
+Location and legacy pack selectors remain for subsequent slices, not a
+complete selector rollout. Registry check again failed EAI_AGAIN; #75
+cross-browser camera dependency remains blocked. Component regressions
+authored; CI and real-browser/device acceptance pending.

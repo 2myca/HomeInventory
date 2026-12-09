@@ -468,3 +468,14 @@ Check known-code /new link only shows existing matches; foreign link
 must not query another household. Pack top-level remains box QR only.
 Native camera is still browser-dependent; manual fallback remains
 until software decoder is verified. No production or device proof.
+
+## Movement destination acceptance
+
+After merge git pull and bash modern-dev.sh, retain existing disposable
+data. Open a physical stock record, Move items, choose Another box;
+type a title/number, select a result, change query and verify old selection
+cannot submit. Scan source box (reject), then another box (select only).
+Create a new box from the same selector, cancel then save; verify quantity
+draft retained and no stock moved until explicit move, total unchanged.
+Confirm previous packing, location and QR flows still work. Real camera
+and mobile-browser acceptance remain separate.
