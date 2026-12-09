@@ -19,7 +19,13 @@ Unit, migration, old-client/replay and isolation tests authored. Initial
 integer singleton PK implicitly emitted AUTO_INCREMENT with a CHECK;
 PostgreSQL RLS table-count regression expected 25 instead of 26. Explicit
 non-autoincrement in migration and ORM, DDL unit regression and updated
-RLS assertion including the new household table. Corrected CI pending.
+RLS assertion including the new household table. On d7b6052, both-engine
+persistence, HA-local HTTP, Python and isolated HTTP passed. Both Mac
+runtime runners failed at synthetic inventory initialization: the new
+migration-seeded singleton was counted as user inventory. The fixture now
+excludes only the validated singleton row, retaining checks on all household
+markers and every other domain row. No reset or existing-data override.
+Corrected CI pending.
 
 **Next concrete slice:** safe v2 admission and catalogue basis storage,
 map exact amount columns and explicitly project count vs measured in all

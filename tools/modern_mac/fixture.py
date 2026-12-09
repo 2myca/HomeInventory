@@ -7,6 +7,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.container_numbers import initialize_number_sequence
 from services.boxtrack_persistence.models import (
     Base, ContainerNumberSequence, Location, Container, CatalogueItem, Placement, MediaAsset,
+    QuantityContractGate,
 )
 
 
@@ -29,7 +30,12 @@ def seed_once(engine, *, allow_new: bool):
         # household, before claiming this is a new synthetic installation.
         for table in Base.metadata.sorted_tables:
             statement = select(func.count()).select_from(table)
-            if table is MediaAsset.__table__:
+            if table is QuantityContractGate.__table__:
+                # Migration 0028 seeds exactly one installation-wide lock.
+                # Admission already verified row 1 in this transaction.
+                # Ignore only that infrastructure row, not household modes.
+                statement = statement.where(table.c.singleton != 1)
+            elif table is MediaAsset.__table__:
                 # Migration 0015 seeds global artwork references in a fresh
                 # database. Ignore only the reserved global system scope,
                 # not household/private media or any existing associations.
