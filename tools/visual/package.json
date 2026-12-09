@@ -1,0 +1,11 @@
+{
+  "name": "boxtrack-visual-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "find": "node find-dashboard.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.51.1"
+  }
+}
