@@ -4,43 +4,33 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #118 squash-merged at
-`86e8222b99f282450f6b0367153c942d9cbe1555`. Both Vue and modern Mac
-runtime workflows passed on `05d9ef968d752151a0a4cf724a8cedc4b48a166b`.
-No open PR at start.
+**Verified base:** PR #119 squash-merged at
+`0aa84a038b3331813010eb05e210d7611cff3f4c`. Both Vue and modern Mac
+runtime workflows passed on `5658ea9ce7cff66a11db75f3c5b80719dc7a2b23`.
+158/158 Vue tests including 8/8 real software decoder tests; both
+builds and x86-64/ARM runtime passed. Local build emitted reader WASM.
+Pinned integrity verified by CI; generated lock remains CI artifact.
+No open PR at start. #75/#105 actual device acceptance still open.
 
-**Current candidate:** `cross-browser-product-barcode` (#75).
-Owner reprioritized barcode camera support ahead of remaining selector
-rollout. Candidate zxing-wasm 3.1.8 (MIT wrapper, current ZXing-C++
-Apache-2.0), reader-only same-origin Vite asset, lazy software decoder
-in product-enabled shared camera. Keep jsQR and label-only contexts;
-native optional fallback if software fails; manual/keyboard retained.
-UPC-A/E, EAN-8/13 and numeric Code128, checksum for GTIN, exact string
-no silent aliases. Existing Find and Quick Pack exact lookup; no
-external product lookup, implicit stock change or arbitrary URLs.
-Real encoded pixel regression authored. Registry DNS EAI_AGAIN in
-local environment; GitHub CI must verify package, generated lock,
-actual WASM decode and both builds before review. Existing repo has
-no tracked npm lock; capture actual CI lock as artifact, no fabricated
-integrities. Physical device acceptance remains outstanding (#75/#105).
-No contract/schema/auth changes; draft.31/shared 0021/auth 0003/
-hosted draft.8.
+**Current candidate:** `movement-catalogue-selector` (#111).
+Legacy Add items to box uses reusable LocalCataloguePicker, authorized
+paged name/UPC/category search and exact product barcode lookup via
+shared LocalCodePicker/client-side decoder. Unique exact match selects;
+duplicates require choice, wrong household/code rejected, box QR
+directs to existing-stock transfer (new stock action only). Contextual
+receipt-backed definition creation prefilled name/code, scanned code
+locked, verify response body/household, review existing only, retain
+quantity/notes and separate explicit pack save. No contract/schema/
+dependency/HA/GroundCore change. Tests authored; CI pending, no
+independent browser/device acceptance.
 
-**Initial CI and correction:** Mac runtime passed; Vue install,
-lock artifact, typecheck passed, 151/156 tests passed. Five real
-barcode tests wrongly passed one-channel writer symbols as RGBA.
-Upstream tag verified; rasterize modules and check independent PNG,
-validate original UPC-E against normalized GTIN. Prefer UPC-A for
-zero-prefixed EAN-13 camera scans only. Initial lock downloaded and
-SHA256 verified; full lock artifact not committed. Replacement CI
-pending, device acceptance outstanding.
-
-**Next concrete slice:** verify CI, lock/dependency and physical
-device acceptance for #75, then complete #111 remaining catalogue/
-stock/policy selectors starting with legacy Add items to box in
-LocalMovementForm.vue. Then static/switch/numeric audit. Return to
-warranty association after UI rollout; historical policy/date/legacy
-decisions pending. No production or GroundCore changes.
+**Next concrete slice:** #111 stock selection in Quick Pack (replace
+radio-list source choice with shared searchable stock selector, retain
+box scope and exact identity), then remaining policy selectors and
+static/switch/numeric audit. Keep #75/#105 open for owner camera and
+responsive device acceptance. Return to warranty association after
+UI rollout; historical policy/date/legacy decisions pending. Local
+draft.31/shared 0021/auth 0003/hosted draft.8 unchanged.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
