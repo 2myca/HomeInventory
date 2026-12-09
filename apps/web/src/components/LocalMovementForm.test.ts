@@ -184,6 +184,31 @@ describe('local movement forms with generated transport', () => {
     wrapper.unmount()
   })
 
+  it('reviews a mismatched creation response without packing or repeating creation', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalMovementForm, { props: { ...f.props, action: { kind: 'pack', box } } })
+    await wrapper.get('#movement-item').trigger('focus')
+    await wrapper.findAll('button').find(button => button.text().startsWith('+ New item'))!.trigger('click')
+    await wrapper.get('#pack-create-name').setValue('Spare tent')
+    const created = { ...item, name: 'Spare tent', upc: null, category: null }
+    f.fetcher.mockResolvedValueOnce(json(envelope({ ...created, groupId: box.id }), 201))
+    await wrapper.get('.quick-pack-create-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Creation response did not match')
+    f.fetcher.mockResolvedValueOnce(json({ data: [created], meta: { requestId: 'fixture', page: 1, pageSize: 24, totalCount: 1 } }))
+    await wrapper.get('.quick-pack-create-form').findAll('button').find(button => button.text() === 'Review existing definitions')!.trigger('click')
+    await flushPromises()
+    expect(f.requests()).toHaveLength(2)
+    expect(f.requests()[1].method).toBe('GET')
+    expect(new URL(f.requests()[1].url).searchParams.get('q')).toBe('Spare tent')
+    await wrapper.get('.local-movement-form > form').trigger('submit')
+    expect(f.requests()).toHaveLength(2)
+    await wrapper.get('[role="option"]').trigger('click')
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(f.requests()).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('partially unpacks existing stock using its original placement version and one destination', async () => {
     const f = fixture()
     const wrapper = mount(LocalMovementForm, { props: { ...f.props, action: { kind: 'transfer', placement, itemName: item.name } } })
