@@ -171,6 +171,16 @@ class InventoryReadService:
                 raise InventoryNotFound("Inventory not found")
             return asset_purchase_record(*result)
 
+    def purchase_warranty(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        """Internal projection; not exposed by the existing purchase HTTP contract."""
+        from .warranty_policy import purchase_warranty_record
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(placement_id, "placement ID")
+            result = reader.purchase_warranty(placement_id)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return purchase_warranty_record(*result)
+
     def placement_asset(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(placement_id, "placement ID")

@@ -126,6 +126,29 @@ class WarrantyPolicy(HouseholdRecord, Base):
     )
 
 
+class PurchaseWarrantySnapshot(Base):
+    """Frozen terms selected explicitly for one stable acquisition."""
+    __tablename__ = "purchase_warranty_snapshots"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    purchase_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    policy_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    policy_version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(200))
+    mode: Mapped[str] = mapped_column(String(6))
+    fixed_duration: Mapped[int | None] = mapped_column(Integer)
+    fixed_unit: Mapped[str | None] = mapped_column(String(6))
+    cap_duration: Mapped[int | None] = mapped_column(Integer)
+    cap_unit: Mapped[str | None] = mapped_column(String(6))
+    cap_basis: Mapped[str | None] = mapped_column(String(10))
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "purchase_id"], [f"{SCHEMA}.asset_purchases.group_id", f"{SCHEMA}.asset_purchases.id"], name="fk_warranty_snapshot_purchase"),
+        ForeignKeyConstraint(["group_id", "policy_id"], [f"{SCHEMA}.warranty_policies.group_id", f"{SCHEMA}.warranty_policies.id"], name="fk_warranty_snapshot_policy"),
+        CheckConstraint("policy_version > 0", name="ck_warranty_snapshot_version"),
+        CheckConstraint("(mode = 'double' AND fixed_duration IS NULL AND fixed_unit IS NULL) OR (mode = 'fixed' AND fixed_duration IS NOT NULL AND fixed_unit IS NOT NULL AND fixed_duration BETWEEN 1 AND 10000 AND fixed_unit IN ('days','months','years'))", name="ck_warranty_snapshot_fixed"),
+        CheckConstraint("(cap_duration IS NULL AND cap_unit IS NULL AND cap_basis IS NULL) OR (cap_duration IS NOT NULL AND cap_unit IS NOT NULL AND cap_basis IS NOT NULL AND cap_duration BETWEEN 1 AND 10000 AND cap_unit IN ('days','months','years') AND cap_basis IN ('total','additional'))", name="ck_warranty_snapshot_cap"),
+    )
+
+
 class Placement(HouseholdRecord, Base):
     __tablename__ = "placements"
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)

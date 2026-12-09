@@ -48,3 +48,21 @@ def warranty_policy_record(row):
     """Current definition only; not a historical applicability assertion."""
     return {"id": str(row.id), "groupId": str(row.group_id), "version": row.version,
             **{key: getattr(row, attr) for key, attr in POLICY_FIELDS.items()}}
+
+
+def purchase_warranty_record(placement, purchase, snapshot, current_version):
+    """Internal read model; estimates use only the recorded immutable terms."""
+    from .records import asset_purchase_record
+    from .warranty import extended_expiry_estimate
+
+    result = asset_purchase_record(placement, purchase)
+    if snapshot is None:
+        result.update(policy=None, estimatedExtendedExpiry=None)
+        return result
+    terms = {key: getattr(snapshot, attr) for key, attr in POLICY_FIELDS.items()}
+    estimate = extended_expiry_estimate(purchase.purchase_date, purchase.warranty_duration,
+                                       purchase.warranty_unit, policy_extension_terms(terms))
+    result.update(policy={"id": str(snapshot.policy_id), "version": snapshot.policy_version,
+                          **terms, "currentVersion": current_version},
+                  estimatedExtendedExpiry=estimate.isoformat() if estimate is not None else None)
+    return result

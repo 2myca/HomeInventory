@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 
 from services.boxtrack_persistence.database import inventory_session
-from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase, WarrantyPolicy
+from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
@@ -18,7 +18,8 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
 
 from .activity import append_activity, activity_record, optional_id
 from .asset_purchase import normalize_asset_purchase
-from .warranty_policy import POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record
+from .warranty_policy import (POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record,
+                              purchase_warranty_record)
 from .room_gallery import normalize_gallery_image
 from .custom_images import normalize_custom_image
 from .shared_media import GLOBAL, TARGETS, target_filter, create_asset, add_link, legacy_state
@@ -202,6 +203,74 @@ class InventoryUpdateService:
                                 details={"itemId": str(placement.item_id), "fields": ["individualAsset", "assetPurchase"] if created_asset else ["assetPurchase"],
                                          "version": placement.version})
                 return asset_purchase_record(placement, purchase)
+        except StaleDataError:
+            raise InventoryVersionMismatch("Inventory version changed") from None
+
+    def set_purchase_warranty(self, placement_id: UUID, selection: Mapping | None, *, account_id: UUID,
+                              group_id: UUID, expected_version: int | None = None) -> dict:
+        """Internal explicit select/replace/clear on an existing individual purchase.
+
+        Ordinary purchase edits never touch this relation. No HTTP exposure yet.
+        A future atomic purchase-and-policy flow can reuse these locked semantics.
+        """
+        self._authorize(account_id, group_id, placement_id, expected_version)
+        if selection is not None:
+            if not isinstance(selection, Mapping) or set(selection) != {"policyId", "policyVersion"}:
+                raise ValueError("Select a policy ID and version explicitly")
+            policy_id = parse_body_uuid(selection["policyId"], "policyId")
+            policy_version = selection["policyVersion"]
+            require_expected_version(policy_version)
+        try:
+            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+                placement = session.scalar(select(Placement).where(
+                    Placement.group_id == group_id, Placement.id == placement_id,
+                ).with_for_update())
+                if placement is None:
+                    raise InventoryNotFound("Inventory not found")
+                if placement.version != expected_version:
+                    raise InventoryVersionMismatch("Inventory version changed")
+                if placement.version == MAX_VERSION:
+                    raise OverflowError("Inventory version exhausted")
+                if placement.quantity != 1 or placement.asset_id is None:
+                    raise ValueError("Warranty policy requires an individual purchase")
+                purchase = session.scalar(select(AssetPurchase).where(
+                    AssetPurchase.group_id == group_id, AssetPurchase.asset_id == placement.asset_id,
+                ).with_for_update())
+                if purchase is None:
+                    raise ValueError("Record purchase details before selecting a policy")
+                snapshot = session.scalar(select(PurchaseWarrantySnapshot).where(
+                    PurchaseWarrantySnapshot.group_id == group_id,
+                    PurchaseWarrantySnapshot.purchase_id == purchase.id,
+                ).with_for_update())
+                current_version = None
+                if selection is None:
+                    if snapshot is not None:
+                        session.delete(snapshot)
+                    snapshot = None
+                else:
+                    policy = session.scalar(select(WarrantyPolicy).where(
+                        WarrantyPolicy.group_id == group_id, WarrantyPolicy.id == policy_id,
+                    ).with_for_update())
+                    if policy is None:
+                        raise InventoryNotFound("Inventory not found")
+                    if policy.version != policy_version:
+                        raise InventoryVersionMismatch("Warranty policy version changed")
+                    current_version = policy.version
+                    fields = {attr: getattr(policy, attr) for attr in POLICY_FIELDS.values()}
+                    fields.update(policy_id=policy.id, policy_version=policy.version)
+                    if snapshot is None:
+                        snapshot = PurchaseWarrantySnapshot(group_id=group_id, purchase_id=purchase.id, **fields)
+                        session.add(snapshot)
+                    else:
+                        for field, value in fields.items():
+                            setattr(snapshot, field, value)
+                placement.version += 1
+                session.flush()
+                append_activity(session, account_id=account_id, kind="metadata_changed",
+                                subject_type="placement", subject_id=placement.id,
+                                details={"itemId": str(placement.item_id), "fields": ["assetPurchase"],
+                                         "version": placement.version})
+                return purchase_warranty_record(placement, purchase, snapshot, current_version)
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 

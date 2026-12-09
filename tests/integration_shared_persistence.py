@@ -245,6 +245,100 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=other) as session:
                 self.assertIsNone(session.scalar(select(AssetPurchase).where(AssetPurchase.id == UUID(purchase_id))))
 
+    def test_purchase_warranty_snapshots_freeze_terms_and_preserve_stock(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import PurchaseWarrantySnapshot
+        group, other, account, item, pid, room, grouped = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": account}
+        foreign = {"group_id": other, "account_id": account}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: a == account and g in (group, other)
+        permission = lambda a, g, p: p in permissions
+        reads = InventoryReadService(self.engine, check_access=access)
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=permission)
+        writes = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Fixture"),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add_all([Placement(group_id=group, id=pid, item_id=item, quantity=1),
+                             Placement(group_id=group, id=grouped, item_id=item, quantity=2)])
+        body = {"name": "Original terms", "mode": "double", "fixedDuration": None,
+                "fixedUnit": None, "capDuration": 1, "capUnit": "years", "capBasis": "additional"}
+        policy = creates.create_warranty_policy(body, **scope, idempotency_key="policy")
+        other_policy = creates.create_warranty_policy(body, **foreign, idempotency_key="policy")
+        selection = {"policyId": policy["id"], "policyVersion": 1}
+        with self.assertRaises(ValueError):
+            writes.set_purchase_warranty(pid, selection, **scope, expected_version=1)
+        with self.assertRaises(ValueError):
+            writes.set_purchase_warranty(grouped, selection, **scope, expected_version=1)
+        payload = {"purchaseDate": "2024-02-29", "amount": None, "currency": None,
+                   "store": None, "warrantyDuration": 2, "warrantyUnit": "years"}
+        saved = writes.set_asset_purchase(pid, payload, **scope, expected_version=1)
+        before = reads.purchase_warranty(pid, **scope)
+        self.assertIsNone(before["policy"])
+        self.assertIsNone(before["estimatedExtendedExpiry"])
+        self.assertEqual(reads.asset_purchase(pid, **scope), saved)
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            writes.set_purchase_warranty(pid, selection, **scope, expected_version=2)
+        permissions.add("boxtrack.inventory.update")
+        with self.assertRaises(InventoryNotFound):
+            writes.set_purchase_warranty(pid, {"policyId": other_policy["id"], "policyVersion": 1}, **scope, expected_version=2)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.set_purchase_warranty(pid, {**selection, "policyVersion": 2}, **scope, expected_version=2)
+        for invalid in ({}, {**selection, "name": "Injected"}, {**selection, "policyVersion": True}):
+            with self.assertRaises(ValueError):
+                writes.set_purchase_warranty(pid, invalid, **scope, expected_version=2)
+        with patch("services.boxtrack_application.inventory_updates.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                writes.set_purchase_warranty(pid, selection, **scope, expected_version=2)
+        self.assertEqual(reads.purchase_warranty(pid, **scope), before)
+        frozen = writes.set_purchase_warranty(pid, selection, **scope, expected_version=2)
+        self.assertEqual(frozen["version"], 3)
+        self.assertEqual(frozen["purchase"]["id"], saved["purchase"]["id"])
+        self.assertEqual(frozen["estimatedExtendedExpiry"], "2027-02-28")
+        self.assertEqual(reads.purchase_warranty(pid, **scope), frozen)
+        changed = {**body, "name": "New terms", "capDuration": 6, "capUnit": "months"}
+        writes.update_warranty_policy(UUID(policy["id"]), changed, **scope, expected_version=1)
+        historical = reads.purchase_warranty(pid, **scope)
+        self.assertEqual(historical["policy"]["name"], "Original terms")
+        self.assertEqual(historical["policy"]["version"], 1)
+        self.assertEqual(historical["policy"]["currentVersion"], 2)
+        self.assertEqual(historical["estimatedExtendedExpiry"], frozen["estimatedExtendedExpiry"])
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.set_purchase_warranty(pid, selection, **scope, expected_version=3)
+        writes.set_asset_purchase(pid, {**payload, "purchaseDate": "2025-02-28"}, **scope, expected_version=3)
+        edited = reads.purchase_warranty(pid, **scope)
+        self.assertEqual(edited["policy"], historical["policy"])
+        self.assertEqual(edited["estimatedExtendedExpiry"], "2028-02-28")
+        stock.transfer_placement(pid, {"quantity": 1, "locationId": str(room)}, **scope, expected_version=4)
+        moved = reads.purchase_warranty(pid, **scope)
+        self.assertEqual(moved["policy"], historical["policy"])
+        self.assertEqual(moved["version"], 5)
+        with self.assertRaises(InventoryVersionMismatch):
+            writes.set_purchase_warranty(pid, None, **scope, expected_version=4)
+        replacement = writes.set_purchase_warranty(pid, {**selection, "policyVersion": 2}, **scope, expected_version=5)
+        self.assertEqual(replacement["policy"]["name"], "New terms")
+        self.assertEqual(replacement["estimatedExtendedExpiry"], "2027-08-28")
+        purchase_id = UUID(saved["purchase"]["id"])
+        def invalid_cap():
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.get(PurchaseWarrantySnapshot, (group, purchase_id)).cap_unit = None
+        self.assert_constraint_violation(invalid_cap, kind="check")
+        with self.assertRaises(InventoryNotFound):
+            reads.purchase_warranty(pid, **foreign)
+        if self.postgres:
+            with inventory_session(self.engine, authorized_group_id=other) as session:
+                self.assertIsNone(session.scalar(select(PurchaseWarrantySnapshot).where(PurchaseWarrantySnapshot.purchase_id == purchase_id)))
+        cleared = writes.set_purchase_warranty(pid, None, **scope, expected_version=6)
+        self.assertIsNone(cleared["policy"])
+        self.assertIsNone(cleared["estimatedExtendedExpiry"])
+        self.assertEqual(cleared["purchase"], replacement["purchase"])
+        self.assertEqual(reads.purchase_warranty(pid, **scope), cleared)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 3)
+
     def test_named_warranty_policy_definitions_are_scoped_versioned_and_replayable(self):
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import WarrantyPolicy
@@ -1724,8 +1818,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 17)
-            self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies"} <= protected)
+            self.assertEqual(len(protected), 18)
+            self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots"} <= protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
                 conn.execute(text("SELECT * FROM forbidden_fixture.secret"))
