@@ -19,7 +19,11 @@ export type LocalTaskRoute =
   | { kind: 'task'; action: PlacementTask; groupId: string }
 export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; policyId?: string; operation?: 'new' | 'edit' }
 export type StockViewRoute = { kind: 'stock-view'; groupId: string; view: 'all' | 'pantry' | 'make-sell'; purpose?: 'household' | 'sale' | 'unassigned'; expiry?: 'unknown'; expiresBy?: string; q?: string; barcode?: string; containerId?: string; itemId?: string; page?: number }
+export type ProductionRoute =
+  | { kind: 'production'; groupId: string; view: 'recipes'; recipeId?: string; operation?: 'new' | 'edit'; revision?: number }
+  | { kind: 'production'; groupId: string; view: 'events'; eventId?: string; lotId?: string }
 export type LocalRoute =
+  | ProductionRoute
   | StockViewRoute
   | WarrantyPolicyRoute
   | { kind: 'workspace'; page: Workspace }
@@ -74,6 +78,19 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
     if (page !== null) { if (!/^[1-9][0-9]{0,8}$/.test(page)) return null; route.page = Number(page) }
     return route
   }
+  const recipes = new RegExp('^#/groups/(' + uuid7 + ')/production/recipes(?:/(new|(' + uuid7 + ')(?:/(edit|revisions/([1-9][0-9]{0,9})))?))?$').exec(hash)
+  if (recipes) {
+    const revision = recipes[5] ? Number(recipes[5]) : undefined
+    if (revision !== undefined && revision > 2147483647) return null
+    return { kind: 'production', groupId: recipes[1]!, view: 'recipes',
+      ...(recipes[3] ? { recipeId: recipes[3] } : {}),
+      ...(recipes[2] === 'new' ? { operation: 'new' as const } : recipes[4] === 'edit' ? { operation: 'edit' as const } : {}),
+      ...(revision !== undefined ? { revision } : {}) }
+  }
+  const events = new RegExp('^#/groups/(' + uuid7 + ')/production/events(?:/(' + uuid7 + '))?$').exec(hash)
+  if (events) return { kind: 'production', groupId: events[1]!, view: 'events', ...(events[2] ? { eventId: events[2] } : {}) }
+  const producer = new RegExp('^#/groups/(' + uuid7 + ')/production/lots/(' + uuid7 + ')$').exec(hash)
+  if (producer) return { kind: 'production', groupId: producer[1]!, view: 'events', lotId: producer[2]! }
   const warranty = warrantyPolicyPattern.exec(hash)
   if (warranty) return { kind: 'warranty-policy', groupId: warranty[1]!,
     ...(warranty[3] ? { policyId: warranty[3] } : {}),
@@ -118,6 +135,12 @@ export function localRouteHash(route: LocalRoute): string {
     }
     const query = params.toString()
     return prefix + '/stock-view/' + route.view + (query ? '?' + query : '')
+  }
+  if (route.kind === 'production') {
+    const root = prefix + '/production/'
+    if (route.view === 'events') return route.lotId ? root + 'lots/' + route.lotId : root + 'events' + (route.eventId ? '/' + route.eventId : '')
+    return root + 'recipes' + (route.recipeId ? '/' + route.recipeId : '') +
+      (route.operation ? '/' + route.operation : route.revision !== undefined ? '/revisions/' + route.revision : '')
   }
   if (route.kind === 'warranty-policy') return prefix + '/settings/warranty-policies' +
     (route.policyId ? '/' + route.policyId : '') + (route.operation ? '/' + route.operation : '')

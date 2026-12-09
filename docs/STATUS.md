@@ -4,24 +4,25 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `0bf57de1d78a6fea4e42dbe187ccc8337779c292`.
-#137 owner squash-merged; six PR workflows passed on f07ef6f and
-five main push workflows passed. No open PR at start.
+**Verified base:** main `1fdaab3c0e2f72b69d6caccd393c259f89dc3a1c`.
+#138 owner squash-merged; nine PR workflows passed on d6f3f1a and
+six main push workflows passed. No open PR at start.
 
-**Current candidate:** `local-production-api`, local draft.37,
-shared 0025 unchanged. Local-only recipe list/current/history/create/revise,
-production event list/exact/complete and immediate lot producer routes.
-Paginated summary projections, existing live auth/version/receipt boundaries,
-scoped 256 KiB body limit only on new writes, generated-client methods and
-production activity labels. Authenticated HTTP and Vue client tests authored,
-CI pending. No new UI, migration or hosted change.
+**Current candidate:** `production-recipe-workspace`, local draft.37/shared
+0025 unchanged. Addressable recipe management and read-only production/lot
+history from existing stock workspaces. Searchable catalogue picker with
+paging, barcode scan, explicit new definition, whole-count stepper.
+Current/historical recipe and event details, safe receipt retry and
+explicit review on conflicts. No production completion form yet.
+Component/route tests authored; CI pending; device acceptance outstanding.
 
-**Next concrete slice:** addressable production/recipe management UI, shared
-selectors and stepper, history navigation, explicit actual input/output
-before/after review, receipt/conflict handling and lot lineage details.
-Read PRODUCTION-LINEAGE.md, UI-CONTROL-STANDARDS.md, localApi.ts,
-localRoutes.ts, stock views and existing recipe/production contracts/tests.
-Measured units, cost, waste, reversal and MealPlanner remain separate.
+**Next concrete slice:** explicit multi-source production completion form
+and shareable workflow route. Reuse production API, shared stock/room/box
+selectors and controls, confirm before/after quantities, exact source
+versions, lot/purpose/date inputs, receipt preservation and conflict
+review; allow optional exact recipe revision. Read PRODUCTION-LINEAGE.md,
+UI-CONTROL-STANDARDS.md and LocalProductionWorkspace.vue. Measured units,
+cost, waste, reversal and MealPlanner remain separate.
 #131/#111/#75/#105 device acceptance deferred/open.
 Local draft.37/shared 0025/auth 0003/hosted draft.8. No HA/GroundCore change.
 
