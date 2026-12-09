@@ -195,6 +195,57 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(session.get(CatalogueItem, (group, identifier(961))).quantity_unit, "count")
             self.assertEqual(session.get(Placement, (group, identifier(963))).quantity, 2147483647)
 
+    def test_v2_count_bridge_reuses_authoritative_receipts_and_conserves_stock(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.stock_v2 import CountStockV2Bridge
+        group, account, room, box = (uuid7() for _ in range(4))
+        scope = {"account_id": account, "group_id": group}
+        access = lambda a, g: a == account and g == group
+        permission = lambda a, g, p: access(a, g)
+        reads = InventoryReadService(self.engine, check_access=access)
+        creates = InventoryCreateService(self.engine, check_access=access, check_permission=permission)
+        updates = InventoryUpdateService(self.engine, check_access=access, check_permission=permission)
+        stock = StockTransferService(self.engine, check_access=access, check_permission=permission)
+        bridge = CountStockV2Bridge(reads=reads, creates=creates, updates=updates, stock=stock,
+            packing=None, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(Location(group_id=group, id=room, name="V2 fixture"))
+            session.flush()
+            session.add(Container(group_id=group, id=box, number=1, location_id=room))
+        original = creates.create_catalogue_item({"name": "Counted flour packages"}, **scope,
+                                                  idempotency_key="v2-definition")
+        definition = bridge.create_catalogue_item({"name": "Counted flour packages", "quantityUnit": "count"},
+                                                   **scope, idempotency_key="v2-definition")
+        self.assertEqual(definition["id"], original["id"])
+        self.assertEqual(definition["quantityUnit"], "count")
+        item = UUID(original["id"])
+        counted = lambda n: {"amount": str(n), "unit": "count"}
+        body = {"itemId": str(item), "quantity": 10}
+        legacy = stock.create_packed_placement(box, body, **scope, idempotency_key="v2-acquire")
+        created = bridge.create_packed_placement(box, {**body, "quantity": counted(10)},
+                                                  **scope, idempotency_key="v2-acquire")
+        self.assertEqual(created["id"], legacy["id"])
+        pid = UUID(created["id"])
+        self.assertEqual(bridge.item_information(item, **scope)["recordedQuantity"], counted(10))
+        moved = bridge.transfer_placement(pid, {"quantity": counted(3), "locationId": str(room)},
+                     **scope, expected_version=created["version"], idempotency_key="v2-move")
+        replay = stock.transfer_placement(pid, {"quantity": 3, "locationId": str(room)},
+                     **scope, expected_version=created["version"], idempotency_key="v2-move")
+        self.assertEqual(moved["destination"]["id"], replay["destination"]["id"])
+        self.assertEqual(moved["remaining"]["quantity"], counted(7))
+        self.assertEqual(moved["destination"]["quantity"], counted(3))
+        dest = UUID(moved["destination"]["id"])
+        consumed = bridge.consume_placement(dest, {"quantity": counted(2)}, **scope,
+                     expected_version=moved["destination"]["version"], idempotency_key="v2-consume")
+        self.assertEqual(consumed["quantity"], counted(1))
+        self.assertEqual(bridge.item_information(item, **scope)["recordedQuantity"], counted(8))
+        with self.assertRaises(StockConflict):
+            bridge.consume_placement(dest, {"quantity": {"amount": "0.500000", "unit": "g"}}, **scope,
+                     expected_version=consumed["version"], idempotency_key="v2-disabled")
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 8)
+        with self.assertRaises(InventoryNotFound):
+            bridge.item_information(item, account_id=account, group_id=uuid7())
+
     def test_exact_placement_information_uses_scoped_joins_and_current_location(self):
         from uuid6 import uuid7
         group, other, denied, account, item, pid, second, room, box = (uuid7() for _ in range(9))

@@ -111,6 +111,32 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertNotIn("Foreign secret", response.get_data(as_text=True))
         return response.json
 
+    def test_v2_candidate_schema_validates_count_bridge_and_remains_unmounted(self):
+        from services.boxtrack_application.stock_v2 import match, information
+        from services.boxtrack_application.inventory_reads import InventoryReadService
+        candidate = ROOT / "spec/boxtrack-local-v2.openapi.json"
+        quantity = ROOT / "spec/boxtrack-quantity-v2.schema.json"
+        spec = json.loads(candidate.read_text())
+        registry = self.registry.with_resources([
+            (candidate.as_uri(), Resource.from_contents(spec, default_specification=DRAFT202012)),
+            (quantity.as_uri(), Resource.from_contents(json.loads(quantity.read_text()),
+                                                        default_specification=DRAFT202012)),
+        ])
+        reads = InventoryReadService(self.inventory, check_access=lambda a, g: g == GROUP)
+        scope = {"account_id": identifier(999), "group_id": GROUP}
+        for name, data in (("SearchMatch", match(reads.placement_information(PLACEMENT, **scope))),
+                           ("ItemInformation", information(reads.item_information(ITEM, **scope)))):
+            Draft202012Validator({"$ref": candidate.as_uri() + "#/components/schemas/" + name},
+                                 registry=registry, format_checker=FormatChecker()).validate(data)
+        positive = Draft202012Validator({"$ref": candidate.as_uri() + "#/components/schemas/PositiveQuantity"},
+                                        registry=registry)
+        self.assertTrue(positive.is_valid({"amount": "0.000001", "unit": "g"}))
+        self.assertTrue(positive.is_valid({"amount": "2147483647", "unit": "count"}))
+        self.assertFalse(positive.is_valid({"amount": "0.000000", "unit": "g"}))
+        self.assertFalse(positive.is_valid({"amount": "0", "unit": "count"}))
+        self.assertFalse(positive.is_valid({"amount": 1, "unit": "count"}))
+        self.assertFalse(any(rule.rule.startswith("/api/boxtrack/v2") for rule in self.app.url_map.iter_rules()))
+
     def test_authenticated_reads_and_security_boundary(self):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)

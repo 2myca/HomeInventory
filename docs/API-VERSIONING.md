@@ -222,3 +222,22 @@ contract. Define the persistent household gate, transaction and race
 semantics, cross-version receipt/reload review, error and complete
 operation schemas in next PR; do not expose v2 piecemeal. Hosted and
 legacy HA interfaces remain separate and unchanged.
+
+## 2026-12-09 — Unmounted v2 contract and count bridge
+
+#142 owner squash-merged at 36be1ea; all eight final PR workflows passed,
+including both database engines, Mac rehearsal and isolated/local HTTP.
+Candidate local v2 draft.1 covers existing inventory routes and explicit
+canonical quantity/positive/aggregate schemas, immutable quantityUnit on
+create and read. Counted compatibility bridge delegates catalogue,
+acquisition, movement, consumption, allocation, packing undo/history and
+stock read/scan/aggregate operations to existing services; no second ledger
+or receipt namespace. Receipt-backed writes require the original key;
+stock-details retains strong version and reconcile-on-uncertainty semantics.
+Authorized count bridge does not accept measured writes; DB 0026 count-only
+gate remains authoritative. Large count aggregate projection uses an explicit
+internal read option; v1 safe integer range unchanged. Full candidate spec
+is unmounted; other routes including mixed-unit recipes/production need
+implementation before activation. No generated client yet because no v2
+transport is exposed. Unit, both-engine replay/conservation and local schema
+regressions authored; CI pending. No production migration or GroundCore work.

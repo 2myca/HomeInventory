@@ -216,14 +216,14 @@ class InventoryReadService:
                 raise InventoryNotFound("Inventory not found")
             return placement_asset_record(*result)
 
-    def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+    def item_information(self, item_id: UUID, *, account_id: UUID, group_id: UUID, exact_count_total=False) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(item_id, "item ID")
             result = reader.item_information(item_id)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
             item, quantity, count = result
-            if quantity > 9_007_199_254_740_991:
+            if not exact_count_total and quantity > 9_007_199_254_740_991:
                 raise InventoryAccessUnavailable("Recorded quantity exceeds safe client integer range")
             return {"item": catalogue_record(item), "recordedQuantity": quantity,
                     "placementCount": count, "description": item.description, "notes": item.notes}

@@ -1706,3 +1706,22 @@ Local draft.37 and hosted draft.8 unchanged. Unit/component-schema
 regressions and synthetic 0025->0026 both-engine migration tests authored;
 CI pending. No production migration. Next guarded local v2 contracts and
 cohesive stock adapter, then mixed-unit recipe/production before gate removal.
+
+## 2026-12-09 — Unmounted v2 contract and count bridge
+
+#142 owner squash-merged at 36be1ea; all eight final PR workflows passed,
+including both database engines, Mac rehearsal and isolated/local HTTP.
+Candidate local v2 draft.1 covers existing inventory routes and explicit
+canonical quantity/positive/aggregate schemas, immutable quantityUnit on
+create and read. Counted compatibility bridge delegates catalogue,
+acquisition, movement, consumption, allocation, packing undo/history and
+stock read/scan/aggregate operations to existing services; no second ledger
+or receipt namespace. Receipt-backed writes require the original key;
+stock-details retains strong version and reconcile-on-uncertainty semantics.
+Authorized count bridge does not accept measured writes; DB 0026 count-only
+gate remains authoritative. Large count aggregate projection uses an explicit
+internal read option; v1 safe integer range unchanged. Full candidate spec
+is unmounted; other routes including mixed-unit recipes/production need
+implementation before activation. No generated client yet because no v2
+transport is exposed. Unit, both-engine replay/conservation and local schema
+regressions authored; CI pending. No production migration or GroundCore work.

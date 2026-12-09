@@ -4,31 +4,31 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `c16db8755b6ebc05a6dc901a5e98a79876ef4a7d`.
-#141 owner squash-merged design proposal; final PR Python and main Python
-workflows passed. No open PR at recovery.
+**Verified base:** main `36be1ea9eba2ddb681f3c02ed3de2a3ebb301078`.
+#142 owner squash-merged; eight final PR workflows passed (Python, shared
+both-engine persistence, HA-local identity/inventory HTTP, isolated HTTP,
+Mac smoke and rehearsal, cloud spec). No open PR at recovery.
 
-**Current candidate:** `measured-quantity-foundation`. Owner-approved metric basis,
-canonical per-row quantity component schema and exact shared Decimal
-value/aggregate implementation. Shared migration 0026 widens all six
-quantity columns and adds count-default catalogue basis. Count-only DB
-constraints and fail-closed ORM integer projection preserve existing
-draft.37 clients, activities and receipts; measured activation forbidden.
-Legacy counted validators reuse the common bound. Unit/schema tests and
-real-engine migration/constraint tests authored; CI pending. No measured
-stock endpoint, UI, hosted activation or HA production migration.
+**Current candidate:** `measured-stock-v2-contract`. Unmounted local v2 draft.1
+contract, explicit per-row/positive/aggregate quantity and catalogue basis,
+internal count-only bridge for ordinary stock and read/scan/packing flows.
+Same v1 receipt namespace and version guards, exact string total; no
+measured writes or new mounted route. Unit, real-engine count replay and
+local JSON schema regressions authored; CI pending. 0026 count-only gate
+unchanged; local v1 draft.37/auth 0003/hosted draft.8 unchanged.
 
-**Next concrete slice:** complete versioned local v2 measured-stock
-operation contracts and guarded adapter for catalogue basis, acquisition,
-movement, allocation, consumption, packing history/undo and all reads.
-Read MEASURED-INVENTORY.md, API-VERSIONING.md, spec/boxtrack-quantity-v2.schema.json,
-services/boxtrack_application/quantities.py and quantity_column.py,
-migration 0026, existing stock contracts and real-engine tests. Coordinate
-old-client fail-closed routing and mixed-unit recipe/production before
-removing count-only gate. Cost, waste, reversal and MealPlanner separate.
-#131/#111/#75/#105 device acceptance deferred/open.
-Local draft.37/shared 0026 candidate/auth 0003/hosted draft.8.
-No HA/GroundCore change.
+**Next concrete slice:** implement the measured transaction path on shared
+ledger, with immutable basis, unit-aware placement/snapshot checks,
+scoped household activation guard and transaction/race semantics, full
+ordinary stock/packing/undo/read support. Then mixed-unit recipes and
+production, generated v2 client and Vue forms. Mount only after all affected
+routes support exact quantities or explicitly reject, with old client
+reload and cross-version reconciliation tests. Read MEASURED-INVENTORY.md,
+API-VERSIONING.md, spec/boxtrack-local-v2.openapi.json,
+services/boxtrack_application/stock_v2.py, quantities.py, stock_transfers.py,
+inventory_updates.py, inventory_reads.py and persistence integration tests.
+Cost, waste, reversal, MealPlanner separate. #131/#111/#75/#105 device
+acceptance deferred/open. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
