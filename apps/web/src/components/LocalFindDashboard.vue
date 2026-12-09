@@ -3,6 +3,7 @@ import { computed, inject, ref } from 'vue'
 import { roomGallery } from '../roomGallery'
 import { findArtworkKey } from '../findArtwork'
 import packingArt from '../assets/find-packing.webp'
+import neutralShelfArt from '../assets/find-storage.webp'
 import LocalIcon from './LocalIcon.vue'
 import { workspaces } from '../workspaces'
 import type { LocalInventory } from '../localApi'
@@ -30,7 +31,8 @@ function selectedRoom(id?: string | null) {
   return artwork?.room(location)?.gallery
 }
 const packingImage = computed(() => artwork?.photo('box', props.packing?.box) ?? selectedRoom(props.packing?.box?.locationId) ?? packingArt)
-const itemImage = computed(() => artwork?.photo('item', props.items[0]) ?? selectedRoom(artwork?.itemPlace(props.items[0])) ?? shelfArt)
+const actualItemArt = computed(() => artwork?.photo('item', props.items[0]) ?? selectedRoom(artwork?.itemPlace(props.items[0])))
+const itemImage = computed(() => actualItemArt.value ?? neutralShelfArt)
 const locationImage = computed(() => {
   const location = props.locations[0]
   const room = artwork?.room(location)
@@ -63,7 +65,7 @@ function itemThumbnail(record: Item) { return artwork?.photo('item', record) }
         </div>
       </article>
       <article class="find-continuation">
-        <div class="find-card-art item-art"><img v-if="itemImage" :src="itemImage" alt="" /><LocalIcon v-else name="items" /></div>
+        <div class="find-card-art item-art"><img v-if="itemImage" :src="itemImage" :class="{ 'find-generic-item': !actualItemArt }" alt="" /><LocalIcon v-else name="items" /></div>
         <div><h3>{{ items.length ? 'Last opened item' : 'Your items' }}</h3><p>{{ items[0]?.name || 'Browse your item catalogue.' }}</p><button type="button" @click="items[0] ? emit('item', items[0]) : emit('items')">Open items →</button></div>
       </article>
       <article class="find-continuation">

@@ -1,5 +1,7 @@
 import { chromium } from 'playwright'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -48,6 +50,9 @@ async function exerciseFixture(page) {
   await page.goto(new URL('/?visual=1#/find', base).href)
 }
 
+// Automated WCAG checks complement rather than replace manual assessment of
+// the photographic background, keyboard order and all other UI states.
+const auditResults = []
 const browser = await chromium.launch()
 try {
   for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
@@ -96,11 +101,20 @@ try {
       if (overflow) throw new Error(name + ': page overflows horizontally')
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
       if (name === 'mobile') await page.screenshot({ path: join(output, 'find-mobile-full.png'), animations: 'disabled', fullPage: true })
-      console.log('Captured ' + name + ' ' + width + '×' + height)
+      await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') })
+      const audit = await page.evaluate(async () => {
+        const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
+        const summarize = ({ id, impact, description, nodes }) => ({ id, impact, description, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })
+        return { violations: result.violations.map(summarize), incomplete: result.incomplete.map(summarize), passedRules: result.passes.map(rule => rule.id) }
+      })
+      auditResults.push({ viewport: name, width, height, ...audit })
+      console.log('Captured ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
     } finally {
       await context.close()
     }
   }
 } finally {
   await browser.close()
+  await writeFile(join(output, 'find-accessibility.json'), JSON.stringify(auditResults, null, 2) + '\n')
 }
+if (auditResults.some(result => result.violations.length)) throw new Error('Find accessibility violations; review find-accessibility.json')

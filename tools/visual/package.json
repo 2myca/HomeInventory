@@ -6,6 +6,7 @@
     "find": "node find-dashboard.mjs"
   },
   "devDependencies": {
-    "playwright": "1.51.1"
+    "playwright": "1.51.1",
+    "axe-core": "4.10.3"
   }
 }

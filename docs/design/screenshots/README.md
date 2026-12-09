@@ -36,8 +36,16 @@ or inventory data is added. Mobile uses stacked cards and horizontal
 navigation; the follow-up puts the avatar beside the brand, widens card
 artwork and strengthens the localized photographic text halo. The runner
 now also checks keyboard account disclosure, Escape/focus restoration and
-search/scan accessible names. Final captures and complete AA assessment
-remain required; a localized halo is not a full contrast audit.
+search/scan accessible names. The c21cf57 capture (run 48332740422, artifact 16300521998) was reviewed
+at both sizes: the avatar is aligned with the wordmark, the cards have
+more usable mobile imagery, and all three workflows passed. The remaining
+visual follow-up softens the heavy text outline and uses a separate
+neutral-shelf crop for the generic item instead of repeating storage-room
+artwork. The runner now saves an axe-core WCAG 2.0/2.1 A/AA report for each
+viewport and fails on automated violations; incomplete rules, photographic
+contrast and other manual accessibility checks are not a full AA sign-off.
+The workflow retains synthetic visual evidence for 90 days, including
+failed audits. This is not a permanent screenshot attachment.
 
 ## Decorative image provenance
 
