@@ -47,7 +47,15 @@ async function save() {
     const operation = pending.value
     if (!operation) throw new Error('Missing create request')
     const result = await props.inventory.createCatalogueItem(operation.body, operation.key)
-    if (active) emit('created', result.data)
+    if (!active) return
+    const row = result.data
+    if (row.groupId !== props.inventory.groupId || !row.id || row.name !== operation.body.name ||
+        row.upc !== operation.body.upc || row.category !== operation.body.category) {
+      blocked.value = true
+      error.value = 'Creation response did not match the requested definition. Review existing definitions.'
+      return
+    }
+    emit('created', row)
   } catch (cause) {
     if (!active) return
     const status = cause instanceof LocalApiError ? cause.status : undefined

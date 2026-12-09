@@ -538,3 +538,21 @@ No outbound product lookup. Real encoded pixel tests, CI dependency/
 lock evidence, same-origin build and actual iOS/Android/Desktop
 camera acceptance required. Local npm DNS EAI_AGAIN; no fabricated
 package lock. No schema, API, hosted or deployment changes.
+
+
+## 2026-12-08 — Searchable legacy Add items to box (#111)
+
+Use reusable LocalCataloguePicker over LocalRecordPicker: cached initial
+choices only, authorized paged server search by name/UPC/category,
+exact scanned barcode match; clear prior selection on query, stale
+reads ignored, unique exact match selects, duplicates require choice,
+foreign/mismatched responses fail closed. Shared QR/barcode modal and
+client-side WASM decoder; box QR cannot identify newly counted stock,
+use existing-stock transfer instead. Contextual New item reuses receipt-
+backed LocalPackingItemCreate, prefill scanned code and lock it, verify
+creation response body and household. Quantity/notes retained; cancel
+or review existing definitions never packs stock. Explicit separate
+pack preserves original payload/key retry semantics. No contract,
+schema, dependency, routes, deployment or GroundCore changes. Quick
+Pack's existing catalogue/stock orchestration remains unchanged; next
+slice its stock selection. CI and physical device acceptance pending.

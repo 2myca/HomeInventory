@@ -1329,3 +1329,21 @@ barcode mutation. Manual exact entry remains. Initial CI lock artifact
 Replacement CI pending; full lock remains CI artifact, not committed.
 Real browser/device acceptance remains outstanding. No server decoding,
 API/schema, HA deployment or GroundCore changes.
+
+
+## 2026-12-08 — Searchable legacy Add items to box (#111)
+
+Use reusable LocalCataloguePicker over LocalRecordPicker: cached initial
+choices only, authorized paged server search by name/UPC/category,
+exact scanned barcode match; clear prior selection on query, stale
+reads ignored, unique exact match selects, duplicates require choice,
+foreign/mismatched responses fail closed. Shared QR/barcode modal and
+client-side WASM decoder; box QR cannot identify newly counted stock,
+use existing-stock transfer instead. Contextual New item reuses receipt-
+backed LocalPackingItemCreate, prefill scanned code and lock it, verify
+creation response body and household. Quantity/notes retained; cancel
+or review existing definitions never packs stock. Explicit separate
+pack preserves original payload/key retry semantics. No contract,
+schema, dependency, routes, deployment or GroundCore changes. Quick
+Pack's existing catalogue/stock orchestration remains unchanged; next
+slice its stock selection. CI and physical device acceptance pending.

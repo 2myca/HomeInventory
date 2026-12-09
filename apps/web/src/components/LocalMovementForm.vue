@@ -7,6 +7,9 @@ import LocalCodePicker from './LocalCodePicker.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import LocalLocationPicker from './LocalLocationPicker.vue'
 import LocalLocationCreate from './LocalLocationCreate.vue'
+import LocalCataloguePicker from './LocalCataloguePicker.vue'
+import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
+import { isStoredBarcode } from '../productBarcode'
 import { labelCode } from '../labelCode'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
@@ -29,13 +32,14 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 const action = props.action
 const itemId = ref('')
-const itemFilter = ref('')
+const itemPicker = ref<InstanceType<typeof LocalCataloguePicker> | null>(null)
+const itemCreation = shallowRef<{ name: string; upc: string } | null>(null)
 const quantity = ref('1')
 const notes = ref('')
 const targetKind = ref<'location' | 'container'>('location')
 const locationId = ref(props.initialLocationId ?? '')
 const locationPicker = ref<InstanceType<typeof LocalLocationPicker> | null>(null)
-const scanKind = ref<'container' | 'location'>('container')
+const scanKind = ref<'container' | 'location' | 'product'>('container')
 const excludeLocation = action.kind === 'relocate' ? action.box.locationId : action.kind === 'transfer' && !action.placement.containerId ? action.placement.locationId : null
 const containerId = ref('')
 const selectedBox = shallowRef<Container | null>(null)
@@ -49,7 +53,7 @@ const scanBusy = ref(false)
 const scanError = ref('')
 const creatingBox = ref(false)
 const creationName = ref<string | null>(null)
-const childOpen = computed(() => scanning.value || creatingBox.value || creationName.value !== null)
+const childOpen = computed(() => scanning.value || creatingBox.value || creationName.value !== null || itemCreation.value !== null)
 let boxTimer: ReturnType<typeof setTimeout> | undefined
 let scanGeneration = 0
 const busy = ref(false)
@@ -59,11 +63,6 @@ const pending = shallowRef<{ send: () => Promise<unknown>; started: number } | n
 const locked = computed(() => busy.value || !!pending.value || blocked.value)
 const title = computed(() => action.kind === 'pack' ? 'Add items to box' : action.kind === 'relocate' ? 'Move box' : action.kind === 'confirm' ? 'Confirm location' : 'Move items')
 const maxQuantity = action.kind === 'transfer' ? action.placement.quantity : 2147483647
-const matchingItems = computed(() => {
-  const term = itemFilter.value.trim().toLowerCase()
-  return props.catalogue.filter(item => item.id === itemId.value || !term ||
-    [item.name, item.upc, item.category].some(value => value?.toLowerCase().includes(term)))
-})
 const destinationBoxes = computed(() => action.kind === 'transfer'
   ? (boxPage.value?.data ?? []).filter(box => box.id !== action.placement.containerId) : [])
 let active = true
@@ -147,7 +146,7 @@ function destinationChanged(value: 'location' | 'container') {
   boxError.value = ''
   if (value === 'container') void loadBoxes()
 }
-function openScanner(kind: 'container' | 'location' = 'container') {
+function openScanner(kind: 'container' | 'location' | 'product' = 'container') {
   if (locked.value || childOpen.value) return
   clearBoxTimer()
   ++generation
@@ -164,6 +163,15 @@ function closeScanner() {
 }
 async function scanned(code: string) {
   if (!scanning.value || scanBusy.value) return
+  if (scanKind.value === 'product') {
+    if (!isStoredBarcode(code)) {
+      scanError.value = 'Scan a product barcode. To move stock from a box QR, use Move items from the current location.'
+      return
+    }
+    scanning.value = false
+    await itemPicker.value?.scanBarcode(code)
+    return
+  }
   const request = ++scanGeneration
   scanBusy.value = true
   scanError.value = ''
@@ -229,6 +237,24 @@ function reviewLocations(name: string) {
   creationName.value = null
   void locationPicker.value?.reviewCreation(name)
 }
+function openItemCreation(draft: { name: string; upc: string }) {
+  if (action.kind === 'pack' && !locked.value && !childOpen.value) itemCreation.value = draft
+}
+function createdItem(row: LocalInventory['CatalogueItem']) {
+  if (!active || !itemCreation.value) return
+  const draft = itemCreation.value
+  itemCreation.value = null
+  if (row.groupId !== props.inventory.groupId || (draft.upc && row.upc !== draft.upc) || !itemPicker.value?.select(row)) {
+    itemId.value = ''
+    error.value = 'Creation response did not match this inventory. Review existing definitions.'
+    void itemPicker.value?.reviewCreation(draft.name, draft.upc)
+  }
+}
+function reviewItems(name: string) {
+  const code = itemCreation.value?.upc ?? ''
+  itemCreation.value = null
+  void itemPicker.value?.reviewCreation(name, code)
+}
 function makeAction() {
   const key = newActionKey()
   if (action.kind === 'confirm') {
@@ -250,7 +276,7 @@ function makeAction() {
     throw new Error('Enter a positive whole quantity within the available amount.')
   }
   if (action.kind === 'pack') {
-    if (!props.catalogue.some(item => item.id === itemId.value)) throw new Error('Choose an existing catalogue item.')
+    if (!itemId.value || !itemPicker.value?.validSelection()) throw new Error('Choose an existing catalogue item.')
     const body: LocalInventory['CreatePackedPlacement'] = { itemId: itemId.value, quantity: amount, notes: notes.value.trim() || null }
     const id = action.box.id
     return () => props.inventory.pack(id, body, key)
@@ -334,14 +360,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
     <form @submit.prevent="save">
       <fieldset :disabled="locked || childOpen">
         <template v-if="action.kind === 'pack'">
-          <label for="movement-item-filter">Filter item definitions</label>
-          <input id="movement-item-filter" v-model="itemFilter" placeholder="Name, UPC or category" />
-          <label for="movement-item">Item definition</label>
-          <select id="movement-item" v-model="itemId" required>
-            <option value="">Choose an item</option>
-            <option v-for="item in matchingItems" :key="item.id" :value="item.id">{{ item.name }}{{ item.upc ? ' · ' + item.upc : '' }}</option>
-          </select>
-          <p v-if="!matchingItems.length" class="subtle">No matching definitions. Add one in Item catalogue first.</p>
+          <LocalCataloguePicker id="movement-item" ref="itemPicker" label="Item definition" :inventory="inventory" :catalogue="catalogue"
+            :lookup-warning="lookupWarning" :disabled="locked || childOpen" allow-create
+            @selected="itemId = $event?.id ?? ''" @scan="openScanner('product')" @create="openItemCreation" @expired="emit('expired')" />
         </template>
         <template v-if="action.kind === 'pack' || action.kind === 'transfer'">
           <label for="movement-quantity">Quantity {{ action.kind === 'transfer' ? 'to move' : 'to add' }}</label>
@@ -388,6 +409,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
       <p v-if="pending || blocked" class="subtle">Leaving discards the in-memory retry key. Review current inventory before repeating an uncertain action.</p>
     </form>
     <LocalCodePicker v-if="scanning" :box-only="scanKind === 'container'" :location-only="scanKind === 'location'" :busy="scanBusy" :error="scanError" @code="scanned" @close="closeScanner" />
+    <LocalPackingItemCreate v-if="itemCreation" :inventory="inventory" :initial-name="itemCreation.name" :initial-upc="itemCreation.upc" :lock-upc="!!itemCreation.upc"
+      @created="createdItem" @cancel="itemCreation = null" @review="reviewItems" @expired="emit('expired')" />
     <LocalLocationCreate v-if="creationName !== null" :inventory="inventory" :locations="props.locations" :lookup-warning="lookupWarning"
       :initial-name="creationName" @created="createdLocation" @cancel="creationName = null" @review="reviewLocations" @expired="emit('expired')" />
     <LocalContainerForm v-if="creatingBox" :inventory="inventory" :container="null" :locations="props.locations"
