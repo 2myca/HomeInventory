@@ -1079,7 +1079,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-layout">
     <aside class="sidebar">
-      <div class="logo" aria-label="BoxTrack"><div class="logo-icon"><LocalIcon name="box" /></div><span>BoxTrack</span></div>
+      <div class="logo" aria-label="BoxTrack"><div class="logo-icon"><LocalIcon name="brand" /></div><span>BoxTrack</span></div>
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: !manager && task === 'find' }"
           :aria-current="!manager && task === 'find' ? 'page' : undefined"

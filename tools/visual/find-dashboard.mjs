@@ -74,6 +74,24 @@ try {
         if (!document.fonts.check('600 16px Inter') || ![...document.fonts].some(font => font.family === 'Inter' && font.status === 'loaded')) throw new Error('Self-hosted Inter failed to load')
         await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
       })
+      // Exercise keyboard disclosure and focus restoration without signing out.
+      const account = page.getByRole('button', { name: 'Account options' })
+      await account.focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor({ state: 'visible' })
+      if (await account.getAttribute('aria-expanded') !== 'true') throw new Error('Account disclosure did not expand')
+      await page.keyboard.press('Escape')
+      if (await account.getAttribute('aria-expanded') !== 'false') throw new Error('Escape did not close account disclosure')
+      if (!(await account.evaluate(element => element === document.activeElement))) throw new Error('Account focus was not restored')
+      const focus = await account.evaluate(element => {
+        const style = getComputedStyle(element)
+        return element.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
+      })
+      if (!focus) throw new Error('Account keyboard focus indicator is missing')
+      await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
+      await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
+      // Remove the test-only focus ring before capturing the resting layout.
+      await account.evaluate(element => element.blur())
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
       if (overflow) throw new Error(name + ': page overflows horizontally')
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })

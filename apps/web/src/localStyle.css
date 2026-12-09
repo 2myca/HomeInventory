@@ -82,13 +82,16 @@
   .local-shell .sidebar .nav-link:last-child { margin-top: 0; }
   .local-shell .sidebar .nav-link:last-child::before { display: none; }
   .local-shell .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
-  .local-main-chrome { min-height: 38px; margin-bottom: 8px; }
+  /* Keep the account control beside the brand instead of consuming a third header row. */
+  .local-shell .app-layout { position: relative; }
+  .local-shell .sidebar .logo { min-height: 44px; padding-right: 58px; }
+  .local-main-chrome { position: absolute; top: 10px; right: 16px; min-height: 38px; margin: 0; z-index: 6; }
 }
 .local-shell .local-search-banner { border-radius: var(--radius-lg); background: radial-gradient(ellipse at 50% 44%, rgba(22,28,18,.45) 0%, rgba(22,28,18,.32) 35%, transparent 77%), url('./assets/find-storage.webp') right center / cover; padding: clamp(23px,2.2vw,32px); color: var(--surface); }
 .local-shell .local-search-banner .welcome { max-width: none; text-align: center; }
 .local-shell .local-search-banner .eyebrow { color: var(--lime); font-size: 10px; letter-spacing: 1.5px; }
-.local-shell .local-search-banner h1 { color: var(--surface); font-weight: 700; text-shadow: 0 1px 5px rgba(0,0,0,.65); font-size: clamp(25px,3vw,38px); letter-spacing: -1.1px; margin-bottom: 8px; }
-.local-shell .local-search-banner p { color: var(--surface); text-shadow: 0 1px 5px rgba(0,0,0,.75); max-width: none; font-size: 15px; }
+.local-shell .local-search-banner h1 { color: var(--surface); font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.85); paint-order: stroke fill; -webkit-text-stroke: 2px rgba(0,0,0,.75); font-size: clamp(25px,3vw,38px); letter-spacing: -1.1px; margin-bottom: 8px; }
+.local-shell .local-search-banner p { color: var(--surface); text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 7px rgba(0,0,0,.85); paint-order: stroke fill; -webkit-text-stroke: 2px rgba(0,0,0,.85); max-width: none; font-size: 15px; }
 .local-shell .search-form { margin: 17px auto 0; border: 0; border-radius: 999px; min-height: 56px; box-shadow: var(--shadow-card); max-width: 82%; gap: 5px; padding: 5px 9px; background: var(--surface); }
 .local-shell .search-form input { min-width: 0; color: var(--ink); }
 .local-shell .search-form input::placeholder { color: var(--muted); }
@@ -141,7 +144,7 @@
   .local-shell .nav-link svg { width: 20px; height: 20px; }
   .local-shell .local-nav-note { margin: 0; }
   .local-shell .main { padding: 8px 16px 16px; }
-  .local-shell .local-search-banner { padding: 23px 13px; }
+  .local-shell .local-search-banner { padding: 23px 13px; background-position: center, 42% center; }
   .local-shell .search-form { margin-top: 16px; max-width: 100%; }
   .local-shell .search-form button { padding: 11px 12px; }
 }
@@ -213,7 +216,7 @@
 .find-recents:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }
 .find-session-note { font-size: 12px; color: var(--muted); margin-top: 10px; }
 @media (min-width: 701px) and (max-width: 1000px) { .find-continuation { grid-template-columns: 1fr; } .find-card-art { height: 85px; min-height: 85px; border-radius: var(--radius-md) var(--radius-md) 0 0; } }
-@media (max-width: 700px) { .find-continuations, .find-recents { grid-template-columns: 1fr; } .find-continuation { grid-template-columns: 90px minmax(0,1fr); } .local-shell .search-form { padding: 3px; } }
+@media (max-width: 700px) { .find-continuations, .find-recents { grid-template-columns: 1fr; } .find-continuation { grid-template-columns: 30% minmax(0,1fr); } .local-shell .search-form { padding: 3px; } }
 
 .local-modal { width: min(520px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--line, #e9e5de); border-radius: 18px; padding: 22px; background: var(--paper, var(--surface)); color: var(--ink, #17241b); box-shadow: 0 18px 70px #0004; }
 .local-modal::backdrop { background: #17241b80; }

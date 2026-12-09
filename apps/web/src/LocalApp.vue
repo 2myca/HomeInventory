@@ -106,7 +106,7 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
   <div class="shell local-shell">
     <header v-if="state !== 'authenticated' || busy" class="topbar">
       <div class="logo" aria-label="BoxTrack">
-        <div class="logo-icon"><LocalIcon name="box" /></div>
+        <div class="logo-icon"><LocalIcon name="brand" /></div>
         <span>BoxTrack</span>
       </div>
       <span v-if="dev" class="environment">LOCAL PREVIEW</span>

@@ -27,10 +27,17 @@ It saves find-desktop.png (1440×900), find-mobile.png (390×844), and
 find-mobile-full.png (full-page mobile review).
 
 CI captures screenshots on Ubuntu 24.04 and uploads them with the reference
-as the `find-dashboard-screenshots` artifact. The first successful capture
-was reviewed at desktop and mobile sizes; the next pass tightens hero height,
-search width and spacing. Do not mark the PR ready until final captures are
-reviewed against the original, including populated recent records.
+as the `find-dashboard-screenshots` artifact. The populated capture at c803c6d passed all three workflows and was reviewed
+at both sizes against the original (run 48330465129, artifact 16298726391).
+Desktop proportions are close: hero 212px high, search approximately 78%
+of the hero width, with three horizontal continuation and recent columns.
+Only the implemented Storage workspace is shown plus More; no fake sync
+or inventory data is added. Mobile uses stacked cards and horizontal
+navigation; the follow-up puts the avatar beside the brand, widens card
+artwork and strengthens the localized photographic text halo. The runner
+now also checks keyboard account disclosure, Escape/focus restoration and
+search/scan accessible names. Final captures and complete AA assessment
+remain required; a localized halo is not a full contrast audit.
 
 ## Decorative image provenance
 
