@@ -17,7 +17,7 @@ await mkdir(output, { recursive: true })
 // genuine recent-view history and an empty active packing session, not stock.
 async function exerciseFixture(page) {
   const response = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
-  if (!response.ok()) throw new Error('Fixture session unavailable')
+  if (!response.ok()) throw new Error('Fixture session unavailable: HTTP ' + response.status())
   const { groupId } = await response.json()
   const api = '/api/boxtrack/v1/groups/' + groupId
   async function records(path) {
@@ -67,6 +67,7 @@ try {
       await page.getByLabel('Username', { exact: true }).fill(username)
       await page.getByLabel('Password', { exact: true }).fill(password)
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await exerciseFixture(page)
       await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true }).click()
       const dashboard = page.getByRole('region', { name: 'Find dashboard' })
