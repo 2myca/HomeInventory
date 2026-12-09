@@ -12,10 +12,18 @@ const username = ref('')
 const password = ref('')
 const busy = ref(false)
 const message = ref('')
+const dev = import.meta.env.DEV
+const accountOpen = ref(false)
+const accountTrigger = ref<HTMLButtonElement | null>(null)
+function closeAccount() {
+  accountOpen.value = false
+  accountTrigger.value?.focus()
+}
 let generation = 0
 
 function expired() {
   ++generation
+  accountOpen.value = false
   session.value = null
   password.value = ''
   busy.value = false
@@ -96,22 +104,27 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
 
 <template>
   <div class="shell local-shell">
-    <header class="topbar">
+    <header v-if="state !== 'authenticated' || busy" class="topbar">
       <div class="logo" aria-label="BoxTrack">
         <div class="logo-icon"><LocalIcon name="box" /></div>
         <span>BoxTrack</span>
       </div>
-      <div class="local-account">
-        <span class="environment">LOCAL PREVIEW</span>
-        <template v-if="session && state === 'authenticated'">
-          <span class="local-username">{{ session.username }}</span>
-          <button class="local-signout" type="button" :disabled="busy" @click="signOut">Sign out</button>
-        </template>
-      </div>
+      <span v-if="dev" class="environment">LOCAL PREVIEW</span>
     </header>
     <LocalInventoryView v-if="state === 'authenticated' && session && !busy"
       :key="session.accountId + ':' + session.groupId"
-      :inventory="api.forSession(session)" :group-id="session.groupId" @expired="expired" />
+      :inventory="api.forSession(session)" :group-id="session.groupId" @expired="expired">
+      <template #account>
+        <div class="local-account" @keydown.esc.stop="closeAccount" @focusout="(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) accountOpen = false }">
+          <span v-if="dev" class="environment">LOCAL PREVIEW</span>
+          <button ref="accountTrigger" class="local-avatar" type="button" aria-label="Account options" aria-controls="local-account-panel" :aria-expanded="accountOpen" @click="accountOpen = !accountOpen">{{ session.username.trim().slice(0, 1).toUpperCase() || '?' }}</button>
+          <div v-if="accountOpen" id="local-account-panel" class="local-account-panel">
+            <span class="local-username">{{ session.username }}</span>
+            <button class="local-signout" type="button" :disabled="busy" @click="accountOpen = false; signOut()">Sign out</button>
+          </div>
+        </div>
+      </template>
+    </LocalInventoryView>
     <main v-else class="local-auth-main">
       <section class="detail local-auth-card" aria-label="BoxTrack sign-in">
         <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>
@@ -130,7 +143,7 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
           <button type="submit" class="local-primary" :disabled="busy || !username.trim() || !password">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
         </form>
         <button v-if="state === 'unavailable'" class="local-primary" type="button" @click="checkSession">Check session again</button>
-        <p class="subtle">Local authenticated preview · No changes to your existing Home Assistant inventory.</p>
+        <p v-if="dev" class="subtle">Local authenticated preview · No changes to your existing Home Assistant inventory.</p>
       </section>
     </main>
   </div>
