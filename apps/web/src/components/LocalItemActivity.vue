@@ -19,6 +19,7 @@ const labels: Record<LocalInventory['ItemActivity']['kind'], string> = {
   metadata_changed: 'Item details updated',
   stock_added: 'Stock added',
   stock_moved: 'Stock moved',
+  stock_consumed: 'Stock consumed',
   stock_addition_undone: 'Stock addition undone',
   stock_move_undone: 'Stock move undone',
 }

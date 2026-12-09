@@ -279,6 +279,58 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryNotFound):
             reads.stock_view(account_id=account, group_id=other, container_id=box)
 
+    def test_consumption_conserves_lot_and_replays_only_once(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import StockLot
+        group, other, account, item, lot, first, second = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": account}
+        access = lambda a, g: a == account and g in (group, other)
+        permissions = {"boxtrack.inventory.update"}
+        stock = StockTransferService(self.engine, check_access=access,
+                                     check_permission=lambda a, g, p: p in permissions)
+        reads = InventoryReadService(self.engine, check_access=access)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(CatalogueItem(group_id=group, id=item, name="Consumption fixture"))
+            session.flush()
+            session.add(StockLot(group_id=group, id=lot, item_id=item, batch_code="TEST"))
+            session.flush()
+            session.add_all([Placement(group_id=group, id=first, item_id=item, lot_id=lot,
+                                       purpose="household", quantity=3),
+                             Placement(group_id=group, id=second, item_id=item, lot_id=lot,
+                                       purpose="sale", quantity=7)])
+        def consume(quantity, version=1, key="first", **override):
+            return stock.consume_placement(first, {"quantity": quantity},
+                                           **{**scope, **override}, expected_version=version,
+                                           idempotency_key=key)
+        with self.assertRaises(StockConflict):
+            consume(4)
+        with patch("services.boxtrack_application.stock_transfers.append_activity",
+                   side_effect=RuntimeError("fixture rollback")):
+            with self.assertRaises(RuntimeError):
+                consume(1)
+        self.assertEqual(reads.stock_details(first, **scope)["quantity"], 3)
+        result = consume(1)
+        self.assertEqual(result, {"placementId": str(first), "itemId": str(item),
+                                  "quantity": 2, "version": 2})
+        self.assertEqual(consume(1), result)
+        with self.assertRaises(CreationConflict):
+            consume(2)
+        with self.assertRaises(InventoryVersionMismatch):
+            consume(1, key="stale")
+        with self.assertRaises(InventoryNotFound):
+            consume(1, group_id=other)
+        permissions.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            consume(1)
+        permissions.add("boxtrack.inventory.update")
+        self.assertEqual(consume(2, version=2, key="finish")["quantity"], 0)
+        self.assertEqual(reads.stock_details(first, **scope)["lot"]["id"], str(lot))
+        self.assertEqual(reads.stock_details(second, **scope)["quantity"], 7)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], 7)
+        self.assertEqual(reads.stock_view(item_id=item, **scope).total_count, 1)
+        self.assertEqual([event["kind"] for event in reads.item_activity(item, **scope).data],
+                         ["stock_consumed", "stock_consumed"])
+
     def test_lot_expiry_and_reversible_purpose_allocation(self):
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import StockLot

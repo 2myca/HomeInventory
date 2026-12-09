@@ -431,3 +431,23 @@ computed action colours, filters, overflow, clearance and axe. CI
 pending; no local or device test claimed. #130 approved separate
 functional scope after consumption or before further production/UI
 work, #131 manual/physical checks deferred. No production migration.
+
+## 2026-12-09 — Explicit counted-stock consumption (local draft.35)
+
+POST placements/{placementId}/consume is a local-only explicit reduction
+of a positive whole quantity, with existing live update permission,
+strong placement If-Match, required scoped receipt key and closed body.
+Replay within the existing 24-hour window precedes the version check
+but follows live authorization; changed input conflicts. Lock the exact
+scoped placement; decrement and advance version once, with receipt and
+minimized consumption activity in one transaction. No new stock, sale,
+movement, undo, lot correction or inferred disposal. Keep zero-count
+placement and lot/purpose/location identities for history; positive stock
+views exclude it. Individually identified assets remain ineligible until
+a separate retirement contract preserves purchase and warranty facts.
+No migration or hosted change. Exact stock detail opens a shareable
+/consume modal; explicit quantity/remaining and confirmation, forest
+action, same-key retry for uncertain response within a conservative
+window, review on conflict. No mutation on opening a link.
+Both-engine, local HTTP and Vue tests authored; CI pending. No production
+deployment, HA changes or GroundCore work.

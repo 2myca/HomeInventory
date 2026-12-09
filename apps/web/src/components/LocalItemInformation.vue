@@ -7,6 +7,7 @@ import LocalItemTextForm from './LocalItemTextForm.vue'
 import LocalIndividualAsset from './LocalIndividualAsset.vue'
 import LocalAssetPurchase from './LocalAssetPurchase.vue'
 import LocalStockDetails from './LocalStockDetails.vue'
+import LocalConsumeStock from './LocalConsumeStock.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
@@ -33,6 +34,7 @@ const stockError = ref('')
 const stockActionError = ref('')
 const stockDetails = shallowRef<LocalInventory['StockDetailsState'] | null>(null)
 const lotPlacement = shallowRef<Match | null>(null)
+const consumePlacement = shallowRef<Match | null>(null)
 const unitAsset = shallowRef<LocalInventory['PlacementAssetState'] | null>(null)
 const unitPurchase = shallowRef<LocalInventory['PurchaseWarrantyState'] | null>(null)
 const unitLoading = ref(false)
@@ -178,9 +180,11 @@ async function load(recordView = false) {
       else if (operation === 'asset' && row.placement.quantity > 0 && !stockDetails.value?.lot) openAsset(row)
       else if (operation === 'purchase' && row.placement.quantity === 1 && !stockDetails.value?.lot) openPurchase(row)
       else if (operation === 'lot' && row.placement.quantity > 0) openLot(row)
+      else if (operation === 'consume' && row.placement.quantity > 0 && stockDetails.value && !stockDetails.value.assetId) openConsume(row)
       else {
         stockActionError.value = operation === 'move' ? 'Moving requires a positive recorded quantity.'
-          : operation === 'asset' ? 'Identifying requires a positive recorded quantity.' : 'This action requires one recorded unit.'
+          : operation === 'asset' ? 'Identifying requires a positive recorded quantity.'
+          : operation === 'consume' ? 'Consumption requires positive, non-asset stock.' : 'This action requires one recorded unit.'
         emit('stockActionClosed')
       }
     } else emit('stockActionClosed')
@@ -261,6 +265,23 @@ async function reloadAsset(placementId?: string) {
     emit('editing', false)
   }
 }
+function openConsume(row: Match) {
+  if (row.placement.quantity <= 0 || !stockDetails.value || stockDetails.value.placementId !== row.placement.id || stockDetails.value.assetId) return
+  consumePlacement.value = row
+  emit('stockAction', row.placement.id, 'consume')
+  emit('editing', true)
+}
+function closeConsume() {
+  consumePlacement.value = null
+  emit('stockActionClosed')
+  emit('editing', false)
+}
+async function reloadConsume() {
+  consumePlacement.value = null
+  emit('stockActionClosed')
+  await load()
+  if (active) { emit('changed'); emit('editing', false) }
+}
 function openLot(row: Match) {
   if (row.placement.quantity <= 0) return
   lotPlacement.value = row
@@ -317,6 +338,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
   <section class="item-information" aria-label="Item information">
     <LocalItemTextForm v-if="textOriginal" :original="textOriginal" :inventory="inventory"
       @saved="reloadText" @review="reloadText" @cancel="cancelText" @expired="emit('expired')" />
+    <LocalConsumeStock v-else-if="consumePlacement" :placement-id="consumePlacement.placement.id"
+      :item-id="consumePlacement.item.id" :item-name="consumePlacement.item.name" :inventory="inventory"
+      @saved="reloadConsume" @review="reloadConsume" @cancel="closeConsume" @expired="emit('expired')" />
     <LocalStockDetails v-else-if="lotPlacement" :placement-id="lotPlacement.placement.id"
       :item-id="lotPlacement.item.id" :item-name="lotPlacement.item.name" :inventory="inventory"
       @saved="reloadLot" @review="reloadLot" @cancel="closeLot" @expired="emit('expired')" />
@@ -398,6 +422,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
               <p v-else-if="!stockDetails?.lot" class="subtle">{{ selectedStock.placement.quantity > 1 ? 'Multiple units are counted together here. Identify one item to record its serial number or individual warranty without changing the total.' : 'No recorded unit here to attach individual details to.' }}</p>
               <div class="item-stock-actions" aria-label="Stock actions">
                 <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action item-action-card" @click="move(selectedStock)"><LocalIcon name="move" /><span>Move items</span></button>
+                <button v-if="selectedStock.placement.quantity > 0 && stockDetails && !stockDetails.assetId" type="button" class="small-action item-action-card" @click="openConsume(selectedStock)"><span>Consume stock</span></button>
                 <button v-if="selectedStock.container" type="button" class="small-action item-action-card" @click="emit('box', selectedStock.container.id)"><LocalIcon name="box" /><span>Open box</span></button>
                 <button v-if="selectedStock.placement.quantity > 0 && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>{{ selectedStock.placement.quantity > 1 ? 'Identify one item' : 'Serial & model' }}</span></button>
                 <button v-if="selectedStock.placement.quantity === 1 && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
