@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'modern-dev.sh'
+      - 'tools/visual/**'
+      - 'docs/design/reference/boxtrack-showcase.png'
       - 'deploy/modern-mac/**'
       - 'tools/modern_mac/**'
       - 'tests/smoke_modern_mac.py'
@@ -24,10 +26,11 @@ permissions:
 
 jobs:
   smoke:
+    # Playwright 1.51.1 supports Ubuntu 24.04, not the moving ubuntu-latest image.
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -94,17 +97,17 @@ jobs:
       - name: Verify actual TLS, local login, stock changes and persistent restart
         run: python3 tests/smoke_modern_mac.py
       - name: Install Playwright for Find visual review
-        if: matrix.runner == 'ubuntu-latest' && github.event_name == 'pull_request'
+        if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
         run: |
           npm install --prefix tools/visual --no-audit --no-fund
           npm exec --prefix tools/visual -- playwright install --with-deps chromium
       - name: Capture authenticated Find desktop and mobile
-        if: matrix.runner == 'ubuntu-latest' && github.event_name == 'pull_request'
+        if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
         env:
           BOXTRACK_VISUAL_PASSWORD: CI synthetic preview password 123
         run: npm --prefix tools/visual run find
       - name: Upload Find visual evidence
-        if: matrix.runner == 'ubuntu-latest' && github.event_name == 'pull_request'
+        if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: find-dashboard-screenshots
