@@ -74,6 +74,10 @@ function choosePhoto(entry: LocalInventory['MediaEntry']) {
   choice.value = entry
   choiceMade.value = true
 }
+function clearPhotoChoice() {
+  choice.value = null
+  choiceMade.value = false
+}
 function chooseNone() {
   choice.value = null
   choiceMade.value = true
@@ -166,7 +170,8 @@ onBeforeUnmount(() => { active = false })
     <LocalModal v-if="picking" title="Choose room image" :close-blocked="busy" @close="!busy && (picking = false)">
       <p class="subtle">Matching names appear first. Choose a system or household photo as the shared room image, or upload a new one.</p>
       <button type="button" class="small-action" :aria-pressed="choiceMade && !choice" :disabled="busy" @click="chooseNone">No image</button>
-      <LocalMediaPicker :inventory="inventory" :context-name="locationName" :selected-id="choice?.id" shared-only :disabled="busy" @selected="choosePhoto" @expired="emit('expired')" />
+      <LocalMediaPicker :inventory="inventory" :context-name="locationName" :selected-id="choice?.id" shared-only :disabled="busy" @selected="choosePhoto" @clear="clearPhotoChoice" @expired="emit('expired')" />
+      <p v-if="choiceMade" class="subtle">Selected: {{ choice?.title || 'No image' }}</p>
       <button type="button" class="local-primary" :disabled="busy || !choiceMade" @click="save">Save image</button>
       <div class="room-upload">
         <h3>Upload a new shared room image</h3>
