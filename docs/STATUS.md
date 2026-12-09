@@ -4,31 +4,35 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `36be1ea9eba2ddb681f3c02ed3de2a3ebb301078`.
-#142 owner squash-merged; eight final PR workflows passed (Python, shared
-both-engine persistence, HA-local identity/inventory HTTP, isolated HTTP,
-Mac smoke and rehearsal, cloud spec). No open PR at recovery.
+**Verified base:** main `e822e19d52378b692e427814f58d0e4f8bf23734`.
+#143 owner squash-merged; all nine final PR workflows passed. No open PR
+at recovery.
 
-**Current candidate:** `measured-stock-v2-contract`. Unmounted local v2 draft.1
-contract, explicit per-row/positive/aggregate quantity and catalogue basis,
-internal count-only bridge for ordinary stock and read/scan/packing flows.
-Same v1 receipt namespace and version guards, exact string total; no
-measured writes or new mounted route. Unit, real-engine count replay and
-local JSON schema regressions authored; CI pending. 0026 count-only gate
-unchanged; local v1 draft.37/auth 0003/hosted draft.8 unchanged.
+**Current candidate:** `unit-aware-stock-transactions`. Shared unit-aware stock debit,
+basis checks and snapshots in existing acquire/transfer/consume/allocate/
+undo services; unmounted canonical mode, default v1 count unchanged.
+Migration 0027 historical count-default unit snapshots; 0026 database
+count-only gate and count-only adapter retained. Synthetic fractional
+transition/consume tests and real-engine count replay/stock tests authored;
+Initial PR #144 Python, HA-local identity/inventory HTTP, isolated HTTP
+and Mac smoke passed. Both persistence jobs failed at the old
+placement_record fault-injection target in the competing-transfer rollback
+test, before executing the test. Retargeted to placement_snapshot, retained
+rollback/concurrency assertions, added explicit fault-injection and no
+destination-row assertions. Corrected-head CI pending. No real fractional
+DB mutation or exposed v2 route.
 
-**Next concrete slice:** implement the measured transaction path on shared
-ledger, with immutable basis, unit-aware placement/snapshot checks,
-scoped household activation guard and transaction/race semantics, full
-ordinary stock/packing/undo/read support. Then mixed-unit recipes and
-production, generated v2 client and Vue forms. Mount only after all affected
-routes support exact quantities or explicitly reject, with old client
-reload and cross-version reconciliation tests. Read MEASURED-INVENTORY.md,
-API-VERSIONING.md, spec/boxtrack-local-v2.openapi.json,
-services/boxtrack_application/stock_v2.py, quantities.py, stock_transfers.py,
-inventory_updates.py, inventory_reads.py and persistence integration tests.
-Cost, waste, reversal, MealPlanner separate. #131/#111/#75/#105 device
-acceptance deferred/open. No HA/GroundCore change.
+**Next concrete slice:** persistent scoped activation/old-client guard
+and exact storage/projection implementation, real-engine measured
+transaction and undo tests. Keep runtime activation disabled and coordinate
+offline writer shutdown/restart and compatibility before lifting checks.
+Then mixed-unit recipe/production and generated v2 client/UI.
+Read MEASURED-INVENTORY.md, API-VERSIONING.md, stock_quantities.py,
+stock_transfers.py, inventory_updates.py, packing_history.py, 0026/0027,
+quantity_column.py, candidate local v2 contract and new tests.
+Cost, waste, reversal and MealPlanner separate. #131/#111/#75/#105 device
+acceptance deferred/open. Local v1 draft.37/v2 candidate draft.1, shared
+0027 candidate, auth 0003, hosted draft.8 unchanged. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

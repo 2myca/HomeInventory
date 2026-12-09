@@ -22,6 +22,7 @@ from .production_recipes import MAX_COMPONENTS
 from .production_pages import summary_page
 from .stock_details import normalize_stock_details
 from .stock_transfers import StockConflict, _quantity, _require_record
+from .stock_quantities import catalogue_basis, require_basis, debit_stock, requested_quantity
 from .write_validation import authorize_write, normalize_idempotency_key, parse_body_uuid
 
 
@@ -179,11 +180,11 @@ class ProductionEventService:
                 raise OverflowError("Inventory version exhausted")
             if source.asset_id is not None:
                 raise StockConflict("Individually tracked assets require separate retirement")
-            if source.quantity < line["quantity"]:
-                raise StockConflict("Insufficient source stock")
-            sources.append((source, line["quantity"]))
+            unit = catalogue_basis(session, group_id, source.item_id)
+            change = debit_stock(source, requested_quantity(line["quantity"]), unit)
+            sources.append((source, change))
         for line in body["outputs"]:
-            _require_record(session, CatalogueItem, group_id, UUID(line["itemId"]))
+            require_basis(catalogue_basis(session, group_id, UUID(line["itemId"])), "count")
             if line["containerId"]:
                 _require_record(session, Container, group_id, UUID(line["containerId"]))
             else:
@@ -192,12 +193,12 @@ class ProductionEventService:
             occurred_at_ms=time_ns() // 1_000_000, recipe_id=recipe_id, recipe_version=recipe_version)
         session.add(event)
         session.flush()
-        for source, quantity in sources:
-            before = source.quantity
+        for source, change in sources:
+            before, quantity = int(change.before.amount), int(change.taken.amount)
             session.add(ProductionInput(group_id=group_id, event_id=event.id,
                 placement_id=source.id, item_id=source.item_id, lot_id=source.lot_id,
-                source_version=source.version, quantity=quantity, before_quantity=before))
-            source.quantity -= quantity
+                source_version=source.version, quantity=quantity, before_quantity=before, quantity_unit="count"))
+            change.apply(source)
             source.version += 1
             session.flush()
             append_activity(session, account_id=account_id, kind="contents_changed",
@@ -219,7 +220,7 @@ class ProductionEventService:
             session.add(placement)
             session.flush()
             session.add(ProductionOutput(group_id=group_id, event_id=event.id, lot_id=lot.id,
-                placement_id=placement.id, item_id=item_id, quantity=placement.quantity,
+                placement_id=placement.id, item_id=item_id, quantity=placement.quantity, quantity_unit="count",
                 initial_facts={key: line[key] for key in (
                     "containerId", "locationId", "purpose", "batchCode", "producedOn", "expiresOn")}))
             append_activity(session, account_id=account_id, kind="contents_changed",

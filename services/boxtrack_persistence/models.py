@@ -205,7 +205,9 @@ class RecipeComponent(Base):
     direction: Mapped[str] = mapped_column(String(8), primary_key=True)
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     __table_args__ = (
+        CheckConstraint("quantity_unit = 'count'", name="ck_recipe_components_unit_count_only"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
                         name="ck_recipe_components_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "recipe_id", "recipe_version"],
@@ -246,8 +248,10 @@ class ProductionInput(Base):
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     source_version: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     before_quantity: Mapped[int] = mapped_column(CountQuantityColumn())
     __table_args__ = (
+        CheckConstraint("quantity_unit = 'count'", name="ck_production_inputs_unit_count_only"),
         CheckConstraint("before_quantity = FLOOR(before_quantity) AND before_quantity <= 2147483647",
                         name="ck_production_inputs_before_quantity_count_only"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
@@ -273,9 +277,11 @@ class ProductionOutput(Base):
     placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     # Historical initial destination/purpose/batch facts; not live metadata.
     initial_facts: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
+        CheckConstraint("quantity_unit = 'count'", name="ck_production_outputs_unit_count_only"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
                         name="ck_production_outputs_quantity_count_only"),
         ForeignKeyConstraint(["group_id", "event_id"],
@@ -483,11 +489,13 @@ class PackingAddition(HouseholdRecord, Base):
     item_name: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(16))
     quantity: Mapped[int] = mapped_column(CountQuantityColumn())
+    quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
     source_before: Mapped[dict | None] = mapped_column(JSON)
     result: Mapped[dict] = mapped_column(JSON)
     undone_at_ms: Mapped[int | None] = mapped_column(BigInteger)
     __table_args__ = (
+        CheckConstraint("quantity_unit = 'count'", name="ck_packing_additions_unit_count_only"),
         CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
                         name="ck_packing_additions_quantity_count_only"),
         CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
