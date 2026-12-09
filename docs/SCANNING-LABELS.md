@@ -180,3 +180,12 @@ barcode mutation. Manual exact entry remains. Initial CI lock artifact
 Replacement CI pending; full lock remains CI artifact, not committed.
 Real browser/device acceptance remains outstanding. No server decoding,
 API/schema, HA deployment or GroundCore changes.
+
+
+## Owner camera acceptance after #123
+
+See [UI-ACCEPTANCE.md](UI-ACCEPTANCE.md) for real UPC-A/E, EAN-8/13,
+numeric Code 128, typed QR, leading zero and manual-fallback checks.
+CI encoded pixel fixtures and runtime smoke do not establish camera
+acceptance. The Mac preview is loopback-only; phone hardware testing
+requires separately reviewed trusted HTTPS access, not a TLS bypass.

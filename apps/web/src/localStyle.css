@@ -474,3 +474,9 @@
 .shared-media-search { display: grid; gap: 6px; margin: 12px 0; }
 .shared-media-search .local-record-input { flex-wrap: wrap; }
 .shared-media-search input { min-height: 44px; flex: 1 1 160px; min-width: 0; box-sizing: border-box; }
+
+/* Exact monetary strings and currency identifiers are not integer steppers. */
+.local-container-form input.local-exact-amount { width: min(100%, calc(17ch + 26px)); box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.local-container-form input.local-currency-code { width: min(100%, calc(3ch + 26px)); box-sizing: border-box; text-transform: uppercase; }
+.local-record-options li[aria-disabled=true] { cursor: default; opacity: .65; }
+.local-record-options li[aria-disabled=true]:hover { background: transparent; }

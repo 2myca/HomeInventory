@@ -614,3 +614,14 @@ change path. Search, page, choice and cancellation do not write.
 Existing uploads, system media, private visibility and room custom
 image behavior unchanged. Tests authored; CI and device acceptance
 pending. No contract/schema/dependency/deployment changes.
+
+
+## Current interaction acceptance (after #123)
+
+Use [UI-ACCEPTANCE.md](UI-ACCEPTANCE.md) for the current selector,
+barcode, photo and exact-unit checklist. The historical Test workflows
+section above predates camera and photo support; it does not describe
+the present UI. Keep the Mac preview bound to 127.0.0.1. Responsive
+viewport testing on the Mac is useful but is not physical iOS/Android
+camera acceptance. Do not expose the preview to the LAN or bypass TLS
+to test a phone; use a separately reviewed trusted HTTPS environment.

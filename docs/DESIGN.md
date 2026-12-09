@@ -664,3 +664,19 @@ change path. Search, page, choice and cancellation do not write.
 Existing uploads, system media, private visibility and room custom
 image behavior unchanged. Tests authored; CI and device acceptance
 pending. No contract/schema/dependency/deployment changes.
+
+
+## 2026-12-08 — Shared controls source audit and acceptance (#111)
+
+After #123, audit all modern Vue SFCs: no native select, radio or
+number input remains; binary settings use switch semantics; integer
+quantity/duration uses shared steppers; date, decimal amount, currency,
+barcode, serial, names and file inputs retain their appropriate types.
+Visual media grid is a deliberate image-selection exception. Tighten
+LocalRecordPicker keyboard identity across asynchronous page replacement:
+reset highlighted index when IDs/order or loading change; reject stale
+IDs, close on disable and ignore IME composition. Enter still explicitly
+searches during debounce. Exact monetary strings remain unchanged;
+compact amount/currency fields, no inferred currency or rounding.
+See UI-ACCEPTANCE.md for the source-audit scope, owner checklist and
+unverified device gates. No schema/API/dependency/deploy change.
