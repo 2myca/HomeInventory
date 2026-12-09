@@ -17,7 +17,15 @@ typed QR, source exclusion, optional explicit unassigned, no
 implicit save. Preserve fixed scan-placement destination and existing
 write guards. No schema/dependency or hosted/auth changes; shared
 0021/auth 0003/hosted draft.8. Both-engine, HTTP and Vue regression
-cases authored; CI pending, no independent full build/device run.
+cases authored. PR #116 initial head `e4249a6552b1712a253b759ca242301f96d7efea`:
+eight of nine workflows passed (including both-engine persistence,
+local HTTP, Python, cloud spec and modern Mac runtime). Vue typecheck
+passed; 142/143 component tests passed. The stale-move review test
+clicked the first generic small-action button (now the picker toggle),
+not the review action. Scope that test to the form actions, assert the
+exact review label and no cancel/save or additional write; unchanged
+production code and version assertions. Replacement CI pending; no
+independent full build/device run.
 
 **Next concrete slice:** #111 contextual New location with explicit
 parent choice and receipt replay; use shared picker in parent and
