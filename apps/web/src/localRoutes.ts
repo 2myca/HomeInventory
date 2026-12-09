@@ -21,7 +21,7 @@ export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; po
 export type StockViewRoute = { kind: 'stock-view'; groupId: string; view: 'all' | 'pantry' | 'make-sell'; purpose?: 'household' | 'sale' | 'unassigned'; expiry?: 'unknown'; expiresBy?: string; q?: string; barcode?: string; containerId?: string; itemId?: string; page?: number }
 export type ProductionRoute =
   | { kind: 'production'; groupId: string; view: 'recipes'; recipeId?: string; operation?: 'new' | 'edit'; revision?: number }
-  | { kind: 'production'; groupId: string; view: 'events'; eventId?: string; lotId?: string }
+  | { kind: 'production'; groupId: string; view: 'events'; eventId?: string; lotId?: string; operation?: 'new'; recipeId?: string; revision?: number }
 export type LocalRoute =
   | ProductionRoute
   | StockViewRoute
@@ -87,6 +87,13 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
       ...(recipes[2] === 'new' ? { operation: 'new' as const } : recipes[4] === 'edit' ? { operation: 'edit' as const } : {}),
       ...(revision !== undefined ? { revision } : {}) }
   }
+  const completion = new RegExp('^#/groups/(' + uuid7 + ')/production/events/new(?:/recipes/(' + uuid7 + ')/revisions/([1-9][0-9]{0,9}))?$').exec(hash)
+  if (completion) {
+    const revision = completion[3] ? Number(completion[3]) : undefined
+    if (revision !== undefined && revision > 2147483647) return null
+    return { kind: 'production', groupId: completion[1]!, view: 'events', operation: 'new',
+      ...(completion[2] && revision !== undefined ? { recipeId: completion[2], revision } : {}) }
+  }
   const events = new RegExp('^#/groups/(' + uuid7 + ')/production/events(?:/(' + uuid7 + '))?$').exec(hash)
   if (events) return { kind: 'production', groupId: events[1]!, view: 'events', ...(events[2] ? { eventId: events[2] } : {}) }
   const producer = new RegExp('^#/groups/(' + uuid7 + ')/production/lots/(' + uuid7 + ')$').exec(hash)
@@ -138,6 +145,8 @@ export function localRouteHash(route: LocalRoute): string {
   }
   if (route.kind === 'production') {
     const root = prefix + '/production/'
+    if (route.view === 'events' && route.operation === 'new') return root + 'events/new' +
+      (route.recipeId && route.revision !== undefined ? '/recipes/' + route.recipeId + '/revisions/' + route.revision : '')
     if (route.view === 'events') return route.lotId ? root + 'lots/' + route.lotId : root + 'events' + (route.eventId ? '/' + route.eventId : '')
     return root + 'recipes' + (route.recipeId ? '/' + route.recipeId : '') +
       (route.operation ? '/' + route.operation : route.revision !== undefined ? '/revisions/' + route.revision : '')

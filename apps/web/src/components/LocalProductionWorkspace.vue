@@ -6,12 +6,13 @@ import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalProductionItemPicker from './LocalProductionItemPicker.vue'
+import LocalProductionCompletion from './LocalProductionCompletion.vue'
 
 type Recipe = LocalInventory['ProductionRecipe']
 type Body = LocalInventory['SetProductionRecipe']
 type Event = LocalInventory['ProductionEvent']
 type DraftLine = { key: number; itemId: string; label: string; quantity: string }
-const props = defineProps<{ route: ProductionRoute; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
+const props = defineProps<{ route: ProductionRoute; locations?: LocalInventory['Location'][]; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
 const emit = defineEmits<{ navigate: [ProductionRoute]; back: []; editing: [boolean]; expired: [] }>()
 const recipes = shallowRef<LocalInventory['ProductionRecipeSummaryPage'] | null>(null)
 const events = shallowRef<LocalInventory['ProductionEventSummaryPage'] | null>(null)
@@ -173,11 +174,13 @@ function review() {
   pending.value = null
   go({ view: 'recipes', ...(recipe.value ? { recipeId: recipe.value.id } : {}) })
 }
-onMounted(() => { if (editor.value) emit('editing', true); void load() })
+onMounted(() => { if (props.route.view === 'events' && props.route.operation === 'new') return; if (editor.value) emit('editing', true); void load() })
 onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('editing', false) })
 </script>
 <template>
-  <section class="local-production" aria-label="Production">
+  <LocalProductionCompletion v-if="route.view === 'events' && route.operation === 'new'" :route="route" :inventory="inventory" :locations="locations || []"
+    @navigate="emit('navigate', $event)" @editing="emit('editing', $event)" @expired="emit('expired')" />
+  <section v-else class="local-production" aria-label="Production">
     <button type="button" class="text-button" :disabled="editor" @click="emit('back')">← Recorded stock</button>
     <h1>{{ route.view === 'recipes' ? 'Recipes' : 'Production history' }}</h1>
     <LocalChoiceButtons label="Production views" :disabled="editor" :model-value="route.view"
@@ -220,7 +223,8 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
             <h3>{{ direction === 'inputs' ? 'Planned ingredients or materials' : 'Planned outputs' }}</h3>
             <ul class="results-list"><li v-for="row in recipe[direction]" :key="row.itemId"><span>{{ displayName(row.itemId) }}</span><strong>× {{ row.quantity }}</strong></li></ul>
           </section>
-          <button v-if="!route.revision" type="button" class="local-primary" @click="go({ view: 'recipes', recipeId: recipe.id, operation: 'edit' })">Edit recipe</button>
+          <button type="button" class="local-primary" @click="go({ view: 'events', operation: 'new', recipeId: recipe.id, revision: recipe.version })">Record production using revision {{ recipe.version }}</button>
+          <button v-if="!route.revision" type="button" class="small-action" @click="go({ view: 'recipes', recipeId: recipe.id, operation: 'edit' })">Edit recipe</button>
           <button v-else type="button" class="small-action" @click="go({ view: 'recipes', recipeId: recipe.id })">Open current recipe</button>
         </div>
         <div v-if="history" class="detail">
@@ -269,6 +273,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
       </template>
       <template v-else-if="route.lotId && !loading && !error"><p>No recorded production event for this batch.</p><button type="button" class="small-action" @click="go({ view: 'events' })">Production history</button></template>
       <template v-else-if="events && !loading">
+        <button type="button" class="local-primary" @click="go({ view: 'events', operation: 'new' })">+ Record production</button>
         <p v-if="!events.data.length">No completed production recorded.</p>
         <ul v-else class="results-list"><li v-for="row in events.data" :key="row.id">
           <button type="button" class="text-button" @click="go({ view: 'events', eventId: row.id })">{{ new Date(row.occurredAt).toLocaleString() }}</button>

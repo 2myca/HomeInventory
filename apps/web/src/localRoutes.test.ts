@@ -31,12 +31,14 @@ describe('local shareable routes', () => {
       { kind: 'production', groupId, view: 'recipes', recipeId: id, operation: 'edit' },
       { kind: 'production', groupId, view: 'recipes', recipeId: id, revision: 2 },
       { kind: 'production', groupId, view: 'events' },
+      { kind: 'production', groupId, view: 'events', operation: 'new' },
+      { kind: 'production', groupId, view: 'events', operation: 'new', recipeId: id, revision: 2 },
       { kind: 'production', groupId, view: 'events', eventId: id },
       { kind: 'production', groupId, view: 'events', lotId: id },
     ] as const) expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
     const root = '#/groups/' + groupId + '/production/'
     for (const bad of ['recipes/new/save', 'recipes/' + id + '/revisions/0', 'recipes/' + id + '/revisions/2147483648',
-      'recipes/' + id + '/edit?save=true', 'events/' + id + '/delete', 'events/new', 'lots/' + id + '?submit=true'])
+      'recipes/' + id + '/edit?save=true', 'events/' + id + '/delete', 'events/new/submit', 'events/new?quantity=1', 'events/new/recipes/' + id + '/revisions/0', 'events/new/recipes/' + id + '/revisions/2147483648', 'lots/' + id + '?submit=true'])
       expect(parseLocalRoute(root + bad)).toBeNull()
   })
   it('round trips scoped warranty policy list, create, detail and edit routes', () => {

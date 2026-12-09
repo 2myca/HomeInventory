@@ -1658,3 +1658,22 @@ existing cream/forest/sage/mobile shell retained. No API/schema/HA
 change. Actual multi-source production submission form is next separate
 increment; no invented completion affordance. Component/route tests
 authored; CI and real browser/device acceptance pending.
+
+## 2026-12-09 — Explicit production completion UI
+
+Ad hoc production from history or exact recipe revision from recipe
+detail opens a household-scoped workflow URL, never an automatic write.
+Source picker uses paged positive stock and excludes assets and other
+selected placements; exact barcode or authorized box QR scopes actual
+stock, not a catalogue guess. Room/box destinations use scoped paged
+selection and typed QR; existing destinations only (create separately
+before entering this workflow). Output catalogue creation uses the
+existing explicit editor. Record actual whole quantities, one destination
+and explicit intended use per output, required production date and optional
+expiry/batch code. Review before/after quantities and actual output facts
+before invoking the existing completion API. Keep the exact payload and
+receipt in memory for uncertain retry within 23 hours; conflict/rejection
+requires reviewing history and current stock. No automatic new receipt,
+recipe scaling, source creation, contract/schema, deployment or GroundCore
+change. Route and component regressions authored; CI and physical-device
+acceptance pending.

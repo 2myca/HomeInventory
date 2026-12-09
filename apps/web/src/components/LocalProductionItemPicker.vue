@@ -9,7 +9,7 @@ import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 
 type Item = LocalInventory['CatalogueItem']
 const props = defineProps<{ id: string; label: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; modelValue: string; initialLabel?: string; disabled?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [string]; expired: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [string]; expired: []; selected: [Item] }>()
 const query = ref(props.initialLabel ?? '')
 const picker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const page = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
@@ -60,6 +60,7 @@ function select(row: Item) {
   if (row.groupId !== props.inventory.groupId) return
   query.value = row.name
   emit('update:modelValue', row.id)
+  emit('selected', row)
   picker.value?.close()
 }
 function choose(id: string) {
