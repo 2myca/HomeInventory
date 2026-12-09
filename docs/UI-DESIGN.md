@@ -1186,3 +1186,10 @@ move confirmation. Location-first retains destination for subsequent
 boxes. Existing routes and local draft.31/shared 0021/auth 0003/
 hosted draft.8 unchanged; no dependency or migration.
 Vue regressions authored; CI and device acceptance pending.
+
+Find artwork may reuse already-authorized gallery responses in a bounded,
+revision-checked, in-memory cache scoped to the authenticated shell. Nothing is
+persisted or fetched by the dashboard. A fresh session or missing/ambiguous
+association uses explicitly decorative fallback art; actual recent views and
+inventory counts still come from the existing APIs. Do not infer a room from a
+record name or an incomplete/multi-room placement list.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
+import { inject, onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemActivity from './LocalItemActivity.vue'
@@ -10,6 +10,7 @@ import LocalStockDetails from './LocalStockDetails.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
+import { findArtworkKey } from '../findArtwork'
 import type { ItemAction, ItemSection, StockAction } from '../localRoutes'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
@@ -17,6 +18,7 @@ type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
 type Location = LocalInventory['Location']
 const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string }>()
+const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: [] }>()
 const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
 const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
@@ -64,10 +66,14 @@ async function loadPage(page = 1) {
   const request = ++generation
   pageLoading.value = true
   placements.value = null
+  artwork?.forgetItemPlace(props.itemId)
   pageError.value = ''
   try {
     const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
-    if (active && request === generation) placements.value = response
+    if (active && request === generation) {
+      placements.value = response
+      if (item.value) artwork?.rememberItemPlace(item.value, response)
+    }
   } catch (cause) {
     if (active && !expired(cause) && request === generation) pageError.value = 'Stock locations could not be loaded.'
   } finally {

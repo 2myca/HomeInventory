@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, inject, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import LocalModal from './LocalModal.vue'
 import LocalMediaPicker from './LocalMediaPicker.vue'
 import { roomGallery } from '../roomGallery'
+import { findArtworkKey } from '../findArtwork'
 import { validPhoto, encodePhoto, photoInputError, photoPreparationError } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 const props = defineProps<{ locationId: string; locationName: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
+const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ expired: []; changed: [] }>()
 const state = shallowRef<LocalInventory['LocationGalleryState'] | null>(null)
 const choice = shallowRef<LocalInventory['MediaEntry'] | null>(null)
@@ -21,6 +23,9 @@ const error = ref('')
 const current = computed(() => roomGallery.find(row => row.id === state.value?.imageId))
 const installed = computed(() => roomGallery.some(row => row.url))
 let active = true
+function rememberRoom() {
+  if (state.value) artwork?.rememberRoom(props.locationId, state.value.version, customUrl.value, current.value?.url ?? null)
+}
 async function load() {
   if (busy.value) return
   busy.value = true
@@ -31,11 +36,13 @@ async function load() {
       if (result.data.version !== photo.data.version) throw new Error('Location changed while loading')
       state.value = result.data
       custom.value = photo.data.image
+      rememberRoom()
     }
   } catch (cause) {
     if (!active) return
     state.value = null
     custom.value = null
+    artwork?.forgetRoom(props.locationId)
     if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
     else error.value = 'Room image could not be loaded.'
   } finally { if (active) busy.value = false }
@@ -55,10 +62,12 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
+    artwork?.forgetRoom(props.locationId)
     const result = await props.inventory.setLocationGallery(props.locationId, { imageId: null }, state.value.version)
     if (!active) return
     state.value = result.data
     custom.value = null
+    rememberRoom()
     picking.value = false
     emit('changed')
   } catch (cause) {
@@ -113,10 +122,12 @@ async function saveCustom() {
   }
   if (!active) return
   try {
+    artwork?.forgetRoom(props.locationId)
     const result = await props.inventory.setCustomLocationImage(props.locationId, { image }, state.value.version)
     if (!active) return
     custom.value = result.data.image
     state.value = { imageId: null, version: result.data.version }
+    rememberRoom()
     picking.value = false
     emit('changed')
   } catch (cause) {
@@ -137,6 +148,7 @@ async function selectExisting(entry: LocalInventory['MediaEntry']) {
   busy.value = true
   uploadError.value = ''
   try {
+    artwork?.forgetRoom(props.locationId)
     await props.inventory.changeMedia('location', props.locationId, { action: 'select', mediaId: entry.id }, state.value.version)
     if (!active) return
     picking.value = false
