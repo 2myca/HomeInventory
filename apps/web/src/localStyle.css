@@ -143,7 +143,7 @@
 .local-label-preview { margin: 12px 0; }
 .local-reference-manager .local-label-preview { margin: 0; }
 .label-options { display: flex; flex-wrap: wrap; gap: 12px; }
-.label-options select { display: block; font: inherit; max-width: 100%; }
+.label-options > div { display: grid; gap: 7px; flex: 1 1 100%; min-width: 0; }
 .local-label-paper { display: flex; box-sizing: border-box; align-items: center; overflow: hidden; color: black; background: white; outline: 1px solid #d6d6d6; margin: 12px 0; }
 .local-label-paper svg { flex: none; display: block; }
 .local-label-paper .label-text { flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow-wrap: anywhere; font-family: Arial, sans-serif; line-height: 1.15; }
@@ -463,3 +463,9 @@
 .local-record-options li:hover,.local-record-options li.record-active,.local-record-options li[aria-selected=true] { background:#e6eedb; }
 .local-record-options li small { color:#526157; }
 .local-record-options > .small-action { margin-top:6px; }
+
+/* Full-width static choices wrap rather than crowd a half-width grid cell. */
+.local-form-grid .local-form-wide { grid-column: 1 / -1; }
+.local-privacy-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+.local-privacy-setting small { display: block; color: var(--muted); margin-top: 4px; }
+.local-privacy-setting input.local-switch { appearance: none; width: 44px; height: 26px; flex: none; padding: 0; border: 0; margin: 0; }

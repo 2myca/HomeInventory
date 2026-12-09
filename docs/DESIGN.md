@@ -626,3 +626,22 @@ unchanged. No creation in move mode. UPC prefilled by scan locked in
 shared Quick Pack create form. No API/schema/dependency changes;
 server-side scoped query extension is a separate potential slice.
 CI and device acceptance pending.
+
+
+## 2026-12-08 — Static choices and photo privacy controls (#111)
+
+Existing warranty editor and individual purchase terms already use
+shared choice buttons and number steppers; purchase-to-policy record
+selection is not implemented because its association contract is
+still deferred. Do not introduce an inert selector or store a policy
+in unrelated purchase metadata. Box relative size (six options) and
+contents knowledge (five, including distinct not-assessed/unknown)
+use wrapping shared buttons across full form width, preserve actual
+nullable API values and existing receipt/version guards. Label size
+(eight supported sizes) and orientation (two) use button groups,
+keep same exact physical layout and explicit Print action. Photo
+privacy uses the existing switch styling/native checkbox semantics,
+household default and replacement visibility unchanged. Tests cover
+pressed states, null vs explicit unknown, print size/no implicit print,
+private upload and box replay. No contract/schema/dependency/deploy
+changes. CI and actual responsive/device acceptance pending.

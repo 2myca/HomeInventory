@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
+import LocalChoiceButtons from './LocalChoiceButtons.vue'
 
 describe('shared form controls', () => {
   it('filters through the same editable input and directly selects by keyboard', async () => {
@@ -18,6 +19,23 @@ describe('shared form controls', () => {
     await input.trigger('focus')
     await input.trigger('keydown', { key: 'Escape' })
     expect(input.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('uses explicit pressed button choices and preserves empty unknown separately from known values', async () => {
+    const wrapper = mount(LocalChoiceButtons, { props: { label: 'Contents knowledge', modelValue: '', options: [
+      { value: '', label: 'Not assessed' }, { value: 'unknown', label: 'Unknown' }, { value: 'partial', label: 'Partially itemized' },
+    ] } })
+    expect(wrapper.get('[aria-pressed="true"]').text()).toBe('Not assessed')
+    expect(wrapper.findAll('button').every(button => button.attributes('type') === 'button')).toBe(true)
+    await wrapper.findAll('button')[1]!.trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([['unknown']])
+    await wrapper.setProps({ modelValue: 'unknown' })
+    expect(wrapper.get('[aria-pressed="true"]').text()).toBe('Unknown')
+    await wrapper.findAll('button')[0]!.trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([''])
+    await wrapper.setProps({ disabled: true })
+    expect(wrapper.findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true)
     wrapper.unmount()
   })
 
