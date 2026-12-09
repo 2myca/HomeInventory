@@ -12,7 +12,7 @@ const props = defineProps<{
   locations: Location[]; lookupWarning?: boolean; excludeId?: string | null
   disabled?: boolean; optional?: boolean; allowCreate?: boolean
 }>()
-const emit = defineEmits<{ 'update:modelValue': [string]; scan: []; expired: []; create: [string] }>()
+const emit = defineEmits<{ 'update:modelValue': [string]; scan: []; expired: []; create: [string]; selected: [Location] }>()
 const picker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const page = shallowRef<LocalInventory['LocationPage'] | null>(null)
 const learned = shallowRef<Location[]>([])
@@ -88,6 +88,7 @@ function select(row: Location) {
   query.value = title(row)
   emit('update:modelValue', row.id)
   picker.value?.close()
+  emit('selected', row)
   return true
 }
 function choose(id: string) {

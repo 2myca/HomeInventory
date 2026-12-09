@@ -1269,3 +1269,21 @@ write. No new route, schema, dependency or hosted contract. Existing
 standalone shareable creation route remains; contextual draft stays
 in its existing task URL. Scan-placement manual selector follows next.
 Vue regression cases authored; CI and device acceptance pending.
+
+
+## 2026-12-08 — Searchable scan placement (#111)
+
+Both box-first and location-first placement routes use integrated
+searchable record pickers with scoped server paging, hierarchy context
+and the common typed QR modal (camera/manual/keyboard scanner).
+No separate manual dropdown or inline QR form. Only existing boxes
+can be placed; a missing destination location can be created explicitly
+using the receipt-backed shared form with parent selection, never
+implicitly moving a box. Same-location choices excluded from manual
+results and same-location scan remains a no-op. Validate exact QR
+identity, household and expected kind; stale search cannot select.
+Keep fixed destination, original version, idempotency and explicit
+move confirmation. Location-first retains destination for subsequent
+boxes. Existing routes and local draft.31/shared 0021/auth 0003/
+hosted draft.8 unchanged; no dependency or migration.
+Vue regressions authored; CI and device acceptance pending.

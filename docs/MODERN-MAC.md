@@ -504,3 +504,15 @@ the separate save. Standalone Locations uses the same form. Exercise
 lost response/retry with identical body/key on synthetic fixtures;
 review existing records after uncertain creation. Real browser,
 keyboard/touch and camera acceptance are separate from CI.
+
+
+## Searchable scan-placement acceptance
+
+Open both existing placement URLs. Search box number/title, page
+results, scan a box or location with the picker icon, reject foreign
+or wrong labels. Select a location outside the initial cached list.
+Create a new destination if needed, confirm only the location was
+created, then explicitly move. Location-first retains destination for
+another existing box. No same-location move or sighting. Verify
+keyboard, touch, camera and fixed confirmation target separately on
+the owner's browser; CI is not physical-device acceptance.
