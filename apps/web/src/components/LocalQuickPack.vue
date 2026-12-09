@@ -12,6 +12,7 @@ import LocalNumberStepper from './LocalNumberStepper.vue'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 import { isLabelCode } from '../labelCode'
+import { isStoredBarcode } from '../productBarcode'
 
 type Item = LocalInventory['CatalogueItem']
 type Match = LocalInventory['SearchMatch']
@@ -37,7 +38,13 @@ const searchInput = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const catalogue = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
 const item = shallowRef<Item | null>(null)
 const mode = ref<'add' | 'move'>('add')
-const sources = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
+const sources = shallowRef<{ data: Match[]; first: number; last: number; pages: number } | null>(null)
+const sourcePicker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
+const sourceQuery = ref('')
+const sourceTerm = ref('')
+const sourceExact = ref('')
+const sourceBatchSize = 4
+let sourceTimer: ReturnType<typeof setTimeout> | undefined
 const source = shallowRef<Match | null>(null)
 const quantity = ref('1')
 const notes = ref('')
@@ -71,6 +78,16 @@ let active = true
 let queryGeneration = 0
 let sourceGeneration = 0
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+function cancelSourceTimer() {
+  if (sourceTimer !== undefined) clearTimeout(sourceTimer)
+  sourceTimer = undefined
+}
+function clearSourceSearch() {
+  cancelSourceTimer()
+  sourceQuery.value = ''
+  sourceTerm.value = ''
+  sourceExact.value = ''
+}
 function cancelSearchTimer() {
   if (searchTimer !== undefined) clearTimeout(searchTimer)
   searchTimer = undefined
@@ -104,6 +121,7 @@ async function loadHistory(page = 1) {
 }
 function resetSelection() {
   ++sourceGeneration
+  clearSourceSearch()
   item.value = null
   source.value = null
   sources.value = null
@@ -149,31 +167,88 @@ function queryChanged(value: string) {
   cancelSearchTimer()
   searchTimer = setTimeout(() => { if (active) void search() }, 250)
 }
-async function loadSources(page = 1) {
+function invalidateSource() {
+  ++sourceGeneration
+  cancelSourceTimer()
+  source.value = null
+  if (scopedBox.value) item.value = null
+  quantity.value = '1'
+  sources.value = null
+  sourceError.value = ''
+  sourceLoading.value = false
+}
+function sourceText(row: Match) {
+  return (scopedBox.value ? row.item.name + ' · ' : '') + sourceName(row)
+}
+function sourceMatches(row: Match, term: string, code: string) {
+  if (code) return row.item.upc === code
+  const words = term.toLowerCase().split(/\s+/).filter(Boolean)
+  const haystack = [row.item.name, row.item.upc, row.item.category, sourceName(row),
+    row.placement.locationNote, row.placement.notes].filter(Boolean).join(' ').toLowerCase()
+  return words.every(word => haystack.includes(word))
+}
+function validateSource(row: Match, selected: Item | null, boxScope: Box | null) {
+  if (row.item.groupId !== props.box.groupId || row.placement.groupId !== props.box.groupId ||
+      row.item.id !== row.placement.itemId ||
+      (row.container && (row.container.id !== row.placement.containerId || row.container.groupId !== props.box.groupId)) ||
+      (boxScope && (row.placement.containerId !== boxScope.id || row.container?.id !== boxScope.id)) ||
+      (!boxScope && row.item.id !== selected?.id)) throw new Error('Unexpected source stock')
+}
+// Scoped APIs expose server pages, not a text filter. Read at most four
+// scoped pages per search batch, retaining true server page boundaries.
+// Never claim the entire scope is empty from one filtered batch.
+async function loadSources(first = 1, term = sourceTerm.value, code = sourceExact.value) {
   const selected = item.value
   const boxScope = scopedBox.value
   if ((!selected && !boxScope) || mode.value !== 'move' || locked.value) return
-  const request = ++sourceGeneration
-  if (boxScope) item.value = null
-  source.value = null
-  quantity.value = '1'
-  sources.value = null
+  invalidateSource()
+  const request = sourceGeneration
+  sourceTerm.value = term
+  sourceExact.value = code
   sourceLoading.value = true
-  sourceError.value = ''
+  const maxPages = term || code ? sourceBatchSize : 1
+  const data: Match[] = []
+  let last = first
+  let pages = first
   try {
-    const response = boxScope
-      ? await props.inventory.containerStock(boxScope.id, { page, pageSize: 16 })
-      : await props.inventory.itemPlacements(selected!.id, { page, pageSize: 16 })
-    if (active && request === sourceGeneration) {
-      if (boxScope && response.data.some(row => row.placement.containerId !== boxScope.id ||
-          row.placement.quantity <= 0 || row.item.id !== row.placement.itemId ||
-          row.item.groupId !== props.box.groupId || row.placement.groupId !== props.box.groupId ||
-          row.container?.id !== boxScope.id || row.container.groupId !== props.box.groupId)) throw new Error('Unexpected source stock')
-      sources.value = response
+    for (let number = first; number < first + maxPages; number++) {
+      const response = boxScope
+        ? await props.inventory.containerStock(boxScope.id, { page: number, pageSize: 16 })
+        : await props.inventory.itemPlacements(selected!.id, { page: number, pageSize: 16 })
+      if (!active || request !== sourceGeneration) return
+      for (const row of response.data) {
+        validateSource(row, selected, boxScope)
+        if (row.placement.quantity > 0 && row.placement.containerId !== props.box.id &&
+            sourceMatches(row, term, code) && !data.some(entry => entry.placement.id === row.placement.id)) data.push(row)
+      }
+      last = number
+      pages = Math.max(1, Math.ceil(response.meta.totalCount / response.meta.pageSize))
+      if (number >= pages) break
     }
+    if (active && request === sourceGeneration) sources.value = { data, first, last, pages }
   } catch (cause) {
-    if (active && !expired(cause) && request === sourceGeneration) sourceError.value = 'Recorded stock could not be loaded. Try again.'
+    if (active && request === sourceGeneration && !expired(cause)) sourceError.value = 'Recorded stock could not be loaded. Try again.'
   } finally { if (active && request === sourceGeneration) sourceLoading.value = false }
+}
+function sourceChanged(value: string) {
+  if (locked.value) return
+  invalidateSource()
+  sourceQuery.value = value
+  sourceTerm.value = value.trim()
+  sourceExact.value = ''
+  sourceLoading.value = true
+  sourceTimer = setTimeout(() => { void loadSources(1) }, 250)
+}
+function searchSources() {
+  if (source.value) return void loadSources(1, sourceQuery.value.trim(), '')
+  void loadSources(1)
+}
+function previousSources() {
+  const first = sources.value?.first ?? 1
+  void loadSources(Math.max(1, first - (sourceTerm.value || sourceExact.value ? sourceBatchSize : 1)))
+}
+function nextSources() {
+  if (sources.value) void loadSources(sources.value.last + 1)
 }
 function openCreation() {
   if (locked.value || mode.value !== 'add' || searching.value) return
@@ -223,6 +298,7 @@ function chooseItem(id: string) {
 function chooseMode(next: 'add' | 'move') {
   if (locked.value || mode.value === next) return
   ++sourceGeneration
+  clearSourceSearch()
   mode.value = next
   if (scopedBox.value) {
     scopedBox.value = null
@@ -240,15 +316,22 @@ function chooseMode(next: 'add' | 'move') {
   error.value = ''
   if (next === 'move') void loadSources()
 }
-function chooseSource(row: Match) {
-  if (locked.value || !eligible.value.some(entry => entry.placement.id === row.placement.id)) return
+function chooseSource(id: string) {
+  if (locked.value || sourceLoading.value) return
+  const row = eligible.value.find(entry => entry.placement.id === id)
+  if (!row) return
   source.value = row
   if (scopedBox.value) item.value = row.item
+  sourceQuery.value = sourceText(row)
   quantity.value = '1'
+  sourcePicker.value?.close()
 }
 function openScanner() {
   if (locked.value) return
   cancelSearchTimer()
+  cancelSourceTimer()
+  if (searching.value) { ++queryGeneration; searching.value = false }
+  if (sourceLoading.value) { ++sourceGeneration; sourceLoading.value = false }
   scanError.value = ''
   scanning.value = true
 }
@@ -256,13 +339,23 @@ function closeScanner() {
   if (scanBusy.value) return
   ++scanGeneration
   scanning.value = false
-  if (!scopedBox.value && !item.value && !catalogue.value && !searching.value) void search()
+  if ((scopedBox.value || (item.value && mode.value === 'move')) && !sources.value && !source.value) void loadSources()
+  else if (!scopedBox.value && !item.value && !catalogue.value && !searching.value) void search()
 }
 async function scan(code: string) {
   if (!scanning.value || scanBusy.value) return
   scanError.value = ''
   const request = ++scanGeneration
   if (!isLabelCode(code)) {
+    if (!isStoredBarcode(code)) { scanError.value = 'Enter a numeric product barcode.'; return }
+    if (scopedBox.value && mode.value === 'move') {
+      scanning.value = false
+      sourceQuery.value = code
+      await loadSources(1, code, code)
+      await nextTick()
+      if (active && !locked.value) sourcePicker.value?.focus()
+      return
+    }
     scopedBox.value = null
     barcode.value = code
     query.value = code
@@ -295,6 +388,8 @@ async function scan(code: string) {
     scopedBox.value = found
     scanning.value = false
     await loadSources()
+    await nextTick()
+    if (active && !locked.value) sourcePicker.value?.focus()
   } catch (cause) {
     if (active && request === scanGeneration && !expired(cause)) scanError.value = 'Box label could not be resolved in this inventory.'
   } finally {
@@ -328,7 +423,8 @@ function makeAction() {
     return { send: () => props.inventory.pack(destination, body, key), label: 'Added ' + amount + ' × ' + selected.name }
   }
   const placement = source.value?.placement
-  if (!placement || placement.itemId !== selected.id || placement.containerId === destination) throw new Error('Choose recorded stock outside this box.')
+  if (!placement || placement.itemId !== selected.id || placement.containerId === destination ||
+      !eligible.value.some(row => row.placement.id === placement.id && row.placement.version === placement.version)) throw new Error('Choose recorded stock outside this box.')
   const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
   return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
 }
@@ -380,7 +476,10 @@ async function save() {
     busy.value = false
     await Promise.all([scopedBox.value ? loadSources() : search(), loadHistory()])
     await nextTick()
-    if (active && !locked.value) searchInput.value?.focus()
+    if (active && !locked.value) {
+      if (scopedBox.value) sourcePicker.value?.focus()
+      else searchInput.value?.focus()
+    }
   } catch (cause) {
     if (!active || expired(cause)) return
     const status = cause instanceof LocalApiError ? cause.status : undefined
@@ -396,7 +495,7 @@ async function save() {
   } finally { if (active) busy.value = false }
 }
 onMounted(() => { void search(); void loadHistory(); searchInput.value?.focus() })
-onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; ++sourceGeneration; ++historyGeneration; ++scanGeneration })
+onBeforeUnmount(() => { active = false; cancelSearchTimer(); cancelSourceTimer(); ++queryGeneration; ++sourceGeneration; ++historyGeneration; ++scanGeneration })
 </script>
 
 <template>
@@ -429,16 +528,27 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
       <div v-if="item" class="local-form-actions">
         <button type="button" class="small-action" @click="openPhotos"><LocalIcon name="items" /> Item photos</button>
       </div>
-      <template v-if="(item || scopedBox) && mode === 'move'">
-        <h3>Choose where to move from</h3>
-        <p v-if="sourceLoading" role="status">Loading recorded stock…</p>
-        <p v-if="sourceError" role="alert">{{ sourceError }} <button type="button" class="small-action" @click="loadSources()">Retry</button></p>
-        <div v-for="row in eligible" :key="row.placement.id" class="local-destination-option">
-          <label><input type="radio" name="quick-pack-source" :checked="source?.placement.id === row.placement.id" @change="chooseSource(row)" /> {{ scopedBox ? row.item.name + ' · ' : '' }}{{ sourceName(row) }} · {{ row.placement.quantity }} available</label>
-        </div>
-        <p v-if="sources && !eligible.length" class="subtle">No movable stock on this page. Stock already in this box is excluded.</p>
-        <LocalPageNav v-if="sources" :meta="sources.meta" label="Stock sources" :busy="sourceLoading" @page="loadSources" />
-      </template>
+      <LocalRecordPicker v-if="(item || scopedBox) && mode === 'move'" id="quick-pack-source" ref="sourcePicker"
+        label="Choose where to move from" :query="sourceQuery" :selected-id="source?.placement.id"
+        :options="eligible.map(row => ({ id: row.placement.id, label: sourceText(row),
+          detail: row.placement.quantity + ' available' + (row.placement.locationNote ? ' · ' + row.placement.locationNote : '') + (row.item.upc ? ' · UPC ' + row.item.upc : '') }))"
+        :loading="sourceLoading" :disabled="locked" scannable placeholder="Search product, box, location or notes"
+        @query="sourceChanged" @choose="chooseSource" @search="searchSources" @scan="openScanner">
+        <template #results>
+          <p v-if="sourceExact" class="subtle">Exact barcode in this box: {{ sourceExact }}</p>
+          <p v-if="sourceError" role="alert">{{ sourceError }} <button type="button" class="small-action" @click="loadSources(1)">Retry</button></p>
+          <template v-if="sources && !sourceLoading">
+            <p v-if="!eligible.length" class="subtle">{{ sources.first === 1 && sources.last >= sources.pages ? 'No matching movable stock in this scope.' : 'No matching movable stock on these source pages.' }} Stock already in this box is excluded.</p>
+            <nav v-if="sources.pages > 1" class="local-pages" aria-label="Stock sources pages">
+              <button type="button" class="small-action" :disabled="sources.first <= 1" @click="previousSources">Previous</button>
+              <span class="subtle">Source {{ sources.first === sources.last ? 'page ' + sources.first : 'pages ' + sources.first + '–' + sources.last }} of {{ sources.pages }}</span>
+              <button type="button" class="small-action" :disabled="sources.last >= sources.pages" @click="nextSources">Next</button>
+            </nav>
+            <button v-if="sourceTerm || sourceExact" type="button" class="small-action" @click="sourceChanged(''); searchSources()">Clear stock search</button>
+          </template>
+        </template>
+      </LocalRecordPicker>
+      <p v-if="source" class="subtle">Selected: {{ sourceText(source) }} · {{ source.placement.quantity }} available</p>
       <form class="quick-pack-stock-form" @submit.prevent="save">
         <label for="movement-quantity">Quantity {{ mode === 'add' ? 'to add' : 'to move' }}</label>
         <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maximum" :digits="2" :disabled="locked || maximum < 1" />
@@ -447,7 +557,7 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); ++queryGeneration; 
       </form>
     </fieldset>
     <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" @code="scan" @close="closeScanner" />
-    <LocalPackingItemCreate v-if="creating" :inventory="inventory" :initial-name="barcode ? '' : query.trim()" :initial-upc="barcode"
+    <LocalPackingItemCreate v-if="creating" :inventory="inventory" :initial-name="barcode ? '' : query.trim()" :initial-upc="barcode" :lock-upc="!!barcode"
       @created="created" @cancel="creating = false" @review="reviewCreation" @expired="emit('expired')" />
     <section v-if="photosOpen && item" class="quick-pack-photo-panel" aria-label="Packing item photographs">
       <h3>{{ item.name }} — photographs</h3>

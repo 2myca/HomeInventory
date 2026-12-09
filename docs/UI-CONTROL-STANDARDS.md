@@ -263,3 +263,23 @@ pack preserves original payload/key retry semantics. No contract,
 schema, dependency, routes, deployment or GroundCore changes. Quick
 Pack's existing catalogue/stock orchestration remains unchanged; next
 slice its stock selection. CI and physical device acceptance pending.
+
+
+## 2026-12-08 — Searchable Quick Pack stock source (#111)
+
+Use LocalRecordPicker for actual positive placements, with quantity,
+item/UPC, location/box and location note context; select stable
+placement ID/version, not a catalogue item alone. Exclude destination.
+Selected catalogue or authorized scanned source box limits server
+reads. Existing scoped endpoints are paginated only: browse one page,
+text search at most four pages per batch, navigate remaining real
+source pages explicitly; no global search fallback or inferred total
+matching count. Search product, barcode, location, box, notes; exact
+product scan while box scoped stays in box and requires explicit stock
+selection. Search change cancels prior selection, stale async batches
+ignored, scoped row identity checked before display. Existing move
+receipt/version/session/undo, quantity bounds and no implicit write
+unchanged. No creation in move mode. UPC prefilled by scan locked in
+shared Quick Pack create form. No API/schema/dependency changes;
+server-side scoped query extension is a separate potential slice.
+CI and device acceptance pending.
