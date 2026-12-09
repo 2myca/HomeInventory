@@ -4,33 +4,33 @@ Updated 2026-12-08. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** PR #119 squash-merged at
-`0aa84a038b3331813010eb05e210d7611cff3f4c`. Both Vue and modern Mac
-runtime workflows passed on `5658ea9ce7cff66a11db75f3c5b80719dc7a2b23`.
-158/158 Vue tests including 8/8 real software decoder tests; both
-builds and x86-64/ARM runtime passed. Local build emitted reader WASM.
-Pinned integrity verified by CI; generated lock remains CI artifact.
-No open PR at start. #75/#105 actual device acceptance still open.
+**Verified base:** PR #120 squash-merged at
+`fa9f1af9ced7cd936a0cc734f21ca8d9bc1c9dd5`. Both Vue and modern Mac
+runtime workflows passed on `66fa815f4acb369fa4faafb4ef3823fd8305b87c`.
+No open PR at start. #119 decoder merged, #75/#105 physical acceptance
+still open.
 
-**Current candidate:** `movement-catalogue-selector` (#111).
-Legacy Add items to box uses reusable LocalCataloguePicker, authorized
-paged name/UPC/category search and exact product barcode lookup via
-shared LocalCodePicker/client-side decoder. Unique exact match selects;
-duplicates require choice, wrong household/code rejected, box QR
-directs to existing-stock transfer (new stock action only). Contextual
-receipt-backed definition creation prefilled name/code, scanned code
-locked, verify response body/household, review existing only, retain
-quantity/notes and separate explicit pack save. No contract/schema/
-dependency/HA/GroundCore change. Tests authored; CI pending, no
-independent browser/device acceptance.
+**Current candidate:** `quick-pack-stock-picker` (#111).
+Quick Pack replaces existing-stock radio choices with shared searchable
+record picker. Scope is selected catalogue ID or scanned authorized
+box; paged scoped reads, positive non-destination placements, validate
+household/item/container identity. Existing APIs lack scoped q; client
+search scans at most four actual server pages per batch, explicit
+previous/next source page boundaries, never global fallback or false
+whole-scope empty. Product scan inside box stays exact and scoped;
+never implicitly chooses placement or creates stock. Preserve explicit
+move, selected original version, quantity bound, packing session and
+exact replay/undo. Scanned creation UPC locked in Quick Pack too.
+Component regressions authored; CI pending, no independent device run.
+No API/schema/dependency/HA/GroundCore change.
 
-**Next concrete slice:** #111 stock selection in Quick Pack (replace
-radio-list source choice with shared searchable stock selector, retain
-box scope and exact identity), then remaining policy selectors and
-static/switch/numeric audit. Keep #75/#105 open for owner camera and
-responsive device acceptance. Return to warranty association after
-UI rollout; historical policy/date/legacy decisions pending. Local
-draft.31/shared 0021/auth 0003/hosted draft.8 unchanged.
+**Next concrete slice:** #111 remaining warranty policy and other
+created-record selectors; static/switch/numeric audit. Consider scoped
+server search for high-cardinality stock as separate spec-first slice.
+Keep #75/#105 open for owner camera and responsive device acceptance.
+Return to warranty association after UI rollout; historical policy/date/
+legacy decisions pending. Local draft.31/shared 0021/auth 0003/hosted
+draft.8 unchanged.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
