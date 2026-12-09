@@ -4,24 +4,27 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `0e44a9f70ff3eb1410b254052d18e78e430670f2`.
-#134 owner squash-merged; nine PR workflows passed on 740c1b1 and
-six main push workflows passed. No open PR at start.
+**Verified base:** main `818f5d9d6690f8cb996886b7126673dea2d4eb52`.
+#135 owner squash-merged; all nine PR workflows passed on 3a32eaa
+and all six main push workflows passed. No open PR at start.
 
-**Current candidate:** `cold-find-artwork`, local draft.36, #130.
-One bounded authorized dashboard artwork read for three recent items,
-one recent location and the personal active packing box. Current
-custom thumbnail first, explicit room-gallery selection next, generic
-fallback otherwise. Positive item placements must all resolve to one
-room; no inferred association or persistent cache. Live dashboard uses
-fresh scoped results rather than stale detail-cache data. Both-engine,
-HTTP and Vue regressions authored, CI pending. No migration or hosted change.
+**Current candidate:** `production-recipe-lineage`, internal shared
+0024, local draft.36 unchanged. Stable recipe identity, immutable named
+revisions and scoped catalogue input/output count components. Planning
+never creates/depletes stock; required receipts, current-version revision
+and live add/update permission, historical exact reads. Unit and both-engine
+regressions authored, CI pending. No HTTP/UI, legacy backfill or production
+migration. See [PRODUCTION-LINEAGE.md](PRODUCTION-LINEAGE.md).
 
-**Next concrete slice:** production/recipe lineage, then ingredient-to-product
-transformations using shared stock, explicit version/receipt and conservation
-semantics. Review design and existing lot/consumption contracts before
-locking a production model. #131/#111/#75/#105 actual device acceptance
-deferred/open. Local draft.36/shared 0023/auth 0003/hosted draft.8.
+**Next concrete slice:** internal explicit completed transformation
+transaction with exact source placements/versions and actual quantities,
+new output lots/placements and durable links to inputs and exact recipe
+revision (or explicit ad hoc production); review PRODUCTION-LINEAGE.md,
+production_recipes.py, stock_transfers.py, 0023/0024 and both-engine tests.
+Then local contract and shareable production UI. Measured stock units,
+cost allocation, waste, reversal and MealPlanner integration remain
+separate; no guessed conversion. #131/#111/#75/#105 device acceptance
+deferred/open. Local draft.36/shared 0024/auth 0003/hosted draft.8.
 No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven

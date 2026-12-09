@@ -788,6 +788,72 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryNotFound):
             writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=3)
 
+    def test_production_recipe_revisions_are_immutable_and_do_not_change_stock(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.production_recipes import ProductionRecipeService
+        from services.boxtrack_persistence.models import ProductionRecipe, RecipeRevision, RecipeComponent
+        group, other, owner, ingredient, product, foreign, placement = (uuid7() for _ in range(7))
+        own = {"account_id": owner, "group_id": group}
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        access = lambda a, g: a == owner and g in (group, other)
+        service = ProductionRecipeService(self.engine, check_access=access,
+                                          check_permission=lambda a, g, p: p in permissions)
+        reads = InventoryReadService(self.engine, check_access=access)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=ingredient, name="Ingredient"),
+                             CatalogueItem(group_id=group, id=product, name="Jam")])
+            session.flush()
+            session.add(Placement(group_id=group, id=placement, item_id=ingredient, quantity=5))
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            session.add(CatalogueItem(group_id=other, id=foreign, name="Foreign"))
+        body = {"name": "Jam", "inputs": [{"itemId": str(ingredient), "quantity": 3}],
+                "outputs": [{"itemId": str(product), "quantity": 10}]}
+        def create(payload, key="recipe"):
+            return service.create(payload, **own, idempotency_key=key)
+        with self.assertRaises(InventoryNotFound):
+            create({**body, "inputs": [{"itemId": str(foreign), "quantity": 1}]})
+        with patch("services.boxtrack_application.production_recipes.append_activity",
+                   side_effect=RuntimeError("fixture rollback")):
+            with self.assertRaises(RuntimeError):
+                create(body)
+        first = create(body)
+        self.assertEqual(first, {**body, "id": first["id"], "version": 1})
+        self.assertEqual(create(body), first)
+        with self.assertRaises(CreationConflict):
+            create({**body, "name": "Changed"})
+        recipe = UUID(first["id"])
+        changed = {**body, "name": "Jam revised", "outputs": [{"itemId": str(product), "quantity": 12}]}
+        def revise(payload, key="revision", version=1):
+            return service.revise(recipe, payload, **own, expected_version=version, idempotency_key=key)
+        second = revise(changed)
+        self.assertEqual(second, {**changed, "id": first["id"], "version": 2})
+        self.assertEqual(revise(changed), second)
+        with self.assertRaises(InventoryVersionMismatch):
+            revise(body, key="stale")
+        self.assertEqual(service.get(recipe, **own, version=1), first)
+        self.assertEqual(service.get(recipe, **own), second)
+        with self.assertRaises(InventoryNotFound):
+            service.get(recipe, account_id=owner, group_id=other)
+        permissions.clear()
+        with self.assertRaises(InventoryWriteForbidden):
+            revise(changed)
+        self.assertEqual(reads.item_information(ingredient, **own)["recordedQuantity"], 5)
+        self.assertEqual(reads.item_information(product, **own)["recordedQuantity"], 0)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.get(Placement, (group, placement)).version, 1)
+            self.assertEqual(session.scalar(select(func.count()).select_from(ProductionRecipe).where(
+                ProductionRecipe.group_id == group)), 1)
+            self.assertEqual(session.scalar(select(func.count()).select_from(RecipeRevision).where(
+                RecipeRevision.group_id == group)), 2)
+            self.assertEqual(session.scalar(select(func.count()).select_from(RecipeComponent).where(
+                RecipeComponent.group_id == group)), 4)
+        # A direct relation cannot connect catalogue identities across groups.
+        with self.assertRaises(IntegrityError):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.add(RecipeComponent(group_id=group, recipe_id=recipe, recipe_version=1,
+                    direction="input", item_id=foreign, quantity=1))
+                session.flush()
+
     def test_find_artwork_cold_scope_and_revocation(self):
         import base64
         from io import BytesIO
@@ -2027,7 +2093,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 19)
+            self.assertEqual(len(protected), 22)
+            self.assertTrue({"production_recipes", "recipe_revisions", "recipe_components"} <= protected)
             self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)
             self.assertEqual(conn.execute(select(func.count()).select_from(Location)).scalar_one(), 0)
             with self.assertRaises(DBAPIError):
