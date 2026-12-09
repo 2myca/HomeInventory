@@ -4,25 +4,28 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `ea152249b4c2d3e900a9566f6a66f2407855dc05`.
-#139 owner squash-merged; final Vue and modern Mac runtime workflows passed.
-Main Vue push workflow subsequently passed. No open PR at start.
+**Verified base:** main `e7df9caac3f7720e6c7e46ce4426bc2e791323a9`.
+#140 owner squash-merged; final Vue and modern Mac runtime workflows
+passed, and main Vue push passed. No open PR at recovery.
 
-**Current candidate:** `production-completion-workspace`, local draft.37/shared
-0025 unchanged. Addressable ad hoc or exact-recipe production completion
-with actual source placement/version/quantity, output item, destination,
-explicit purpose and lot facts. Review before atomic submit; retain exact
-receipt/body after uncertain response, block conflicts and expired retry.
-Component/route tests authored; CI and device acceptance pending.
-Existing destinations only; output catalogue creation remains explicit.
+**Current candidate:** `measured-inventory-contract-proposal`, Checkpoint A
+measured inventory design and exact arithmetic proposal only. See
+[MEASURED-INVENTORY.md](MEASURED-INVENTORY.md) for canonical dimensions,
+precision, migration/compatibility risks, complete surface audit, and
+owner decisions. Test-only stdlib arithmetic oracle authored; Python CI
+pending. No runtime behavior, schema or OpenAPI changes.
 
-**Next concrete slice:** confirm candidate CI and review acceptance;
-continue the production roadmap with measured inventory units and exact
-arithmetic design/contract review before implementation. Read
-PRODUCTION-LINEAGE.md and shared persistence/stock metadata contracts.
-Cost, waste, reversal and MealPlanner remain separate; do not invent
-their contracts. #131/#111/#75/#105 device acceptance deferred/open.
-Local draft.37/shared 0025/auth 0003/hosted draft.8. No HA/GroundCore change.
+**Next concrete slice:** owner review/approval of measured quantity
+contract choices. Then spec-first cohesive shared measured stock
+foundation for catalogue basis, acquisition, movement, allocation,
+consumption, packing undo/history and reads, with explicit old-client
+guard and activation gate. Read MEASURED-INVENTORY.md, the affected
+stock/persistence/production sources and regressions identified there.
+Mixed-unit recipes/production follow that foundation before activation.
+Cost, waste, reversal and MealPlanner remain separate.
+#131/#111/#75/#105 device acceptance deferred/open.
+Local draft.37/shared 0025/auth 0003/hosted draft.8 unchanged.
+No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
