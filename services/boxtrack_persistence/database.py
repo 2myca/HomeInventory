@@ -17,21 +17,20 @@ class QuantityContractRequired(QuantityAdmissionUnavailable):
     """The household requires a newer inventory contract."""
 
 
-def require_count_contract(session, group_id):
+def require_quantity_contract(session, group_id, contract):
     # The singleton is a shared transaction lock, not a process cache. Any
     # future offline administrative mode change must take an exclusive lock
-    # here before touching a household marker. All current services are v1
-    # compatible only, including the internal candidate canonical mode.
+    # here before touching a household marker. Only explicitly opted-in
+    # internal canonical stock services may admit the known v2 marker.
     gate = session.scalar(select(QuantityContractGate.singleton).where(
         QuantityContractGate.singleton == 1).with_for_update(read=True))
     if gate != 1:
         raise QuantityAdmissionUnavailable("Quantity contract gate unavailable")
     minimum = session.scalar(select(QuantityHouseholdMode.minimum_contract).where(
         QuantityHouseholdMode.group_id == group_id).with_for_update(read=True))
-    if minimum is not None:
-        # No v2 admission is implemented or exposed yet. A malformed or
-        # future marker must never fall back to legacy interpretation.
+    if minimum is not None and (minimum != 2 or contract != 2):
         raise QuantityContractRequired("Inventory client upgrade required")
+    return minimum == 2
 
 
 def make_engine(url: str | URL) -> Engine:
@@ -45,13 +44,15 @@ def make_engine(url: str | URL) -> Engine:
 
 
 @contextmanager
-def inventory_session(engine: Engine, *, authorized_group_id: UUID):
+def inventory_session(engine: Engine, *, authorized_group_id: UUID, quantity_contract: int = 1):
     """Internal boundary: caller must already have verified authorization.
 
     This parameter is not a permission decision; never pass unverified request
     values here. MariaDB requires explicit predicates on every inventory query.
     PostgreSQL additionally enforces transaction-local row-level security.
     """
+    if type(quantity_contract) is not int or quantity_contract not in (1, 2):
+        raise ValueError("Unknown internal quantity contract")
     if (not isinstance(authorized_group_id, UUID)
             or authorized_group_id.version != 7
             or authorized_group_id.variant != RFC_4122):
@@ -64,7 +65,9 @@ def inventory_session(engine: Engine, *, authorized_group_id: UUID):
             )
         session.info["boxtrack_group_id"] = authorized_group_id
         try:
-            require_count_contract(session, authorized_group_id)
+            session.info["boxtrack_measured_mode"] = require_quantity_contract(
+                session, authorized_group_id, quantity_contract)
             yield session
         finally:
+            session.info.pop("boxtrack_measured_mode", None)
             session.info.pop("boxtrack_group_id", None)

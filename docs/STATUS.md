@@ -4,29 +4,27 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `6c56732a63ef851dd29cb6c212429c1d54b40ed2`.
-#145 owner squash-merged; all five final PR workflows passed, including
-both engines and both Mac runtime runners. No open PR at recovery.
+**Verified base:** main `c5ef86cf5859da547cf8eb33851a7ed55a0e78a5`.
+#146 owner squash-merged; all six final PR workflows passed. No open PR.
 
-**Current candidate:** `exact-quantity-storage`. Migration 0029 adds explicit placement
-basis and compound catalogue FK with count defaults. All six widened
-quantity columns map through exact Decimal storage and unit-aware row
-projections; count wire shapes unchanged. SQL aggregate/raw projections
-explicit, no truncation. Count-only constraints and admission retained.
-Unit and real-engine migration/FK/precision regressions authored; CI pending.
+**Current candidate:** `guarded-measured-stock`. Migration 0030 guarded
+measured catalogue/placement/packing with marker and basis FKs, exact case,
+count-only assets and recipe/production. Internal explicit v2 stock
+admission, catalogue creation, acquisition/move/consume/allocate/undo and
+selected canonical reads; no mounted v2 or marker writer. Real-engine
+fractional conservation, history/replay, isolation and constraint tests
+authored; CI pending. No real household activated.
 
-**Next concrete slice:** guarded internal v2 admission, catalogue/placement
-basis constraints including case-sensitive unit semantics, safe measured
-read projection, real-engine measured acquire/move/consume/allocate/undo
-in disposable fixtures. Then mixed-unit recipe/production and generated
-v2 client/UI. Keep operator activation offline/disabled; exclude old
-binaries and verify backup/restore before cutover. Read MEASURED-INVENTORY.md,
-API-VERSIONING.md, database.py, quantity_column.py, models.py, 0026–0029,
-stock_quantities.py, stock_transfers.py, inventory_reads.py and candidate
-v2 contract. Cost, waste, reversal, MealPlanner separate.
-#131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37,
-v2 candidate draft.1, shared 0029 candidate/auth 0003/hosted draft.8.
-No HA/GroundCore change.
+**Next concrete slice:** canonical search/scan/stock/packing/activity
+projections and complete v2 wire shape, then mixed-unit recipe/production,
+generated client/UI. Verify all routes, exclude old binaries and prove
+backup/restore before separately approved offline activation. Read
+MEASURED-INVENTORY.md, API-VERSIONING.md, database.py, models.py, 0026–0030,
+stock_transfers.py, inventory_creates.py, inventory_updates.py,
+measured_stock_reads.py and both-engine tests. Cost, waste, reversal and
+MealPlanner separate. #131/#111/#75/#105 device acceptance deferred/open.
+Local v1 draft.37/v2 candidate draft.1/shared 0030 candidate/auth 0003/
+hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

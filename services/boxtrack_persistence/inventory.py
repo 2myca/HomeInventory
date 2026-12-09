@@ -204,7 +204,7 @@ class InventoryReader:
                                   IndividualAsset.id == Placement.asset_id),
         ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
 
-    def item_information(self, item_id: UUID):
+    def item_information(self, item_id: UUID, *, canonical_quantities=False):
         self._check_scope()
         # Read both text fields with the version in one statement; do not
         # mix deferred text from a later concurrent catalogue update.
@@ -218,7 +218,7 @@ class InventoryReader:
         ).where(Placement.group_id == self._group, Placement.item_id == item_id)).one()
         # V1 reader must never truncate a fractional sum or emit a Decimal
         # as if it were a counted balance. V2 will explicitly project totals.
-        if item.quantity_unit != "count":
+        if item.quantity_unit != "count" and not canonical_quantities:
             raise ValueError("Measured aggregate requires a newer inventory contract")
         return item, project_storage_amount(quantity, item.quantity_unit, aggregate=True), count
 

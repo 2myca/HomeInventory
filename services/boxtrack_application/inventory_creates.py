@@ -16,6 +16,8 @@ from .records import catalogue_record, location_record, container_record, contai
 from .write_validation import normalize_text, authorize_write, PermissionCheck, InventoryWriteForbidden, normalize_idempotency_key, normalize_container_details
 
 from .activity import append_activity, optional_id
+from .quantities import CANONICAL
+from services.boxtrack_persistence.database import QuantityContractRequired
 from .warranty_policy import POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record
 
 ADD_PERMISSION = "boxtrack.inventory.add"
@@ -37,12 +39,15 @@ class InventoryCreateService:
     """Use a trusted access adapter and distinct live add-permission adapter."""
 
     def __init__(self, engine: Engine, *, check_access: ReadAccessCheck,
-                 check_permission: PermissionCheck):
+                 check_permission: PermissionCheck, canonical_quantities: bool = False):
         if not callable(check_access) or not callable(check_permission):
             raise TypeError("Trusted inventory access and permission checks are required")
         self._engine = engine
         self._check_access = check_access
         self._check_permission = check_permission
+        if type(canonical_quantities) is not bool:
+            raise TypeError("Explicit internal quantity contract required")
+        self._canonical_quantities = canonical_quantities
 
     def _authorize(self, account_id, group_id):
         authorize_write(self._check_access, self._check_permission, account_id, group_id,
@@ -105,26 +110,42 @@ class InventoryCreateService:
     def create_catalogue_item(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
                               idempotency_key: str | None = None) -> dict:
         self._authorize(account_id, group_id)
-        payload = _body(payload, {"name", "upc", "category"})
+        fields = {"name", "upc", "category"}
+        if self._canonical_quantities:
+            fields.add("quantityUnit")
+        payload = _body(payload, fields)
+        unit = payload.get("quantityUnit") if self._canonical_quantities else "count"
+        if type(unit) is not str or unit not in CANONICAL:
+            raise ValueError("Explicit canonical quantity unit required")
         name = normalize_text(payload["name"], "name", 200)
         upc = normalize_text(payload.get("upc"), "upc", 64, optional=True)
         category = normalize_text(payload.get("category"), "category", 200, optional=True)
         key = normalize_idempotency_key(idempotency_key)
         normalized = {"name": name, "upc": upc, "category": category}
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        if self._canonical_quantities and key is None:
+            raise ValueError("Receipt key required")
+        if unit != "count":
+            normalized["quantityUnit"] = unit
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                               quantity_contract=2 if self._canonical_quantities else 1) as session:
+            if unit != "count" and not session.info.get("boxtrack_measured_mode"):
+                raise QuantityContractRequired("Measured inventory is not activated")
             def create():
                 record = CatalogueItem(group_id=group_id, id=uuid7(), name=name,
-                                       upc=upc, category=category)
+                                       upc=upc, category=category, quantity_unit=unit,
+                                       measured_contract=2 if unit != "count" else None)
                 session.add(record)
                 session.flush()
                 append_activity(session, account_id=account_id, kind="created",
                                 subject_type="catalogueItem", subject_id=record.id,
                                 details={"version": record.version})
-                return catalogue_record(record)
+                result = catalogue_record(record)
+                return {**result, "quantityUnit": unit} if unit != "count" else result
 
             result = create_once(session, account_id=account_id, operation="createCatalogueItem",
                                  key=key, payload=normalized, create=create)
-            return _creation_version(result)
+            result = _creation_version(result)
+            return {**result, "quantityUnit": unit} if self._canonical_quantities else result
 
     def create_container(self, payload: Mapping, *, account_id: UUID, group_id: UUID,
                          idempotency_key: str | None = None) -> dict:

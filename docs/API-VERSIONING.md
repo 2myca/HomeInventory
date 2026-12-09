@@ -332,3 +332,30 @@ count-only asset eligibility), canonical measured read projections and
 real-engine measured acquire/move/consume/allocate/undo with synthetic
 fixtures. Complete mixed-unit recipe/production, generated client and UI
 before any operator activation. No production migration or GroundCore work.
+
+## 2026-12-09 — Guarded measured stock (candidate 0030)
+
+#146 owner squash-merged at c5ef86c; all six final PR workflows passed.
+Migration 0030 permits canonical measured catalogue/placement rows only
+with a durable household marker: measured catalogue and packing history
+require a compound marker FK, and placements retain compound catalogue
+basis FK. ASCII unit checks enforce exact case and spacing across engines;
+counts retain their integer/range constraints. Asset identities and counted
+recipe/production snapshots require count catalogue basis via compound FKs.
+No marker is created by migration; no runtime marker writer or v2 routes.
+Current v1 sessions fail closed for marked households, including receipts;
+only explicit internal canonical stock create, transfer, consumption,
+allocation, undo and selected read methods request v2 admission. Count
+receipt compatibility retained; canonical catalogue count receipts reuse
+old namespace/payload. Unmounted CanonicalStockReadService handles exact
+item aggregates, placement and stock details only. Other read/write paths
+remain count-only and cannot admit marked households. Tests authored for
+real fractional acquisition, split, history/undo/replay, allocation,
+consumption, aggregate conservation, unit mismatch, isolation, asset and
+marker integrity; CI pending. No real household is activated. Old binaries
+must be excluded and restore proven before any operator activation.
+
+Next: expand canonical reads across search/scan/packing/activity/all stock
+surfaces, complete mixed-unit recipe/production and uniform v2 responses,
+generate client and implement UI; then separately approve offline activation.
+No deployment, production migration or GroundCore changes.
