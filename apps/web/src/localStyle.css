@@ -84,12 +84,12 @@
   .local-shell .sidebar .nav-link:last-child { margin-top: 0; }
   .local-main-chrome { min-height: 38px; margin-bottom: 8px; }
 }
-.local-shell .local-search-banner { border-radius: 18px; background: linear-gradient(90deg, #1d2719aa, #29251ec4, #26302188), url('./assets/find-storage.webp') center / cover; padding: clamp(24px,3.2vw,44px); color: var(--surface); }
+.local-shell .local-search-banner { border-radius: var(--radius-lg); background: radial-gradient(ellipse at 50% 44%, rgba(22,28,18,.45) 0%, rgba(22,28,18,.32) 35%, transparent 77%), url('./assets/find-storage.webp') right center / cover; padding: clamp(24px,3.2vw,44px); color: var(--surface); }
 .local-shell .local-search-banner .welcome { max-width: none; text-align: center; }
 .local-shell .local-search-banner .eyebrow { color: var(--lime); font-size: 10px; letter-spacing: 1.5px; }
-.local-shell .local-search-banner h1 { color: var(--surface); font-size: clamp(25px,3vw,38px); letter-spacing: -1.1px; margin-bottom: 8px; }
-.local-shell .local-search-banner p { color: var(--sage-active); max-width: none; font-size: 15px; }
-.local-shell .search-form { margin: 23px auto 0; border: 0; border-radius: 30px; box-shadow: none; max-width: 1000px; gap: 5px; padding: 5px 9px; background: var(--surface); }
+.local-shell .local-search-banner h1 { color: var(--surface); font-weight: 700; text-shadow: 0 1px 5px rgba(0,0,0,.65); font-size: clamp(25px,3vw,38px); letter-spacing: -1.1px; margin-bottom: 8px; }
+.local-shell .local-search-banner p { color: var(--surface); text-shadow: 0 1px 5px rgba(0,0,0,.75); max-width: none; font-size: 15px; }
+.local-shell .search-form { margin: 23px auto 0; border: 0; border-radius: 999px; min-height: 56px; box-shadow: var(--shadow-card); max-width: 1000px; gap: 5px; padding: 5px 9px; background: var(--surface); }
 .local-shell .search-form input { min-width: 0; color: var(--ink); }
 .local-shell .search-form input::placeholder { color: var(--muted); }
 .local-shell .search-glyph { color: var(--forest); }
@@ -173,16 +173,17 @@
 .local-location-tree button[aria-pressed=true] { outline: 2px solid var(--forest); }
 @media (max-width: 900px) { .local-location-layout { grid-template-columns: minmax(0, 1fr); } }
 
-.local-shell .search-form .search-qr, .local-shell .search-form .search-shortcut { background: transparent; padding: 8px; color: var(--forest); flex: none; }
+.local-shell .search-form .search-qr { background: transparent; padding: 8px; color: var(--forest); flex: none; }
+.local-shell .search-form .search-shortcut { background: var(--surface-muted); color: var(--ink); font-size: 12px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; flex: none; }
 .local-shell .search-form .search-qr svg { display: block; width: 22px; height: 22px; }
 @media (max-width: 600px) { .local-shell .search-form .search-shortcut { display: none; } }
 
 
-.find-workspaces { display: flex; gap: 8px; overflow-x: auto; padding: 20px 0 9px; }
+.find-workspaces { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 16px 0 9px; }
+.find-workspaces::-webkit-scrollbar { display: none; }
 .find-workspace { display: inline-flex; flex: none; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; border: 1px solid var(--line); background: var(--surface); border-radius: 24px; padding: 10px 15px; white-space: nowrap; }
 .find-workspace.active { background: var(--forest); color: white; }
 .find-workspace svg { width: 18px; height: 18px; }
-.find-workspace.unavailable { color: var(--muted); border-style: dashed; }
 .find-section-heading { margin: 22px 0 12px; }
 .find-section-heading h2 { font-size: 21px; margin: 0; }
 .find-continuations, .find-recents { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
@@ -233,7 +234,7 @@
 .local-switch:checked::before { left:21px; }
 .local-switch:disabled { opacity:.65; cursor:default; }
 .local-settings .local-primary { margin-top:20px; }
-.find-workspaces button { cursor:pointer; color:var(--forest); }
+.find-workspaces button { cursor: pointer; color: var(--forest); }
 
 .local-packing-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; background:var(--sage-active); border:1px solid var(--sage-active); border-radius:10px; padding:12px 14px; margin:12px 0; color:var(--forest); }
 
