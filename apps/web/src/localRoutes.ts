@@ -87,79 +87,7 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
       ...(recipes[2] === 'new' ? { operation: 'new' as const } : recipes[4] === 'edit' ? { operation: 'edit' as const } : {}),
       ...(revision !== undefined ? { revision } : {}) }
   }
-  const completion = new RegExp('^#/groups/(' + uuid7 + ')/production/events/new(?:/recipes/(' + uuid7 + ')/revisions/([1-9][0-9]{0,9}))?('^#/groups/(' + uuid7 + ')/production/events(?:/(' + uuid7 + '))?$').exec(hash)
-  if (events) return { kind: 'production', groupId: events[1]!, view: 'events', ...(events[2] ? { eventId: events[2] } : {}) }
-  const producer = new RegExp('^#/groups/(' + uuid7 + ')/production/lots/(' + uuid7 + ')$').exec(hash)
-  if (producer) return { kind: 'production', groupId: producer[1]!, view: 'events', lotId: producer[2]! }
-  const warranty = warrantyPolicyPattern.exec(hash)
-  if (warranty) return { kind: 'warranty-policy', groupId: warranty[1]!,
-    ...(warranty[3] ? { policyId: warranty[3] } : {}),
-    ...(warranty[2] === 'new' ? { operation: 'new' as const } : warranty[4] ? { operation: 'edit' as const } : {}) }
-  const itemSection = itemSectionPattern.exec(hash)
-  if (itemSection) return { kind: 'section', resource: 'items', groupId: itemSection[1]!, id: itemSection[2]!, section: itemSection[3] as Exclude<ItemSection, 'stock'> }
-  const boxSection = boxSectionPattern.exec(hash)
-  if (boxSection) return { kind: 'section', resource: 'boxes', groupId: boxSection[1]!, id: boxSection[2]!, section: 'activity' }
-  const barcode = barcodePattern.exec(hash)
-  if (barcode) return { kind: 'barcode', groupId: barcode[1]!, code: barcode[2]!,
-    ...(barcode[3] ? { create: true as const } : {}) }
-  const scanner = scannerPattern.exec(hash)
-  if (scanner) return { kind: 'scanner', groupId: scanner[1]!, page: scanner[2] as ScannerPage }
-  const create = createPattern.exec(hash)
-  if (create) return { kind: 'create', groupId: create[1]!, resource: create[2] as Resource }
-  const stock = stockPattern.exec(hash)
-  if (stock) return { kind: 'stock', groupId: stock[1]!, itemId: stock[2]!, placementId: stock[3]!,
-    ...(stock[4] ? { operation: stock[4] as StockAction } : {}) }
-  const packing = packingPattern.exec(hash)
-  if (packing) return { kind: 'task', action: 'pack-box', groupId: packing[1]!, id: packing[2]! }
-  const boxAction = boxActionPattern.exec(hash)
-  if (boxAction) return { kind: 'task', action: 'box-action', groupId: boxAction[1]!, id: boxAction[2]!, operation: boxAction[3] as BoxAction }
-  const locationAction = locationActionPattern.exec(hash)
-  if (locationAction) return { kind: 'task', action: 'location-action', groupId: locationAction[1]!, id: locationAction[2]!, operation: locationAction[3] as LocationAction }
-  const itemAction = itemActionPattern.exec(hash)
-  if (itemAction) return { kind: 'task', action: 'item-action', groupId: itemAction[1]!, id: itemAction[2]!, operation: itemAction[3] as ItemAction }
-  const placement = placementPattern.exec(hash)
-  if (placement) return { kind: 'task', action: placement[2] as PlacementTask, groupId: placement[1]! }
-  const resource = resourcePattern.exec(hash)
-  if (resource) return { kind: 'resource', groupId: resource[1]!, resource: resource[2] as Resource, id: resource[3]! }
-  return null
-}
-
-export function localRouteHash(route: LocalRoute): string {
-  if (route.kind === 'workspace') return '#/' + route.page
-  const prefix = '#/groups/' + route.groupId
-  if (route.kind === 'stock-view') {
-    const params = new URLSearchParams()
-    for (const key of ['purpose', 'expiry', 'expiresBy', 'q', 'barcode', 'containerId', 'itemId', 'page'] as const) {
-      const value = route[key]
-      if (value !== undefined) params.set(key, String(value))
-    }
-    const query = params.toString()
-    return prefix + '/stock-view/' + route.view + (query ? '?' + query : '')
-  }
-  if (route.kind === 'production') {
-    const root = prefix + '/production/'
-    if (route.view === 'events' && route.operation === 'new') return root + 'events/new' +
-      (route.recipeId && route.revision !== undefined ? '/recipes/' + route.recipeId + '/revisions/' + route.revision : '')
-    if (route.view === 'events') return route.lotId ? root + 'lots/' + route.lotId : root + 'events' + (route.eventId ? '/' + route.eventId : '')
-    return root + 'recipes' + (route.recipeId ? '/' + route.recipeId : '') +
-      (route.operation ? '/' + route.operation : route.revision !== undefined ? '/revisions/' + route.revision : '')
-  }
-  if (route.kind === 'warranty-policy') return prefix + '/settings/warranty-policies' +
-    (route.policyId ? '/' + route.policyId : '') + (route.operation ? '/' + route.operation : '')
-  if (route.kind === 'section') return prefix + '/' + route.resource + '/' + route.id + '/' + route.section
-  if (route.kind === 'barcode') return prefix + '/find/barcode/' + route.code + (route.create ? '/new' : '')
-  if (route.kind === 'scanner') return prefix + '/' + route.page + '/scan'
-  if (route.kind === 'create') return prefix + '/' + route.resource + '/new'
-  if (route.kind === 'resource') return prefix + '/' + route.resource + '/' + route.id
-  if (route.kind === 'stock') return prefix + '/items/' + route.itemId + '/stock/' + route.placementId +
-    (route.operation ? '/' + route.operation : '')
-  if (route.action === 'box-action') return prefix + '/boxes/' + route.id + '/' + route.operation
-  if (route.action === 'location-action') return prefix + '/locations/' + route.id + '/' + route.operation
-  if (route.action === 'item-action') return prefix + '/items/' + route.id + '/' + route.operation
-  return route.action === 'pack-box' ? prefix + '/boxes/' + route.id + '/pack'
-    : prefix + '/locations/' + route.action
-}
-).exec(hash)
+  const completion = new RegExp('^#/groups/(' + uuid7 + ')/production/events/new(?:/recipes/(' + uuid7 + ')/revisions/([1-9][0-9]{0,9}))?$').exec(hash)
   if (completion) {
     const revision = completion[3] ? Number(completion[3]) : undefined
     if (revision !== undefined && revision > 2147483647) return null
@@ -217,6 +145,8 @@ export function localRouteHash(route: LocalRoute): string {
   }
   if (route.kind === 'production') {
     const root = prefix + '/production/'
+    if (route.view === 'events' && route.operation === 'new') return root + 'events/new' +
+      (route.recipeId && route.revision !== undefined ? '/recipes/' + route.recipeId + '/revisions/' + route.revision : '')
     if (route.view === 'events') return route.lotId ? root + 'lots/' + route.lotId : root + 'events' + (route.eventId ? '/' + route.eventId : '')
     return root + 'recipes' + (route.recipeId ? '/' + route.recipeId : '') +
       (route.operation ? '/' + route.operation : route.revision !== undefined ? '/revisions/' + route.revision : '')
