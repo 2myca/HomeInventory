@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { decodeProductBarcode, isCameraBarcode, isStoredBarcode, nativeProductDetector } from './productBarcode'
+import { cameraProductCode, decodeProductBarcode, expandUpce, isCameraBarcode, isStoredBarcode, nativeProductDetector } from './productBarcode'
 
 describe('stored product codes and native camera decoding', () => {
   it('preserves leading zeros and validates decoded format and checksum', () => {
@@ -14,6 +14,11 @@ describe('stored product codes and native camera decoding', () => {
     expect(isCameraBarcode('036000291452', 'qr_code')).toBe(false)
     expect(isCameraBarcode('04252614', 'upc_e')).toBe(true)
     expect(isCameraBarcode('04252615', 'upc_e')).toBe(false)
+    expect(expandUpce('04252614')).toBe('042100005264')
+    expect(cameraProductCode('0036000291452', 'ean_13')).toBe('036000291452')
+    expect(cameraProductCode('0036000291452', 'upc_a')).toBe('036000291452')
+    expect(cameraProductCode('0036000291453', 'ean_13')).toBeNull()
+    expect(cameraProductCode('000123', 'code_128')).toBe('000123')
     expect(isCameraBarcode('24252614', 'upc_e')).toBe(false)
     expect(isCameraBarcode('000123', 'code_128')).toBe(true)
     expect(isCameraBarcode('https://example.invalid', 'code_128')).toBe(false)

@@ -26,6 +26,15 @@ integrities. Physical device acceptance remains outstanding (#75/#105).
 No contract/schema/auth changes; draft.31/shared 0021/auth 0003/
 hosted draft.8.
 
+**Initial CI and correction:** Mac runtime passed; Vue install,
+lock artifact, typecheck passed, 151/156 tests passed. Five real
+barcode tests wrongly passed one-channel writer symbols as RGBA.
+Upstream tag verified; rasterize modules and check independent PNG,
+validate original UPC-E against normalized GTIN. Prefer UPC-A for
+zero-prefixed EAN-13 camera scans only. Initial lock downloaded and
+SHA256 verified; full lock artifact not committed. Replacement CI
+pending, device acceptance outstanding.
+
 **Next concrete slice:** verify CI, lock/dependency and physical
 device acceptance for #75, then complete #111 remaining catalogue/
 stock/policy selectors starting with legacy Add items to box in

@@ -37,7 +37,7 @@ jobs:
       - name: Record resolved barcode decoder and generated lock
         run: |
           npm ls zxing-wasm
-          node -e "const lock = require('./package-lock.json'); console.log(JSON.stringify(lock.packages['node_modules/zxing-wasm'], null, 2))"
+          node -e "const lock = require('./package-lock.json'); const row = lock.packages['node_modules/zxing-wasm']; console.log(JSON.stringify(row, null, 2)); if (row.version !== '3.1.8' || row.integrity !== 'sha512-FpxLK7/lfZrlnmqoRUZd+4qpVlYabsuPx6tRxzN7V/E9IwijQ1dOJSlJGHoA2Yc62hkdvzDD8+qjRPGUx+5j+g==') throw new Error('Unexpected barcode decoder package')"
       - uses: actions/upload-artifact@v4
         with:
           name: web-npm-lock

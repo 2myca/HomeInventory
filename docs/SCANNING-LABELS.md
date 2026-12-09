@@ -160,3 +160,23 @@ No outbound product lookup. Real encoded pixel tests, CI dependency/
 lock evidence, same-origin build and actual iOS/Android/Desktop
 camera acceptance required. Local npm DNS EAI_AGAIN; no fabricated
 package lock. No schema, API, hosted or deployment changes.
+
+
+## #119 CI correction — 2026-12-08
+
+Initial head 98c052112bfac72c1051820dc56e363b23ba14b3: Mac runtime
+passed; Vue dependency install, generated lock and typecheck passed,
+151/156 tests passed, five encoded-symbol tests returned null. Verified
+upstream tag v3.1.8: writer.symbol is one-channel luminance, not RGBA;
+reader expects width * height * 4. Rasterize actual symbol modules
+with quiet zones/scale/bar height; assert rendered PNG and RGBA decode,
+reject malformed buffers instead of masking decoder errors. ZXing-C++
+normalizes UPC-E to GTIN-13; validate extra.UPCE against expanded GTIN.
+Camera-only policy prefers 12-digit UPC-A for indistinguishable zero-
+prefixed EAN-13; no other leading zero removal, alias lookup or stored
+barcode mutation. Manual exact entry remains. Initial CI lock artifact
+16242437918 downloaded and SHA256 verified; resolved MIT zxing-wasm
+3.1.8 and @types/emscripten 1.41.6. Local registry still EAI_AGAIN.
+Replacement CI pending; full lock remains CI artifact, not committed.
+Real browser/device acceptance remains outstanding. No server decoding,
+API/schema, HA deployment or GroundCore changes.
