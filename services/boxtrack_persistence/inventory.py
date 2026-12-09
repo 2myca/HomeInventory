@@ -42,8 +42,19 @@ class InventoryReader:
             raise ValueError("Inventory requires a scoped transaction")
         self._transaction = session.get_transaction()
 
-    def locations(self, *, page: int = 1, page_size: int = 50) -> Page[Location]:
-        return self._list(Location, page, page_size)
+    def locations(self, *, page: int = 1, page_size: int = 50,
+                  query: str | None = None) -> Page[Location]:
+        if query is None:
+            return self._list(Location, page, page_size)
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip():
+            raise ValueError("Search query must contain 1 to 200 characters")
+        statement = select(Location).where(
+            Location.group_id == self._group,
+            Location.name.icontains(query.strip(), autoescape=True, escape="!"),
+        ).order_by(Location.id)
+        return self._page(statement, page, page_size)
 
     def containers(self, *, page: int = 1, page_size: int = 50,
                    query: str | None = None) -> Page[Container]:

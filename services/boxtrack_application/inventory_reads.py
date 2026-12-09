@@ -80,9 +80,9 @@ class InventoryReadService:
             return warranty_policy_record(row)
 
     def locations(self, *, account_id: UUID, group_id: UUID,
-                  page: int = 1, page_size: int = 50) -> Page[dict]:
+                  page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.locations(page=page, page_size=page_size), location_record)
+            return _mapped_page(reader.locations(page=page, page_size=page_size, query=query), location_record)
 
     def containers(self, *, account_id: UUID, group_id: UUID,
                    page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:

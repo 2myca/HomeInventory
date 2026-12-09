@@ -763,6 +763,14 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(reader.container_placements(identifier(121)), Page((), 0, 1, 50))
             self.assertIsNone(reader.container_placements(identifier(999)))
 
+            self.assertEqual(reader.locations(query="GARAGE", page_size=1).items[0].id, identifier(102))
+            self.assertEqual(reader.locations(query="a", page_size=1).total_count, 1)
+            self.assertEqual(reader.locations(query="garage", page=2, page_size=1).items, ())
+            for literal in ("%", "_", "!", "secret"):
+                self.assertEqual(reader.locations(query=literal).total_count, 0)
+            for invalid in ("", " ", "x" * 201):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    reader.locations(query=invalid)
             catalogue = reader.catalogue_items(query="CABLE", page_size=1)
             self.assertEqual(catalogue.total_count, 2)
             self.assertEqual(catalogue.items[0].id, identifier(110))
