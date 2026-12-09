@@ -21,6 +21,24 @@ class Base(DeclarativeBase):
     metadata = MetaData(schema=SCHEMA)
 
 
+class QuantityContractGate(Base):
+    """Installation-wide shared lock for compatibility admission."""
+    __tablename__ = "quantity_contract_gate"
+    singleton: Mapped[int] = mapped_column(Integer, primary_key=True)
+    __table_args__ = (CheckConstraint("singleton = 1", name="ck_quantity_contract_gate_singleton"),)
+
+
+class QuantityHouseholdMode(Base):
+    """Marker only: presence denies every current inventory contract.
+
+    No row means count-only. There is no runtime setter or v2 admission.
+    """
+    __tablename__ = "quantity_household_modes"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    minimum_contract: Mapped[int] = mapped_column(Integer, nullable=False)
+    __table_args__ = (CheckConstraint("minimum_contract = 2", name="ck_quantity_household_minimum_contract"),)
+
+
 class HouseholdRecord:
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)

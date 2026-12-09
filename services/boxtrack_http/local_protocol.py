@@ -13,6 +13,7 @@ from services.boxtrack_application.inventory_updates import (
 )
 from services.boxtrack_application.stock_transfers import StockConflict
 from services.boxtrack_persistence.creation_receipts import CreationConflict
+from services.boxtrack_persistence.database import QuantityAdmissionUnavailable, QuantityContractRequired
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from sqlalchemy.exc import DBAPIError, TimeoutError
 
@@ -112,6 +113,11 @@ class LocalReadProtocol:
         def not_found(_error):
             return problem(404, "NOT_FOUND", "Inventory not found.")
 
+        @blueprint.errorhandler(QuantityContractRequired)
+        def upgrade_required(_error):
+            return problem(503, "SERVICE_UNAVAILABLE", "Inventory client upgrade required. Reload before continuing.")
+
+        @blueprint.errorhandler(QuantityAdmissionUnavailable)
         @blueprint.errorhandler(InventoryAccessUnavailable)
         @blueprint.errorhandler(DBAPIError)
         @blueprint.errorhandler(TimeoutError)

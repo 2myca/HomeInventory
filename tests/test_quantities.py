@@ -6,7 +6,7 @@ import re
 import unittest
 
 from services.boxtrack_application.quantities import Quantity, total_wire, require_count
-from services.boxtrack_persistence.quantity_column import CountQuantityColumn
+from services.boxtrack_persistence.quantity_column import CountQuantityColumn, ExactQuantityColumn
 from test_measured_quantity_proposal import normalize_entry
 
 
@@ -78,6 +78,24 @@ class QuantityTests(unittest.TestCase):
                 except ValueError:
                     valid = False
                 self.assertEqual(bool(re.search(pattern, value)), valid, (unit, value))
+
+    def test_candidate_exact_adapter_rejects_rounding_and_does_not_infer_count(self):
+        adapter = ExactQuantityColumn()
+        with localcontext() as context:
+            context.prec = 4
+            for value in (0, 1, Decimal("1.000000"), Decimal("0.000001"),
+                          Decimal("999999999999.999999")):
+                bound = adapter.process_bind_param(value, None)
+                self.assertIs(type(bound), Decimal)
+                self.assertEqual(bound, Decimal(value))
+                self.assertEqual(adapter.process_result_value(bound, None), bound)
+        self.assertIs(type(adapter.process_result_value(Decimal("1.000000"), None)), Decimal)
+        self.assertEqual(adapter.process_result_value(Decimal("9999999999999999.999999"), None),
+                         Decimal("9999999999999999.999999"))
+        for value in (True, 1.5, "1", -1, Decimal("0.0000001"), Decimal("NaN"),
+                      Decimal("1000000000000.000000")):
+            with self.assertRaises(ValueError):
+                adapter.process_bind_param(value, None)
 
     def test_existing_integer_contract_and_fail_closed_database_projection(self):
         adapter = CountQuantityColumn()

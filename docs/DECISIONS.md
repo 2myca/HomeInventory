@@ -1755,3 +1755,35 @@ starting after activation. Implement exact storage/result adapters and
 real-engine fractional write/read/undo tests before mounting v2; complete
 mixed-unit production, generated client and UI. No legacy or hosted
 activation, production migration, deployment or GroundCore change.
+
+## 2026-12-09 — Persistent quantity contract admission (candidate 0028)
+
+#144 owner squash-merged at 4adb958; all six corrected PR workflows
+passed, including both engines and post-flush rollback/concurrency.
+Migration 0028 seeds an installation-wide compatibility singleton and
+empty household marker table (PostgreSQL forced household RLS, MariaDB
+explicit group predicate). Every current scoped inventory transaction
+acquires a shared singleton lock and checks its own marker before yielding
+or accessing receipts. Missing singleton fails closed; marked households
+reject every current transaction, including internal canonical candidate
+mode, with local existing 503 problem and reload guidance. Authorization
+still precedes transaction admission; no new identity or permission logic.
+No marker writer, online activation or v2 admission is provided. An offline
+future operator transition must drain all old writers, prevent obsolete
+binaries from reconnecting (credential rotation/DB access controls and
+schema version verification), hold the singleton exclusively before changing
+a marker, verify backup/restore, and never downgrade an activated household
+by deleting its marker. Earlier binaries lack the guard; they are NOT made
+safe by this migration alone. Count-only schema checks stay in force.
+An unmapped ExactQuantityColumn candidate retains Decimal even when integral,
+rejects lossy/float binds and allows wider aggregate reads. Both-engine
+round-trip tests use SQL expressions only, not measured stock rows. Current
+ORM and v1 projections unchanged. Historical migration seeding uses a
+fixture-only scoped session, never a runtime bypass. Tests authored for
+scope, missing singleton, old-client HTTP, receipt replay and exact adapter;
+CI pending. No measured stock activation or real production migration.
+
+Next: map exact amount columns and explicit unit-aware projections, implement
+safe v2 admission and catalogue basis persistence with DB constraints and
+real-engine measured stock/undo acceptance, then mixed-unit production,
+generated v2 client/UI and coordinated activation. No GroundCore changes.

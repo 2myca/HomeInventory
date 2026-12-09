@@ -10,6 +10,7 @@ from services.boxtrack_application.inventory_reads import (
 )
 
 from .read_routes import PREFIX, Authenticate, create_read_routes
+from services.boxtrack_persistence.database import QuantityAdmissionUnavailable
 
 
 class _RequestValidation(ApiError):
@@ -75,6 +76,7 @@ class GroundCoreReadProtocol:
         def not_found(_error):
             return platform_error(ApiError(ErrorCode.NOT_FOUND, "Inventory not found."))
 
+        @blueprint.errorhandler(QuantityAdmissionUnavailable)
         @blueprint.errorhandler(InventoryAccessUnavailable)
         def unavailable(_error):
             return platform_error(ApiError(ErrorCode.SERVICE_UNAVAILABLE, "Inventory access unavailable."))

@@ -4,35 +4,30 @@ Updated 2026-12-09. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `e822e19d52378b692e427814f58d0e4f8bf23734`.
-#143 owner squash-merged; all nine final PR workflows passed. No open PR
-at recovery.
+**Verified base:** main `4adb95854b09ab9492c746ad935c48358b833715`.
+#144 owner squash-merged; all six corrected PR workflows passed, including
+both-engine rollback/concurrency. No open PR at recovery.
 
-**Current candidate:** `unit-aware-stock-transactions`. Shared unit-aware stock debit,
-basis checks and snapshots in existing acquire/transfer/consume/allocate/
-undo services; unmounted canonical mode, default v1 count unchanged.
-Migration 0027 historical count-default unit snapshots; 0026 database
-count-only gate and count-only adapter retained. Synthetic fractional
-transition/consume tests and real-engine count replay/stock tests authored;
-Initial PR #144 Python, HA-local identity/inventory HTTP, isolated HTTP
-and Mac smoke passed. Both persistence jobs failed at the old
-placement_record fault-injection target in the competing-transfer rollback
-test, before executing the test. Retargeted to placement_snapshot, retained
-rollback/concurrency assertions, added explicit fault-injection and no
-destination-row assertions. Corrected-head CI pending. No real fractional
-DB mutation or exposed v2 route.
+**Current candidate:** `quantity-contract-admission`. Migration 0028 persistent singleton
+shared admission lock and household marker; all current scoped transactions
+fail closed for a marked household (no v2 admission or marker writer).
+Unmapped exact Decimal adapter with strict bind validation and both-engine
+SQL round-trip test. Current ORM and count-only constraints remain;
+HTTP v1 503 reload guidance, no activation or measured row writes.
+Unit, migration, old-client/replay and isolation tests authored; CI pending.
 
-**Next concrete slice:** persistent scoped activation/old-client guard
-and exact storage/projection implementation, real-engine measured
-transaction and undo tests. Keep runtime activation disabled and coordinate
-offline writer shutdown/restart and compatibility before lifting checks.
-Then mixed-unit recipe/production and generated v2 client/UI.
-Read MEASURED-INVENTORY.md, API-VERSIONING.md, stock_quantities.py,
-stock_transfers.py, inventory_updates.py, packing_history.py, 0026/0027,
-quantity_column.py, candidate local v2 contract and new tests.
-Cost, waste, reversal and MealPlanner separate. #131/#111/#75/#105 device
-acceptance deferred/open. Local v1 draft.37/v2 candidate draft.1, shared
-0027 candidate, auth 0003, hosted draft.8 unchanged. No HA/GroundCore change.
+**Next concrete slice:** safe v2 admission and catalogue basis storage,
+map exact amount columns and explicitly project count vs measured in all
+reads/snapshots, maintain DB count/asset/tenant checks. Real-engine
+fractional acquire/move/consume/allocate/undo tests, then mixed-unit
+production and generated v2 client/UI. Offline old-instance exclusion
+and backup/restore gate before activation. Read MEASURED-INVENTORY.md,
+API-VERSIONING.md, database.py, quantity_column.py, 0026–0028,
+stock_quantities.py, stock_transfers.py, inventory_reads.py, candidate v2
+contract and real-engine tests. Cost, waste, reversal, MealPlanner separate.
+#131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37,
+v2 candidate draft.1, shared 0028 candidate/auth 0003/hosted draft.8.
+No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
