@@ -76,6 +76,11 @@ const basis = computed<QuantityBasis>(() => {
 })
 const entryUnit = ref<EntryUnit>(basis.value)
 const unitOptions = computed(() => entryUnits[basis.value].map(value => ({ value, label: value })))
+const exactRemaining = computed(() => {
+  if (!exactMax.value || !candidate.value) return null
+  try { return subtractQuantities(exactMax.value, parseQuantityEntry(quantity.value, basis.value, entryUnit.value, { max: exactMax.value })) }
+  catch { return null }
+})
 if (exactMax.value && positivePackingAmount(exactMax.value) && exactMax.value.amount.startsWith('0.')) quantity.value = exactMax.value.amount
 function selectItem(row: PackingItem | null) {
   selectedItem.value = row
@@ -445,6 +450,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
               :disabled="locked || childOpen" @update:model-value="changeUnit" />
             <LocalQuantityInput id="movement-quantity" v-model="quantity" :label="action.kind === 'transfer' ? 'Quantity to move' : 'Quantity to add'"
               :basis="basis" :unit="entryUnit" :max="exactMax" :disabled="locked || childOpen" />
+            <p v-if="exactRemaining !== null" class="subtle">Remaining at source: {{ quantityText(exactRemaining) }}</p>
           </template>
           <template v-else-if="!candidate">
             <label for="movement-quantity">Quantity {{ action.kind === 'transfer' ? 'to move' : 'to add' }}</label>
