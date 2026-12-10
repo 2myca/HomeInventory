@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 import { locationPath } from '../locationPath'
 
 type Container = LocalInventory['Container']
-type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 const props = defineProps<{
   box: Container
   locations: LocalInventory['Location'][]

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, provide, ref, shallowRef } from 'vue'
-import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
+  positivePackingAmount, type InventoryClient, type PackingItem, type PackingMatch } from '../packingQuantity'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
@@ -26,10 +29,12 @@ import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
 import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
 
-type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
-type CatalogueItem = LocalInventory['CatalogueItem']
+type CatalogueItem = PackingItem
+type Placement = LocalInventory['Placement'] | V2['Placement']
+const candidate = computed(() => isCandidate(props.inventory))
+const legacy = computed(() => isCandidate(props.inventory) ? null : props.inventory)
 
 const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
 const emit = defineEmits<{ expired: [] }>()
@@ -137,7 +142,11 @@ const recentItems = shallowRef<CatalogueItem[]>([])
 const recentUnavailable = ref(false)
 const recentLoading = ref(true)
 let recentQueue: Promise<void> = Promise.resolve()
-function applyRecents(data: LocalInventory['RecentViews']) {
+function applyRecents(data: LocalInventory['RecentViews'] | V2['RecentViews']) {
+  if (candidate.value) {
+    for (const row of data.items) validateItem(row)
+    if ([...data.boxes, ...data.locations].some(row => row.groupId !== props.groupId)) throw new Error('Unexpected recent scope')
+  }
   recentBoxes.value = data.boxes
   recentLocations.value = data.locations
   recentItems.value = data.items
@@ -215,14 +224,14 @@ function barcodeScanned(code: string) {
 }
 const submitted = ref('')
 const barcodeCode = ref('')
-const barcodeDefinitions = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
+const barcodeDefinitions = shallowRef<LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const barcodeCreating = ref(false)
 const view = ref<'boxes' | 'search'>('boxes')
 const boxes = shallowRef<LocalInventory['ContainerPage'] | null>(null)
-const matches = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
+const matches = shallowRef<LocalInventory['SearchMatchPage'] | V2['SearchMatchPage'] | null>(null)
 const described = shallowRef<LocalInventory['ContainerPage'] | null>(null)
 const selected = shallowRef<Container | null>(null)
-const placements = shallowRef<LocalInventory['PlacementPage'] | null>(null)
+const placements = shallowRef<LocalInventory['PlacementPage'] | V2['PlacementPage'] | null>(null)
 const locations = shallowRef<Location[]>([])
 const catalogue = shallowRef<CatalogueItem[]>([])
 const lookupLimited = ref(false)
@@ -593,7 +602,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
 const returnBarcode = ref<string | null>(null)
-const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: LocalInventory['Placement']; itemName: string } | null>(null)
+const movement = shallowRef<{ kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string } | null>(null)
 let lookupGeneration = 0
 let active = true
 let viewGeneration = 0
@@ -636,6 +645,24 @@ function locationName(id: string | null | undefined) {
   if (!id) return 'Location not assigned'
   return locationPath(id, locations.value)
 }
+function validateItem(row: PackingItem) {
+  if (row.groupId !== props.groupId) throw new Error('Unexpected item scope')
+  assertPackingItem(row, candidate.value)
+}
+function validateMatch(row: PackingMatch) {
+  validateItem(row.item)
+  assertPackingMatch(row, candidate.value)
+  if (row.placement.groupId !== props.groupId || row.placement.itemId !== row.item.id ||
+      (row.container ? row.container.groupId !== props.groupId || row.container.id !== row.placement.containerId : !!row.placement.containerId))
+    throw new Error('Unexpected stock scope')
+}
+function validateBoxPlacement(row: Placement, boxId: string) {
+  if (row.groupId !== props.groupId || row.containerId !== boxId || typeof row.quantity === 'number')
+    throw new Error('Unexpected candidate box stock')
+  quantityText(row.quantity)
+  const item = catalogue.value.find(entry => entry.id === row.itemId)
+  if (item && catalogueBasis(item) !== row.quantity.unit) throw new Error('Unexpected stock basis')
+}
 function itemName(id: string) {
   return catalogue.value.find(item => item.id === id)?.name ?? 'Item name unavailable'
 }
@@ -672,9 +699,13 @@ async function loadLookups() {
   lookupLimited.value = false
   try {
     const [rooms, items] = await Promise.all([
-      lookupNames(props.inventory.locations), lookupNames(props.inventory.catalogue),
+      lookupNames(props.inventory.locations), lookupNames<CatalogueItem>(props.inventory.catalogue),
     ])
     if (!active || request !== lookupGeneration) return
+    if (candidate.value) {
+      for (const row of items) validateItem(row)
+      if (rooms.some(row => row.groupId !== props.groupId)) throw new Error('Unexpected location scope')
+    }
     locations.value = rooms
     catalogue.value = items
   } catch (cause) {
@@ -973,7 +1004,10 @@ async function browse(page = 1) {
   loading.value = true
   try {
     const result = await props.inventory.containers({ page, pageSize: 24, ...(task.value === 'pack' && boxFilter.value ? { q: boxFilter.value } : {}) })
-    if (active && request === viewGeneration) boxes.value = result
+    if (active && request === viewGeneration) {
+      if (candidate.value && result.data.some(row => row.groupId !== props.groupId)) throw new Error('Unexpected box scope')
+      boxes.value = result
+    }
   } catch (cause) {
     if (active && (request === viewGeneration || cause instanceof LocalApiError && cause.status === 401)) failed(cause)
   } finally {
@@ -1002,6 +1036,10 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
       props.inventory.containers({ q: term, page: boxPage, pageSize: 24 }),
     ])
     if (active && request === viewGeneration) {
+      if (candidate.value) {
+        for (const row of items.data) validateMatch(row)
+        if (containers.data.some(row => row.groupId !== props.groupId)) throw new Error('Unexpected box scope')
+      }
       matches.value = items
       described.value = containers
     }
@@ -1036,10 +1074,14 @@ async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, cr
       props.inventory.catalogueByBarcode({ q: code, page: definitionPage, pageSize: 24 }),
     ])
     if (active && request === viewGeneration) {
+      if (candidate.value) {
+        for (const row of definitions.data) validateItem(row)
+        for (const row of stock.data) validateMatch(row)
+      }
       if (definitions.data.some(row => row.groupId !== props.groupId || row.upc !== code) ||
           stock.data.some(row => row.item.groupId !== props.groupId || row.item.upc !== code ||
             row.placement.groupId !== props.groupId || row.placement.itemId !== row.item.id ||
-            row.placement.quantity <= 0 || (row.container && row.container.groupId !== props.groupId))) {
+            !positivePackingAmount(row.placement.quantity) || (row.container && row.container.groupId !== props.groupId))) {
         throw new Error('Unexpected barcode matches')
       }
       matches.value = stock
@@ -1095,6 +1137,7 @@ async function openBox(id: string, page = 1, syncRoute = true) {
     ])
     if (active && request === detailGeneration) {
       if (box.data.id !== id || box.data.groupId !== props.groupId) throw new Error('Unexpected box')
+      if (candidate.value) for (const row of contents.data) validateBoxPlacement(row, id)
       selected.value = box.data
       if (page === 1) queueRecent({ kind: 'container', resourceId: box.data.id })
       placements.value = contents
@@ -1185,8 +1228,12 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </LocalReferenceManager>
-      <LocalProductionWorkspace v-else-if="productionRoute" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="inventory" :locations="locations"
+      <LocalProductionWorkspace v-else-if="productionRoute && legacy" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="legacy" :locations="locations"
         @navigate="openProduction" @back="openStockView('all')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <section v-else-if="productionRoute" class="detail" aria-label="Production unavailable">
+        <h2>Production</h2><p role="status">Recipe and production screens are not yet available in the isolated measured candidate.</p>
+        <button type="button" class="small-action" @click="openStockView('all')">Back to recorded stock</button>
+      </section>
       <LocalStockView v-else-if="stockViewRoute" :route="stockViewRoute" :inventory="inventory" :locations="locations"
         @change="changeStockView" @open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalWarrantyPolicies v-else-if="task === 'settings' && warrantyRoute" :key="localRouteHash(warrantyRoute)" :route="warrantyRoute" :inventory="inventory" @navigate="openWarrantyPolicies" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
@@ -1299,10 +1346,10 @@ onBeforeUnmount(() => {
             <div class="box-content-main">
               <span class="item-mark"><LocalIcon name="items" /></span>
               <div class="item-info"><button type="button" class="text-button physical-item-link" @click="viewItem(placement.itemId, placement.id)">{{ itemName(placement.itemId) }}</button><span v-if="placement.notes">{{ placement.notes }}</span></div>
-              <span class="quantity">× {{ placement.quantity }}</span>
+              <span class="quantity">{{ stockQuantityText(placement.quantity) }}</span>
             </div>
             <div class="item-stock-row-actions">
-              <button v-if="placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
+              <button v-if="positivePackingAmount(placement.quantity)" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
               <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="editItem(placement.itemId)">Edit shared product details</button>
               <button type="button" class="small-action" @click="viewItem(placement.itemId, placement.id)">View item</button>
             </div>
@@ -1323,9 +1370,9 @@ onBeforeUnmount(() => {
                 <div class="result-info"><button type="button" class="text-button physical-item-link" @click="viewItem(match.item.id, match.placement.id)">{{ match.item.name }}</button>
                   <span>{{ match.container ? 'Box ' + match.container.number + ' · ' : '' }}{{ locationName(match.effectiveLocationId) }}</span>
                 </div>
-                <span class="quantity">× {{ match.placement.quantity }}</span>
+                <span class="quantity">{{ stockQuantityText(match.placement.quantity) }}</span>
                 <button v-if="match.container" type="button" class="small-action" @click="match.container && openBox(match.container.id)">Open box</button>
-                <button v-if="match.placement.quantity > 0" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement: match.placement, itemName: match.item.name })">Move items</button>
+                <button v-if="positivePackingAmount(match.placement.quantity)" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement: match.placement, itemName: match.item.name })">Move items</button>
                 <button type="button" class="small-action" @click="openManager('catalogue', match.item)">Edit shared product details</button>
                 <button type="button" class="small-action" @click="viewItem(match.item.id, match.placement.id)">View item</button>
               </li>

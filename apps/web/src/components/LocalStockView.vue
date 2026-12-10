@@ -149,8 +149,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
     <h1>{{ title }}</h1>
     <p class="subtle">{{ route.view === 'pantry' ? 'Stock explicitly allocated for household use. No food classification is inferred.' : route.view === 'make-sell' ? 'Stock marked for sale. Intended use does not confirm sale eligibility or availability for a particular customer.' : 'All positive recorded stock, including unassigned stock.' }}</p>
     <div class="local-form-actions">
-      <button type="button" class="small-action" @click="emit('production', 'recipes')">Recipes</button>
-      <button type="button" class="small-action" @click="emit('production', 'events')">Production history</button>
+      <button v-if="!isCandidate(inventory)" type="button" class="small-action" @click="emit('production', 'recipes')">Recipes</button>
+      <button v-if="!isCandidate(inventory)" type="button" class="small-action" @click="emit('production', 'events')">Production history</button>
     </div>
     <LocalChoiceButtons label="Stock workspace" :model-value="route.view" :options="[{ value: 'all', label: 'All stock' }, { value: 'pantry', label: 'Pantry' }, { value: 'make-sell', label: 'Make & Sell' }]" @update:model-value="changeView" />
     <form class="detail local-container-form stock-view-filters" aria-label="Stock filters" @submit.prevent="apply">
@@ -196,7 +196,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
           </div>
           <div class="local-form-actions">
             <button type="button" class="small-action" @click="emit('open', row.match.item.id, row.details.placementId)">View stock record</button>
-            <button v-if="row.details.lot" type="button" class="small-action" @click="emit('producer', row.details.lot.id)">Batch lineage</button>
+            <button v-if="row.details.lot && !isCandidate(inventory)" type="button" class="small-action" @click="emit('producer', row.details.lot.id)">Batch lineage</button>
           </div>
         </li>
       </ul>

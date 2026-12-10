@@ -6,11 +6,12 @@ import packingArt from '../assets/find-packing.webp'
 import neutralShelfArt from '../assets/find-storage.webp'
 import LocalIcon from './LocalIcon.vue'
 import { workspaces } from '../workspaces'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient, PackingItem } from '../packingQuantity'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
-type Item = LocalInventory['CatalogueItem']
-const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean; inventory?: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
+type Item = PackingItem
+const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean; inventory?: InventoryClient }>()
 const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
 const dev = import.meta.env.DEV
 const artwork = inject(findArtworkKey, null)

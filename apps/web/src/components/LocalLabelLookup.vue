@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onBeforeUnmount } from 'vue'
-import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 import { isLabelCode } from '../labelCode'
 import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean; autoStartCamera?: boolean; productCodes?: boolean }>()
+const props = defineProps<{ inventory: InventoryClient; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean; autoStartCamera?: boolean; productCodes?: boolean }>()
 const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]; expired: []; close: []; selected: [LocalInventory['LabelResolution']]; barcode: [string] }>()
 const expanded = ref(!!props.selectionKind || !!props.searchMode)
 const input = ref('')

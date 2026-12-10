@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
 import LocalRecordPicker from './LocalRecordPicker.vue'
@@ -14,7 +15,7 @@ type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 const props = defineProps<{
   order: 'box' | 'location'
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: InventoryClient
   locations: Location[]
   lookupWarning: boolean
 }>()
