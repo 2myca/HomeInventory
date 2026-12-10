@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 import type { WarrantyPolicyRoute } from '../localRoutes'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalModal from './LocalModal.vue'
@@ -11,7 +12,7 @@ import LocalNumberStepper from './LocalNumberStepper.vue'
 type Policy = LocalInventory['WarrantyPolicy']
 type Body = LocalInventory['SetWarrantyPolicy']
 type Unit = 'days' | 'months' | 'years'
-const props = defineProps<{ route: WarrantyPolicyRoute; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; contextual?: boolean; initialName?: string }>()
+const props = defineProps<{ route: WarrantyPolicyRoute; inventory: InventoryClient; contextual?: boolean; initialName?: string }>()
 const emit = defineEmits<{ navigate: [policyId?: string, operation?: 'new' | 'edit']; back: []; editing: [boolean]; expired: []; created: [Policy] }>()
 const page = shallowRef<LocalInventory['WarrantyPolicyPage'] | null>(null)
 const original = shallowRef<Policy | null>(null)

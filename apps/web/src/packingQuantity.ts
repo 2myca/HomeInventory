@@ -76,6 +76,11 @@ export function sameQuantity(a: PackingAmount, b: PackingAmount): boolean {
   try { return compareQuantities(a, b) === 0 }
   catch { return false }
 }
+/** Individual records are count-only, including when v2 represents one as an object. */
+export function eligibleAssetCount(amount: PackingAmount, candidate: boolean): boolean {
+  return (candidate ? typeof amount !== 'number' : typeof amount === 'number') &&
+    isCounted(amount) && positivePackingAmount(amount)
+}
 export function countedOne(amount: PackingAmount): boolean {
   return typeof amount === 'number' ? amount === 1 : amount.unit === 'count' && amount.amount === '1'
 }
