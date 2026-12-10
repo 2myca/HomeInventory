@@ -1244,6 +1244,127 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryNotFound):
             writes.update_item_text(item_id, {"notes": None}, **scope, expected_version=3)
 
+    def test_mixed_unit_recipe_and_atomic_production(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_application.production_recipes import ProductionRecipeService
+        from services.boxtrack_application.production_events import ProductionEventService
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            QuantityContractGate, QuantityHouseholdMode, RecipeComponent,
+            ProductionEvent, ProductionInput, StockLot,
+        )
+        group, other, account, room, flour, water, jars, dough, source_f, source_w, source_j = (
+            uuid7() for _ in range(11))
+        scope = {"group_id": group, "account_id": account}
+        access = lambda a, g: a == account and g in (group, other)
+        permissions = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        permission = lambda a, g, p: access(a, g) and p in permissions
+        config = dict(check_access=access, check_permission=permission, canonical_quantities=True)
+        recipes = ProductionRecipeService(self.engine, **config)
+        events = ProductionEventService(self.engine, **config)
+        reads = CanonicalStockReadService(self.engine, check_access=access)
+        legacy = ProductionEventService(self.engine, check_access=access, check_permission=permission)
+        q = lambda n, unit: {"amount": n, "unit": unit}
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(QuantityHouseholdMode(group_id=group, minimum_contract=2))
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            session.add_all([Location(group_id=group, id=room, name="Synthetic pantry"),
+                CatalogueItem(group_id=group, id=flour, name="Flour", quantity_unit="g", measured_contract=2),
+                CatalogueItem(group_id=group, id=water, name="Water", quantity_unit="mL", measured_contract=2),
+                CatalogueItem(group_id=group, id=jars, name="Jars"),
+                CatalogueItem(group_id=group, id=dough, name="Dough", quantity_unit="g", measured_contract=2)])
+            session.flush()
+            session.add_all([
+                Placement(group_id=group, id=source_f, item_id=flour, location_id=room,
+                          quantity=Decimal("1000.000000"), quantity_unit="g"),
+                Placement(group_id=group, id=source_w, item_id=water, location_id=room,
+                          quantity=Decimal("500.000001"), quantity_unit="mL"),
+                Placement(group_id=group, id=source_j, item_id=jars, location_id=room, quantity=6)])
+        plan = {"name": "Dough fixture", "inputs": [
+            {"itemId": str(flour), "quantity": q("250.125000", "g")},
+            {"itemId": str(water), "quantity": q("100.000001", "mL")},
+            {"itemId": str(jars), "quantity": q("2", "count")}],
+            "outputs": [{"itemId": str(dough), "quantity": q("340.125001", "g")}]}
+        with self.assertRaises(StockConflict):
+            recipes.create({**plan, "outputs": [{"itemId": str(dough), "quantity": q("1", "count")}]},
+                           **scope, idempotency_key="bad-plan")
+        recipe = recipes.create(plan, **scope, idempotency_key="plan")
+        self.assertEqual(recipes.create(plan, **scope, idempotency_key="plan"), recipe)
+        rid = UUID(recipe["id"])
+        revised = recipes.revise(rid, {**plan, "name": "Revised dough"}, **scope,
+                                 expected_version=1, idempotency_key="revision")
+        self.assertEqual(revised["version"], 2)
+        self.assertEqual(recipes.get(rid, **scope, version=1), recipe)
+        self.assertEqual(reads.item_information(flour, **scope)["recordedQuantity"], q("1000.000000", "g"))
+        body = {"recipe": {"id": str(rid), "version": 1}, "inputs": [
+            {"placementId": str(source_f), "version": 1, "quantity": q("250.125000", "g")},
+            {"placementId": str(source_w), "version": 1, "quantity": q("100.000001", "mL")},
+            {"placementId": str(source_j), "version": 1, "quantity": q("2", "count")}],
+            "outputs": [{"itemId": str(dough), "quantity": q("340.125001", "g"),
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": "DOUGH", "producedOn": "2026-12-09", "expiresOn": None}]}
+        with self.assertRaises(QuantityContractRequired):
+            legacy.list(**scope)
+        with self.assertRaises(StockConflict):
+            events.complete({**body, "outputs": [{**body["outputs"][0], "quantity": q("1", "count")}]},
+                            **scope, idempotency_key="make")
+        with patch("services.boxtrack_application.production_events.append_activity",
+                   side_effect=[None, None, None, RuntimeError("output rollback")]):
+            with self.assertRaises(RuntimeError):
+                events.complete(body, **scope, idempotency_key="make")
+        self.assertEqual(reads.item_information(flour, **scope)["recordedQuantity"], q("1000.000000", "g"))
+        self.assertEqual(reads.item_information(water, **scope)["recordedQuantity"], q("500.000001", "mL"))
+        self.assertEqual(reads.item_information(jars, **scope)["recordedQuantity"], q("6", "count"))
+        self.assertEqual(reads.item_information(dough, **scope)["recordedQuantity"], q("0.000000", "g"))
+        self.assertEqual(events.list(**scope).total_count, 0)
+        first = events.complete(body, **scope, idempotency_key="make")
+        self.assertEqual(events.get(UUID(first["id"]), **scope), first)
+        self.assertEqual(events.complete({**body, "inputs": list(reversed(body["inputs"]))},
+                         **scope, idempotency_key="make"), first)
+        consumed = {line["itemId"]: line for line in first["inputs"]}
+        self.assertEqual(consumed[str(flour)]["remainingQuantity"], q("749.875000", "g"))
+        self.assertEqual(consumed[str(water)]["remainingQuantity"], q("400.000000", "mL"))
+        self.assertEqual(consumed[str(jars)]["remainingQuantity"], q("4", "count"))
+        self.assertEqual(reads.item_information(dough, **scope)["recordedQuantity"], q("340.125001", "g"))
+        output = first["outputs"][0]
+        lot = UUID(output["lotId"])
+        self.assertEqual(events.for_output_lot(lot, **scope), first)
+        with self.assertRaises(InventoryVersionMismatch):
+            events.complete(body, **scope, idempotency_key="stale")
+        with self.assertRaises(CreationConflict):
+            events.complete({**body, "outputs": [{**body["outputs"][0], "quantity": q("1.000000", "g")}]},
+                            **scope, idempotency_key="make")
+        permissions.remove("boxtrack.inventory.update")
+        with self.assertRaises(InventoryWriteForbidden):
+            events.complete(body, **scope, idempotency_key="make")
+        permissions.add("boxtrack.inventory.update")
+        with self.assertRaises(InventoryNotFound):
+            events.for_output_lot(lot, account_id=account, group_id=other)
+        next_body = {"recipe": None, "inputs": [{"placementId": output["placementId"], "version": 1,
+                       "quantity": q("40.125001", "g")}], "outputs": [
+                       {**body["outputs"][0], "itemId": str(jars), "quantity": q("1", "count")}]}
+        next_event = events.complete(next_body, **scope, idempotency_key="next")
+        self.assertEqual(next_event["inputs"][0]["lotId"], str(lot))
+        self.assertEqual(next_event["inputs"][0]["remainingQuantity"], q("300.000000", "g"))
+        self.assertEqual(events.for_output_lot(lot, **scope), first)
+        self.assertEqual(reads.item_information(dough, **scope)["recordedQuantity"], q("300.000000", "g"))
+        self.assertEqual(reads.item_information(jars, **scope)["recordedQuantity"], q("5", "count"))
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            snapshots = session.scalars(select(ProductionInput).where(
+                ProductionInput.group_id == group, ProductionInput.event_id == UUID(first["id"]))).all()
+            self.assertEqual({row.quantity_unit for row in snapshots}, {"count", "g", "mL"})
+            self.assertIs(type(next(row.quantity for row in snapshots if row.quantity_unit == "g")), Decimal)
+            component = session.get(RecipeComponent, (group, rid, 1, "input", flour))
+            self.assertEqual(component.quantity, Decimal("250.125000"))
+            self.assertEqual(component.quantity_unit, "g")
+            self.assertEqual(session.scalar(select(func.count()).select_from(ProductionEvent).where(
+                ProductionEvent.group_id == group)), 2)
+            self.assertEqual(session.scalar(select(func.count()).select_from(StockLot).where(
+                StockLot.group_id == group)), 2)
+
     def test_production_completion_is_atomic_and_retains_lot_lineage(self):
         from uuid6 import uuid7
         from services.boxtrack_application.production_events import ProductionEventService
