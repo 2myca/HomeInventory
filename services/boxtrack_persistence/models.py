@@ -248,7 +248,7 @@ class RecipeRevision(Base):
 
 
 class RecipeComponent(Base):
-    """An explicit planned input or output in existing whole-count units."""
+    """An explicit planned input or output in its immutable catalogue basis."""
     __tablename__ = "recipe_components"
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     recipe_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
@@ -259,12 +259,11 @@ class RecipeComponent(Base):
     quantity = _unit_amount_property("_quantity")
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     __table_args__ = (
-        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_recipe_components_unit_count_only"),
+        CheckConstraint("((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) OR (LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109))", name="ck_recipe_components_quantity_unit"),
         ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
             name="fk_recipe_components_quantity_basis"),
-        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
-                        name="ck_recipe_components_quantity_count_only"),
+        CheckConstraint("(quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_recipe_components_count_range"),
         ForeignKeyConstraint(["group_id", "recipe_id", "recipe_version"],
                              [f"{SCHEMA}.recipe_revisions.group_id", f"{SCHEMA}.recipe_revisions.recipe_id",
                               f"{SCHEMA}.recipe_revisions.version"]),
@@ -308,14 +307,13 @@ class ProductionInput(Base):
     _before_quantity: Mapped[Decimal] = mapped_column("before_quantity", ExactQuantityColumn())
     before_quantity = _unit_amount_property("_before_quantity")
     __table_args__ = (
-        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_production_inputs_unit_count_only"),
+        CheckConstraint("((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) OR (LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109))", name="ck_production_inputs_quantity_unit"),
         ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
             name="fk_production_inputs_quantity_basis"),
-        CheckConstraint("before_quantity = FLOOR(before_quantity) AND before_quantity <= 2147483647",
-                        name="ck_production_inputs_before_quantity_count_only"),
-        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
-                        name="ck_production_inputs_quantity_count_only"),
+        CheckConstraint("(quantity_unit <> 'count' OR (before_quantity = FLOOR(before_quantity) AND before_quantity <= 2147483647))",
+                        name="ck_production_inputs_before_count_range"),
+        CheckConstraint("(quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_production_inputs_count_range"),
         ForeignKeyConstraint(["group_id", "event_id"],
             [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"]),
         ForeignKeyConstraint(["group_id", "item_id"],
@@ -342,12 +340,11 @@ class ProductionOutput(Base):
     # Historical initial destination/purpose/batch facts; not live metadata.
     initial_facts: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
-        CheckConstraint("(LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116)", name="ck_production_outputs_unit_count_only"),
+        CheckConstraint("((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) OR (LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109))", name="ck_production_outputs_quantity_unit"),
         ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
             [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
             name="fk_production_outputs_quantity_basis"),
-        CheckConstraint("quantity = FLOOR(quantity) AND quantity <= 2147483647",
-                        name="ck_production_outputs_quantity_count_only"),
+        CheckConstraint("(quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_production_outputs_count_range"),
         ForeignKeyConstraint(["group_id", "event_id"],
             [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"]),
         ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
