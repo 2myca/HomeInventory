@@ -12,7 +12,10 @@ production UI uses explicit candidate client, canonical basis-aware
 selection, exact quantities and lossless metric unit switches, reviewed
 source balances, versioned receipt retry and immutable revision/lot
 history. Production routes available in candidate workspace composition;
-active LocalApp remains v1. Tests authored; CI pending.
+active LocalApp remains v1. Initial PR #157 head 3eafa3e: frontend and
+both Mac runtime builds failed on unused PackingAmount type import
+(TS6133); API generation passed, component/runtime tests skipped.
+Unused import removed without relaxing type checking. Replacement CI pending.
 
 **Next concrete slice:** isolated integrated authenticated candidate
 acceptance. Read MEASURED-INVENTORY.md, PRODUCTION-LINEAGE.md,

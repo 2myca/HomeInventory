@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, catalogueBasis, positivePackingAmount, quantityText, sameQuantity, type InventoryClient, type PackingItem, type PackingAmount } from '../packingQuantity'
+import { isCandidate, catalogueBasis, positivePackingAmount, quantityText, sameQuantity, type InventoryClient, type PackingItem } from '../packingQuantity'
 import { parseQuantityEntry, subtractQuantities, type CanonicalQuantity, type QuantityBasis, type EntryUnit } from '../quantity'
 import LocalProductionQuantity from './LocalProductionQuantity.vue'
 import type { ProductionRoute } from '../localRoutes'
