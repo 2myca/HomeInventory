@@ -2105,3 +2105,27 @@ production backup lifecycle. Restored sessions are tested only to prove
 synthetic identity-store fidelity, not to prescribe production session
 retention after recovery. Both disposable volumes retained until runner
 cleanup; no deletion or restore over source.
+
+
+## 2026-12-10 — Obsolete inventory writer fencing rehearsal
+
+#160 owner squash-merged at 1f21645; Python and both measured runtime
+jobs passed on 0cbb231. Actual logs confirm identical SQL schema/row
+dumps and restored authentication, stock, history and receipt replay.
+Add an isolated CI-only fencing probe in the fresh restored database
+before app startup. A temporary inventory-schema account directly
+executes SQL (no current application gate); prove an uncommitted
+measured stock change, lock account, reject new login, verify existing
+connection still active, explicitly kill it, reject its attempted
+commit, remove account and reject reconnect. Compare the complete
+logical dumps again; then run existing restored v2 and gated v1 checks.
+This proves the database fencing mechanism, not that a historical
+binary has been inventoried or a production deployment fenced.
+No production credentials, data, migration, runtime or HA changes.
+Actual Mac/device evidence and a separately approved offline activation
+plan remain gates. Production plan must enumerate all writers and
+principals (including identity and migration roles), disable restart,
+drain and terminate old sessions, replace secrets, prevent old binaries
+obtaining new credentials, preserve verified backups and reject
+destructive downgrade. Hosted PostgreSQL fencing is a separate
+deployment gate. CI pending.
