@@ -1,5 +1,6 @@
 """Compose authenticated inventory reads and mutations without importing GroundCore."""
 from services.boxtrack_application.inventory_reads import InventoryReadService
+from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
 from services.boxtrack_application.shared_media import SharedMediaService
 from services.boxtrack_application.recent_views import RecentViewService
 from services.boxtrack_application.workspace_preferences import WorkspacePreferenceService
@@ -18,8 +19,15 @@ from services.boxtrack_local_auth.identity import LocalIdentityStore
 from services.boxtrack_local_auth.sessions import LocalSessionStore
 
 
-def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, environ=None):
-    """Explicit isolated test composition; no startup migration or server entry point."""
+def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, environ=None,
+                               enable_candidate_v2=False):
+    """Isolated local composition; explicit code-only opt-in for candidate v2.
+
+    Defaults remain v1 only. No environment flag, request header or user
+    preference activates v2, and this factory never writes mode markers.
+    """
+    if type(enable_candidate_v2) is not bool:
+        raise TypeError("Explicit candidate API opt-in required")
     require_local_auth_engine(auth_engine, environ=environ)
     if (inventory_engine.url.drivername != "mariadb+pymysql"
             or inventory_engine.url.database != "boxtrack_inventory"):
@@ -27,34 +35,33 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
     app = create_local_auth_app(auth_engine, origin=origin, environ=environ)
     identity = LocalIdentityStore(auth_engine, environ=environ)
     sessions = LocalSessionStore(auth_engine, environ=environ)
-    service = InventoryReadService(inventory_engine, check_access=identity.check_access)
-
-    recent_views = RecentViewService(auth_engine, inventory_engine)
-
-    workspace_preferences = WorkspacePreferenceService(auth_engine, inventory_engine)
-
-    packing_continuation = PackingContinuationService(auth_engine, inventory_engine)
-
-    shared_media = SharedMediaService(inventory_engine, check_access=identity.check_access,
-                                      check_permission=identity.check_permission)
-
-    production_recipes = ProductionRecipeService(inventory_engine, check_access=identity.check_access,
-                                                 check_permission=identity.check_permission)
-    production_events = ProductionEventService(inventory_engine, check_access=identity.check_access,
-                                               check_permission=identity.check_permission)
 
     def authenticate(request):
         return sessions.authenticate(read_session_cookie(request)).principal.account_id
 
-    app.register_blueprint(create_read_routes(
-        service, authenticate=authenticate, protocol=LocalReadProtocol(), local_confirmation=True, local_labels=True,
-        local_location_contents=True, recent_views=recent_views, local_box_activity=True, workspace_preferences=workspace_preferences, packing_continuation=packing_continuation, local_room_gallery=True, local_item_information=True, shared_media=shared_media, local_warranty_policies=True, production_recipes=production_recipes, production_events=production_events))
-    creates = InventoryCreateService(inventory_engine, check_access=identity.check_access,
-                                     check_permission=identity.check_permission)
-    updates = InventoryUpdateService(inventory_engine, check_access=identity.check_access,
-                                     check_permission=identity.check_permission)
-    stock = StockTransferService(inventory_engine, check_access=identity.check_access,
-                                 check_permission=identity.check_permission)
-    app.register_blueprint(create_local_creation_routes(creates, authenticate=authenticate,
-                                                       origin=origin, updates=updates, stock=stock, recent_views=recent_views, workspace_preferences=workspace_preferences, packing_continuation=packing_continuation, shared_media=shared_media, production_recipes=production_recipes, production_events=production_events))
+    for canonical in ((False, True) if enable_candidate_v2 else (False,)):
+        reader = CanonicalStockReadService if canonical else InventoryReadService
+        service = reader(inventory_engine, check_access=identity.check_access)
+        permissions = dict(check_access=identity.check_access, check_permission=identity.check_permission,
+                           canonical_quantities=canonical)
+        personal = dict(canonical_quantities=canonical)
+        recent_views = RecentViewService(auth_engine, inventory_engine, **personal)
+        workspace_preferences = WorkspacePreferenceService(auth_engine, inventory_engine, **personal)
+        packing_continuation = PackingContinuationService(auth_engine, inventory_engine, **personal)
+        shared_media = SharedMediaService(inventory_engine, **permissions)
+        production_recipes = ProductionRecipeService(inventory_engine, **permissions)
+        production_events = ProductionEventService(inventory_engine, **permissions)
+        common = dict(recent_views=recent_views, workspace_preferences=workspace_preferences,
+                      packing_continuation=packing_continuation, shared_media=shared_media,
+                      production_recipes=production_recipes, production_events=production_events,
+                      canonical_quantities=canonical)
+        app.register_blueprint(create_read_routes(
+            service, authenticate=authenticate, protocol=LocalReadProtocol(),
+            local_confirmation=True, local_labels=True, local_location_contents=True,
+            local_box_activity=True, local_room_gallery=True, local_item_information=True,
+            local_warranty_policies=True, **common))
+        app.register_blueprint(create_local_creation_routes(
+            InventoryCreateService(inventory_engine, **permissions), authenticate=authenticate,
+            origin=origin, updates=InventoryUpdateService(inventory_engine, **permissions),
+            stock=StockTransferService(inventory_engine, **permissions), **common))
     return app

@@ -14,7 +14,7 @@ from referencing.jsonschema import DRAFT202012
 from sqlalchemy.exc import OperationalError
 
 from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable
-from services.boxtrack_http.read_routes import PREFIX
+from services.boxtrack_http.read_routes import PREFIX, V2_PREFIX
 from services.boxtrack_local_api.app import create_local_inventory_app
 from services.boxtrack_local_auth.database import make_local_auth_engine
 from services.boxtrack_local_auth.http import COOKIE, PREFIX as AUTH
@@ -81,6 +81,17 @@ class LocalInventoryHttpTests(unittest.TestCase):
                                                         default_specification=DRAFT202012)),
         ])
         cls.spec_uri = local_path.as_uri()
+        cls.candidate_app = create_local_inventory_app(cls.auth, cls.inventory, origin=ORIGIN,
+                                                        environ=MODE, enable_candidate_v2=True)
+        candidate_path = ROOT / "spec/boxtrack-local-v2.openapi.json"
+        quantity_path = ROOT / "spec/boxtrack-quantity-v2.schema.json"
+        cls.candidate_spec = json.loads(candidate_path.read_text())
+        cls.candidate_uri = candidate_path.as_uri()
+        cls.candidate_registry = cls.registry.with_resources([
+            (cls.candidate_uri, Resource.from_contents(cls.candidate_spec, default_specification=DRAFT202012)),
+            (quantity_path.as_uri(), Resource.from_contents(json.loads(quantity_path.read_text()),
+                                                            default_specification=DRAFT202012)),
+        ])
 
     def setUp(self):
         # Each test is an independent browser scenario. The disposable
@@ -96,13 +107,16 @@ class LocalInventoryHttpTests(unittest.TestCase):
             budget.window_started_at = 0
             budget.attempts = 0
 
-    def validate(self, response, path, status=200, media=None, method='get'):
+    def validate(self, response, path, status=200, media=None, method='get', *, candidate=False):
         self.assertEqual(response.status_code, status, response.get_data(as_text=True))
         media = media or ("application/json" if status in (200, 201) else "application/problem+json")
         self.assertEqual(response.mimetype, media)
-        contract = self.spec["paths"]["/groups/{groupId}" + path][method]["responses"][str(status)]
+        spec = self.candidate_spec if candidate else self.spec
+        uri = self.candidate_uri if candidate else self.spec_uri
+        registry = self.candidate_registry if candidate else self.registry
+        contract = spec["paths"]["/groups/{groupId}" + path][method]["responses"][str(status)]
         schema = contract["content"][media]["schema"]["$ref"]
-        Draft202012Validator({"$ref": self.spec_uri + schema}, registry=self.registry,
+        Draft202012Validator({"$ref": uri + schema}, registry=registry,
                              format_checker=FormatChecker()).validate(response.json)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         if media == "application/problem+json" or status in (200, 201):
@@ -150,6 +164,60 @@ class LocalInventoryHttpTests(unittest.TestCase):
                                  registry=registry, format_checker=FormatChecker()).validate(data)
         self.assertFalse(any(rule.rule.startswith("/api/boxtrack/v2") for rule in self.app.url_map.iter_rules()))
 
+    def test_opted_in_v2_route_parity_and_count_contract(self):
+        # Normalize Flask variable names to the OpenAPI names without
+        # assuming route declaration order. Every v1/v2 operation must match.
+        def operations(prefix):
+            def path(rule):
+                def parameter(match):
+                    first, *rest = match[1].split("_")
+                    return "{" + first + "".join(part.title() for part in rest) + "}"
+                return re.sub(r"<([a-z_]+)>", parameter, rule.removeprefix(prefix))
+            return {(path(rule.rule), method.lower())
+                    for rule in self.candidate_app.url_map.iter_rules()
+                    if rule.rule.startswith(prefix) for method in rule.methods if method != "HEAD"}
+        expected = {(path, method) for path, methods in self.candidate_spec["paths"].items()
+                    for method in methods}
+        self.assertEqual(operations(V2_PREFIX), expected)
+        self.assertEqual(operations(PREFIX), expected)
+        base = f"{V2_PREFIX}/groups/{GROUP}"
+        browser = self.candidate_app.test_client()
+        def get(suffix, template=None, status=200):
+            return self.validate(browser.get(base + suffix, base_url=ORIGIN), template or suffix,
+                                 status, candidate=True)
+        get("/catalogue-items", status=401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                         json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        record = get(f"/placements/{PLACEMENT}", "/placements/{placementId}")["data"]
+        self.assertEqual(record["placement"]["quantity"], {"amount": "2", "unit": "count"})
+        self.assertEqual(record["item"]["quantityUnit"], "count")
+        get("/catalogue-items")
+        get(f"/containers/{BOX}/stock", "/containers/{containerId}/stock")
+        get("/stock")
+        get("/media")
+        get("/find-artwork")
+        get("/packing-continuation")
+        get("/recent-views")
+        get("/workspace-preferences")
+        get("/production-recipes")
+        get("/production-events")
+        self.validate(browser.get(f"{V2_PREFIX}/groups/{OTHER}/catalogue-items", base_url=ORIGIN),
+                      "/catalogue-items", 404, candidate=True)
+        payload = {"name": "Not activated fixture", "quantityUnit": "g"}
+        self.validate(browser.post(base + "/catalogue-items", base_url=ORIGIN, headers=HEADERS,
+                                  json=payload), "/catalogue-items", 400, method="post", candidate=True)
+        self.validate(browser.post(base + "/catalogue-items", base_url=ORIGIN,
+                                  headers={**HEADERS, "Idempotency-Key": "v2-not-activated"},
+                                  json=payload), "/catalogue-items", 503, method="post", candidate=True)
+        self.assertEqual(browser.post(base + "/catalogue-items", base_url=ORIGIN,
+                         headers={"Origin": ORIGIN}, json=payload).status_code, 403)
+        self.assertEqual(browser.get(base + "/catalogue-items", base_url="http://boxtrack.example.test").status_code, 403)
+        self.assertEqual(self.app.test_client().get(base + "/catalogue-items", base_url=ORIGIN).status_code, 404)
+        legacy = self.validate(browser.get(BASE + f"/placements/{PLACEMENT}", base_url=ORIGIN),
+                               "/placements/{placementId}")["data"]
+        self.assertEqual(legacy["placement"]["quantity"], 2)
+        self.assertNotIn("quantityUnit", legacy["item"])
+
     def test_marked_household_denies_cached_v1_reads_writes_and_receipts(self):
         from sqlalchemy.orm import Session
         from services.boxtrack_persistence.models import QuantityContractGate, QuantityHouseholdMode
@@ -162,6 +230,8 @@ class LocalInventoryHttpTests(unittest.TestCase):
         headers = {**HEADERS, "Idempotency-Key": "quantity-admission-fixture"}
         first = self.validate(browser.post(BASE + path, base_url=ORIGIN, headers=headers, json=body),
                               path, 201, method="post")["data"]
+        measured_id = None
+        measured_placement = None
         try:
             with Session(self.inventory) as session, session.begin():
                 session.scalar(select(QuantityContractGate.singleton).with_for_update())
@@ -192,9 +262,73 @@ class LocalInventoryHttpTests(unittest.TestCase):
                           json={"name": "Must not create"}), path, 503, method="post")
             self.validate(browser.get(f"{PREFIX}/groups/{OTHER}" + path, base_url=ORIGIN),
                           path, 404)
+            v2 = self.candidate_app.test_client()
+            self.assertEqual(v2.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                             json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            base = f"{V2_PREFIX}/groups/{GROUP}"
+            def get(suffix, template=None, status=200):
+                return self.validate(v2.get(base + suffix, base_url=ORIGIN), template or suffix,
+                                     status, candidate=True)["data"]
+            def write(suffix, template, payload, key, status=201, version=None, method="post"):
+                headers = {**HEADERS, "Idempotency-Key": key} if key else dict(HEADERS)
+                if version is not None:
+                    headers["If-Match"] = f'"{version}"'
+                result = self.validate(getattr(v2, method)(base + suffix, base_url=ORIGIN,
+                    headers=headers, json=payload), template, status, method=method, candidate=True)
+                return result.get("data")
+            self.assertEqual(write(path, path, {**body, "quantityUnit": "count"},
+                                   "quantity-admission-fixture"), {**first, "quantityUnit": "count"})
+            definition = write(path, path, {"name": "V2 measured fixture", "quantityUnit": "g",
+                                           "upc": "000987654"}, "v2-measured-catalogue")
+            measured_id = UUID(definition["id"])
+            self.assertEqual(definition["quantityUnit"], "g")
+            amount = lambda value: {"amount": value, "unit": "g"}
+            acquisition = f"/containers/{BOX}/placements"
+            template = "/containers/{containerId}/placements"
+            payload = {"itemId": str(measured_id), "quantity": amount("1.125001")}
+            packed = write(acquisition, template, payload, "v2-measured-acquire")
+            measured_placement = UUID(packed["id"])
+            self.assertEqual(packed["quantity"], payload["quantity"])
+            self.assertEqual(write(acquisition, template, payload, "v2-measured-acquire"), packed)
+            self.assertEqual(get("/catalogue-items/by-barcode?q=000987654", "/catalogue-items/by-barcode")[0],
+                             definition)
+            self.assertEqual(get("/stock/by-barcode?q=000987654", "/stock/by-barcode")[0]["placement"], packed)
+            consume = f"/placements/{measured_placement}/consume"
+            consumed = write(consume, "/placements/{placementId}/consume", {"quantity": amount("0.125001")},
+                             "v2-measured-consume", status=200, version=packed["version"])
+            self.assertEqual(consumed["quantity"], amount("1.000000"))
+            self.assertEqual(write(consume, "/placements/{placementId}/consume", {"quantity": amount("0.125001")},
+                             "v2-measured-consume", status=200, version=packed["version"]), consumed)
+            self.assertEqual(get(f"/catalogue-items/{measured_id}", "/catalogue-items/{itemId}")["recordedQuantity"],
+                             amount("1.000000"))
+            self.assertEqual(get(f"/placements/{measured_placement}/stock-details",
+                                 "/placements/{placementId}/stock-details")["quantity"], amount("1.000000"))
+            self.assertEqual(get(f"/placements/{measured_placement}/asset",
+                                 "/placements/{placementId}/asset")["asset"], None)
+            for suffix in ("/media", "/find-artwork", "/recent-views", "/packing-continuation",
+                           "/workspace-preferences", "/production-recipes", "/production-events"):
+                get(suffix)
+            self.validate(v2.get(BASE + path, base_url=ORIGIN), path, 503)
+            self.assertEqual(v2.post(AUTH + "/logout", base_url=ORIGIN, headers=HEADERS,
+                             json={}).status_code, 204)
+            self.validate(v2.get(base + path, base_url=ORIGIN), path, 401, candidate=True)
         finally:
             with Session(self.inventory) as session, session.begin():
                 session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                # Delete only this disposable measured fixture before removing
+                # its marker; the measured catalogue FK prevents unsafe removal.
+                from sqlalchemy import delete
+                if measured_placement is not None:
+                    session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                        InventoryActivity.subject_id == measured_placement))
+                    session.execute(delete(Placement).where(Placement.group_id == GROUP,
+                        Placement.id == measured_placement))
+                if measured_id is not None:
+                    session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP,
+                        InventoryActivity.subject_id == measured_id))
+                    session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP,
+                        CatalogueItem.id == measured_id))
+                session.flush()
                 marker = session.get(QuantityHouseholdMode, GROUP)
                 if marker is not None:
                     session.delete(marker)
