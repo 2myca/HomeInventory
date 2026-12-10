@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 import LocalPageNav from './LocalPageNav.vue'
 const props = defineProps<{
   boxId: string
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: InventoryClient
 }>()
 const emit = defineEmits<{ expired: [] }>()
 const page = shallowRef<LocalInventory['BoxActivityPage'] | null>(null)

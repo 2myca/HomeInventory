@@ -4,30 +4,27 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `deaea5c276a4a953e2e3494ef467b0518582b519`.
-#154 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
+**Verified base:** main `2aca4d4f2f420bb2a171afa5765b7441cc5c9e86`.
+#155 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
 
-**Current candidate:** `candidate-individual-asset-editors`. Existing individual asset, purchase
-and warranty policy editors accept explicitly constructed v2 transport.
-Positive counted stock only; candidate stock read verifies non-lot scope,
-quantity, identity and version. Grouped identification separates exactly
-one count without changing location or total. Purchase and frozen policy
-flows retain version and explicit selection, no v1 fallback. Candidate
-item detail actions and direct links connected. PR #155 initial head 49a0bab:
-Mac runtime smoke, generation and typecheck passed; Vue 222/223 passed.
-Existing v1 direct-action message regression corrected on the same branch
-without changing accepted tests or eligibility rules. Replacement CI pending.
+**Current candidate:** `candidate-universal-find-shell`. Existing authenticated inventory
+workspace accepts explicit candidate transport in component composition.
+Universal Find, exact barcode results, box placements, recent catalogue
+items, QR and box placement controls use shared contracts. Canonical
+amounts render without numeric coercion; scoped rows and bases validated.
+Recipe/production routes remain explicitly unavailable in the candidate,
+with no v1 fallback. Active LocalApp remains v1. Tests authored; CI pending.
 
-**Next concrete slice:** Universal Find/box/scan and recent views shell,
-then mixed recipe and production UI. Read MEASURED-INVENTORY.md,
-API-VERSIONING.md, UI-CONTROL-STANDARDS.md, packingQuantity.ts, quantity.ts,
-LocalInventoryView.vue, LocalItemInformation.vue, LocalApp.vue, localRoutes.ts,
-findArtwork.ts, existing candidate and LocalApp tests. Complete isolated
-shell/actual HTTP/browser/device tests; old writer exclusion and
-backup/restore before separately approved offline activation.
-Cost/waste/reversal/MealPlanner separate. #131/#111/#75/#105 device
-acceptance deferred/open. Local v1 draft.37/v2 candidate draft.2/shared
-0031/auth 0003/hosted draft.8. No HA/GroundCore change.
+**Next concrete slice:** mixed-unit recipe and production UI, then isolated
+integrated authenticated shell acceptance. Read MEASURED-INVENTORY.md,
+PRODUCTION-LINEAGE.md, API-VERSIONING.md, UI-CONTROL-STANDARDS.md,
+LocalProductionWorkspace.vue, LocalProductionCompletion.vue,
+LocalCataloguePicker.vue, LocalQuantityInput.vue, quantity.ts, production
+component and candidate transport tests. Complete real HTTP/browser/device
+tests; old writer exclusion and backup/restore before separately approved
+offline activation. Cost/waste/reversal/MealPlanner separate.
+#131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
+candidate draft.2/shared 0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

@@ -530,3 +530,16 @@ Candidate detail and direct action URLs use the existing controls. No
 schema, migration, dependency, activation or GroundCore change.
 Component regressions authored; CI pending. Next: Universal Find/box/scan
 and recent views, then mixed recipe/production and isolated acceptance.
+
+
+## 2026-12-10 — Candidate Universal Find and box workspace
+
+Shared inventory view accepts explicit v1 or candidate v2 client.
+Search, exact barcode, box contents and recent definitions retain canonical
+basis and quantity; no numeric comparison or v1 conversion. Reuse QR,
+placement, activity, artwork and unchanged record contracts. Validate
+candidate scope and canonical rows; retain existing routes and views.
+Production routes explicitly unavailable until their own candidate UI
+conversion. No runtime entrypoint switch or fallback, schema, migration,
+deployment or GroundCore change. Component tests authored; CI pending.
+Next mixed recipe/production UI and isolated integrated acceptance.
