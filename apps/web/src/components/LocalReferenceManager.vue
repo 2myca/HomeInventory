@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, catalogueBasis, assertPackingItem, type InventoryClient, type PackingItem } from '../packingQuantity'
+import type { QuantityBasis } from '../quantity'
+import LocalQuantityBasis from './LocalQuantityBasis.vue'
 import { locationPath } from '../locationPath'
 import { locationTree } from '../locationTree'
 import { labelCode } from '../labelCode'
@@ -15,10 +19,9 @@ import LocalLocationContents from './LocalLocationContents.vue'
 import type { ItemSection, ReferenceAction, StockAction } from '../localRoutes'
 
 type Location = LocalInventory['Location']
-type Item = LocalInventory['CatalogueItem']
+type Item = PackingItem
 type Kind = 'locations' | 'catalogue'
 type Editor = { kind: 'locations'; original: Location | null } | { kind: 'catalogue'; original: Item | null }
-type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
 
 const props = defineProps<{
   inventory: InventoryClient
@@ -52,11 +55,13 @@ const hierarchy = computed(() => {
   return locationTree([...records.values()])
 })
 const selectedLocation = computed(() => hierarchy.value.find(row => row.location.id === selectedLocationId.value)?.location)
-const page = shallowRef<LocalInventory['LocationPage'] | LocalInventory['CatalogueItemPage'] | null>(null)
+const page = shallowRef<LocalInventory['LocationPage'] | LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const editor = shallowRef<Editor | null>(null)
 const name = ref('')
 const upc = ref('')
 const category = ref('')
+const basis = ref<QuantityBasis>('count')
+const candidate = computed(() => isCandidate(props.inventory))
 const busy = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -91,7 +96,16 @@ async function load(number = lastPage) {
   try {
     const params = { page: number, pageSize: 24 }
     const result = await (props.kind === 'locations' ? props.inventory.locations(params) : props.inventory.catalogue(params))
-    if (active && request === generation) page.value = result
+    if (active && request === generation) {
+      for (const row of result.data) {
+        if (row.groupId !== props.inventory.groupId) throw new Error('Unexpected scope')
+        if (props.kind === 'catalogue') {
+          if ('parentId' in row) throw new Error('Unexpected catalogue record')
+          assertPackingItem(row, candidate.value)
+        }
+      }
+      page.value = result
+    }
   } catch (cause) {
     if (!active || unauthorized(cause)) return
     if (request === generation) error.value = 'Records could not be loaded. Try again.'
@@ -102,6 +116,11 @@ async function load(number = lastPage) {
 
 function begin(record: Location | Item | null) {
   if (busy.value || editor.value) return
+  if (props.kind === 'catalogue' && record && candidate.value) {
+    try { assertPackingItem(record as Item, true); if (record.groupId !== props.inventory.groupId) throw new Error('Unexpected scope') }
+    catch { error.value = 'Catalogue measurement basis unavailable. Refresh before editing.'; return }
+  }
+  basis.value = record && props.kind === 'catalogue' && candidate.value ? catalogueBasis(record as Item) : 'count'
   editor.value = props.kind === 'locations'
     ? { kind: 'locations', original: record as Location | null }
     : { kind: 'catalogue', original: record as Item | null }
@@ -204,7 +223,9 @@ async function save() {
         if (clean(upc.value) !== clean(original.upc)) body.upc = clean(upc.value)
         if (clean(category.value) !== clean(original.category)) body.category = clean(category.value)
         if (!Object.keys(body).length) { error.value = 'No changes to save.'; return }
-        await props.inventory.updateCatalogueItem(original.id, body, original.version)
+        const { data } = await props.inventory.updateCatalogueItem(original.id, body, original.version)
+        if (candidate.value && (data.id !== original.id || data.groupId !== props.inventory.groupId ||
+            catalogueBasis(data) !== catalogueBasis(original))) throw new Error('Unexpected catalogue update')
       }
     } else {
       if (!pending.value) {
@@ -213,7 +234,17 @@ async function save() {
         const body: LocalInventory['CreateCatalogueItem'] = {
           name: trimmed, upc: upc.value.trim() || null, category: category.value.trim() || null,
         }
-        pending.value = { started: Date.now(), send: () => props.inventory.createCatalogueItem(body, key) }
+        const inventory = props.inventory
+        if (isCandidate(inventory)) {
+          const exact: V2['CreateCatalogueItem'] = { ...body, quantityUnit: basis.value }
+          pending.value = { started: Date.now(), send: async () => {
+            const { data } = await inventory.createCatalogueItem(exact, key)
+            if (data.groupId !== inventory.groupId || !data.id || data.name !== exact.name ||
+                data.upc !== exact.upc || data.category !== exact.category || catalogueBasis(data) !== exact.quantityUnit)
+              throw new Error('Unexpected creation response')
+            return data
+          } }
+        } else pending.value = { started: Date.now(), send: () => inventory.createCatalogueItem(body, key) }
       }
       if (pending.value) await pending.value.send()
       else throw new Error('Missing create action')
@@ -249,7 +280,7 @@ function recordContext(record: Location | Item) {
   if ('parentId' in record && record.parentId) return locationPath(record.parentId, props.locations)
   if (props.kind === 'locations') return 'Top-level location'
   const item = record as Item
-  return [item.category, item.upc ? 'UPC ' + item.upc : null].filter(Boolean).join(' · ') || 'No category or UPC'
+  return [item.category, item.upc ? 'UPC ' + item.upc : null, candidate.value ? 'Basis: ' + catalogueBasis(item) : null].filter(Boolean).join(' · ') || 'No category or UPC'
 }
 
 watch(selectedLocationId, id => {
@@ -354,6 +385,8 @@ onBeforeUnmount(() => { active = false; ++generation })
             <input id="reference-upc" v-model="upc" maxlength="64" autocomplete="off" />
             <label for="reference-category">Category (optional)</label>
             <input id="reference-category" v-model="category" maxlength="200" />
+            <LocalQuantityBasis v-if="candidate && !editor.original" v-model="basis" :disabled="locked" />
+            <p v-else-if="candidate" class="subtle">Inventory measurement: {{ basis === 'count' ? 'Count' : basis }} (fixed after creation).</p>
             <p class="subtle">Changes to this item definition apply wherever the item is recorded. To change its location, use Move items.</p>
           </template>
         </fieldset>

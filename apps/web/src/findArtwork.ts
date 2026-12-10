@@ -53,7 +53,7 @@ export function createFindArtwork() {
       const row = record ? rooms.get(record.id) : undefined
       return row && row.version === record?.version ? row : null
     },
-    rememberItemPlace(record: RecordIdentity, page: LocalInventory['SearchMatchPage']) {
+    rememberItemPlace(record: RecordIdentity, page: { data: { item: RecordIdentity; effectiveLocationId: string | null }[]; meta: { totalCount: number } }) {
       itemPlaces.delete(record.id)
       // Never infer a single room from an incomplete or multi-room stock list.
       const locationId = page.data[0]?.effectiveLocationId

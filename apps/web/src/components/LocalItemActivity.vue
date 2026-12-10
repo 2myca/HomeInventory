@@ -5,7 +5,7 @@ import LocalPageNav from './LocalPageNav.vue'
 
 const props = defineProps<{
   itemId: string
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'itemActivity'>
 }>()
 const emit = defineEmits<{ expired: [] }>()
 const page = shallowRef<LocalInventory['ItemActivityPage'] | null>(null)

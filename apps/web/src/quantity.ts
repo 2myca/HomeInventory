@@ -112,3 +112,11 @@ export function stepQuantityEntry(text: string, basis: QuantityBasis, unit: Entr
     return null
   }
 }
+
+/** Exact bounded subtraction for a confirmed same-basis stock debit. */
+export function subtractQuantities(a: CanonicalQuantity, b: CanonicalQuantity): CanonicalQuantity {
+  if (a.unit !== b.unit) throw new RangeError('Incompatible quantity basis.')
+  const remaining = wireTicks(a) - wireTicks(b)
+  if (remaining < 0n) throw new RangeError('Quantity exceeds available stock.')
+  return asCanonical(remaining, a.unit)
+}

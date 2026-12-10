@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, assertPackingMatch, sameQuantity, positivePackingAmount, stockQuantityText, type InventoryClient } from '../packingQuantity'
 import type { StockViewRoute } from '../localRoutes'
 import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
@@ -9,9 +11,9 @@ import LocalPageNav from './LocalPageNav.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 import LocalIcon from './LocalIcon.vue'
 
-const props = defineProps<{ route: StockViewRoute; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][] }>()
+const props = defineProps<{ route: StockViewRoute; inventory: InventoryClient; locations: LocalInventory['Location'][] }>()
 const emit = defineEmits<{ change: [StockViewRoute]; open: [string, string]; back: []; expired: []; production: ['recipes' | 'events']; producer: [string] }>()
-const page = shallowRef<LocalInventory['StockViewPage'] | null>(null)
+const page = shallowRef<LocalInventory['StockViewPage'] | V2['StockViewPage'] | null>(null)
 const q = ref('')
 const cutoff = ref('')
 const expiry = ref<'all' | 'before' | 'unknown'>('all')
@@ -45,10 +47,11 @@ async function load() {
       ...(route.expiry ? { expiry: route.expiry } : {}), ...(route.barcode ? { barcode: route.barcode } : {}),
       ...(route.containerId ? { containerId: route.containerId } : {}), ...(route.itemId ? { itemId: route.itemId } : {}) })
     if (!active || request !== generation) return
+    for (const row of result.data) assertPackingMatch(row.match, isCandidate(props.inventory))
     if (result.data.some(({ match, details }) => match.item.groupId !== props.inventory.groupId ||
       match.placement.groupId !== props.inventory.groupId || match.placement.itemId !== match.item.id ||
       details.placementId !== match.placement.id || details.itemId !== match.item.id ||
-      details.version !== match.placement.version || details.quantity !== match.placement.quantity || details.quantity <= 0 ||
+      details.version !== match.placement.version || !sameQuantity(details.quantity, match.placement.quantity) || !positivePackingAmount(details.quantity) ||
       (match.container ? match.container.groupId !== props.inventory.groupId || match.container.id !== match.placement.containerId : !!match.placement.containerId) ||
       (route.itemId && match.item.id !== route.itemId) || (route.containerId && match.placement.containerId !== route.containerId) ||
       (route.barcode && match.item.upc !== route.barcode) ||
@@ -131,7 +134,7 @@ async function scan(code: string) {
     if (active && request === scanGeneration && !expired(cause)) scanError.value = 'Box label could not be resolved.'
   } finally { if (active && request === scanGeneration) scanBusy.value = false }
 }
-function where(row: LocalInventory['StockViewRow']) {
+function where(row: LocalInventory['StockViewRow'] | V2['StockViewRow']) {
   const { match } = row
   return [match.container ? 'Box ' + match.container.number + (match.container.label ? ' · ' + match.container.label : '') : '',
     match.effectiveLocationId ? locationPath(match.effectiveLocationId, props.locations) : 'Location not recorded'].filter(Boolean).join(' · ')
@@ -183,7 +186,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
       <p v-if="!page.data.length" class="empty-note">No positive stock matches these filters.</p>
       <ul v-else class="stock-view-results">
         <li v-for="row in page.data" :key="row.details.placementId" class="detail stock-view-row">
-          <div class="stock-view-row-title"><strong>{{ row.match.item.name }}</strong><span>× {{ row.details.quantity.toLocaleString() }}</span></div>
+          <div class="stock-view-row-title"><strong>{{ row.match.item.name }}</strong><span>{{ stockQuantityText(row.details.quantity) }}</span></div>
           <p class="subtle">{{ where(row) }}</p>
           <div class="item-field-grid">
             <div><span>Intended use</span><strong>{{ useLabel(row.details.purpose) }}</strong></div>
