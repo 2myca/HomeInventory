@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { parseQuantityEntry, stepQuantityEntry, type CanonicalQuantity, type QuantityBasis, type EntryUnit } from '../quantity'
 const props = defineProps<{ id: string; label: string; modelValue: string; basis: QuantityBasis;
   unit: EntryUnit; max?: CanonicalQuantity; allowZero?: boolean; disabled?: boolean }>()
@@ -13,6 +13,8 @@ const error = computed(() => {
     return cause instanceof RangeError ? cause.message : 'Invalid quantity.'
   }
 })
+const input = ref<HTMLInputElement | null>(null)
+watchEffect(() => input.value?.setCustomValidity(error.value))
 const previous = computed(() => stepQuantityEntry(props.modelValue, props.basis, props.unit, -1, options.value))
 const next = computed(() => stepQuantityEntry(props.modelValue, props.basis, props.unit, 1, options.value))
 function step(value: string | null) {
@@ -24,7 +26,7 @@ function step(value: string | null) {
     <label :for="id">{{ label }}<span v-if="unit !== 'count'"> ({{ unit }})</span></label>
     <div class="local-number-stepper local-quantity-stepper" :style="{ '--stepper-digits': Math.max(3, modelValue.length) }">
       <button type="button" :aria-label="'Decrease ' + label" :disabled="disabled || previous === null" @click="step(previous)">−</button>
-      <input :id="id" :value="modelValue" :disabled="disabled" :inputmode="basis === 'count' ? 'numeric' : 'decimal'"
+      <input ref="input" :id="id" :value="modelValue" :disabled="disabled" :inputmode="basis === 'count' ? 'numeric' : 'decimal'"
         :aria-invalid="!!error" :aria-describedby="error ? id + '-error' : undefined" maxlength="22" required
         @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)" />
       <button type="button" :aria-label="'Increase ' + label" :disabled="disabled || next === null" @click="step(next)">+</button>

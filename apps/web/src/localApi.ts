@@ -6,8 +6,8 @@ import createClient from 'openapi-fetch'
 import type { components as Auth, paths as AuthPaths } from './generated/local-auth'
 import type { components as Inventory, paths as InventoryPaths } from './generated/local-inventory'
 
-export type LocalSession = Auth['schemas']['Session']
 import { requireSuccess, requireLogout, versionHeader, actionKey } from './localTransport'
+export type LocalSession = Auth['schemas']['Session']
 export { LocalApiError, newActionKey, type LocalProblem } from './localTransport'
 export type LocalInventory = Inventory['schemas']
 
