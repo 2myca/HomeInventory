@@ -13,7 +13,10 @@ Positive counted stock only; candidate stock read verifies non-lot scope,
 quantity, identity and version. Grouped identification separates exactly
 one count without changing location or total. Purchase and frozen policy
 flows retain version and explicit selection, no v1 fallback. Candidate
-item detail actions and direct links connected. Tests authored; CI pending.
+item detail actions and direct links connected. PR #155 initial head 49a0bab:
+Mac runtime smoke, generation and typecheck passed; Vue 222/223 passed.
+Existing v1 direct-action message regression corrected on the same branch
+without changing accepted tests or eligibility rules. Replacement CI pending.
 
 **Next concrete slice:** Universal Find/box/scan and recent views shell,
 then mixed recipe and production UI. Read MEASURED-INVENTORY.md,

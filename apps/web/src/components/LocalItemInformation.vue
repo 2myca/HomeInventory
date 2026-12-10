@@ -208,8 +208,9 @@ async function load(recordView = false) {
       else if (operation === 'consume' && positivePackingAmount(row.placement.quantity) && stockDetails.value && !stockDetails.value.assetId) openConsume(row)
       else {
         stockActionError.value = operation === 'move' ? 'Moving requires a positive recorded quantity.'
-          : operation === 'asset' ? 'Identifying requires positive counted stock without a batch.'
-          : operation === 'consume' ? 'Consumption requires positive, non-asset stock.' : 'This action requires one counted unit without a batch.'
+          : operation === 'asset' ? (candidate.value ? 'Identifying requires positive counted stock without a batch.' : 'Identifying requires a positive recorded quantity.')
+          : operation === 'consume' ? 'Consumption requires positive, non-asset stock.'
+          : candidate.value ? 'This action requires one counted unit without a batch.' : 'This action requires one recorded unit.'
         emit('stockActionClosed')
       }
     } else emit('stockActionClosed')
