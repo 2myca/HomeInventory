@@ -12,7 +12,10 @@ information and filtered stock view accept explicit candidate client.
 Immutable basis creation/edit, exact aggregate/placement displays,
 canonical scope checks and measured consumption with exact remaining
 preview and receipt replay. Other stock mutation editors explicitly
-unavailable in candidate; v1 remains intact. Tests authored; CI pending.
+unavailable in candidate; v1 remains intact. Initial PR #153 CI failed
+at TypeScript excess-property check in existing artwork fixture (TS2353).
+Accept both complete generated search page contracts; existing tests
+unchanged. Re-run CI on repaired head before owner merge.
 
 **Next concrete slice:** adapt movement, stock batch/allocation,
 individual asset and purchase editors, then Universal Find/box/scan

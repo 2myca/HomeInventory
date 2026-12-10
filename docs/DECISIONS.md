@@ -1978,3 +1978,12 @@ candidate detail, including direct-action links, until next increment.
 No shell activation or Universal Find adaptation yet. Component tests
 against generated candidate transport and exact subtraction authored;
 CI pending, no local browser/device execution. No schema/runtime change.
+
+### PR #153 CI repair
+
+Initial Vue typecheck and both Mac smoke builds failed at the same
+TS2353 in LocalApp.test.ts:2177. The narrowed artwork cache parameter
+rejected the existing complete SearchMatch fixture's placement field.
+Use the union of full generated v1 and candidate v2 SearchMatchPage
+contracts. No artwork behavior changes or existing test edits. New CI
+required; initial unit tests were not reached.

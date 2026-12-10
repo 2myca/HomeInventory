@@ -1,6 +1,7 @@
 import { shallowReactive, type InjectionKey } from 'vue'
 import { mediaPreview } from './mediaPreview'
 import type { LocalInventory } from './localApi'
+import type { LocalInventory as CandidateInventory } from './generated/candidate-local-api'
 
 type RecordIdentity = { id: string; version: number }
 type MediaKind = LocalInventory['MediaEntry']['category']
@@ -53,7 +54,7 @@ export function createFindArtwork() {
       const row = record ? rooms.get(record.id) : undefined
       return row && row.version === record?.version ? row : null
     },
-    rememberItemPlace(record: RecordIdentity, page: { data: { item: RecordIdentity; effectiveLocationId: string | null }[]; meta: { totalCount: number } }) {
+    rememberItemPlace(record: RecordIdentity, page: LocalInventory['SearchMatchPage'] | CandidateInventory['SearchMatchPage']) {
       itemPlaces.delete(record.id)
       // Never infer a single room from an incomplete or multi-room stock list.
       const locationId = page.data[0]?.effectiveLocationId
