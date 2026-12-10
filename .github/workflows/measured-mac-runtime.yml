@@ -8,6 +8,7 @@ on:
       - 'tools/modern_mac/**'
       - 'tools/visual/measured-preview.mjs'
       - 'tests/smoke_measured_mac.py'
+      - 'tests/rehearse_measured_restore.py'
       - 'apps/web/**'
       - 'spec/**'
       - 'services/boxtrack_application/**'
@@ -72,6 +73,8 @@ jobs:
       - name: Verify authenticated candidate frontend in real browser
         if: matrix.runner == 'ubuntu-24.04'
         run: node tools/visual/measured-preview.mjs
+      - name: Rehearse offline backup and separate-volume restoration
+        run: python3 tests/rehearse_measured_restore.py
       - name: Stop only measured preview
         if: always()
         run: bash modern-dev.sh --measured down

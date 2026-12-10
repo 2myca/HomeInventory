@@ -14,7 +14,7 @@ ORIGIN = "https://127.0.0.1:58443"
 PASSWORD = "CI synthetic measured password 123"
 
 
-def main():
+def open_request():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("CI") != "true":
         raise RuntimeError("Disposable GitHub runner only")
     assert not (ROOT / ".local/boxtrack-modern").exists()
@@ -47,6 +47,11 @@ def main():
                 return json.loads(raw)
             return raw.decode()
 
+    return request
+
+
+def main():
+    request = open_request()
     assert request("/healthz") == {"status": "ready", "mode": "synthetic-measured-mac"}
     assert "Synthetic measured preview" in request("/")
     request("/api/local-auth/v1/session", expected=401)

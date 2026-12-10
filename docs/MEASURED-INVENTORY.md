@@ -590,3 +590,29 @@ read actual canonical stock and immutable historical event; verify only
 expected domain writes and no v1 fallback. No runtime/contract changes.
 CI pending. Physical devices, backup/restore and old writer exclusion
 remain separate gates; no production activation.
+
+
+## 2026-12-10 — Synthetic measured offline restore rehearsal
+
+#159 owner squash-merged at b119cf1; final Python, ordinary Mac and
+isolated measured acceptance passed (including real Chromium production,
+consumption and transfer). Add disposable CI-only MariaDB restore
+rehearsal on both runner architectures after the existing acceptance.
+Capture authenticated stock/history/revisions, stop source app, dump
+both schemas together with deterministic primary-key row ordering,
+stop source database without deleting its volume. Restore logical SQL
+into a fresh separate Compose project/volume, recreate scoped local
+DB accounts with existing fixture secrets, compare complete logical
+DDL/row dumps before starting any app writer. No output of dump data,
+cookies or credentials. Restored runtime uses existing owner and marker,
+no migration or fixture initialization. Verify restored session, fresh
+login, canonical stock and history, producer links, replay of the original
+production key without changed balances, current gated v1 read/write
+denial and foreign-household rejection. No real-data backup tooling or
+production restore/cutover command. CI pending; actual Mac/device and
+pre-admission obsolete binary exclusion remain release gates. SQL dump
+rehearsal covers MariaDB database state, not externally stored files or
+production backup lifecycle. Restored sessions are tested only to prove
+synthetic identity-store fidelity, not to prescribe production session
+retention after recovery. Both disposable volumes retained until runner
+cleanup; no deletion or restore over source.

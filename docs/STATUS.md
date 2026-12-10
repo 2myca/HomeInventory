@@ -4,43 +4,31 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `c9c644fd076e543b10837a740238b55e9b9f8f5b`.
-#158 owner squash-merged; Python, Vue, ordinary Mac runtime and isolated
-measured Mac acceptance workflows passed on final head 3954e51. No open PR.
+**Verified base:** main `b119cf12a6cbe93899a10e3ba8d5e8af0bcf2cf4`.
+#159 owner squash-merged; final Python, ordinary Mac and measured Mac
+acceptance passed on head 104e67c, including full Chromium production,
+fractional consumption, movement, reconciliation and no v1 fallback.
+No open PR.
 
-**Current candidate:** `measured-browser-transaction-acceptance`. Extend authenticated real
-Chromium acceptance using existing synthetic measured fixture after HTTP
-smoke: explicit mixed-unit production review and completion, lossless
-mL/L conversion, source balances and lot producer readback, compact
-viewport overdraft denial and fractional consumption/move. Assert exact
-request payloads, stock conservation, historical immutability and no
-v1 fallback. No runtime/contract changes. Initial #159 head fa2f3b9:
-Python and ordinary Mac smoke passed; measured HTTPS startup, production,
-restart and browser search/recipe passed. Expanded browser readback failed
-at Playwright Node HTTP certificate verification, before new mutations.
-Use same-origin native browser GET with existing trusted TLS and cookie,
-no app wrapper or TLS bypass. Second head 5660c46: Python, ordinary Mac
-and ARM64 measured passed; x64 browser passed production, producer and
-fractional consumption readback, then timed out opening Move items.
-Consumption modal closes before reloadConsume releases managerEditing;
-wait for rendered refreshed balance, enabled Find navigation and base
-stock hash before direct movement route. Third head 26b6f5e: Python,
-ordinary Mac and ARM64 measured passed; x64 browser confirmed production,
-consumption, refreshed balance and opening Move items. It timed out
-waiting for movement-location because loose-stock movement defaults to
-Another box on mount. Explicitly select Physical location (loose stock)
-and verify pressed state before selecting Garage. Preserve all existing
-application behavior and mutation assertions. Replacement CI pending;
-owner Mac/device acceptance still outstanding.
+**Current candidate:** `measured-backup-restore-rehearsal`. CI-only offline logical
+backup of both synthetic MariaDB schemas with all app writers stopped.
+Restore into a fresh separate project and volume, retain original,
+recreate scoped DB accounts using existing explicit provisioning,
+compare deterministic SQL schema and ordered row dump before app startup.
+Start restored measured runtime without migration, reset or reseed;
+verify old session, fresh login, exact stock, revisions, producer
+lineage, original production receipt replay and gated v1 read/write
+denial. Existing acceptance retained, no runtime/contract changes.
+CI pending; actual Mac/device tests remain outstanding.
 
-**Next concrete slice:** isolated modern measured MariaDB backup and
-restore rehearsal with row-level reconciliation of both schemas,
-persistent marker/receipt/lineage and obsolete-writer exclusion evidence.
-Read MEASURED-INVENTORY.md, MODERN-MAC.md, deploy/modern-mac,
-tools/modern_mac/{runtime,fixture,provision}.py, tests/smoke_measured_mac.py,
-tools/dev/verify_restore.py and quantity admission migrations. Synthetic
-only; no activation, existing HA migration or automatic rollback.
-Costing, waste/reversal and MealPlanner separate.
+**Next concrete slice:** obsolete writer exclusion evidence beyond
+current gated v1 (pre-admission binaries and deployment/credential
+fencing), and separately approved offline activation/rollback design.
+Read MEASURED-INVENTORY.md, MODERN-MAC.md, quantity admission migration
+0028, database.py, tests/rehearse_measured_restore.py, deployment configs
+and current compatibility tests. No real-data backup, production
+activation, downgrade, HA migration or automatic rollback. Costing,
+waste/reversal and MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 
