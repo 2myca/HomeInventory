@@ -5,10 +5,23 @@ cd "$(dirname "$0")"
 umask 077
 state=".local/boxtrack-modern"
 lock=".local/boxtrack-modern.lock"
+project_prefix="boxtrack-modern"
+compose_file="deploy/modern-mac/compose.yml"
+preview_label="BoxTrack"
+command_label="bash modern-dev.sh"
+if [[ "${1:-}" == "--measured" ]]; then
+  shift
+  state=".local/boxtrack-measured"
+  lock=".local/boxtrack-measured.lock"
+  project_prefix="boxtrack-measured"
+  compose_file="deploy/modern-mac/compose.measured.yml"
+  preview_label="BoxTrack synthetic measured preview"
+  command_label="bash modern-dev.sh --measured"
+fi
 origin="https://127.0.0.1:58443"
 action="${1:-up}"
 case "$action" in up|prepare|down|logs|status|reset-password|diagnose|repair-auth) ;; *)
-  echo "Usage: bash modern-dev.sh [up|down|logs|status|reset-password|diagnose|repair-auth]" >&2; exit 2;;
+  echo "Usage: bash modern-dev.sh [--measured] [up|down|logs|status|reset-password|diagnose|repair-auth]" >&2; exit 2;;
 esac
 command -v docker >/dev/null
 docker compose version >/dev/null
@@ -41,7 +54,7 @@ if [[ ! -d "$state" ]]; then
     echo "No modern preview exists in this checkout."; exit 0
   fi
   command -v openssl >/dev/null
-  tmp="$(mktemp -d .local/boxtrack-modern-new.XXXXXX)"
+  tmp="$(mktemp -d ".local/$project_prefix-new.XXXXXX")"
   openssl rand -hex 8 > "$tmp/project-id"
   for name in root-password inventory-password auth-password; do
     openssl rand -hex 32 > "$tmp/$name"
@@ -97,7 +110,7 @@ id="$(cat "$state/project-id")"
 if [[ ! "$id" =~ ^[a-f0-9]{16}$ ]]; then
   echo "Invalid isolated project identity." >&2; exit 1
 fi
-compose=(docker compose --env-file /dev/null --project-name "boxtrack-modern-$id" -f deploy/modern-mac/compose.yml)
+compose=(docker compose --env-file /dev/null --project-name "$project_prefix-$id" -f "$compose_file")
 operator=(python -m tools.modern_mac.provision)
 case "$action" in
   down) "${compose[@]}" down; echo "Stopped; test inventory, owner and TLS state retained."; exit 0;;
@@ -110,7 +123,7 @@ case "$action" in
     if [[ -f "$state/initialized" ]]; then repair_mode=repair-existing; fi
     "${compose[@]}" exec -T db bash -s -- "$repair_mode" < deploy/modern-mac/init-auth.sh
     echo "Authentication database account repaired using the saved preview credential."
-    echo "Resume with: bash modern-dev.sh"
+    echo "Resume with: $command_label"
     exit 0;;
   diagnose)
     # Read-only probes against the existing running project. No build, start or migrate.
@@ -125,7 +138,7 @@ openssl x509 -in "$state/tls.crt" -checkend 0 -noout >/dev/null
 # Fail before starting a newly-created volume if a previously initialized
 # installation has lost its database volume.
 if [[ -f "$state/initialized" ]]; then
-  docker volume inspect "boxtrack-modern-${id}_modern-db" >/dev/null || {
+  docker volume inspect "$project_prefix-${id}_modern-db" >/dev/null || {
     echo "Existing test database volume is missing; refusing to recreate it." >&2; exit 1;
   }
 fi
@@ -141,7 +154,7 @@ if [[ -f "$state/initialized" ]]; then prepare_args+=(--existing); fi
 rc=0
 "${compose[@]}" run --rm --no-deps -T app "${operator[@]}" "${prepare_args[@]}" || rc=$?
 if [[ "$rc" != 0 && "$rc" != 3 ]]; then
-  echo "Read-only database checks: bash modern-dev.sh diagnose" >&2
+  echo "Read-only database checks: ${command_label} diagnose" >&2
   echo "If MariaDB rejects boxtrack_local (1045), see docs/MODERN-MAC.md for explicit repair-auth." >&2
   exit "$rc"
 fi
@@ -167,15 +180,19 @@ for attempt in {1..60}; do
   sleep 2
 done
 if [[ "$ready" != 1 ]]; then
-  echo "Modern preview did not become ready. Inspect: bash modern-dev.sh logs" >&2
+  echo "Modern preview did not become ready. Inspect: $command_label logs" >&2
   "${compose[@]}" logs --tail=40 app >&2
   exit 1
 fi
 printf '\n==============================================\n'
-echo "BoxTrack is ready — open this exact URL:"
+echo "$preview_label is ready — open this exact URL:"
 printf '\n  %s/\n\n' "$origin"
 echo "Use 127.0.0.1, not localhost (HTTPS certificate and origin are exact)."
 echo "Login: owner (your chosen password)."
 echo "=============================================="
 echo "First use: trust ONLY the dedicated CA at $PWD/$state/ca.crt in your Mac/browser keychain (see docs/MODERN-MAC.md)."
-echo "Stop: bash modern-dev.sh down | Logs: bash modern-dev.sh logs"
+if [[ "$project_prefix" == boxtrack-measured ]]; then
+  echo "Synthetic data only. Stop: bash modern-dev.sh --measured down | Logs: bash modern-dev.sh --measured logs"
+else
+  echo "Stop: bash modern-dev.sh down | Logs: bash modern-dev.sh logs"
+fi

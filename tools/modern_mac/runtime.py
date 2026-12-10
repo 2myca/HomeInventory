@@ -11,18 +11,24 @@ from services.boxtrack_local_api.app import create_local_inventory_app
 from services.boxtrack_local_auth.administration import owner_status
 from services.boxtrack_local_auth.database import make_local_auth_engine
 from services.boxtrack_persistence.database import make_engine, inventory_session
-from services.boxtrack_persistence.models import ContainerNumberSequence
+from services.boxtrack_persistence.models import ContainerNumberSequence, QuantityHouseholdMode
 
-from .fixture import GROUP
+from .fixture import GROUP, MEASURED_GROUP
 
 ORIGIN = "https://127.0.0.1:58443"
 SECRETS = Path("/run/boxtrack")
 WEB = Path("/opt/boxtrack/web")
 
 
-def engines():
-    if os.environ.get("BOXTRACK_MODERN_MAC") != "synthetic-only":
+def measured_preview():
+    mode = os.environ.get("BOXTRACK_MODERN_MAC")
+    if mode not in ("synthetic-only", "synthetic-measured-only"):
         raise RuntimeError("Explicit synthetic Mac preview required")
+    return mode == "synthetic-measured-only"
+
+
+def engines():
+    measured_preview()
     # Refuse generic injected database URLs rather than accidentally honoring them.
     for name in ("BOXTRACK_LOCAL_AUTH_DATABASE_URL", "BOXTRACK_INVENTORY_DATABASE_URL",
                  "DATABASE_URL", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
@@ -41,26 +47,32 @@ def engines():
 
 
 def check_ready(auth, inventory):
+    measured = measured_preview()
+    group = MEASURED_GROUP if measured else GROUP
     owner = owner_status(auth)
-    if owner.principal.group_id != GROUP:
-        raise RuntimeError("Not the synthetic preview household")
-    with inventory_session(inventory, authorized_group_id=GROUP) as session:
+    if owner.principal.group_id != group:
+        raise RuntimeError("Not the selected synthetic preview household")
+    with inventory_session(inventory, authorized_group_id=group, quantity_contract=2 if measured else 1) as session:
         if session.scalar(select(ContainerNumberSequence.next_number).where(
-                ContainerNumberSequence.group_id == GROUP)) is None:
+                ContainerNumberSequence.group_id == group)) is None:
             raise RuntimeError("Synthetic inventory is not initialized")
+        if measured and session.get(QuantityHouseholdMode, group) is None:
+            raise RuntimeError("Measured synthetic fixture marker missing")
     return owner
 
 
 def create_app():
     auth, inventory = engines()
     check_ready(auth, inventory)
-    if not (WEB / "modern.html").is_file():
-        raise RuntimeError("Modern frontend build missing")
-    app = create_local_inventory_app(auth, inventory, origin=ORIGIN)
+    measured = measured_preview()
+    page = "measured.html" if measured else "modern.html"
+    if not (WEB / page).is_file():
+        raise RuntimeError("Selected frontend build missing")
+    app = create_local_inventory_app(auth, inventory, origin=ORIGIN, enable_candidate_v2=measured)
 
     @app.get("/", provide_automatic_options=False)
     def index():
-        response = send_from_directory(WEB, "modern.html", conditional=False)
+        response = send_from_directory(WEB, page, conditional=False)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
@@ -78,6 +90,6 @@ def create_app():
             check_ready(auth, inventory)
         except Exception:
             return jsonify({"status": "unavailable"}), 503
-        return jsonify({"status": "ready", "mode": "synthetic-mac"})
+        return jsonify({"status": "ready", "mode": "synthetic-measured-mac" if measured else "synthetic-mac"})
 
     return app

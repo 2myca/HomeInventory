@@ -2047,3 +2047,18 @@ balances. Existing scan and destination controls reused. Candidate
 production links enabled; active LocalApp remains v1. No schema,
 migration, dependency, activation or deployment. CI pending.
 Next isolated integrated authenticated candidate acceptance.
+
+
+## 2026-12-10 — Isolated measured Mac candidate
+
+Explicit `bash modern-dev.sh --measured` selects a distinct synthetic
+Compose project, state directory, volume, credentials and household.
+The frontend is built from an explicit measured entrypoint, using the
+generated v2 client for auth and inventory with no fallback. Runtime
+checks owner, inventory sequence and durable measured marker. Fixture
+initialization writes the marker only after the empty-domain check and
+exclusive gate lock, never retrofits an existing database; seeded
+fractional g/mL and counted records are invented. No changes to existing
+HA or ordinary Mac preview data. Same fixed loopback TLS port prevents
+concurrent operation; stop the other preview first and trust the new
+dedicated CA explicitly. CI pending; not production activation.

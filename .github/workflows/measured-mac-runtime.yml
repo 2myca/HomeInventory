@@ -1,0 +1,77 @@
+name: BoxTrack isolated measured Mac acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'modern-dev.sh'
+      - 'deploy/modern-mac/**'
+      - 'tools/modern_mac/**'
+      - 'tools/visual/measured-preview.mjs'
+      - 'tests/smoke_measured_mac.py'
+      - 'apps/web/**'
+      - 'spec/**'
+      - 'services/boxtrack_application/**'
+      - 'services/boxtrack_persistence/**'
+      - 'services/boxtrack_http/**'
+      - 'services/boxtrack_local_auth/**'
+      - 'services/boxtrack_local_api/**'
+      - '.github/workflows/measured-mac-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measured:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify script and install terminal driver
+        run: |
+          bash -n modern-dev.sh deploy/modern-mac/init-auth.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq expect
+      - name: Start fresh isolated measured preview with interactive owner
+        run: |
+          expect <<'EXPECT'
+          set timeout 900
+          spawn bash modern-dev.sh --measured
+          expect {
+            "New local password:" { send -- "CI synthetic measured password 123\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            "Confirm local password:" { send -- "CI synthetic measured password 123\r" }
+            timeout { exit 1 }
+            eof { exit 1 }
+          }
+          expect {
+            eof {}
+            timeout { exit 1 }
+          }
+          set result [wait]
+          exit [lindex $result 3]
+          EXPECT
+      - name: Verify real TLS, canonical production and persistent restart
+        run: python3 tests/smoke_measured_mac.py
+      - name: Install browser and trust only the disposable fixture CA
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          npm install --prefix tools/visual --no-audit --no-fund
+          npm exec --prefix tools/visual -- playwright install --with-deps chromium
+          sudo apt-get install -y -qq libnss3-tools
+          mkdir -p "$HOME/.pki/nssdb"
+          if [ ! -f "$HOME/.pki/nssdb/cert9.db" ]; then certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"; fi
+          certutil -A -d "sql:$HOME/.pki/nssdb" -n "BoxTrack measured CI" -t "C,," -i .local/boxtrack-measured/ca.crt
+      - name: Verify authenticated candidate frontend in real browser
+        if: matrix.runner == 'ubuntu-24.04'
+        run: node tools/visual/measured-preview.mjs
+      - name: Stop only measured preview
+        if: always()
+        run: bash modern-dev.sh --measured down

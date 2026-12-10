@@ -5,7 +5,9 @@ WORKDIR /build/apps/web
 RUN npm install --no-audit --no-fund
 COPY apps/web/ ./
 COPY spec/ /build/spec/
-RUN npm run build:local
+ARG BOXTRACK_BUILD_MODE=production
+RUN case "$BOXTRACK_BUILD_MODE" in production|measured-preview) ;; *) exit 2;; esac && \
+    npm run api:generate && npm run typecheck && npx vite build --config vite.local.config.ts --mode "$BOXTRACK_BUILD_MODE"
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

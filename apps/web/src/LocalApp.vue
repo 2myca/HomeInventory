@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { createLocalApi, LocalApiError, type LocalSession } from './localApi'
+import type { createCandidateV2Api } from './generated/candidate-local-api'
 import LocalInventoryView from './components/LocalInventoryView.vue'
 import LocalIcon from './components/LocalIcon.vue'
 
-const props = defineProps<{ api?: ReturnType<typeof createLocalApi> }>()
+const props = defineProps<{ api?: ReturnType<typeof createLocalApi> | ReturnType<typeof createCandidateV2Api>; measuredPreview?: boolean }>()
 const api = props.api ?? createLocalApi()
 const session = shallowRef<LocalSession | null>(null)
 const state = ref<'checking' | 'anonymous' | 'authenticated' | 'unavailable'>('checking')
@@ -109,14 +110,16 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
         <div class="logo-icon"><LocalIcon name="brand" /></div>
         <span>BoxTrack</span>
       </div>
-      <span v-if="dev" class="environment">LOCAL PREVIEW</span>
+      <span v-if="measuredPreview" class="environment">SYNTHETIC MEASURED PREVIEW</span>
+      <span v-else-if="dev" class="environment">LOCAL PREVIEW</span>
     </header>
     <LocalInventoryView v-if="state === 'authenticated' && session && !busy"
       :key="session.accountId + ':' + session.groupId"
       :inventory="api.forSession(session)" :group-id="session.groupId" @expired="expired">
       <template #account>
         <div class="local-account" @keydown.esc.stop="closeAccount" @focusout="(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) accountOpen = false }">
-          <span v-if="dev" class="environment">LOCAL PREVIEW</span>
+          <span v-if="measuredPreview" class="environment">SYNTHETIC MEASURED PREVIEW</span>
+          <span v-else-if="dev" class="environment">LOCAL PREVIEW</span>
           <button ref="accountTrigger" class="local-avatar" type="button" aria-label="Account options" aria-controls="local-account-panel" :aria-expanded="accountOpen" @click="accountOpen = !accountOpen">{{ session.username.trim().slice(0, 1).toUpperCase() || '?' }}</button>
           <div v-if="accountOpen" id="local-account-panel" class="local-account-panel">
             <span class="local-username">{{ session.username }}</span>
@@ -143,7 +146,8 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
           <button type="submit" class="local-primary" :disabled="busy || !username.trim() || !password">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
         </form>
         <button v-if="state === 'unavailable'" class="local-primary" type="button" @click="checkSession">Check session again</button>
-        <p v-if="dev" class="subtle">Local authenticated preview · No changes to your existing Home Assistant inventory.</p>
+        <p v-if="measuredPreview" class="subtle">Synthetic measured inventory only. Do not enter real household data.</p>
+        <p v-else-if="dev" class="subtle">Local authenticated preview · No changes to your existing Home Assistant inventory.</p>
       </section>
     </main>
   </div>
