@@ -19,7 +19,13 @@ Python and ordinary Mac smoke passed; measured HTTPS startup, production,
 restart and browser search/recipe passed. Expanded browser readback failed
 at Playwright Node HTTP certificate verification, before new mutations.
 Use same-origin native browser GET with existing trusted TLS and cookie,
-no app wrapper or TLS bypass. Replacement CI pending; owner Mac/device
+no app wrapper or TLS bypass. Second head 5660c46: Python, ordinary Mac
+and ARM64 measured passed; x64 browser passed production, producer and
+fractional consumption readback, then timed out opening Move items.
+Consumption modal closes before reloadConsume releases managerEditing;
+wait for rendered refreshed balance, enabled Find navigation and base
+stock hash before direct movement route. Preserve existing protection
+and all mutation assertions. Replacement CI pending; owner Mac/device
 acceptance still outstanding.
 
 **Next concrete slice:** isolated modern measured MariaDB backup and

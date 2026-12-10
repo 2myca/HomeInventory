@@ -128,6 +128,7 @@ try {
   assert.deepEqual((await placement(milkSource.placementId)).quantity, amount('324.000000', 'mL'))
   assert.deepEqual((await placement(event.outputs[0].placementId)).quantity, amount('1', 'count'))
   assert.deepEqual(mutations, ['/production-events'])
+  console.log('Verified browser mixed production, exact source balances and immutable producer readback.')
   // Reopen the actual output's historical producer via the shareable URL.
   await page.goto(origin + '/#/groups/' + group + '/production/lots/' + event.outputs[0].lotId)
   await page.getByRole('heading', { name: 'Completed production', exact: true }).waitFor()
@@ -152,6 +153,14 @@ try {
   assert.deepEqual(consumed.request().postDataJSON(), { quantity: amount('0.000001', 'g') })
   await consume.waitFor({ state: 'hidden' })
   assert.deepEqual((await placement(flourSource.placementId)).quantity, amount('149.999998', 'g'))
+  // Closing the form precedes the asynchronous stock reload. Navigation
+  // remains deliberately locked until reloadConsume finishes; wait for
+  // the rendered balance AND the enabled navigation, not an arbitrary delay.
+  await page.locator('.item-title-quantity').filter({ hasText: '149.999998 g recorded' }).waitFor()
+  const findButton = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true })
+  await findButton.and(page.locator('button:not(:disabled)')).waitFor({ state: 'visible' })
+  await page.waitForFunction(hash => window.location.hash === hash, stockPath.slice(1))
+  console.log('Verified browser fractional consumption, persisted balance and completed UI refresh.')
 
   // Move a precise fraction without changing total stock. Read the returned
   // destination identity rather than guessing which row was created.
