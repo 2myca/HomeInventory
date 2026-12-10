@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseQuantityEntry, formatQuantity, convertQuantityEntry, compareQuantities,
-  stepQuantityEntry, type CanonicalQuantity } from './quantity'
+  stepQuantityEntry, subtractQuantities, type CanonicalQuantity } from './quantity'
 
 describe('exact candidate quantity arithmetic', () => {
   it('normalizes only approved same-basis units with no floating point', () => {
@@ -48,4 +48,13 @@ describe('exact candidate quantity arithmetic', () => {
     expect(stepQuantityEntry('1', 'count', 'count', -1, { allowZero: true })).toBe('0')
     expect(stepQuantityEntry('bad', 'g', 'g', 1)).toBeNull()
   })
+})
+
+it('subtracts exact canonical amounts without rounding and rejects incompatible or excessive debits', () => {
+  expect(subtractQuantities({ amount: '999999999999.999999', unit: 'g' }, { amount: '0.000001', unit: 'g' }))
+    .toEqual({ amount: '999999999999.999998', unit: 'g' })
+  expect(subtractQuantities({ amount: '1', unit: 'count' }, { amount: '1', unit: 'count' }))
+    .toEqual({ amount: '0', unit: 'count' })
+  expect(() => subtractQuantities({ amount: '1', unit: 'count' }, { amount: '2', unit: 'count' })).toThrow(RangeError)
+  expect(() => subtractQuantities({ amount: '1.000000', unit: 'g' }, { amount: '1.000000', unit: 'mL' })).toThrow(RangeError)
 })
