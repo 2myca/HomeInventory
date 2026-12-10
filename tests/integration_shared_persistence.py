@@ -365,6 +365,7 @@ class PersistenceTests(unittest.TestCase):
             QuantityContractGate, QuantityHouseholdMode, PackingContinuation, PackingAddition, IndividualAsset,
         )
         from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        from services.boxtrack_application.stock_v2 import CanonicalStockV2Writes
         from services.boxtrack_application.packing_history import list_additions, scope_history
         group, other, account, box, room, token = (uuid7() for _ in range(6))
         scope = {"group_id": group, "account_id": account}
@@ -380,7 +381,8 @@ class PersistenceTests(unittest.TestCase):
         reads = CanonicalStockReadService(self.engine, check_access=auth)
         old_reads = InventoryReadService(self.engine, check_access=auth)
         amount = lambda n: {"amount": n, "unit": "g"}
-        body = {"name": "Synthetic flour", "quantityUnit": "g"}
+        body = {"name": "Synthetic flour", "quantityUnit": "g", "upc": "000123450"}
+        wire = CanonicalStockV2Writes(self.engine, check_access=auth, check_permission=permission)
         with self.assertRaises(QuantityContractRequired):
             creates.create_catalogue_item(body, **scope, idempotency_key="not-marked")
         with inventory_session(self.engine, authorized_group_id=group) as session:
@@ -415,6 +417,29 @@ class PersistenceTests(unittest.TestCase):
         dest = UUID(moved["destination"]["id"])
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], amount("1000.000000"))
         self.assertEqual(reads.placement_information(dest, **scope)["placement"]["quantity"], amount("250.125000"))
+        # Every lookup path uses the same canonical records and exact amounts.
+        self.assertEqual(reads.catalogue_items(**scope, query="flour").items[0]["quantityUnit"], "g")
+        self.assertEqual(reads.catalogue_by_barcode("000123450", **scope).items[0]["id"], str(item))
+        for result in (reads.search("flour", **scope), reads.stock_by_barcode("000123450", **scope),
+                       reads.item_placements(item, **scope)):
+            self.assertEqual(result.total_count, 2)
+            self.assertEqual({row["placement"]["quantity"]["amount"] for row in result.items},
+                             {"749.875000", "250.125000"})
+        self.assertEqual(reads.container_stock(box, **scope).items[0]["placement"]["quantity"], amount("749.875000"))
+        self.assertEqual(reads.container_placements(box, **scope).items[0]["quantity"], amount("749.875000"))
+        self.assertEqual(reads.stock_details(dest, **scope)["quantity"], amount("250.125000"))
+        self.assertEqual(reads.placement_asset(dest, **scope)["quantity"], amount("250.125000"))
+        for row in reads.stock_view(item_id=item, **scope).items:
+            self.assertEqual(row["match"]["placement"]["quantity"], row["details"]["quantity"])
+            json.dumps(row)
+        self.assertEqual(reads.search("flour", **scope, page=1, page_size=1).total_count, 2)
+        self.assertEqual(reads.search("flour", account_id=account, group_id=other).total_count, 0)
+        # Same measured receipt, adapted without another acquisition.
+        self.assertEqual(wire.create_packed_placement(box, acquisition, **scope, idempotency_key="acquire"), packed)
+        self.assertEqual(wire.update_catalogue_item(item, {"name": "Synthetic flour"}, **scope,
+                         expected_version=item_record["version"])["quantityUnit"], "g")
+        with self.assertRaises(ValueError):
+            wire.update_catalogue_item(item, {"quantityUnit": "mL"}, **scope, expected_version=2)
         # Transfer back into the active packing box and undo that exact
         # split, proving the immutable fractional history and merge.
         request = {"quantity": amount("100.000001"), "containerId": str(box),
@@ -424,6 +449,9 @@ class PersistenceTests(unittest.TestCase):
             history = list_additions(session, **scope, session_id=token, page=1, page_size=10)
             addition = UUID(history.items[0]["id"])
             self.assertEqual(history.items[0]["quantity"], amount("100.000001"))
+            canonical = list_additions(session, **scope, session_id=token, page=1, page_size=10,
+                                       canonical_quantities=True)
+            self.assertEqual(canonical.items[0], history.items[0])
         undo = stock.undo_packing_addition(addition, {"packingSessionId": str(token)},
                                            **scope, idempotency_key="undo")
         self.assertEqual(stock.undo_packing_addition(addition, {"packingSessionId": str(token)},
@@ -439,6 +467,32 @@ class PersistenceTests(unittest.TestCase):
                             expected_version=allocated["version"], idempotency_key="consume")
         self.assertEqual(consumed["quantity"], amount("50.000000"))
         self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], amount("999.999999"))
+        self.assertEqual(wire.consume_placement(sale, {"quantity": amount("0.000001")}, **scope,
+                         expected_version=allocated["version"], idempotency_key="consume"), consumed)
+        activity = reads.activity(**scope).items
+        consumed_event = next(row for row in activity if row["details"].get("operation") == "consume")
+        self.assertEqual(consumed_event["details"]["quantity"], amount("0.000001"))
+        self.assertEqual(consumed_event["details"]["remainingQuantity"], amount("50.000000"))
+        summary = reads.item_activity(item, **scope)
+        self.assertIn("stock_consumed", {row["kind"] for row in summary.items})
+        self.assertTrue(all(set(row) == {"kind", "occurredAt"} for row in summary.items))
+        # A mixed household still has ordinary counted inventory; exact
+        # facade outputs count objects without rewriting legacy receipts.
+        counted = wire.create_catalogue_item({"name": "Counted tools", "quantityUnit": "count"},
+                                              **scope, idempotency_key="counted-item")
+        count_body = {"itemId": counted["id"], "quantity": {"amount": "2", "unit": "count"},
+                      "packingSessionId": str(token)}
+        count_result = wire.create_packed_placement(box, count_body, **scope, idempotency_key="counted-acquire")
+        self.assertEqual(count_result["quantity"], count_body["quantity"])
+        self.assertEqual(wire.create_packed_placement(box, count_body, **scope,
+                         idempotency_key="counted-acquire"), count_result)
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            canonical = list_additions(session, **scope, session_id=token, page=1, page_size=10,
+                                       canonical_quantities=True)
+            self.assertEqual({row["quantity"]["unit"] for row in canonical.items}, {"count", "g"})
+            self.assertEqual(session.get(Placement, (group, UUID(count_result["id"]))).quantity, 2)
+        self.assertEqual(reads.item_information(UUID(counted["id"]), **scope)["recordedQuantity"],
+                         count_body["quantity"])
         with self.assertRaises(StockConflict):
             stock.consume_placement(sale, {"quantity": {"amount": "1.000000", "unit": "mL"}}, **scope,
                                 expected_version=consumed["version"], idempotency_key="wrong-unit")

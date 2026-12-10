@@ -359,3 +359,29 @@ Next: expand canonical reads across search/scan/packing/activity/all stock
 surfaces, complete mixed-unit recipe/production and uniform v2 responses,
 generate client and implement UI; then separately approve offline activation.
 No deployment, production migration or GroundCore changes.
+
+## 2026-12-09 — Canonical inventory stock projections
+
+#147 owner squash-merged at d6c210e; all six final PR workflows passed,
+including actual fractional transactions on MariaDB and PostgreSQL.
+CanonicalStockReadService now reuses InventoryReadService's authorized,
+scoped query methods with explicit record projection hooks and v2 admission.
+Catalogue, search/barcode/box/item placement lists, stock view/details,
+asset state, item totals and known activity quantity snapshots are mapped
+without inferring units from amount or looking up historical count basis.
+Existing minimized item/box activity shapes remain unchanged. Canonical
+mutation facade delegates to the existing v2 create/update/stock services,
+normalizing counted receipt output to quantity objects without rewriting
+stored receipts or changing keys. Canonical catalogue metadata edits preserve
+basis. Ordinary versioned create/update operations, local packing history,
+recent views and workspace preferences support opt-in internal v2 admission;
+local owner/permission checks unchanged. Count bridge retained only for
+unmarked-household compatibility regressions. No mounted v2 routes, marker
+writer, new migration, production deployment or GroundCore change.
+Tests authored for both-engine fractional and mixed-household projections,
+replay, immutable metadata basis, activity minimization and v2 schema
+validation against local real count records; CI pending. Media service and
+mixed-unit recipe/production still require v2 integration and contract tests.
+Next: mixed-unit recipe/production, remaining media and route parity,
+generated client/UI and separately approved offline activation with old
+instance exclusion and restore evidence.

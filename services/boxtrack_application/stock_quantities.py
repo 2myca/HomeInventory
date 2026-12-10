@@ -1,7 +1,7 @@
 """Unit-aware stock arithmetic and snapshots, inside existing transactions.
 
-The current database is count-only. The measured branch is internal and
-unmounted until an explicit compatibility/activation migration. Count
+Measured stock is guarded by persistent household contract admission.
+Canonical services remain unmounted until coordinated activation. Count
 receipts retain their original integer JSON shape.
 """
 from collections.abc import Mapping

@@ -120,3 +120,31 @@ class StockV2Tests(TestCase):
                     verify(member)
         verify(v2["components"]["schemas"])
         self.assertNotIn("quantityUnit", v2["components"]["schemas"]["UpdateCatalogueItem"])
+
+
+class CanonicalProjectionTests(TestCase):
+    def test_receipt_projection_is_exact_and_nonmutating(self):
+        from services.boxtrack_application.quantity_projections import quantity_response, historical_amount
+        count = {"quantity": 2, "version": 1}
+        measured = {"quantity": {"amount": "1.000000", "unit": "mL"}, "version": 1}
+        self.assertEqual(quantity_response(count)["quantity"], COUNT)
+        self.assertEqual(count["quantity"], 2)
+        self.assertEqual(quantity_response(measured), measured)
+        self.assertIsNot(quantity_response(measured)["quantity"], measured["quantity"])
+        for invalid in (True, 1.5, "2", {"amount": "1.0", "unit": "g"},
+                        {"amount": "1.000000", "unit": "G"}):
+            with self.assertRaises(ValueError):
+                historical_amount(invalid)
+
+    def test_projection_facade_delegates_canonical_payload_and_key_once(self):
+        from services.boxtrack_application.stock_v2 import CanonicalStockV2Writes
+        facade = CanonicalStockV2Writes(Mock(), check_access=lambda *_: True,
+                                       check_permission=lambda *_: True)
+        facade._stock = Mock()
+        facade._stock.create_packed_placement.return_value = {"quantity": 2}
+        payload = {"itemId": str(ID), "quantity": COUNT}
+        self.assertEqual(facade.create_packed_placement(ID, payload, **SCOPE,
+                         idempotency_key="legacy")["quantity"], COUNT)
+        facade._stock.create_packed_placement.assert_called_once_with(ID, payload, **SCOPE,
+                                                                     idempotency_key="legacy")
+        self.assertEqual(facade._stock.create_packed_placement.return_value, {"quantity": 2})

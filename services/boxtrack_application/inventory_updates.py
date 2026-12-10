@@ -17,6 +17,7 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid, normalize_container_details)
 
 from .activity import append_activity, activity_record, optional_id
+from .quantity_projections import canonical_catalogue
 from .asset_purchase import normalize_asset_purchase
 from .stock_details import normalize_stock_details, stock_details_record
 from .stock_quantities import (catalogue_basis, require_basis, requested_quantity, debit_stock,
@@ -113,7 +114,8 @@ class InventoryUpdateService:
         # Replacing or clearing a link never deletes the underlying asset.
         model, _, subject = TARGETS[kind]
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 parent = session.scalar(select(model).where(model.group_id == group_id,
                     model.id == resource).with_for_update())
                 if parent is None:
@@ -162,7 +164,8 @@ class InventoryUpdateService:
         for name, limit in (("name", 200), ("upc", 64), ("category", 200)):
             if name in payload:
                 fields[name] = normalize_text(payload[name], name, limit, optional=name != "name")
-        return self._update(CatalogueItem, item_id, group_id, expected_version, fields, catalogue_record, account_id, "catalogueItem")
+        mapper = canonical_catalogue if self._canonical_quantities else catalogue_record
+        return self._update(CatalogueItem, item_id, group_id, expected_version, fields, mapper, account_id, "catalogueItem")
 
     def update_stock_details(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                              group_id: UUID, expected_version: int | None = None) -> dict:
@@ -254,7 +257,8 @@ class InventoryUpdateService:
         self._authorize(account_id, group_id, placement_id, expected_version)
         fields = normalize_asset_purchase(payload)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 placement = session.scalar(select(Placement).where(
                     Placement.group_id == group_id, Placement.id == placement_id,
                 ).with_for_update())
@@ -313,7 +317,8 @@ class InventoryUpdateService:
             policy_version = selection["policyVersion"]
             require_expected_version(policy_version)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 placement = session.scalar(select(Placement).where(
                     Placement.group_id == group_id, Placement.id == placement_id,
                 ).with_for_update())
@@ -380,7 +385,8 @@ class InventoryUpdateService:
         serial = normalize_text(payload["serialNumber"], "serialNumber", 200, optional=True)
         model = normalize_text(payload["modelNumber"], "modelNumber", 200, optional=True)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 placement = session.scalar(select(Placement).where(
                     Placement.group_id == group_id, Placement.id == placement_id,
                 ).with_for_update())
@@ -481,7 +487,8 @@ class InventoryUpdateService:
         normalized = {"containerId": str(container_id), "locationId": str(location_id),
                       "expectedVersion": expected_version}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def relocate():
                     box = session.scalar(select(Container).where(
                         Container.group_id == group_id, Container.id == container_id,
@@ -526,7 +533,8 @@ class InventoryUpdateService:
         normalized = {"containerId": str(container_id), "locationId": str(location_id),
                       "expectedVersion": expected_version}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def confirm():
                     box = session.scalar(select(Container).where(
                         Container.group_id == group_id, Container.id == container_id,
@@ -562,7 +570,8 @@ class InventoryUpdateService:
     def _update(self, model, record_id, group_id, expected_version, fields, mapper,
                 account_id, subject_type):
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 record = session.scalar(select(model).where(
                     model.group_id == group_id, model.id == record_id,
                 ))

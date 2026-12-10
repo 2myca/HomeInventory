@@ -24,9 +24,12 @@ def normalize_preferences(body):
 
 
 class WorkspacePreferenceService:
-    def __init__(self, auth_engine, inventory_engine):
+    def __init__(self, auth_engine, inventory_engine, *, canonical_quantities=False):
         self._auth = auth_engine
         self._inventory = inventory_engine
+        if type(canonical_quantities) is not bool:
+            raise TypeError("Explicit internal quantity contract required")
+        self._canonical_quantities = canonical_quantities
 
     def _run(self, *, account_id, group_id, value=None):
         _require_uuidv7(account_id, "account")
@@ -40,7 +43,8 @@ class WorkspacePreferenceService:
             ).with_for_update())
             if owner is None:
                 raise InventoryNotFound("Inventory not found")
-            with inventory_session(self._inventory, authorized_group_id=group_id) as session:
+            with inventory_session(self._inventory, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 row = session.get(WorkspacePreference, (group_id, account_id))
                 if value is not None:
                     if row is None:

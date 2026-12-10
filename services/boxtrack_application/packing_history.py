@@ -47,7 +47,7 @@ def timestamp(ms):
     return occurred.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
-def list_additions(session, *, group_id, account_id, session_id, page, page_size):
+def list_additions(session, *, group_id, account_id, session_id, page, page_size, canonical_quantities=False):
     if type(page) is not int or page < 1 or type(page_size) is not int or not 1 <= page_size <= 200:
         raise ValueError("Invalid page")
     scope_history(session, account_id)
@@ -65,8 +65,9 @@ def list_additions(session, *, group_id, account_id, session_id, page, page_size
         .order_by(PackingAddition.occurred_at_ms.desc(), PackingAddition.id.desc())
         .offset(offset).limit(page_size))
     def project(row):
+        quantity = stored_quantity(row.quantity, row.quantity_unit)
         return {"id": str(row.id), "kind": row.kind, "itemId": str(row.item_id),
-                "itemName": row.item_name, "quantity": receipt_amount(stored_quantity(row.quantity, row.quantity_unit)),
+                "itemName": row.item_name, "quantity": quantity.to_wire() if canonical_quantities else receipt_amount(quantity),
                 "occurredAt": timestamp(row.occurred_at_ms),
                 "undoneAt": timestamp(row.undone_at_ms) if row.undone_at_ms is not None else None}
     return Page(tuple(project(row) for row in rows), count, page, page_size)

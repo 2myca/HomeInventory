@@ -9,6 +9,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.models import RecentView, Container, Location, CatalogueItem
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 from .records import container_record, location_record, catalogue_record
+from .quantity_projections import canonical_catalogue
 
 KINDS = {
     "container": (Container, container_record, "boxes"),
@@ -25,9 +26,12 @@ class RecentViewService:
     access, no credentials copied into the inventory store.
     """
 
-    def __init__(self, auth_engine, inventory_engine):
+    def __init__(self, auth_engine, inventory_engine, *, canonical_quantities=False):
         self._auth = auth_engine
         self._inventory = inventory_engine
+        if type(canonical_quantities) is not bool:
+            raise TypeError("Explicit internal quantity contract required")
+        self._canonical_quantities = canonical_quantities
 
     def _run(self, account_id, group_id, action=None):
         _require_uuidv7(account_id, "account")
@@ -39,7 +43,8 @@ class RecentViewService:
             ).with_for_update())
             if owner is None:
                 raise InventoryNotFound("Inventory not found")
-            with inventory_session(self._inventory, authorized_group_id=group_id) as session:
+            with inventory_session(self._inventory, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 if action is not None:
                     kind, resource_id = action
                     model = KINDS[kind][0]
@@ -77,6 +82,8 @@ class RecentViewService:
                         RecentView.group_id == group_id, RecentView.account_id == account_id,
                         RecentView.kind == kind,
                     ).order_by(RecentView.viewed_at_ms.desc(), RecentView.resource_id.desc()).limit(LIMIT))
+                    if kind == "catalogue" and self._canonical_quantities:
+                        mapper = canonical_catalogue
                     result[name] = [mapper(row) for row in rows]
                 return result
 

@@ -135,6 +135,19 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertFalse(positive.is_valid({"amount": "0.000000", "unit": "g"}))
         self.assertFalse(positive.is_valid({"amount": "0", "unit": "count"}))
         self.assertFalse(positive.is_valid({"amount": 1, "unit": "count"}))
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        canonical = CanonicalStockReadService(self.inventory, check_access=lambda a, g: g == GROUP)
+        for name, data in (
+            ("CatalogueItem", canonical.catalogue_items(**scope).items[0]),
+            ("Placement", canonical.container_placements(BOX, **scope).items[0]),
+            ("SearchMatch", canonical.placement_information(PLACEMENT, **scope)),
+            ("StockViewRow", canonical.stock_view(item_id=ITEM, **scope).items[0]),
+            ("StockDetailsState", canonical.stock_details(PLACEMENT, **scope)),
+            ("PlacementAssetState", canonical.placement_asset(PLACEMENT, **scope)),
+            ("ItemInformation", canonical.item_information(ITEM, **scope)),
+        ):
+            Draft202012Validator({"$ref": candidate.as_uri() + "#/components/schemas/" + name},
+                                 registry=registry, format_checker=FormatChecker()).validate(data)
         self.assertFalse(any(rule.rule.startswith("/api/boxtrack/v2") for rule in self.app.url_map.iter_rules()))
 
     def test_marked_household_denies_cached_v1_reads_writes_and_receipts(self):
@@ -153,6 +166,23 @@ class LocalInventoryHttpTests(unittest.TestCase):
             with Session(self.inventory) as session, session.begin():
                 session.scalar(select(QuantityContractGate.singleton).with_for_update())
                 session.add(QuantityHouseholdMode(group_id=GROUP, minimum_contract=2))
+            from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+            from services.boxtrack_application.stock_v2 import CanonicalStockV2Writes
+            from services.boxtrack_application.recent_views import RecentViewService
+            from services.boxtrack_application.packing_continuation import PackingContinuationService
+            from services.boxtrack_application.workspace_preferences import WorkspacePreferenceService
+            scope = {"account_id": self.owner.account_id, "group_id": GROUP}
+            access = lambda a, g: a == self.owner.account_id and g == GROUP
+            reads = CanonicalStockReadService(self.inventory, check_access=access)
+            writes = CanonicalStockV2Writes(self.inventory, check_access=access,
+                                            check_permission=lambda a, g, p: access(a, g))
+            # A v2 request replays the actual pre-marker v1 receipt without
+            # minting an item or changing the original stored response.
+            self.assertEqual(writes.create_catalogue_item({**body, "quantityUnit": "count"},
+                **scope, idempotency_key="quantity-admission-fixture"), {**first, "quantityUnit": "count"})
+            self.assertTrue(reads.catalogue_items(**scope).items)
+            for service in (RecentViewService, PackingContinuationService, WorkspacePreferenceService):
+                self.assertIsInstance(service(self.auth, self.inventory, canonical_quantities=True).get(**scope), dict)
             denied = self.validate(browser.get(BASE + path, base_url=ORIGIN), path, 503)
             self.assertIn("upgrade required", denied["detail"])
             self.validate(browser.post(BASE + path, base_url=ORIGIN, headers=headers, json=body),
@@ -302,6 +332,10 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.add(Location(group_id=GROUP, id=identifier(n), name=f"Recent fixture {n}"))
         self.assertEqual(record("container", BOX)["data"]["boxes"][0]["id"], str(BOX))
         record("catalogue", ITEM)
+        from services.boxtrack_application.recent_views import RecentViewService
+        canonical_recent = RecentViewService(self.auth, self.inventory, canonical_quantities=True)
+        self.assertEqual(canonical_recent.get(account_id=self.owner.account_id, group_id=GROUP)["items"][0]["quantityUnit"], "count")
+        self.assertNotIn("quantityUnit", read()["data"]["items"][0])
         for n in range(920, 924):
             record("location", identifier(n))
         self.assertEqual([v["id"] for v in read()["data"]["locations"]],
@@ -512,6 +546,12 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(page["meta"]["totalCount"], 2)
             self.assertEqual(page["data"][0]["kind"], "transfer")
             self.assertEqual(page["data"][0]["quantity"], 3)
+            from services.boxtrack_application.packing_continuation import PackingContinuationService
+            canonical_packing = PackingContinuationService(self.auth, self.inventory, canonical_quantities=True)
+            scope = {"account_id": self.owner.account_id, "group_id": GROUP}
+            canonical_history = canonical_packing.additions(UUID(token), **scope, page_size=1)
+            self.assertEqual(canonical_history.total_count, 2)
+            self.assertEqual(canonical_history.items[0]["quantity"], {"amount": "3", "unit": "count"})
             self.assertEqual(history(suffix="?page=2&pageSize=1")["data"][0]["kind"], "acquire")
             history(404, group=OTHER)
             history(401, client=self.app.test_client())
