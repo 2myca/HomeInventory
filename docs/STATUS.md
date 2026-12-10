@@ -4,26 +4,22 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `44980b496578d6842e4f5062c197961621e7ca7f`.
-#156 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
+**Verified base:** main `63845da5688415276bcc72f3749ebc0570a1093b`.
+#157 owner squash-merged; final Vue and both Mac runtime smoke passed. No open PR.
 
-**Current candidate:** `candidate-mixed-production-ui`. Existing recipe and completed
-production UI uses explicit candidate client, canonical basis-aware
-selection, exact quantities and lossless metric unit switches, reviewed
-source balances, versioned receipt retry and immutable revision/lot
-history. Production routes available in candidate workspace composition;
-active LocalApp remains v1. Initial PR #157 head 3eafa3e: frontend and
-both Mac runtime builds failed on unused PackingAmount type import
-(TS6133); API generation passed, component/runtime tests skipped.
-Unused import removed without relaxing type checking. Replacement CI pending.
+**Current candidate:** `isolated-measured-mac-preview`. Explicit synthetic measured Mac
+preview selects a separate project, state, credentials, volume, household,
+frontend build and candidate HTTP composition. Fixed loopback TLS port
+is shared with ordinary preview (stop one before starting the other).
+Measured marker and sample g/mL/count stock are initialized only in a
+new empty synthetic database. No retrofit, no fallback, no HA path.
+CI pending; actual Mac/device testing and restore/old writer gates remain.
 
-**Next concrete slice:** isolated integrated authenticated candidate
-acceptance. Read MEASURED-INVENTORY.md, PRODUCTION-LINEAGE.md,
-API-VERSIONING.md, MODERN-MAC.md, LocalApp.vue, local-shell entry,
-candidate API factory, modern Mac script/runtime, candidate HTTP and
-Vue tests. Use disposable synthetic fixture only. No auto activation,
-old writer exclusion and tested backup/restore before separately
-approved offline activation. Cost/waste/reversal/MealPlanner separate.
+**Next concrete slice:** complete integrated browser/HTTP acceptance and
+operator backup/restore/old writer exclusion evidence. Read MODERN-MAC.md,
+MEASURED-INVENTORY.md, tools/modern_mac/{fixture,runtime,provision}.py,
+modern-dev.sh, deploy/modern-mac, smoke and visual tests. No separately
+unapproved activation; cost/waste/reversal/MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 

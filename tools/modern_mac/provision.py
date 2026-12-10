@@ -1,5 +1,6 @@
 """Offline operator steps for the synthetic Mac project; no web bootstrap."""
 import argparse
+import os
 import sys
 
 from services.boxtrack_local_auth.administration import OwnerNotFound, owner_status, reset_owner_password
@@ -7,7 +8,7 @@ from services.boxtrack_local_auth.identity import bootstrap_owner
 from services.boxtrack_local_auth.provision import PasswordInputError, _prompt_password, upgrade_local_auth
 from services.boxtrack_persistence.migrate import upgrade
 
-from .fixture import GROUP, seed_once
+from .fixture import GROUP, MEASURED_GROUP, seed_once
 from .diagnostics import check_connection, failure_summary, inspect_connection
 from .runtime import check_ready, engines
 
@@ -53,10 +54,12 @@ def main():
                 owner = None
             if owner is None and args.existing:
                 raise RuntimeError("Existing installation owner missing")
-            if owner is not None and owner.principal.group_id != GROUP:
+            measured = os.environ.get("BOXTRACK_MODERN_MAC") == "synthetic-measured-only"
+            group = MEASURED_GROUP if measured else GROUP
+            if owner is not None and owner.principal.group_id != group:
                 raise RuntimeError("Not the synthetic household")
             stage = 'synthetic inventory initialization'
-            seed_once(inventory, allow_new=owner is None and not args.existing)
+            seed_once(inventory, allow_new=owner is None and not args.existing, measured=measured)
             if owner is None:
                 print("Synthetic fixture prepared; explicit owner provisioning required.")
                 return 3
@@ -69,11 +72,13 @@ def main():
                 owner_status(auth)
             except OwnerNotFound:
                 stage = "synthetic inventory verification"
-                seed_once(inventory, allow_new=False)
+                measured = os.environ.get("BOXTRACK_MODERN_MAC") == "synthetic-measured-only"
+                group = MEASURED_GROUP if measured else GROUP
+                seed_once(inventory, allow_new=False, measured=measured)
                 stage = "local password entry"
                 password = _prompt_preview_password()
                 stage = "owner account creation"
-                principal = bootstrap_owner(auth, group_id=GROUP, username="owner",
+                principal = bootstrap_owner(auth, group_id=group, username="owner",
                                             password=password)
                 del password
                 print(f"Local preview owner created: {principal.username}")

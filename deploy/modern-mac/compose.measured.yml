@@ -1,0 +1,53 @@
+# Separate synthetic project. Reuse Docker bridge, no additional subnet.
+# Only HTTPS is published; database binds exclusively to shared loopback.
+services:
+  db:
+    image: mariadb:11.4
+    network_mode: bridge
+    command: ["--bind-address=127.0.0.1"]
+    environment:
+      MARIADB_ROOT_HOST: localhost
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/root-password
+      MARIADB_DATABASE: boxtrack_inventory
+      MARIADB_USER: boxtrack_inventory
+      MARIADB_PASSWORD_FILE: /run/secrets/inventory-password
+    ports:
+      - "127.0.0.1:58443:58443"
+    volumes:
+      - modern-db:/var/lib/mysql
+      - ../../.local/boxtrack-measured/root-password:/run/secrets/root-password:ro
+      - ../../.local/boxtrack-measured/inventory-password:/run/secrets/inventory-password:ro
+      - ../../.local/boxtrack-measured/auth-password:/run/secrets/auth-password:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 50
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/modern-mac/Dockerfile
+      args:
+        BOXTRACK_BUILD_MODE: measured-preview
+    network_mode: service:db
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BOXTRACK_MODERN_MAC: "synthetic-measured-only"
+      BOXTRACK_DEPLOYMENT: home-assistant
+      BOXTRACK_GROUNDCORE_AUTHENTICATION_DISABLED: "true"
+      BOXTRACK_LOCAL_AUTH_ENABLED: "true"
+    volumes:
+      - ../../.local/boxtrack-measured/inventory-password:/run/boxtrack/inventory-password:ro
+      - ../../.local/boxtrack-measured/auth-password:/run/boxtrack/auth-password:ro
+      - ../../.local/boxtrack-measured/tls.crt:/run/boxtrack/tls.crt:ro
+      - ../../.local/boxtrack-measured/tls.key:/run/boxtrack/tls.key:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  modern-db:

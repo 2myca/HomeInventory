@@ -5,10 +5,21 @@ cd "$(dirname "$0")"
 umask 077
 state=".local/boxtrack-modern"
 lock=".local/boxtrack-modern.lock"
+project_prefix="boxtrack-modern"
+compose_file="deploy/modern-mac/compose.yml"
+preview_label="BoxTrack"
+if [[ "${1:-}" == "--measured" ]]; then
+  shift
+  state=".local/boxtrack-measured"
+  lock=".local/boxtrack-measured.lock"
+  project_prefix="boxtrack-measured"
+  compose_file="deploy/modern-mac/compose.measured.yml"
+  preview_label="BoxTrack synthetic measured preview"
+fi
 origin="https://127.0.0.1:58443"
 action="${1:-up}"
 case "$action" in up|prepare|down|logs|status|reset-password|diagnose|repair-auth) ;; *)
-  echo "Usage: bash modern-dev.sh [up|down|logs|status|reset-password|diagnose|repair-auth]" >&2; exit 2;;
+  echo "Usage: bash modern-dev.sh [--measured] [up|down|logs|status|reset-password|diagnose|repair-auth]" >&2; exit 2;;
 esac
 command -v docker >/dev/null
 docker compose version >/dev/null
@@ -41,7 +52,7 @@ if [[ ! -d "$state" ]]; then
     echo "No modern preview exists in this checkout."; exit 0
   fi
   command -v openssl >/dev/null
-  tmp="$(mktemp -d .local/boxtrack-modern-new.XXXXXX)"
+  tmp="$(mktemp -d ".local/$project_prefix-new.XXXXXX")"
   openssl rand -hex 8 > "$tmp/project-id"
   for name in root-password inventory-password auth-password; do
     openssl rand -hex 32 > "$tmp/$name"
@@ -97,7 +108,7 @@ id="$(cat "$state/project-id")"
 if [[ ! "$id" =~ ^[a-f0-9]{16}$ ]]; then
   echo "Invalid isolated project identity." >&2; exit 1
 fi
-compose=(docker compose --env-file /dev/null --project-name "boxtrack-modern-$id" -f deploy/modern-mac/compose.yml)
+compose=(docker compose --env-file /dev/null --project-name "$project_prefix-$id" -f "$compose_file")
 operator=(python -m tools.modern_mac.provision)
 case "$action" in
   down) "${compose[@]}" down; echo "Stopped; test inventory, owner and TLS state retained."; exit 0;;
@@ -125,7 +136,7 @@ openssl x509 -in "$state/tls.crt" -checkend 0 -noout >/dev/null
 # Fail before starting a newly-created volume if a previously initialized
 # installation has lost its database volume.
 if [[ -f "$state/initialized" ]]; then
-  docker volume inspect "boxtrack-modern-${id}_modern-db" >/dev/null || {
+  docker volume inspect "$project_prefix-${id}_modern-db" >/dev/null || {
     echo "Existing test database volume is missing; refusing to recreate it." >&2; exit 1;
   }
 fi
@@ -172,10 +183,14 @@ if [[ "$ready" != 1 ]]; then
   exit 1
 fi
 printf '\n==============================================\n'
-echo "BoxTrack is ready — open this exact URL:"
+echo "$preview_label is ready — open this exact URL:"
 printf '\n  %s/\n\n' "$origin"
 echo "Use 127.0.0.1, not localhost (HTTPS certificate and origin are exact)."
 echo "Login: owner (your chosen password)."
 echo "=============================================="
 echo "First use: trust ONLY the dedicated CA at $PWD/$state/ca.crt in your Mac/browser keychain (see docs/MODERN-MAC.md)."
-echo "Stop: bash modern-dev.sh down | Logs: bash modern-dev.sh logs"
+if [[ "$project_prefix" == boxtrack-measured ]]; then
+  echo "Synthetic data only. Stop: bash modern-dev.sh --measured down | Logs: bash modern-dev.sh --measured logs"
+else
+  echo "Stop: bash modern-dev.sh down | Logs: bash modern-dev.sh logs"
+fi

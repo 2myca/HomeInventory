@@ -625,3 +625,35 @@ the present UI. Keep the Mac preview bound to 127.0.0.1. Responsive
 viewport testing on the Mac is useful but is not physical iOS/Android
 camera acceptance. Do not expose the preview to the LAN or bypass TLS
 to test a phone; use a separately reviewed trusted HTTPS environment.
+
+
+## 2026-12-10 — Isolated measured Mac candidate
+
+Explicit `bash modern-dev.sh --measured` selects a distinct synthetic
+Compose project, state directory, volume, credentials and household.
+The frontend is built from an explicit measured entrypoint, using the
+generated v2 client for auth and inventory with no fallback. Runtime
+checks owner, inventory sequence and durable measured marker. Fixture
+initialization writes the marker only after the empty-domain check and
+exclusive gate lock, never retrofits an existing database; seeded
+fractional g/mL and counted records are invented. No changes to existing
+HA or ordinary Mac preview data. Same fixed loopback TLS port prevents
+concurrent operation; stop the other preview first and trust the new
+dedicated CA explicitly. CI pending; not production activation.
+
+After successful measured smoke CI, from the repository root:
+
+```bash
+bash modern-dev.sh down
+bash modern-dev.sh --measured
+```
+
+Choose a distinct synthetic owner password when prompted. Import ONLY
+`.local/boxtrack-measured/ca.crt` into the Mac/browser trust store as
+described above. Open https://127.0.0.1:58443; the sign-in and account
+header identify the synthetic measured preview. Use invented data only.
+Browser cookies share the fixed origin; sign out before switching previews.
+Stop with `bash modern-dev.sh --measured down`; restart preserves the
+separate measured fixture and edits. No auto trust, no volume deletion,
+no external DB URL, no import or migration of any HA data. Do not
+use this command to activate measured inventory in an existing install.
