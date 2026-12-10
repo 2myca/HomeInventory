@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, catalogueBasis, positivePackingAmount, quantityText, stockQuantityText, sameQuantity, type InventoryClient, type PackingItem, type PackingAmount } from '../packingQuantity'
+import { parseQuantityEntry, subtractQuantities, type QuantityBasis, type EntryUnit } from '../quantity'
+import LocalProductionQuantity from './LocalProductionQuantity.vue'
 import type { ProductionRoute } from '../localRoutes'
 import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
@@ -8,11 +12,13 @@ import LocalPageNav from './LocalPageNav.vue'
 import LocalProductionItemPicker from './LocalProductionItemPicker.vue'
 import LocalProductionCompletion from './LocalProductionCompletion.vue'
 
-type Recipe = LocalInventory['ProductionRecipe']
+type Recipe = LocalInventory['ProductionRecipe'] | V2['ProductionRecipe']
 type Body = LocalInventory['SetProductionRecipe']
-type Event = LocalInventory['ProductionEvent']
-type DraftLine = { key: number; itemId: string; label: string; quantity: string }
-const props = defineProps<{ route: ProductionRoute; locations?: LocalInventory['Location'][]; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
+type CandidateBody = V2['SetProductionRecipe']
+type Event = LocalInventory['ProductionEvent'] | V2['ProductionEvent']
+type DraftLine = { key: number; itemId: string; label: string; quantity: string; basis?: QuantityBasis; unit: EntryUnit }
+type Pending = { key: string; started: number } & ({ candidate: false; body: Body } | { candidate: true; body: CandidateBody })
+const props = defineProps<{ route: ProductionRoute; locations?: LocalInventory['Location'][]; inventory: InventoryClient }>()
 const emit = defineEmits<{ navigate: [ProductionRoute]; back: []; editing: [boolean]; expired: [] }>()
 const recipes = shallowRef<LocalInventory['ProductionRecipeSummaryPage'] | null>(null)
 const events = shallowRef<LocalInventory['ProductionEventSummaryPage'] | null>(null)
@@ -28,7 +34,8 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const blocked = ref(false)
-const pending = shallowRef<{ body: Body; key: string; started: number } | null>(null)
+const pending = shallowRef<Pending | null>(null)
+const candidate = computed(() => isCandidate(props.inventory))
 const editor = computed(() => props.route.view === 'recipes' && !!props.route.operation)
 const locked = computed(() => busy.value || blocked.value || !!pending.value)
 let active = true
@@ -66,14 +73,31 @@ async function resolveNames(ids: string[]) {
 }
 function addLine(direction: 'inputs' | 'outputs') {
   const rows = direction === 'inputs' ? inputs.value : outputs.value
-  if (rows.length < 50) rows.push({ key: ++serial, itemId: '', label: '', quantity: '1' })
+  if (rows.length < 50) rows.push({ key: ++serial, itemId: '', label: '', quantity: '1', unit: 'count' })
 }
 function seed(value: Recipe) {
   name.value = value.name
-  const lines = (rows: Body['inputs']) => rows.map(row => ({ key: ++serial,
-    itemId: row.itemId, label: displayName(row.itemId), quantity: String(row.quantity) }))
+  const lines = (rows: Recipe['inputs']): DraftLine[] => rows.map(row => ({
+    key: ++serial, itemId: row.itemId, label: displayName(row.itemId),
+    quantity: typeof row.quantity === 'number' ? String(row.quantity) : row.quantity.amount,
+    basis: typeof row.quantity === 'number' ? undefined : row.quantity.unit,
+    unit: typeof row.quantity === 'number' ? 'count' : row.quantity.unit,
+  }))
   inputs.value = lines(value.inputs)
   outputs.value = lines(value.outputs)
+}
+function selectLine(line: DraftLine, row: PackingItem) {
+  if (!candidate.value) return
+  const basis = catalogueBasis(row)
+  if (line.basis !== basis) { line.quantity = '1'; line.unit = basis }
+  line.basis = basis
+}
+function validateAmounts(rows: { quantity: PackingAmount }[]) {
+  for (const { quantity } of rows) {
+    if ((typeof quantity !== 'number') !== candidate.value || !positivePackingAmount(quantity))
+      throw new Error('Unexpected recipe quantity')
+    quantityText(quantity)
+  }
 }
 async function load(number = 1) {
   const request = ++generation
@@ -92,6 +116,7 @@ async function load(number = 1) {
           : await props.inventory.productionRecipeRevision(current.recipeId, current.revision)
         if (!active || request !== generation) return
         if (result.data.id !== current.recipeId || (current.revision !== undefined && result.data.version !== current.revision)) throw new Error('Unexpected recipe')
+        validateAmounts([...result.data.inputs, ...result.data.outputs])
         recipe.value = result.data
         await resolveNames([...result.data.inputs, ...result.data.outputs].map(row => row.itemId))
         if (!active || request !== generation) return
@@ -106,6 +131,14 @@ async function load(number = 1) {
       if (!active || request !== generation) return
       if ((current.eventId && result.data?.id !== current.eventId) ||
           (current.lotId && result.data && !result.data.outputs.some(row => row.lotId === current.lotId))) throw new Error('Unexpected production event')
+      if (result.data) {
+        validateAmounts([...result.data.inputs, ...result.data.outputs])
+        for (const row of result.data.inputs) {
+          if (typeof row.quantity !== 'number' && typeof row.beforeQuantity !== 'number' &&
+              !sameQuantity(subtractQuantities(row.beforeQuantity, row.quantity), row.remainingQuantity))
+            throw new Error('Unexpected historical balance')
+        }
+      }
       event.value = result.data
       if (result.data) await resolveNames([...result.data.inputs, ...result.data.outputs].map(row => row.itemId))
     } else {
@@ -128,7 +161,12 @@ async function loadHistory(number = 1) {
 }
 function validLines(rows: DraftLine[]) {
   return rows.length > 0 && rows.length <= 50 && new Set(rows.map(row => row.itemId)).size === rows.length &&
-    rows.every(row => row.itemId && /^\d+$/.test(row.quantity) && Number(row.quantity) >= 1 && Number(row.quantity) <= 2147483647)
+    rows.every(row => {
+      if (!row.itemId) return false
+      if (!candidate.value) return /^\d+$/.test(row.quantity) && Number(row.quantity) >= 1 && Number(row.quantity) <= 2147483647
+      try { if (!row.basis) return false; parseQuantityEntry(row.quantity, row.basis, row.unit); return true }
+      catch { return false }
+    })
 }
 async function save() {
   if (busy.value || blocked.value || props.route.view !== 'recipes' || !editor.value || (props.route.operation === 'edit' && !recipe.value)) return
@@ -136,22 +174,42 @@ async function save() {
   const retry = !!pending.value
   if (!pending.value) {
     if (!name.value.trim() || !validLines(inputs.value) || !validLines(outputs.value)) {
-      error.value = 'Enter a name, distinct items per direction, and positive whole quantities.'
+      error.value = candidate.value ? 'Enter a name, distinct items per direction, and positive exact quantities.' : 'Enter a name, distinct items per direction, and positive whole quantities.'
       return
     }
-    const terms = (rows: DraftLine[]) => rows.map(row => ({ itemId: row.itemId, quantity: Number(row.quantity) }))
-    pending.value = { body: { name: name.value.trim(), inputs: terms(inputs.value), outputs: terms(outputs.value) }, key: newActionKey(), started: Date.now() }
+    const receipt = { key: newActionKey(), started: Date.now() }
+    if (candidate.value) {
+      const terms = (rows: DraftLine[]) => rows.map(row => ({ itemId: row.itemId, quantity: parseQuantityEntry(row.quantity, row.basis!, row.unit) }))
+      pending.value = { ...receipt, candidate: true, body: { name: name.value.trim(), inputs: terms(inputs.value), outputs: terms(outputs.value) } }
+    } else {
+      const terms = (rows: DraftLine[]) => rows.map(row => ({ itemId: row.itemId, quantity: Number(row.quantity) }))
+      pending.value = { ...receipt, candidate: false, body: { name: name.value.trim(), inputs: terms(inputs.value), outputs: terms(outputs.value) } }
+    }
   }
   const elapsed = Date.now() - pending.value.started
   if (elapsed < 0 || elapsed >= 23 * 60 * 60 * 1000) { blocked.value = true; error.value = 'Safe retry window ended. Review saved recipes.'; return }
   const action = pending.value
   busy.value = true
   try {
-    const result = props.route.operation === 'edit' && recipe.value
-      ? await props.inventory.reviseProductionRecipe(recipe.value.id, action.body, recipe.value.version, action.key)
-      : await props.inventory.createProductionRecipe(action.body, action.key)
+    const inventory = props.inventory
+    const original = props.route.operation === 'edit' ? recipe.value : null
+    const result = isCandidate(inventory)
+      ? action.candidate ? (original
+        ? await inventory.reviseProductionRecipe(original.id, action.body, original.version, action.key)
+        : await inventory.createProductionRecipe(action.body, action.key)) : null
+      : !action.candidate ? (original
+        ? await inventory.reviseProductionRecipe(original.id, action.body, original.version, action.key)
+        : await inventory.createProductionRecipe(action.body, action.key)) : null
+    if (!result) throw new Error('Quantity contract changed')
     if (!active) return
     if (result.data.version !== (recipe.value ? recipe.value.version + 1 : 1) || (recipe.value && result.data.id !== recipe.value.id)) throw new Error('Unexpected saved revision')
+    if (action.candidate) {
+      validateAmounts([...result.data.inputs, ...result.data.outputs])
+      if (result.data.name !== action.body.name || (['inputs', 'outputs'] as const).some(direction =>
+        result.data[direction].length !== action.body[direction].length ||
+        action.body[direction].some(term => !result.data[direction].some(row => row.itemId === term.itemId && sameQuantity(row.quantity, term.quantity)))))
+        throw new Error('Unexpected recipe terms')
+    }
     pending.value = null
     busy.value = false
     go({ view: 'recipes', recipeId: result.data.id })
@@ -192,7 +250,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
     <template v-if="route.view === 'recipes'">
       <form v-if="editor && !loading && (route.operation === 'new' || recipe)" class="detail local-container-form" aria-label="Recipe editor" @submit.prevent="save">
         <h2>{{ route.operation === 'new' ? 'New recipe' : 'Edit recipe' }}</h2>
-        <p>Whole counted units only. Saving creates a recipe revision, not stock.</p>
+        <p>{{ candidate ? 'Use exact quantities in each catalogue item’s measurement basis.' : 'Whole counted units only.' }} Saving creates a recipe revision, not stock.</p>
         <fieldset :disabled="locked">
           <label for="recipe-name">Recipe name</label>
           <input id="recipe-name" v-model="name" maxlength="200" required />
@@ -200,9 +258,12 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
             <h3>{{ direction === 'inputs' ? 'Planned ingredients or materials' : 'Planned outputs' }}</h3>
             <div v-for="(line, index) in (direction === 'inputs' ? inputs : outputs)" :key="line.key" class="production-line">
               <LocalProductionItemPicker :id="'recipe-item-' + line.key" :label="(direction === 'inputs' ? 'Ingredient ' : 'Output ') + (index + 1)"
-                :inventory="inventory" v-model="line.itemId" :initial-label="line.label" :disabled="locked" @expired="emit('expired')" />
-              <label :for="'recipe-count-' + line.key">Quantity</label>
-              <LocalNumberStepper :id="'recipe-count-' + line.key" v-model="line.quantity" label="quantity" :max="2147483647" :disabled="locked" />
+                :inventory="inventory" v-model="line.itemId" :initial-label="line.label" :disabled="locked" @selected="selectLine(line, $event)" @expired="emit('expired')" />
+              <LocalProductionQuantity v-if="candidate && line.itemId && line.basis" :id="'recipe-count-' + line.key" label="Quantity" :basis="line.basis" v-model="line.quantity" v-model:unit="line.unit" :disabled="locked" />
+              <template v-else-if="!candidate">
+                <label :for="'recipe-count-' + line.key">Quantity</label>
+                <LocalNumberStepper :id="'recipe-count-' + line.key" v-model="line.quantity" label="quantity" :max="2147483647" :disabled="locked" />
+              </template>
               <button type="button" class="small-action" @click="(direction === 'inputs' ? inputs : outputs).splice(index, 1)">Remove line</button>
             </div>
             <button type="button" class="small-action" :disabled="(direction === 'inputs' ? inputs : outputs).length >= 50" @click="addLine(direction)">+ Add {{ direction === 'inputs' ? 'ingredient' : 'output' }}</button>
@@ -221,7 +282,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
           <h2>{{ recipe.name }}</h2><p class="subtle">Revision {{ recipe.version }}{{ route.revision ? ' · Historical snapshot' : ' · Current' }}</p>
           <section v-for="direction in (['inputs', 'outputs'] as const)" :key="direction">
             <h3>{{ direction === 'inputs' ? 'Planned ingredients or materials' : 'Planned outputs' }}</h3>
-            <ul class="results-list"><li v-for="row in recipe[direction]" :key="row.itemId"><span>{{ displayName(row.itemId) }}</span><strong>× {{ row.quantity }}</strong></li></ul>
+            <ul class="results-list"><li v-for="row in recipe[direction]" :key="row.itemId"><span>{{ displayName(row.itemId) }}</span><strong>{{ stockQuantityText(row.quantity) }}</strong></li></ul>
           </section>
           <button type="button" class="local-primary" @click="go({ view: 'events', operation: 'new', recipeId: recipe.id, revision: recipe.version })">Record production using revision {{ recipe.version }}</button>
           <button v-if="!route.revision" type="button" class="small-action" @click="go({ view: 'recipes', recipeId: recipe.id, operation: 'edit' })">Edit recipe</button>
@@ -259,12 +320,12 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
           <p v-else>Ad hoc production</p>
           <h3>Actual inputs</h3>
           <div v-for="row in event.inputs" :key="row.placementId" class="production-line">
-            <strong>{{ displayName(row.itemId) }}</strong><p>{{ row.beforeQuantity }} before · {{ row.quantity }} used · {{ row.remainingQuantity }} remaining at completion</p>
+            <strong>{{ displayName(row.itemId) }}</strong><p>{{ quantityText(row.beforeQuantity) }} before · {{ quantityText(row.quantity) }} used · {{ quantityText(row.remainingQuantity) }} remaining at completion</p>
             <button v-if="row.lotId" type="button" class="small-action" @click="traceLot(row.lotId)">Trace ingredient batch</button>
           </div>
           <h3>Actual outputs</h3>
           <div v-for="row in event.outputs" :key="row.lotId" class="production-line">
-            <strong>{{ displayName(row.itemId) }} × {{ row.quantity }}</strong>
+            <strong>{{ displayName(row.itemId) }} {{ stockQuantityText(row.quantity) }}</strong>
             <p>Batch {{ row.batchCode || 'No code' }} · Produced {{ row.producedOn }} · Expiry {{ row.expiresOn || 'Not recorded' }}</p>
             <p>Initial intended use: {{ row.purpose || 'Unassigned' }}</p>
           </div>

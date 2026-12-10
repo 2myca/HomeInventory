@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { assertPackingItem, isCandidate, type InventoryClient, type PackingItem } from '../packingQuantity'
 import { isStoredBarcode } from '../productBarcode'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 
-type Item = LocalInventory['CatalogueItem']
-const props = defineProps<{ id: string; label: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; modelValue: string; initialLabel?: string; disabled?: boolean }>()
+type Item = PackingItem
+const props = defineProps<{ id: string; label: string; inventory: InventoryClient; modelValue: string; initialLabel?: string; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [string]; expired: []; selected: [Item] }>()
 const query = ref(props.initialLabel ?? '')
 const picker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
-const page = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
+const page = shallowRef<LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const loading = ref(false)
 const error = ref('')
 const barcode = ref('')
@@ -23,7 +25,7 @@ let active = true
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 const options = computed(() => (page.value?.data ?? []).map(row => ({
-  id: row.id, label: row.name, detail: [row.category, row.upc].filter(Boolean).join(' · '),
+  id: row.id, label: row.name, detail: [row.category, row.upc, 'quantityUnit' in row ? row.quantityUnit : ''].filter(Boolean).join(' · '),
 })))
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) { active = false; emit('expired'); return true }
@@ -41,6 +43,7 @@ async function search(number = 1) {
       : await props.inventory.catalogue({ page: number, pageSize: 16, ...(query.value.trim() ? { q: query.value.trim() } : {}) })
     if (!active || generation !== request) return
     if (result.data.some(row => row.groupId !== props.inventory.groupId || (barcode.value && row.upc !== barcode.value))) throw new Error('Unexpected catalogue response')
+    for (const row of result.data) assertPackingItem(row, isCandidate(props.inventory))
     page.value = result
   } catch (cause) {
     if (active && generation === request && !expired(cause)) error.value = 'Item lookup failed. Retry.'
@@ -57,7 +60,8 @@ function changed(value: string) {
   timer = setTimeout(() => { if (active) void search() }, 200)
 }
 function select(row: Item) {
-  if (row.groupId !== props.inventory.groupId) return
+  if (props.disabled || row.groupId !== props.inventory.groupId) return
+  assertPackingItem(row, isCandidate(props.inventory))
   query.value = row.name
   emit('update:modelValue', row.id)
   emit('selected', row)
