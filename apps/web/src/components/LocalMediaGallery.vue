@@ -12,7 +12,7 @@ import { LocalApiError, type LocalInventory, type createLocalApi } from '../loca
 type Entry = LocalInventory['MediaEntry']
 const props = defineProps<{
   kind: Entry['category']; resourceId: string; resourceTitle: string
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'mediaImage' | 'mediaGallery' | 'changeMedia' | 'mediaLibrary'>
 }>()
 const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ expired: []; changed: [number, number]; editing: [boolean] }>()
