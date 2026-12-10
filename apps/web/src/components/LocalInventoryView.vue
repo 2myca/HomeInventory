@@ -34,7 +34,6 @@ type Location = LocalInventory['Location']
 type CatalogueItem = PackingItem
 type Placement = LocalInventory['Placement'] | V2['Placement']
 const candidate = computed(() => isCandidate(props.inventory))
-const legacy = computed(() => isCandidate(props.inventory) ? null : props.inventory)
 
 const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
 const emit = defineEmits<{ expired: [] }>()
@@ -1228,12 +1227,8 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </LocalReferenceManager>
-      <LocalProductionWorkspace v-else-if="productionRoute && legacy" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="legacy" :locations="locations"
+      <LocalProductionWorkspace v-else-if="productionRoute" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="inventory" :locations="locations"
         @navigate="openProduction" @back="openStockView('all')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <section v-else-if="productionRoute" class="detail" aria-label="Production unavailable">
-        <h2>Production</h2><p role="status">Recipe and production screens are not yet available in the isolated measured candidate.</p>
-        <button type="button" class="small-action" @click="openStockView('all')">Back to recorded stock</button>
-      </section>
       <LocalStockView v-else-if="stockViewRoute" :route="stockViewRoute" :inventory="inventory" :locations="locations"
         @change="changeStockView" @open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalWarrantyPolicies v-else-if="task === 'settings' && warrantyRoute" :key="localRouteHash(warrantyRoute)" :route="warrantyRoute" :inventory="inventory" @navigate="openWarrantyPolicies" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { assertPackingMatch, isCandidate, positivePackingAmount, sameQuantity, quantityText, type InventoryClient } from '../packingQuantity'
 import { locationPath } from '../locationPath'
 import { isStoredBarcode } from '../productBarcode'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
 
-type Selection = { id: string; label: string; detail?: string; stock?: LocalInventory['StockViewRow'] }
-const props = defineProps<{ id: string; label: string; kind: 'stock' | 'location' | 'container'; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: LocalInventory['Location'][]; modelValue: Selection | null; exclude?: string[]; disabled?: boolean }>()
+type Selection = { id: string; label: string; detail?: string; stock?: LocalInventory['StockViewRow'] | V2['StockViewRow'] }
+const props = defineProps<{ id: string; label: string; kind: 'stock' | 'location' | 'container'; inventory: InventoryClient; locations: LocalInventory['Location'][]; modelValue: Selection | null; exclude?: string[]; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [Selection | null]; expired: [] }>()
 const query = ref(props.modelValue?.label ?? '')
 const picker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
@@ -33,10 +35,10 @@ function boxLabel(row: LocalInventory['Container']) { return 'Box ' + row.number
 function roomLabel(row: LocalInventory['Location']) {
   return locationPath(row.id, [...props.locations.filter(x => x.groupId === props.inventory.groupId && x.id !== row.id), row])
 }
-function stockSelection(row: LocalInventory['StockViewRow']): Selection {
+function stockSelection(row: LocalInventory['StockViewRow'] | V2['StockViewRow']): Selection {
   const { match, details } = row
   return { id: details.placementId, label: match.item.name,
-    detail: [details.quantity + ' available', match.container ? boxLabel(match.container) : '',
+    detail: [quantityText(details.quantity) + ' available', match.container ? boxLabel(match.container) : '',
       match.effectiveLocationId ? locationPath(match.effectiveLocationId, props.locations) : 'Location not recorded',
       details.lot?.batchCode ? 'Batch ' + details.lot.batchCode : '', match.item.upc].filter(Boolean).join(' · '), stock: row }
 }
@@ -51,10 +53,11 @@ async function load(page = 1) {
     if (props.kind === 'stock') {
       const result = await props.inventory.stockView({ ...params, ...(barcode.value ? { barcode: barcode.value } : {}), ...(box.value ? { containerId: box.value.id } : {}) })
       if (!active || generation !== request) return
+      if (isCandidate(props.inventory)) for (const row of result.data) assertPackingMatch(row.match, true)
       if (result.data.some(({ match, details }) => match.item.groupId !== props.inventory.groupId ||
         match.placement.groupId !== props.inventory.groupId || match.placement.itemId !== match.item.id ||
         details.placementId !== match.placement.id || details.itemId !== match.item.id ||
-        details.version !== match.placement.version || details.quantity !== match.placement.quantity || details.quantity <= 0 ||
+        details.version !== match.placement.version || !sameQuantity(details.quantity, match.placement.quantity) || !positivePackingAmount(details.quantity) ||
         (match.container ? match.container.groupId !== props.inventory.groupId || match.container.id !== match.placement.containerId : !!match.placement.containerId) ||
         (box.value && match.placement.containerId !== box.value.id) || (barcode.value && match.item.upc !== barcode.value))) throw new Error('Unexpected stock')
       rows.value = result.data.filter(row => row.details.assetId === null).map(stockSelection)

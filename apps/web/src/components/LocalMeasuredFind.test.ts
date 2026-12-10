@@ -29,6 +29,7 @@ function fixture(stock: unknown = match) {
     if (path === base + '/workspace-preferences') return envelope({ showUpcoming: true, disabledWorkspaces: [] })
     if (path === base + '/recent-views') return envelope({ boxes: [box], locations: [room], items: [item] })
     if (path === base + '/find-artwork') return envelope([])
+    if (path === base + '/production-recipes') return page([])
     if (path === base + '/locations') return page([room])
     if (path === base + '/catalogue-items') return page([item])
     if (path === base + '/containers') return page([box])
@@ -96,12 +97,13 @@ describe('candidate Universal Find and box workspace', () => {
     wrapper.unmount()
   })
 
-  it('keeps unadapted production direct routes unavailable without v1 fallback', async () => {
+  it('opens candidate production direct routes without v1 fallback or writes', async () => {
     const f = fixture()
     const wrapper = open(f, '#/groups/' + session.groupId + '/production/recipes')
     await flushPromises()
-    expect(wrapper.get('[aria-label="Production unavailable"]').text()).toContain('not yet available')
-    expect(f.fetcher.mock.calls.some(([req]) => (req as Request).url.includes('/production-recipes'))).toBe(false)
+    expect(wrapper.get('[aria-label="Production"]').text()).toContain('No matching recipes.')
+    expect(f.fetcher.mock.calls.some(([req]) => new URL((req as Request).url).pathname.endsWith('/production-recipes'))).toBe(true)
+    expect(f.fetcher.mock.calls.every(([req]) => (req as Request).method === 'GET' && (req as Request).url.includes('/api/boxtrack/v2/'))).toBe(true)
     wrapper.unmount()
   })
 })
