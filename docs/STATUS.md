@@ -1,27 +1,28 @@
 # BoxTrack — Status
 
-Updated 2026-12-09. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
+Updated 2026-12-10. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
 
 ## Current continuation checkpoint
 
-**Verified base:** main `ba66cf53143a41c5306c7da4f368afef8d696016`.
-#148 owner squash-merged; all six final PR workflows passed. No open PR.
+**Verified base:** main `d20cc27f79111cb223842d972ec0600fe5755b99`.
+#149 owner squash-merged; all six final PR workflows passed. No open PR.
 
-**Current candidate:** `mixed-unit-production`. 0031 extends recipe and production
-history constraints to canonical bases with existing marker/basis FKs.
-Exact mixed-unit recipes and atomic production, history/lineage, v2
-response projection with original count receipts unchanged. Both-engine
-mixed production, rollback, replay, scope and local contract tests
-authored; CI pending. No v2 mount or activation.
+**Current candidate:** `local-v2-route-parity`. Explicit isolated factory opt-in for
+49 v2 paths beside unchanged v1, shared route builders/auth/CSRF, canonical
+stock responses and media admission. Default runtime remains v1 only.
+Candidate spec draft.2; route parity and authenticated local real-engine
+HTTP tests authored; CI pending. No new migration or activation writer.
 
-**Next concrete slice:** remaining media and authenticated v2 route parity,
-generated client/UI and full validation. Read MEASURED-INVENTORY.md,
-PRODUCTION-LINEAGE.md, API-VERSIONING.md, production_recipes.py,
-production_events.py, quantity_projections.py, 0030–0031 and both-engine
-tests. Exclude obsolete binaries and prove backup/restore before separately
-approved offline activation. Cost/waste/reversal/MealPlanner separate.
+**Next concrete slice:** generate isolated v2 client, unit-aware quantity
+entry/display, catalogue/packing/stock/recipe/production UI; broaden
+actual v2 HTTP/schema mutation coverage, Mac and device acceptance.
+Read API-VERSIONING.md, MEASURED-INVENTORY.md, UI-CONTROL-STANDARDS.md,
+local_api/app.py (services/boxtrack_local_api), read_routes.py,
+local_creates.py, spec/boxtrack-local-v2.openapi.json and local HTTP tests.
+Prove backup/restore, exclude obsolete writers before separate offline
+activation approval. Cost/waste/reversal/MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/
-v2 candidate draft.1/shared 0031 candidate/auth 0003/hosted draft.8.
+v2 candidate draft.2/shared 0031/auth 0003/hosted draft.8.
 No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven

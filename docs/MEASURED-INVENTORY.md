@@ -416,3 +416,26 @@ Next: remaining media service and v2 route parity with authenticated local
 composition, generated client/UI, real-device and backup/restore gates.
 Keep activation disabled until every surface is verified and old binaries
 excluded. Cost, waste, reversal and MealPlanner remain separate slices.
+
+## 2026-12-10 — Candidate local v2 route parity (draft.2)
+
+#149 owner squash-merged at d20cc27; six final workflows passed, including
+mixed-unit recipe/production on both engines. Shared read/write route
+builders now register distinct v1/v2 namespaces with identical auth,
+Origin/CSRF, scope, bounds, no-store and error boundaries. The isolated
+local app factory has an explicit code-only enable_candidate_v2 opt-in;
+default false, no environment setting, no public activation endpoint.
+All 49 path templates reuse existing domain services, including media
+ACL and artwork, and exact receipt response projections for stock and
+asset mutations. No new database migration, marker writer or runtime
+entrypoint changes. Existing v1 clients still fail closed for marked
+households; unmarked households cannot create measured catalogue rows.
+Candidate spec draft.2 describes test composition only. CI pending:
+route/method parity, real authenticated MariaDB count and measured HTTP,
+legacy receipt replay, origin/CSRF, scope, logout, media/navigation
+reads, default v1-only absence and persistent marker denial authored.
+Next: generate isolated v2 client from draft.2, UI unit-aware entry,
+exact display and production forms; expand real HTTP/schema tests across
+all mutations and device acceptance, only then separately approve offline
+activation with obsolete-binary exclusion and tested backup/restore.
+No HA deployment, production migration, GroundCore or real activation.
