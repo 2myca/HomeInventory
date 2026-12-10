@@ -70,7 +70,7 @@ try {
     await input.click()
     const listId = await input.getAttribute('aria-controls')
     assert(listId)
-    const option = page.locator('[id="' + listId + '"]').getByRole('option').filter({ hasText: name })
+    const option = page.locator('[id="' + listId + '"]').getByRole('option').filter({ has: page.getByText(name, { exact: true }) })
     await option.waitFor({ state: 'visible' })
     // Never click stale results from a pending search.
     await page.waitForFunction(id => document.getElementById(id)?.getAttribute('aria-busy') === 'false', listId)
