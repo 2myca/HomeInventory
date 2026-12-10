@@ -34,9 +34,16 @@ try {
   // originates from a visible UI action, not a test-only API write.
   const api = origin + '/api/boxtrack/v2/groups/' + group
   async function read(path) {
-    const result = await page.request.get(api + path)
-    assert.equal(result.status(), 200, 'read ' + path)
-    return (await result.json()).data
+    // Playwright's Node HTTP client does not share Chromium's NSS trust.
+    // Use browser-native HTTPS and its existing HttpOnly session, without
+    // the app's API wrapper, TLS exceptions or copying cookie values.
+    const result = await page.evaluate(async url => {
+      if (new URL(url).origin !== window.location.origin) throw new Error('Unexpected readback origin')
+      const response = await fetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
+      return { status: response.status, data: response.ok ? (await response.json()).data : null }
+    }, api + path)
+    assert.equal(result.status, 200, 'read ' + path)
+    return result.data
   }
   const catalogue = await read('/catalogue-items')
   const item = name => {

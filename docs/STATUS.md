@@ -14,7 +14,12 @@ smoke: explicit mixed-unit production review and completion, lossless
 mL/L conversion, source balances and lot producer readback, compact
 viewport overdraft denial and fractional consumption/move. Assert exact
 request payloads, stock conservation, historical immutability and no
-v1 fallback. No runtime/contract changes. CI pending; owner Mac/device
+v1 fallback. No runtime/contract changes. Initial #159 head fa2f3b9:
+Python and ordinary Mac smoke passed; measured HTTPS startup, production,
+restart and browser search/recipe passed. Expanded browser readback failed
+at Playwright Node HTTP certificate verification, before new mutations.
+Use same-origin native browser GET with existing trusted TLS and cookie,
+no app wrapper or TLS bypass. Replacement CI pending; owner Mac/device
 acceptance still outstanding.
 
 **Next concrete slice:** isolated modern measured MariaDB backup and
