@@ -6,6 +6,7 @@ on:
       - 'apps/web/**'
       - 'spec/boxtrack-openapi.yaml'
       - 'spec/boxtrack-local-*.openapi.json'
+      - 'spec/boxtrack-quantity-v2.schema.json'
       - 'spec/boxtrack-cloud-openapi.yaml'
       - '.github/workflows/boxtrack-web.yml'
   push:
@@ -14,6 +15,7 @@ on:
       - 'apps/web/**'
       - 'spec/boxtrack-openapi.yaml'
       - 'spec/boxtrack-local-*.openapi.json'
+      - 'spec/boxtrack-quantity-v2.schema.json'
       - 'spec/boxtrack-cloud-openapi.yaml'
       - '.github/workflows/boxtrack-web.yml'
 

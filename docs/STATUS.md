@@ -4,26 +4,26 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `d20cc27f79111cb223842d972ec0600fe5755b99`.
-#149 owner squash-merged; all six final PR workflows passed. No open PR.
+**Verified base:** main `7dc9bf2d15078852038dfc9393f1e4fe5508c34b`.
+#150 owner squash-merged; nine final PR workflows passed. No open PR.
 
-**Current candidate:** `local-v2-route-parity`. Explicit isolated factory opt-in for
-49 v2 paths beside unchanged v1, shared route builders/auth/CSRF, canonical
-stock responses and media admission. Default runtime remains v1 only.
-Candidate spec draft.2; route parity and authenticated local real-engine
-HTTP tests authored; CI pending. No new migration or activation writer.
+**Current candidate:** `candidate-v2-client-quantity-controls`. Generate isolated candidate v2
+OpenAPI types/typed wrapper, shared transport safeguards and exact BigInt
+quantity conversion/display/compare, reusable compact draft stepper.
+Active v1 UI/runtime unchanged. Unit and candidate transport tests
+authored; CI pending. No migration or activation.
 
-**Next concrete slice:** generate isolated v2 client, unit-aware quantity
-entry/display, catalogue/packing/stock/recipe/production UI; broaden
-actual v2 HTTP/schema mutation coverage, Mac and device acceptance.
-Read API-VERSIONING.md, MEASURED-INVENTORY.md, UI-CONTROL-STANDARDS.md,
-local_api/app.py (services/boxtrack_local_api), read_routes.py,
-local_creates.py, spec/boxtrack-local-v2.openapi.json and local HTTP tests.
-Prove backup/restore, exclude obsolete writers before separate offline
-activation approval. Cost/waste/reversal/MealPlanner separate.
-#131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/
-v2 candidate draft.2/shared 0031/auth 0003/hosted draft.8.
-No HA/GroundCore change.
+**Next concrete slice:** integrate candidate client into isolated modern
+UI; immutable catalogue basis selector, search/detail/packing/stock
+quantity entry/display, recipe and production forms. Read
+MEASURED-INVENTORY.md, API-VERSIONING.md, UI-CONTROL-STANDARDS.md,
+apps/web/src/quantity.ts, components/LocalQuantityInput.vue,
+apps/web/scripts/generate-candidate-v2.mjs, localApi.ts, localTransport.ts,
+and candidate spec. Expand actual HTTP/browser/device acceptance; exclude
+old writers and prove backup/restore before separate offline activation.
+Cost/waste/reversal/MealPlanner separate. #131/#111/#75/#105 device
+acceptance deferred/open. Local v1 draft.37/v2 candidate draft.2/shared
+0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

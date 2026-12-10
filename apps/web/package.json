@@ -9,8 +9,9 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "build": "npm run api:generate && vue-tsc --noEmit && vite build",
-    "api:generate:local": "openapi-typescript ../../spec/boxtrack-local-reads.openapi.json -o src/generated/local-inventory.d.ts && openapi-typescript ../../spec/boxtrack-local-auth.openapi.json -o src/generated/local-auth.d.ts",
-    "build:local": "npm run api:generate && vue-tsc --noEmit && vite build --config vite.local.config.ts"
+    "api:generate:local": "openapi-typescript ../../spec/boxtrack-local-reads.openapi.json -o src/generated/local-inventory.d.ts && openapi-typescript ../../spec/boxtrack-local-auth.openapi.json -o src/generated/local-auth.d.ts && npm run api:generate:candidate",
+    "build:local": "npm run api:generate && vue-tsc --noEmit && vite build --config vite.local.config.ts",
+    "api:generate:candidate": "openapi-typescript ../../spec/boxtrack-local-v2.openapi.json -o src/generated/local-inventory-v2.d.ts && node scripts/generate-candidate-v2.mjs"
   },
   "dependencies": {
     "openapi-fetch": "0.13.8",
