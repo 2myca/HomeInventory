@@ -24,9 +24,14 @@ and ARM64 measured passed; x64 browser passed production, producer and
 fractional consumption readback, then timed out opening Move items.
 Consumption modal closes before reloadConsume releases managerEditing;
 wait for rendered refreshed balance, enabled Find navigation and base
-stock hash before direct movement route. Preserve existing protection
-and all mutation assertions. Replacement CI pending; owner Mac/device
-acceptance still outstanding.
+stock hash before direct movement route. Third head 26b6f5e: Python,
+ordinary Mac and ARM64 measured passed; x64 browser confirmed production,
+consumption, refreshed balance and opening Move items. It timed out
+waiting for movement-location because loose-stock movement defaults to
+Another box on mount. Explicitly select Physical location (loose stock)
+and verify pressed state before selecting Garage. Preserve all existing
+application behavior and mutation assertions. Replacement CI pending;
+owner Mac/device acceptance still outstanding.
 
 **Next concrete slice:** isolated modern measured MariaDB backup and
 restore rehearsal with row-level reconciliation of both schemas,

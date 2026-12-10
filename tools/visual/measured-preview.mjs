@@ -170,7 +170,14 @@ try {
   const movement = page.locator('section[aria-label="Move items"]')
   await movement.waitFor({ state: 'visible' })
   await movement.locator('#movement-quantity').fill('25.123456')
+  // Loose stock defaults to a box destination. Deliberately choose a
+  // different physical location using the existing destination toggle.
+  const destinationType = movement.getByRole('group', { name: 'Destination type', exact: true })
+  const physicalLocation = destinationType.getByRole('button', { name: 'Physical location (loose stock)', exact: true })
+  await physicalLocation.click()
+  assert.equal(await physicalLocation.getAttribute('aria-pressed'), 'true')
   await choose('movement-location', 'Garage')
+  console.log('Verified browser movement destination selection.')
   await movement.getByText('Remaining at source: 124.876542 g', { exact: true }).waitFor()
   const movePath = '/placements/' + flourSource.placementId + '/transfer'
   const [moved] = await Promise.all([post(movePath),
