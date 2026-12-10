@@ -4,28 +4,27 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `63845da5688415276bcc72f3749ebc0570a1093b`.
-#157 owner squash-merged; final Vue and both Mac runtime smoke passed. No open PR.
+**Verified base:** main `c9c644fd076e543b10837a740238b55e9b9f8f5b`.
+#158 owner squash-merged; Python, Vue, ordinary Mac runtime and isolated
+measured Mac acceptance workflows passed on final head 3954e51. No open PR.
 
-**Current candidate:** `isolated-measured-mac-preview`. Explicit synthetic measured Mac
-preview selects a separate project, state, credentials, volume, household,
-frontend build and candidate HTTP composition. Fixed loopback TLS port
-is shared with ordinary preview (stop one before starting the other).
-Measured marker and sample g/mL/count stock are initialized only in a
-new empty synthetic database. No retrofit, no fallback, no HA path.
-Initial #158 head efd2bb7: Python, Vue and ordinary Mac runtime passed;
-measured first startup, auth, canonical reads and recipe creation succeeded
-on ARM64 and AMD64, but acceptance failed at a test KeyError. The v2
-PlacementInformationEnvelope contains SearchMatch, so read
-data.placement.quantity rather than data.quantity before production and
-after restart. Exact assertions preserved; runtime and API unchanged.
-Replacement CI pending; actual Mac/device and restore/old writer gates remain.
+**Current candidate:** `measured-browser-transaction-acceptance`. Extend authenticated real
+Chromium acceptance using existing synthetic measured fixture after HTTP
+smoke: explicit mixed-unit production review and completion, lossless
+mL/L conversion, source balances and lot producer readback, compact
+viewport overdraft denial and fractional consumption/move. Assert exact
+request payloads, stock conservation, historical immutability and no
+v1 fallback. No runtime/contract changes. CI pending; owner Mac/device
+acceptance still outstanding.
 
-**Next concrete slice:** complete integrated browser/HTTP acceptance and
-operator backup/restore/old writer exclusion evidence. Read MODERN-MAC.md,
-MEASURED-INVENTORY.md, tools/modern_mac/{fixture,runtime,provision}.py,
-modern-dev.sh, deploy/modern-mac, smoke and visual tests. No separately
-unapproved activation; cost/waste/reversal/MealPlanner separate.
+**Next concrete slice:** isolated modern measured MariaDB backup and
+restore rehearsal with row-level reconciliation of both schemas,
+persistent marker/receipt/lineage and obsolete-writer exclusion evidence.
+Read MEASURED-INVENTORY.md, MODERN-MAC.md, deploy/modern-mac,
+tools/modern_mac/{runtime,fixture,provision}.py, tests/smoke_measured_mac.py,
+tools/dev/verify_restore.py and quantity admission migrations. Synthetic
+only; no activation, existing HA migration or automatic rollback.
+Costing, waste/reversal and MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 

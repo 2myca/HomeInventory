@@ -573,3 +573,20 @@ fractional g/mL and counted records are invented. No changes to existing
 HA or ordinary Mac preview data. Same fixed loopback TLS port prevents
 concurrent operation; stop the other preview first and trust the new
 dedicated CA explicitly. CI pending; not production activation.
+
+
+## 2026-12-10 — Integrated measured browser transactions
+
+#158 owner squash-merged at c9c644f; Python, Vue, existing modern Mac
+smoke and isolated measured Mac acceptance passed on final head 3954e51.
+The explicit synthetic measured preview is available for owner Mac tests.
+Extended the existing trusted-TLS Chromium acceptance after the HTTP
+smoke: select actual source placements and destination through visible
+controls, preserve exact volume through mL/L conversion, review with
+no writes, complete mixed g/mL/count production, verify exact receipt
+payload and producer URL, then use a 390px viewport for fractional
+consumption (reject overdraft) and a partial transfer. Independently
+read actual canonical stock and immutable historical event; verify only
+expected domain writes and no v1 fallback. No runtime/contract changes.
+CI pending. Physical devices, backup/restore and old writer exclusion
+remain separate gates; no production activation.
