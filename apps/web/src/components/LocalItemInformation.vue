@@ -13,16 +13,20 @@ import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
 import { findArtworkKey } from '../findArtwork'
 import type { ItemAction, ItemSection, StockAction } from '../localRoutes'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
+  sameQuantity, countedOne, countedMultiple, isCounted, positivePackingAmount, legacyMatch,
+  type InventoryClient, type PackingItem, type PackingMatch, type ItemInformation, type StockDetails } from '../packingQuantity'
 
-type Item = LocalInventory['CatalogueItem']
-type Match = LocalInventory['SearchMatch']
+type Item = PackingItem
+type Match = PackingMatch
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string }>()
+const props = defineProps<{ itemId: string; inventory: InventoryClient; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string }>()
 const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: []; stockList: [string] }>()
-const information = shallowRef<LocalInventory['ItemInformation'] | null>(null)
-const placements = shallowRef<LocalInventory['SearchMatchPage'] | null>(null)
+const information = shallowRef<ItemInformation | null>(null)
+const placements = shallowRef<LocalInventory['SearchMatchPage'] | V2['SearchMatchPage'] | null>(null)
 const loading = ref(false)
 const pageLoading = ref(false)
 const error = ref('')
@@ -32,20 +36,33 @@ const selectedStock = shallowRef<Match | null>(null)
 const stockLoading = ref(false)
 const stockError = ref('')
 const stockActionError = ref('')
-const stockDetails = shallowRef<LocalInventory['StockDetailsState'] | null>(null)
+const stockDetails = shallowRef<StockDetails | null>(null)
 const lotPlacement = shallowRef<Match | null>(null)
 const consumePlacement = shallowRef<Match | null>(null)
-const unitAsset = shallowRef<LocalInventory['PlacementAssetState'] | null>(null)
+const unitAsset = shallowRef<LocalInventory['PlacementAssetState'] | V2['PlacementAssetState'] | null>(null)
 const unitPurchase = shallowRef<LocalInventory['PurchaseWarrantyState'] | null>(null)
 const unitLoading = ref(false)
 const unitError = ref('')
 let stockGeneration = 0
 const tab = ref<ItemSection>(props.initialSection ?? 'stock')
 const moving = shallowRef<Match | null>(null)
-const textOriginal = shallowRef<LocalInventory['ItemInformation'] | null>(null)
+const textOriginal = shallowRef<ItemInformation | null>(null)
 const assetPlacement = shallowRef<Match | null>(null)
 const purchasePlacement = shallowRef<Match | null>(null)
 const item = computed(() => information.value?.item)
+const candidate = computed(() => isCandidate(props.inventory))
+const legacy = computed(() => isCandidate(props.inventory) ? null : props.inventory)
+const legacyMoving = computed(() => legacyMatch(moving.value))
+const legacyAsset = computed(() => legacyMatch(assetPlacement.value))
+function validateMatch(row: Match) {
+  assertPackingMatch(row, candidate.value)
+  if (row.item.id !== props.itemId || row.placement.itemId !== props.itemId ||
+      row.item.groupId !== props.inventory.groupId || row.placement.groupId !== props.inventory.groupId ||
+      (row.container ? row.container.groupId !== props.inventory.groupId || row.container.id !== row.placement.containerId
+        : !!row.placement.containerId)) throw new Error('Unexpected stock scope')
+  if (candidate.value && item.value && catalogueBasis(row.item) !== catalogueBasis(item.value))
+    throw new Error('Catalogue basis changed')
+}
 const hasLocations = computed(() => selectedStockId.value
   ? !!(selectedStock.value?.effectiveLocationId || selectedStock.value?.container)
   : (placements.value?.data ?? []).some(row => !!row.effectiveLocationId || !!row.container))
@@ -73,6 +90,7 @@ async function loadPage(page = 1) {
   try {
     const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
     if (active && request === generation) {
+      for (const row of response.data) validateMatch(row)
       placements.value = response
       if (item.value) artwork?.rememberItemPlace(item.value, response)
     }
@@ -99,6 +117,7 @@ async function loadSelectedStock() {
     const result = await props.inventory.placementInformation(id)
     if (!active || request !== stockGeneration) return
     const row = result.data
+    validateMatch(row)
     if (row.placement.id !== id || row.placement.itemId !== props.itemId ||
         row.item.id !== props.itemId || row.placement.groupId !== row.item.groupId ||
         (props.groupId && row.item.groupId !== props.groupId) ||
@@ -109,9 +128,9 @@ async function loadSelectedStock() {
     const details = await props.inventory.stockDetails(id)
     if (!active || request !== stockGeneration) return
     if (details.data.placementId !== id || details.data.itemId !== props.itemId ||
-        details.data.version !== row.placement.version || details.data.quantity !== row.placement.quantity) throw new Error('Stock details changed')
+        details.data.version !== row.placement.version || !sameQuantity(details.data.quantity, row.placement.quantity)) throw new Error('Stock details changed')
     stockDetails.value = details.data
-    if (row.placement.quantity === 1 && !details.data.lot) {
+    if (countedOne(row.placement.quantity) && !details.data.lot) {
       unitLoading.value = true
       try {
         const [assetResult, purchaseResult] = await Promise.all([
@@ -120,7 +139,7 @@ async function loadSelectedStock() {
         if (!active || request !== stockGeneration) return
         const asset = assetResult.data
         const purchase = purchaseResult.data
-        if (asset.placementId !== id || purchase.placementId !== id || asset.quantity !== 1 ||
+        if (asset.placementId !== id || purchase.placementId !== id || !countedOne(asset.quantity) ||
             asset.version !== row.placement.version || purchase.version !== row.placement.version ||
             (asset.asset?.id ?? null) !== purchase.assetId) throw new Error('Unit details changed')
         unitAsset.value = asset
@@ -165,6 +184,8 @@ async function load(recordView = false) {
     if (result.data.item.id !== props.itemId || (props.groupId && result.data.item.groupId !== props.groupId)) {
       throw new Error('Unexpected item')
     }
+    assertItemInformation(result.data, candidate.value)
+    if (result.data.item.groupId !== props.inventory.groupId) throw new Error('Unexpected item scope')
     information.value = result.data
     if (recordView) emit('viewed', result.data.item)
     await Promise.all([loadPage(), loadSelectedStock()])
@@ -175,12 +196,15 @@ async function load(recordView = false) {
     const operation = pendingStockAction
     pendingStockAction = undefined
     const row = selectedStock.value
-    if (information.value && row && row.placement.id === selectedStockId.value) {
-      if (operation === 'move' && row.placement.quantity > 0) move(row)
-      else if (operation === 'asset' && row.placement.quantity > 0 && !stockDetails.value?.lot) openAsset(row)
-      else if (operation === 'purchase' && row.placement.quantity === 1 && !stockDetails.value?.lot) openPurchase(row)
-      else if (operation === 'lot' && row.placement.quantity > 0) openLot(row)
-      else if (operation === 'consume' && row.placement.quantity > 0 && stockDetails.value && !stockDetails.value.assetId) openConsume(row)
+    if (candidate.value && operation !== 'consume') {
+      stockActionError.value = 'This stock editor is not yet available in the isolated measured candidate.'
+      emit('stockActionClosed')
+    } else if (information.value && row && row.placement.id === selectedStockId.value) {
+      if (operation === 'move' && positivePackingAmount(row.placement.quantity)) move(row)
+      else if (operation === 'asset' && positivePackingAmount(row.placement.quantity) && !stockDetails.value?.lot) openAsset(row)
+      else if (operation === 'purchase' && countedOne(row.placement.quantity) && !stockDetails.value?.lot) openPurchase(row)
+      else if (operation === 'lot' && positivePackingAmount(row.placement.quantity)) openLot(row)
+      else if (operation === 'consume' && positivePackingAmount(row.placement.quantity) && stockDetails.value && !stockDetails.value.assetId) openConsume(row)
       else {
         stockActionError.value = operation === 'move' ? 'Moving requires a positive recorded quantity.'
           : operation === 'asset' ? 'Identifying requires a positive recorded quantity.'
@@ -201,7 +225,7 @@ function placeName(row: Match) {
   return row.container ? 'Box ' + row.container.number + (row.container.label ? ' · ' + row.container.label : '') + ' · ' + path : path
 }
 function move(row: Match) {
-  if (row.placement.quantity <= 0) return
+  if (candidate.value || !positivePackingAmount(row.placement.quantity)) return
   moving.value = row
   emit('stockAction', row.placement.id, 'move')
   emit('editing', true)
@@ -213,7 +237,8 @@ function cancelMove() {
 }
 function photoChanged(before: number, after: number) {
   if (information.value?.item.version === before) {
-    information.value = { ...information.value, item: { ...information.value.item, version: after } }
+    const withVersion = <T extends ItemInformation>(original: T): T => ({ ...original, item: { ...original.item, version: after } })
+    information.value = withVersion(information.value)
   } else {
     void load()
   }
@@ -240,7 +265,7 @@ async function reloadText() {
   }
 }
 function openAsset(row: Match) {
-  if (row.placement.quantity <= 0) return
+  if (candidate.value || !positivePackingAmount(row.placement.quantity)) return
   assetPlacement.value = row
   emit('stockAction', row.placement.id, 'asset')
   emit('editing', true)
@@ -266,7 +291,7 @@ async function reloadAsset(placementId?: string) {
   }
 }
 function openConsume(row: Match) {
-  if (row.placement.quantity <= 0 || !stockDetails.value || stockDetails.value.placementId !== row.placement.id || stockDetails.value.assetId) return
+  if (!positivePackingAmount(row.placement.quantity) || !stockDetails.value || stockDetails.value.placementId !== row.placement.id || stockDetails.value.assetId) return
   consumePlacement.value = row
   emit('stockAction', row.placement.id, 'consume')
   emit('editing', true)
@@ -283,7 +308,7 @@ async function reloadConsume() {
   if (active) { emit('changed'); emit('editing', false) }
 }
 function openLot(row: Match) {
-  if (row.placement.quantity <= 0) return
+  if (candidate.value || !positivePackingAmount(row.placement.quantity)) return
   lotPlacement.value = row
   emit('stockAction', row.placement.id, 'lot')
   emit('editing', true)
@@ -306,7 +331,7 @@ async function reloadLot(id?: string) {
   if (active) { emit('changed'); emit('editing', false) }
 }
 function openPurchase(row: Match) {
-  if (row.placement.quantity !== 1) return
+  if (candidate.value || !countedOne(row.placement.quantity)) return
   purchasePlacement.value = row
   emit('stockAction', row.placement.id, 'purchase')
   emit('editing', true)
@@ -340,18 +365,19 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
       @saved="reloadText" @review="reloadText" @cancel="cancelText" @expired="emit('expired')" />
     <LocalConsumeStock v-else-if="consumePlacement" :placement-id="consumePlacement.placement.id"
       :item-id="consumePlacement.item.id" :item-name="consumePlacement.item.name" :inventory="inventory"
+      :expected-basis="candidate ? catalogueBasis(consumePlacement.item) : undefined"
       @saved="reloadConsume" @review="reloadConsume" @cancel="closeConsume" @expired="emit('expired')" />
-    <LocalStockDetails v-else-if="lotPlacement" :placement-id="lotPlacement.placement.id"
-      :item-id="lotPlacement.item.id" :item-name="lotPlacement.item.name" :inventory="inventory"
+    <LocalStockDetails v-else-if="legacy && lotPlacement" :placement-id="lotPlacement.placement.id"
+      :item-id="lotPlacement.item.id" :item-name="lotPlacement.item.name" :inventory="legacy"
       @saved="reloadLot" @review="reloadLot" @cancel="closeLot" @expired="emit('expired')" />
-    <LocalAssetPurchase v-else-if="purchasePlacement" :placement-id="purchasePlacement.placement.id"
-      :item-name="purchasePlacement.item.name" :inventory="inventory" @saved="reloadPurchase"
+    <LocalAssetPurchase v-else-if="legacy && purchasePlacement" :placement-id="purchasePlacement.placement.id"
+      :item-name="purchasePlacement.item.name" :inventory="legacy" @saved="reloadPurchase"
       @review="reloadPurchase" @cancel="closePurchase" @expired="emit('expired')" />
-    <LocalIndividualAsset v-else-if="assetPlacement" :placement-id="assetPlacement.placement.id"
-      :item-name="assetPlacement.item.name" :expected-quantity="assetPlacement.placement.quantity" :inventory="inventory" @saved="reloadAsset"
+    <LocalIndividualAsset v-else-if="legacy && legacyAsset" :placement-id="legacyAsset.placement.id"
+      :item-name="legacyAsset.item.name" :expected-quantity="legacyAsset.placement.quantity" :inventory="legacy" @saved="reloadAsset"
       @review="reloadAsset" @cancel="closeAsset" @expired="emit('expired')" />
-    <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
-      :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
+    <LocalMovementForm v-else-if="legacy && legacyMoving" :action="{ kind: 'transfer', placement: legacyMoving.placement, itemName: legacyMoving.item.name }"
+      :inventory="legacy" :locations="locations" :catalogue="[legacyMoving.item]" :lookup-warning="locationWarning"
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
     <header class="item-detail-toolbar">
       <button type="button" class="text-button" @click="emit('back')">← {{ backLabel || 'Items' }}</button>
@@ -369,30 +395,31 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           <p v-if="selectedStockId" class="subtle item-photo-context">Photos are shared with the catalogue item.</p>
         </div>
         <div class="item-overview-details">
-          <p class="item-detail-kicker">{{ selectedStockId ? 'This item at this location' : 'All owned copies' }}</p>
+          <p class="item-detail-kicker">{{ selectedStockId ? 'This item at this location' : candidate && catalogueBasis(item) !== 'count' ? 'All recorded stock' : 'All owned copies' }}</p>
           <h1>{{ item.name }}
-            <span v-if="selectedStock" class="item-title-quantity">— {{ selectedStock.placement.quantity.toLocaleString() }} recorded</span>
-            <span v-else-if="!selectedStockId" class="item-title-quantity">— {{ information.recordedQuantity.toLocaleString() }} recorded</span>
+            <span v-if="selectedStock" class="item-title-quantity">— {{ quantityText(selectedStock.placement.quantity) }} recorded</span>
+            <span v-else-if="!selectedStockId" class="item-title-quantity">— {{ quantityText(information.recordedQuantity, true) }} recorded</span>
           </h1>
           <div class="item-capabilities">
             <span v-if="hasLocations"><LocalIcon name="location" /> Locatable</span>
             <span v-if="item.category" class="item-category-chip"><LocalIcon name="items" /> {{ item.category }}</span>
+            <span v-if="candidate" class="item-category-chip">Basis: {{ catalogueBasis(item) }}</span>
           </div>
           <p v-if="information.description" class="item-catalogue-text item-description">{{ information.description }}</p>
           <p v-else class="subtle item-description">No description recorded.</p>
           <section v-if="selectedStockId" class="item-selected-stock" aria-label="Selected stock record">
             <div class="item-stock-heading">
               <h2>This item</h2>
-              <button type="button" class="text-button" aria-label="Back to all stock" @click="selectStock('')">View all owned copies</button>
+              <button type="button" class="text-button" aria-label="Back to all stock" @click="selectStock('')">{{ candidate && catalogueBasis(item) !== 'count' ? 'View all recorded stock' : 'View all owned copies' }}</button>
             </div>
             <p v-if="stockActionError" role="alert">{{ stockActionError }}</p>
             <p v-if="stockLoading" role="status">Loading stock record…</p>
             <p v-if="stockError" role="alert">{{ stockError }} <button type="button" class="small-action" @click="loadSelectedStock">Retry</button></p>
             <template v-if="selectedStock">
               <div class="item-field-grid item-context-fields">
-                <div><span>Quantity here</span><strong class="item-quantity-value">{{ selectedStock.placement.quantity.toLocaleString() }}</strong></div>
+                <div><span>Quantity here</span><strong class="item-quantity-value">{{ quantityText(selectedStock.placement.quantity) }}</strong></div>
                 <div><span>Location</span><strong class="item-location-value"><LocalIcon name="location" /> {{ placeName(selectedStock) }}</strong></div>
-                <div><span>Total owned</span><strong>{{ information.recordedQuantity.toLocaleString() }} recorded across all stock</strong></div>
+                <div><span>Total owned</span><strong>{{ quantityText(information.recordedQuantity, true) }} recorded across all stock</strong></div>
                 <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
               </div>
               <section v-if="stockDetails" aria-label="Batch and intended use" class="item-unit-details">
@@ -404,7 +431,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
                   <div><span>Expiry date</span><strong>{{ stockDetails.lot?.expiresOn || 'Not recorded' }}</strong></div>
                 </div>
               </section>
-              <section v-if="selectedStock.placement.quantity === 1 && !stockDetails?.lot" aria-label="Details for this unit" class="item-unit-details">
+              <section v-if="countedOne(selectedStock.placement.quantity) && !stockDetails?.lot" aria-label="Details for this unit" class="item-unit-details">
                 <h3>Serial number, purchase &amp; warranty</h3>
                 <p v-if="unitLoading" role="status">Loading unit details…</p>
                 <p v-else-if="unitError" role="alert">{{ unitError }} <button type="button" class="small-action" @click="loadSelectedStock">Refresh</button></p>
@@ -419,14 +446,14 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
                   <div><span>Estimated extended expiry</span><strong>{{ unitPurchase.estimatedExtendedExpiry || 'Not recorded' }}</strong><small v-if="unitPurchase.estimatedExtendedExpiry">Estimate, not verified coverage</small></div>
                 </div>
               </section>
-              <p v-else-if="!stockDetails?.lot" class="subtle">{{ selectedStock.placement.quantity > 1 ? 'Multiple units are counted together here. Identify one item to record its serial number or individual warranty without changing the total.' : 'No recorded unit here to attach individual details to.' }}</p>
+              <p v-else-if="!stockDetails?.lot" class="subtle">{{ !isCounted(selectedStock.placement.quantity) ? 'Measured stock does not have individual serial or warranty records.' : countedMultiple(selectedStock.placement.quantity) ? 'Multiple units are counted together here. Identify one item to record its serial number or individual warranty without changing the total.' : 'No recorded unit here to attach individual details to.' }}</p>
               <div class="item-stock-actions" aria-label="Stock actions">
-                <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action item-action-card" @click="move(selectedStock)"><LocalIcon name="move" /><span>Move items</span></button>
-                <button v-if="selectedStock.placement.quantity > 0 && stockDetails && !stockDetails.assetId" type="button" class="small-action item-action-card" @click="openConsume(selectedStock)"><span>Consume stock</span></button>
+                <button v-if="!candidate && positivePackingAmount(selectedStock.placement.quantity)" type="button" class="small-action item-action-card" @click="move(selectedStock)"><LocalIcon name="move" /><span>Move items</span></button>
+                <button v-if="positivePackingAmount(selectedStock.placement.quantity) && stockDetails && !stockDetails.assetId" type="button" class="small-action item-action-card" @click="openConsume(selectedStock)"><span>Consume stock</span></button>
                 <button v-if="selectedStock.container" type="button" class="small-action item-action-card" @click="emit('box', selectedStock.container.id)"><LocalIcon name="box" /><span>Open box</span></button>
-                <button v-if="selectedStock.placement.quantity > 0 && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>{{ selectedStock.placement.quantity > 1 ? 'Identify one item' : 'Serial & model' }}</span></button>
-                <button v-if="selectedStock.placement.quantity === 1 && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
-                <button v-if="selectedStock.placement.quantity > 0" type="button" class="small-action item-action-card" @click="openLot(selectedStock)"><LocalIcon name="tag" /><span>Batch &amp; intended use</span></button>
+                <button v-if="!candidate && positivePackingAmount(selectedStock.placement.quantity) && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>{{ countedMultiple(selectedStock.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</span></button>
+                <button v-if="!candidate && countedOne(selectedStock.placement.quantity) && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
+                <button v-if="!candidate && positivePackingAmount(selectedStock.placement.quantity)" type="button" class="small-action item-action-card" @click="openLot(selectedStock)"><LocalIcon name="tag" /><span>Batch &amp; intended use</span></button>
               </div>
               <p v-if="selectedStock.placement.locationNote" class="subtle">{{ selectedStock.placement.locationNote }}</p>
               <p v-if="selectedStock.placement.notes" class="item-catalogue-text">{{ selectedStock.placement.notes }}</p>
@@ -434,13 +461,14 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           </section>
           <section v-else aria-label="Catalogue summary">
             <div class="item-field-grid item-context-fields">
-              <div><span>Total recorded quantity</span><strong class="item-quantity-value">{{ information.recordedQuantity.toLocaleString() }}</strong></div>
+              <div><span>Total recorded quantity</span><strong class="item-quantity-value">{{ quantityText(information.recordedQuantity, true) }}</strong></div>
               <div><span>Stock records</span><strong class="item-quantity-value">{{ information.placementCount.toLocaleString() }}</strong></div>
               <div><span>Category</span><strong>{{ item.category || 'Not recorded' }}</strong></div>
               <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
             </div>
             <p class="subtle item-stock-guidance">Select an item at a location below to view or edit its individual details.</p>
           </section>
+          <p v-if="candidate" class="subtle">Candidate preview: move, batch and individual-asset editors will be connected in a subsequent increment.</p>
           <p class="subtle item-quantity-note">Recorded quantities are not a physical stock confirmation.</p>
         </div>
       </div>
@@ -458,15 +486,15 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           <div class="item-stock-row-main">
             <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
             <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
-            <strong class="item-stock-row-quantity">× {{ row.placement.quantity }}</strong>
+            <strong class="item-stock-row-quantity">{{ stockQuantityText(row.placement.quantity) }}</strong>
             <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View item here</button>
           </div>
           <div class="item-stock-row-actions">
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="openAsset(row)">{{ row.placement.quantity > 1 ? 'Identify one item' : 'Serial & model' }}</button>
-            <button v-if="row.placement.quantity === 1" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
-            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="openLot(row)">Batch &amp; intended use</button>
-            <button v-if="row.placement.quantity > 0" type="button" class="small-action" @click="move(row)">Move items</button>
+            <button v-if="!candidate && positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="openAsset(row)">{{ countedMultiple(row.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</button>
+            <button v-if="!candidate && countedOne(row.placement.quantity)" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
+            <button v-if="!candidate && positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="openLot(row)">Batch &amp; intended use</button>
+            <button v-if="!candidate && positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="move(row)">Move items</button>
           </div>
         </div>
         <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />

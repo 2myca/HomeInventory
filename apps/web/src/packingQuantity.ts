@@ -1,10 +1,13 @@
 /** Narrow shared component boundary, never adapt v2 amounts to numeric v1. */
 import type { createLocalApi, LocalInventory as V1 } from './localApi'
 import type { createCandidateV2Api, LocalInventory as V2 } from './generated/candidate-local-api'
-import { entryUnits, formatQuantity, parseQuantityEntry, type CanonicalQuantity, type QuantityBasis } from './quantity'
+import { entryUnits, formatQuantity, parseQuantityEntry, compareQuantities, type CanonicalQuantity, type QuantityBasis } from './quantity'
 
-type Legacy = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
-type Candidate = ReturnType<ReturnType<typeof createCandidateV2Api>['forSession']>
+export type LegacyInventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+export type CandidateInventoryClient = ReturnType<ReturnType<typeof createCandidateV2Api>['forSession']>
+export type InventoryClient = LegacyInventoryClient | CandidateInventoryClient
+type Legacy = LegacyInventoryClient
+type Candidate = CandidateInventoryClient
 type PackingMethods = 'groupId' | 'catalogue' | 'catalogueByBarcode' | 'containerStock' |
   'itemPlacements' | 'resolveLabel' | 'packingAdditions' | 'undoPackingAddition' |
   'createCatalogueItem' | 'pack' | 'transfer' | 'mediaImage' | 'mediaGallery' | 'changeMedia' | 'mediaLibrary'
@@ -55,4 +58,44 @@ export function packingAmountText(amount: PackingAmount) {
 export function packingItemText(amount: PackingAmount, name: string) {
   return typeof amount === 'number' || amount.unit === 'count'
     ? packingAmountText(amount) + ' × ' + name : packingAmountText(amount) + ' · ' + name
+}
+
+
+/** Contract-specific row validation, with no object identity or Number
+ * comparisons for canonical amounts. Aggregates have their own wider bound. */
+export type ItemInformation = V1['ItemInformation'] | V2['ItemInformation']
+export type StockDetails = V1['StockDetailsState'] | V2['StockDetailsState']
+export function quantityText(amount: number | V2['TotalQuantity'], aggregate = false): string {
+  return typeof amount === 'number' ? amount.toLocaleString() : formatQuantity(amount, amount.unit, aggregate)
+}
+export function stockQuantityText(amount: PackingAmount): string {
+  return typeof amount === 'number' || amount.unit === 'count' ? '× ' + quantityText(amount) : quantityText(amount)
+}
+export function sameQuantity(a: PackingAmount, b: PackingAmount): boolean {
+  if (typeof a === 'number' || typeof b === 'number') return typeof a === 'number' && typeof b === 'number' && a === b
+  try { return compareQuantities(a, b) === 0 }
+  catch { return false }
+}
+export function countedOne(amount: PackingAmount): boolean {
+  return typeof amount === 'number' ? amount === 1 : amount.unit === 'count' && amount.amount === '1'
+}
+export function countedMultiple(amount: PackingAmount): boolean {
+  return typeof amount === 'number' ? amount > 1 : amount.unit === 'count' && positivePackingAmount(amount) && !countedOne(amount)
+}
+export function isCounted(amount: PackingAmount): boolean {
+  return typeof amount === 'number' || amount.unit === 'count'
+}
+export function assertItemInformation(info: ItemInformation, candidate: boolean) {
+  assertPackingItem(info.item, candidate)
+  const amount = info.recordedQuantity
+  if (candidate) {
+    if (typeof amount === 'number' || amount.unit !== catalogueBasis(info.item)) throw new Error('Unexpected total basis')
+    quantityText(amount, true)
+  } else if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) {
+    throw new Error('Unexpected counted total')
+  }
+}
+export function legacyMatch(row: PackingMatch | null): V1['SearchMatch'] | null {
+  if (row && typeof row.placement.quantity === 'number' && !('quantityUnit' in row.item)) return row as V1['SearchMatch']
+  return null
 }

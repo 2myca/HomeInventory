@@ -7,7 +7,7 @@ import { findArtworkKey } from '../findArtwork'
 import { validPhoto, encodePhoto, photoInputError, photoPreparationError } from '../imageUpload'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
-const props = defineProps<{ locationId: string; locationName: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']> }>()
+const props = defineProps<{ locationId: string; locationName: string; inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'locationGallery' | 'customLocationImage' | 'setLocationGallery' | 'setCustomLocationImage' | 'changeMedia' | 'mediaLibrary'> }>()
 const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ expired: []; changed: [] }>()
 const state = shallowRef<LocalInventory['LocationGalleryState'] | null>(null)

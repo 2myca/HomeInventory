@@ -8,7 +8,7 @@ import LocalPageNav from './LocalPageNav.vue'
 type Location = LocalInventory['Location']
 const props = defineProps<{
   id: string; label: string; modelValue: string
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'groupId' | 'locations'>
   locations: Location[]; lookupWarning?: boolean; excludeId?: string | null
   disabled?: boolean; optional?: boolean; allowCreate?: boolean
 }>()

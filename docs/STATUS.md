@@ -4,26 +4,31 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `1498d1e38d542c10abe2333733dc61179206dceb`.
-#151 owner squash-merged; Vue and modern Mac smoke passed. No open PR.
+**Verified base:** main `690f04f36c2745671ce4995cd616ea7115fa8827`.
+#152 owner squash-merged; Vue and modern Mac smoke passed. No open PR.
 
-**Current candidate:** `candidate-measured-quick-pack`. Existing Quick Pack and contextual
-catalogue creation accept explicitly discriminated candidate v2 client;
-basis choice, exact metric entry, scoped fractional moves/history/undo,
-shared media and stable captured retries. V1 unchanged. Component tests
-authored; CI pending. Candidate shell remains unmounted.
+**Current candidate:** `candidate-measured-item-detail`. Existing catalogue manager, item
+information and filtered stock view accept explicit candidate client.
+Immutable basis creation/edit, exact aggregate/placement displays,
+canonical scope checks and measured consumption with exact remaining
+preview and receipt replay. Other stock mutation editors explicitly
+unavailable in candidate; v1 remains intact. Initial PR #153 CI failed
+at TypeScript excess-property check in existing artwork fixture (TS2353).
+Accept both complete generated search page contracts; existing tests
+unchanged. Re-run CI on repaired head before owner merge.
 
-**Next concrete slice:** full catalogue manager/search/item details and
-stock management, then mixed-unit recipe and production forms. Read
+**Next concrete slice:** adapt movement, stock batch/allocation,
+individual asset and purchase editors, then Universal Find/box/scan
+and recent views shell, mixed recipe and production UI. Read
 MEASURED-INVENTORY.md, API-VERSIONING.md, UI-CONTROL-STANDARDS.md,
-LocalQuickPack.vue, LocalPackingItemCreate.vue, packingQuantity.ts,
-LocalReferenceManager.vue, LocalInventoryView.vue, LocalItemInformation.vue
-and stock/movement components. Complete isolated candidate shell and
-actual HTTP/browser/device tests, old writer exclusion and backup/restore
-before separately approved offline activation. Cost/waste/reversal/
-MealPlanner separate. #131/#111/#75/#105 device acceptance deferred/open.
-Local v1 draft.37/v2 candidate draft.2/shared 0031/auth 0003/hosted draft.8.
-No HA/GroundCore change.
+packingQuantity.ts, quantity.ts, LocalItemInformation.vue,
+LocalStockView.vue, LocalConsumeStock.vue, LocalMovementForm.vue,
+LocalStockDetails.vue, LocalIndividualAsset.vue, LocalInventoryView.vue.
+Complete isolated shell/actual HTTP/browser/device tests; old writer
+exclusion and backup/restore before separate offline activation.
+Cost/waste/reversal/MealPlanner separate. #131/#111/#75/#105 device
+acceptance deferred/open. Local v1 draft.37/v2 candidate draft.2/shared
+0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

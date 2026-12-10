@@ -1959,3 +1959,31 @@ is supported in this slice; full catalogue manager/search/item/stock and
 production screens remain to be adapted before exposing the candidate shell.
 Component regressions authored against generated candidate HTTP transport;
 CI pending, no live browser/device acceptance or production changes.
+
+## 2026-12-10 — Candidate catalogue, item detail, stock list and consumption
+
+#152 owner squash-merged at 690f04f; Vue and Mac runtime smoke passed.
+Existing catalogue manager and item information accept explicitly
+constructed candidate client. New definitions choose immutable basis;
+metadata updates omit it and validate returned identity/basis. Show exact
+wider catalogue total separately from placement amount; validate scope,
+basis and canonical stock detail equality by value. Stock view filters
+retain route/identity behavior. One measured canonical unit is not an
+individual asset; never fetch individual serial/warranty for it.
+Consumption uses shared exact input, same-dimension unit choice, source
+bound, BigInt remaining preview and captured amount/version/key/remaining
+verification. Existing count forms stay on v1 for legacy callers.
+Unadapted move/batch/asset/purchase editors explicitly unavailable in
+candidate detail, including direct-action links, until next increment.
+No shell activation or Universal Find adaptation yet. Component tests
+against generated candidate transport and exact subtraction authored;
+CI pending, no local browser/device execution. No schema/runtime change.
+
+### PR #153 CI repair
+
+Initial Vue typecheck and both Mac smoke builds failed at the same
+TS2353 in LocalApp.test.ts:2177. The narrowed artwork cache parameter
+rejected the existing complete SearchMatch fixture's placement field.
+Use the union of full generated v1 and candidate v2 SearchMatchPage
+contracts. No artwork behavior changes or existing test edits. New CI
+required; initial unit tests were not reached.

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
 import { onBeforeUnmount, ref } from 'vue'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 
 const props = defineProps<{
-  original: LocalInventory['ItemInformation']
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  original: Pick<LocalInventory['ItemInformation'], 'item' | 'description' | 'notes'>
+  inventory: Pick<InventoryClient, 'updateItemText'>
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 const description = ref(props.original.description ?? '')

@@ -10,7 +10,7 @@ import LocalCodePicker from './LocalCodePicker.vue'
 type Location = LocalInventory['Location']
 type Create = LocalInventory['CreateLocation']
 const props = defineProps<{
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'groupId' | 'resolveLabel' | 'createLocation' | 'locations'>
   locations: Location[]
   lookupWarning: boolean
   initialName: string
