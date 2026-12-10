@@ -13,7 +13,13 @@ frontend build and candidate HTTP composition. Fixed loopback TLS port
 is shared with ordinary preview (stop one before starting the other).
 Measured marker and sample g/mL/count stock are initialized only in a
 new empty synthetic database. No retrofit, no fallback, no HA path.
-CI pending; actual Mac/device testing and restore/old writer gates remain.
+Initial #158 head efd2bb7: Python, Vue and ordinary Mac runtime passed;
+measured first startup, auth, canonical reads and recipe creation succeeded
+on ARM64 and AMD64, but acceptance failed at a test KeyError. The v2
+PlacementInformationEnvelope contains SearchMatch, so read
+data.placement.quantity rather than data.quantity before production and
+after restart. Exact assertions preserved; runtime and API unchanged.
+Replacement CI pending; actual Mac/device and restore/old writer gates remain.
 
 **Next concrete slice:** complete integrated browser/HTTP acceptance and
 operator backup/restore/old writer exclusion evidence. Read MODERN-MAC.md,

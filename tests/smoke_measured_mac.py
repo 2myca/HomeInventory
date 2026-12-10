@@ -78,7 +78,7 @@ def main():
     recipe = create("/production-recipes", {"name": "CI bread", "inputs": [
         {"itemId": flour["id"], "quantity": mass}, {"itemId": milk["id"], "quantity": volume}],
         "outputs": [{"itemId": bread["id"], "quantity": count}]}, "measured-recipe")
-    assert read("/placements/" + flour_stock["details"]["placementId"])["quantity"] == flour_stock["details"]["quantity"]
+    assert read("/placements/" + flour_stock["details"]["placementId"])["placement"]["quantity"] == flour_stock["details"]["quantity"]
     body = {"recipe": {"id": recipe["id"], "version": recipe["version"]}, "inputs": [
         {"placementId": row["details"]["placementId"], "version": row["details"]["version"], "quantity": amount}
         for row, amount in ((flour_stock, mass), (milk_stock, volume))],
@@ -95,7 +95,7 @@ def main():
     subprocess.run(["bash", "modern-dev.sh", "--measured", "down"], cwd=ROOT, check=True)
     subprocess.run(["bash", "modern-dev.sh", "--measured"], cwd=ROOT, check=True)
     assert read("/production-events/" + event["id"]) == event
-    assert read("/placements/" + flour_stock["details"]["placementId"])["quantity"] == remaining[flour["id"]]
+    assert read("/placements/" + flour_stock["details"]["placementId"])["placement"]["quantity"] == remaining[flour["id"]]
     request("/api/boxtrack/v1/groups/" + group + "/catalogue-items", expected=503)
     assert not (ROOT / ".local/boxtrack-modern").exists()
     print("Verified measured HTTPS, mixed production, replay, lineage, restart and legacy denial.")
