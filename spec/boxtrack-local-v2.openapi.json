@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory v2 — candidate",
-    "version": "2.0.0-draft.1",
-    "description": "UNMOUNTED candidate contract. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Measured activation forbidden until coordinated rollout. No deployed endpoint."
+    "version": "2.0.0-draft.2",
+    "description": "Candidate contract for explicitly opted-in isolated local composition only. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Default composition serves v1 only. Measured activation forbidden until coordinated rollout. No deployed endpoint."
   },
   "servers": [
     {
@@ -142,11 +142,11 @@
             }
           }
         },
-        "description": " Candidate only; no route is currently mounted."
+        "description": " Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "createLocation",
-        "description": "No query parameters or If-Match. JSON body capped at 4096 UTF-8 bytes. Idempotency-Key is optional for online creates, mandatory for offline queued creates. Authorized retries with the same normalized request within 24 hours return the original 201 snapshot. Different payload with same key conflicts. Candidate only; no route is currently mounted.",
+        "description": "No query parameters or If-Match. JSON body capped at 4096 UTF-8 bytes. Idempotency-Key is optional for online creates, mandatory for offline queued creates. Authorized retries with the same normalized request within 24 hours return the original 201 snapshot. Different payload with same key conflicts. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -430,11 +430,11 @@
             }
           }
         },
-        "description": " Candidate only; no route is currently mounted."
+        "description": " Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "createContainer",
-        "description": "No query parameters or If-Match. JSON body capped at 4096 UTF-8 bytes. Idempotency-Key is optional for online creates, mandatory for offline queued creates. Authorized retries with the same normalized request within 24 hours return the original 201 snapshot. Different payload with same key conflicts. Candidate only; no route is currently mounted.",
+        "description": "No query parameters or If-Match. JSON body capped at 4096 UTF-8 bytes. Idempotency-Key is optional for online creates, mandatory for offline queued creates. Authorized retries with the same normalized request within 24 hours return the original 201 snapshot. Different payload with same key conflicts. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -696,11 +696,11 @@
             }
           }
         },
-        "description": " Candidate only; no route is currently mounted."
+        "description": " Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "updateContainerDetails",
-        "description": "Metadata only. Requires live update permission. No query parameters, ownership, reparenting, placement or location changes. Omitted fields unchanged; nullable fields may be cleared. Every accepted edit advances version including no-op. Not idempotency-receipted: reconcile a lost response before retrying. Candidate only; no route is currently mounted.",
+        "description": "Metadata only. Requires live update permission. No query parameters, ownership, reparenting, placement or location changes. Omitted fields unchanged; nullable fields may be cleared. Every accepted edit advances version including no-op. Not idempotency-receipted: reconcile a lost response before retrying. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -1010,11 +1010,11 @@
             }
           }
         },
-        "description": " Candidate only; no route is currently mounted."
+        "description": " Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "createPackedPlacement",
-        "description": "Record newly counted stock, never move existing stock by adding it again. Live add permission; distinct placement. No If-Match. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Candidate only; no route is currently mounted.",
+        "description": "Record newly counted stock, never move existing stock by adding it again. Live add permission; distinct placement. No If-Match. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -1308,11 +1308,11 @@
             }
           }
         },
-        "description": " Candidate only; no route is currently mounted."
+        "description": " Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "createCatalogueItem",
-        "description": "No query parameters or If-Match. JSON body capped at 4096 UTF-8 bytes. Idempotency-Key is optional for online creates, mandatory for offline queued creates. Authorized retries with the same normalized request within 24 hours return the original 201 snapshot. Different payload with same key conflicts. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Explicit immutable quantityUnit. New definition only, never stock. Candidate only; no route is currently mounted.",
+        "description": "No query parameters or If-Match. JSON body capped at 4096 UTF-8 bytes. Idempotency-Key is optional for online creates, mandatory for offline queued creates. Authorized retries with the same normalized request within 24 hours return the original 201 snapshot. Different payload with same key conflicts. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Explicit immutable quantityUnit. New definition only, never stock. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -1596,13 +1596,13 @@
             }
           }
         },
-        "description": " Candidate only; no route is currently mounted."
+        "description": " Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/locations/{locationId}": {
       "patch": {
         "operationId": "updateLocation",
-        "description": "Metadata only. Requires live update permission. No query parameters, ownership, reparenting, placement or location changes. Omitted fields unchanged; nullable fields may be cleared. Every accepted edit advances version including no-op. Not idempotency-receipted: reconcile a lost response before retrying. Candidate only; no route is currently mounted.",
+        "description": "Metadata only. Requires live update permission. No query parameters, ownership, reparenting, placement or location changes. Omitted fields unchanged; nullable fields may be cleared. Every accepted edit advances version including no-op. Not idempotency-receipted: reconcile a lost response before retrying. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -1791,7 +1791,7 @@
     "/groups/{groupId}/catalogue-items/{itemId}": {
       "patch": {
         "operationId": "updateCatalogueItem",
-        "description": "Metadata only. Requires live update permission. No query parameters, ownership, reparenting, placement or location changes. Omitted fields unchanged; nullable fields may be cleared. Every accepted edit advances version including no-op. Not idempotency-receipted: reconcile a lost response before retrying. Candidate only; no route is currently mounted.",
+        "description": "Metadata only. Requires live update permission. No query parameters, ownership, reparenting, placement or location changes. Omitted fields unchanged; nullable fields may be cleared. Every accepted edit advances version including no-op. Not idempotency-receipted: reconcile a lost response before retrying. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -2078,13 +2078,13 @@
             }
           }
         },
-        "description": "Exact authorized catalogue ID, recorded quantity summed across all placements, including zero and unassigned rows. Not a physical stock verification. Exact recorded total uses a wider canonical decimal string, not a JSON integer. Candidate only; no route is currently mounted."
+        "description": "Exact authorized catalogue ID, recorded quantity summed across all placements, including zero and unassigned rows. Not a physical stock verification. Exact recorded total uses a wider canonical decimal string, not a JSON integer. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/placements/{placementId}/transfer": {
       "post": {
         "operationId": "transferPlacement",
-        "description": "Move existing positive counted quantity to exactly one authorized box or physical location. Live update permission. Full transfer retains ID; partial transfer splits a new placement. Total quantity conserved. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Candidate only; no route is currently mounted.",
+        "description": "Move existing positive counted quantity to exactly one authorized box or physical location. Live update permission. Full transfer retains ID; partial transfer splits a new placement. Total quantity conserved. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -2285,7 +2285,7 @@
     "/groups/{groupId}/containers/{containerId}/relocate": {
       "post": {
         "operationId": "relocateContainer",
-        "description": "Move entire container to an existing physical location; contained stock follows without modifying placements. Live update permission. Same destination conflicts. Not physical confirmation. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. Candidate only; no route is currently mounted.",
+        "description": "Move entire container to an existing physical location; contained stock follows without modifying placements. Live update permission. Same destination conflicts. Not physical confirmation. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -2586,11 +2586,11 @@
             }
           }
         },
-        "description": "Read current explicit physical sighting, or null when absent or invalidated by later relocation. Ordinary local inventory read access. No actor IDs or generic event details. Does not record a view or sighting. Candidate only; no route is currently mounted."
+        "description": "Read current explicit physical sighting, or null when absent or invalidated by later relocation. Ordinary local inventory read access. No actor IDs or generic event details. Does not record a view or sighting. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "confirmContainerLocation",
-        "description": "Explicitly confirm the box was seen at its existing expected location. Requires live update permission, exact Origin/X-CSRF, quoted If-Match and a matching non-null location. Advances box version, records a single event; no stock/location change or contents verification. Optional online Idempotency-Key, same normalized request returns original authorized snapshot within 24h. Not a device observation timestamp. No query parameters; JSON capped at 4096 bytes. Candidate only; no route is currently mounted.",
+        "description": "Explicitly confirm the box was seen at its existing expected location. Requires live update permission, exact Origin/X-CSRF, quoted If-Match and a matching non-null location. Advances box version, records a single event; no stock/location change or contents verification. Optional online Idempotency-Key, same normalized request returns original authorized snapshot within 24h. Not a device observation timestamp. No query parameters; JSON capped at 4096 bytes. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -2892,7 +2892,7 @@
             }
           }
         },
-        "description": "Resolve an exact versioned BoxTrack pointer within the authenticated requested household. No redirect, activity, confirmation or mutation. Unsupported/malformed code 400; missing or other household 404. Not a legacy URL or UPC resolver. Candidate only; no route is currently mounted."
+        "description": "Resolve an exact versioned BoxTrack pointer within the authenticated requested household. No redirect, activity, confirmation or mutation. Unsupported/malformed code 400; missing or other household 404. Not a legacy URL or UPC resolver. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/locations/{locationId}/containers": {
@@ -3019,7 +3019,7 @@
             }
           }
         },
-        "description": "Boxes directly assigned to the specified location, not descendants or loose stock. Each row includes the current explicit physical confirmation, or null if no current sighting. Read-only, live household authorization; missing and foreign locations are indistinguishable. Candidate only; no route is currently mounted."
+        "description": "Boxes directly assigned to the specified location, not descendants or loose stock. Each row includes the current explicit physical confirmation, or null if no current sighting. Read-only, live household authorization; missing and foreign locations are indistinguishable. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/recent-views": {
@@ -3116,11 +3116,11 @@
             }
           }
         },
-        "description": "Return up to three most recently opened ordinary records per kind for the authenticated account and household, projected from current authorized inventory. No views recorded by GET. Candidate only; no route is currently mounted."
+        "description": "Return up to three most recently opened ordinary records per kind for the authenticated account and household, projected from current authorized inventory. No views recorded by GET. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "recordRecentView",
-        "description": "Record an explicit digital record open, retaining at most three distinct references per kind. Server time, no inventory mutation or physical sighting. Exact Origin and X-CSRF, live access, no client account or timestamp. Returns current recent views. Candidate only; no route is currently mounted.",
+        "description": "Record an explicit digital record open, retaining at most three distinct references per kind. Server time, no inventory mutation or physical sighting. Exact Origin and X-CSRF, live access, no client account or timestamp. Returns current recent views. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -3381,7 +3381,7 @@
             }
           }
         },
-        "description": "Local owner-only paginated box lifecycle events, newest first. Minimized event kind and server timestamp only; no actor IDs, raw details, stock history, scan or view telemetry. Candidate only; no route is currently mounted."
+        "description": "Local owner-only paginated box lifecycle events, newest first. Minimized event kind and server timestamp only; no actor IDs, raw details, stock history, scan or view telemetry. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/workspace-preferences": {
@@ -3478,11 +3478,11 @@
             }
           }
         },
-        "description": "Read personal workspace display preferences, default showUpcoming true. Candidate only; no route is currently mounted."
+        "description": "Read personal workspace display preferences, default showUpcoming true. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "saveWorkspacePreferences",
-        "description": "Replace personal workspace preview preference; no workspace permissions or activation. Candidate only; no route is currently mounted.",
+        "description": "Replace personal workspace preview preference; no workspace permissions or activation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -3713,11 +3713,11 @@
             }
           }
         },
-        "description": "Current explicit packing target for this authenticated account and household. Null box/session means no active target. Current authorized box projection, not stock snapshot. Candidate only; no route is currently mounted."
+        "description": "Current explicit packing target for this authenticated account and household. Null box/session means no active target. Current authorized box projection, not stock snapshot. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "setPackingContinuation",
-        "description": "Compare and replace active packing target. Null container completes navigation session without modifying inventory. expectedSessionId must match current session (null for no session); conflict 409 on stale state. Repeating same target with matching session keeps session ID. No stock change or contents verification. Candidate only; no route is currently mounted.",
+        "description": "Compare and replace active packing target. Null container completes navigation session without modifying inventory. expectedSessionId must match current session (null for no session); conflict 409 on stale state. Repeating same target with matching session keeps session ID. No stock change or contents verification. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -3967,11 +3967,11 @@
             }
           }
         },
-        "description": "Current explicit representative gallery image for an authorized location; null means none. Candidate only; no route is currently mounted."
+        "description": "Current explicit representative gallery image for an authorized location; null means none. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "setLocationGallery",
-        "description": "Version-checked location metadata selection; null clears. No upload or inventory movement. Candidate only; no route is currently mounted.",
+        "description": "Version-checked location metadata selection; null clears. No upload or inventory movement. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -4260,11 +4260,11 @@
             }
           }
         },
-        "description": "Authorized current custom location JPEG, no-store. Candidate only; no route is currently mounted."
+        "description": "Authorized current custom location JPEG, no-store. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "setCustomLocationImage",
-        "description": "Version-checked replace or remove custom image. Custom image overrides representative gallery until explicitly cleared or gallery selection replaces it. Only JPEG/PNG input, maximum 1 MiB decoded, 12 megapixels, output JPEG maximum 1280 pixels per edge. No original metadata retained. Compatibility operation writes to the shared media library; previous photograph remains reusable after unlinking. Candidate only; no route is currently mounted.",
+        "description": "Version-checked replace or remove custom image. Custom image overrides representative gallery until explicitly cleared or gallery selection replaces it. Only JPEG/PNG input, maximum 1 MiB decoded, 12 megapixels, output JPEG maximum 1280 pixels per edge. No original metadata retained. Compatibility operation writes to the shared media library; previous photograph remains reusable after unlinking. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -4574,7 +4574,7 @@
             }
           }
         },
-        "description": "Exact item ID, scoped paginated placement records with effective location and current box context; no text search or inference. Candidate only; no route is currently mounted."
+        "description": "Exact item ID, scoped paginated placement records with effective location and current box context; no text search or inference. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/catalogue-items/{itemId}/photos": {
@@ -4680,14 +4680,14 @@
             }
           }
         },
-        "description": "Authorized gallery with up to four ordered normalized item photographs and current catalogue version. No-store. Candidate only; no route is currently mounted.",
+        "description": "Authorized gallery with up to four ordered normalized item photographs and current catalogue version. No-store. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "deprecated": true
       }
     },
     "/groups/{groupId}/catalogue-items/{itemId}/photos/{slot}": {
       "patch": {
         "operationId": "setItemPhoto",
-        "description": "Replace or remove exactly one stable photo slot (1–4), null removes. Requires current catalogue version and live update permission. No stock changes. JPEG/PNG input at most 1 MiB decoded, normalized JPEG. Candidate only; no route is currently mounted.",
+        "description": "Replace or remove exactly one stable photo slot (1–4), null removes. Requires current catalogue version and live update permission. No stock changes. JPEG/PNG input at most 1 MiB decoded, normalized JPEG. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -5010,7 +5010,7 @@
             }
           }
         },
-        "description": "One paginated library view of system, household and own private media. Optional location/title relevance ranking, no category restriction. Candidate only; no route is currently mounted."
+        "description": "One paginated library view of system, household and own private media. Optional location/title relevance ranking, no category restriction. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/media/{mediaId}": {
@@ -5116,7 +5116,7 @@
             }
           }
         },
-        "description": "Authorized normalized JPEG for a single household library image, no-store. Candidate only; no route is currently mounted."
+        "description": "Authorized normalized JPEG for a single household library image, no-store. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/media-links/{kind}/{resourceId}": {
@@ -5256,11 +5256,11 @@
             }
           }
         },
-        "description": "Exact resource's linked photo metadata and small thumbnails with current version; paginated, no fixed photo count. Candidate only; no route is currently mounted."
+        "description": "Exact resource's linked photo metadata and small thumbnails with current version; paginated, no fixed photo count. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "changeMediaGallery",
-        "description": "Upload and attach, attach existing from any origin, replace one association with a new upload, unlink without deleting library bytes, or select an existing asset as the location hero (location only). Strong version and live update permission. Upload defaults to household visibility; explicit private uploads are owner-only, and cannot become shared location heroes. Private attachment changes do not modify shared inventory versions or history. Candidate only; no route is currently mounted.",
+        "description": "Upload and attach, attach existing from any origin, replace one association with a new upload, unlink without deleting library bytes, or select an existing asset as the location hero (location only). Strong version and live update permission. Upload defaults to household visibility; explicit private uploads are owner-only, and cannot become shared location heroes. Private attachment changes do not modify shared inventory versions or history. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -5583,13 +5583,13 @@
             }
           }
         },
-        "description": "Personal current packing session additions, newest first. Historical confirmed receipt events, not a current quantity or undo guarantee. Stale or inaccessible session is 404. Candidate only; no route is currently mounted."
+        "description": "Personal current packing session additions, newest first. Historical confirmed receipt events, not a current quantity or undo guarantee. Stale or inaccessible session is 404. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/packing-additions/{additionId}/undo": {
       "post": {
         "operationId": "undoPackingAddition",
-        "description": "Explicit correction of a confirmed personal active-session packing action. Live inventory update permission, mandatory Idempotency-Key; compare and lock exact receipt placement snapshots, reject changed or already reversed actions. Transfer conserves stock. Acquisition removes only the unchanged newly created placement. No arbitrary deletion. Same-key authorized replay returns original response. Candidate only; no route is currently mounted.",
+        "description": "Explicit correction of a confirmed personal active-session packing action. Live inventory update permission, mandatory Idempotency-Key; compare and lock exact receipt placement snapshots, reject changed or already reversed actions. Transfer conserves stock. Acquisition removes only the unchanged newly created placement. No arbitrary deletion. Same-key authorized replay returns original response. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -5881,13 +5881,13 @@
             }
           }
         },
-        "description": "Local owner-only ordinary item events, newest first, including catalogue creation/edit and recorded stock acquisition, transfer and packing compensation. No actor IDs, raw details, private media, personal packing history or imported history. Candidate only; no route is currently mounted."
+        "description": "Local owner-only ordinary item events, newest first, including catalogue creation/edit and recorded stock acquisition, transfer and packing compensation. No actor IDs, raw details, private media, personal packing history or imported history. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/catalogue-items/{itemId}/text": {
       "patch": {
         "operationId": "updateItemText",
-        "description": "Edit ordinary household catalogue description and notes only. Omitted fields unchanged; null clears. Strong If-Match on the same catalogue version; existing 4096-byte body cap. No stock, private data, or receipt changes. Reconcile uncertain writes before repeating. Candidate only; no route is currently mounted.",
+        "description": "Edit ordinary household catalogue description and notes only. Omitted fields unchanged; null clears. Strong If-Match on the same catalogue version; existing 4096-byte body cap. No stock, private data, or receipt changes. Reconcile uncertain writes before repeating. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -6176,11 +6176,11 @@
             }
           }
         },
-        "description": "Explicit ordinary placement detail; nullable asset, no inferred identity. Live access required. Candidate only; no route is currently mounted."
+        "description": "Explicit ordinary placement detail; nullable asset, no inferred identity. Live access required. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "setPlacementAsset",
-        "description": "Explicitly associate one stable asset with an existing quantity-one placement or edit that asset. Optional identifyOne:true explicitly separates one unit from a placement containing more than one unit, returning the new quantity-one placement ID and its version. Source quantity decreases by one and source version advances once; location and total quantity are unchanged. Both nullable fields required. No removal or automatic split. Strong source placement If-Match; no idempotency key, reconcile uncertainty. Count basis only; a measured amount of one is not one asset. Candidate only; no route is currently mounted.",
+        "description": "Explicitly associate one stable asset with an existing quantity-one placement or edit that asset. Optional identifyOne:true explicitly separates one unit from a placement containing more than one unit, returning the new quantity-one placement ID and its version. Source quantity decreases by one and source version advances once; location and total quantity are unchanged. Both nullable fields required. No removal or automatic split. Strong source placement If-Match; no idempotency key, reconcile uncertainty. Count basis only; a measured amount of one is not one asset. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -6469,11 +6469,11 @@
             }
           }
         },
-        "description": "Read recorded purchase facts and estimated manufacturer expiry for an ordinary placement; no asset creation or eligibility claim on read. Candidate only; no route is currently mounted."
+        "description": "Read recorded purchase facts and estimated manufacturer expiry for an ordinary placement; no asset creation or eligibility claim on read. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "setAssetPurchase",
-        "description": "Record or edit purchase and manufacturer warranty facts for exactly one recorded unit using the current placement version. An explicit save creates an individual asset if absent, atomically with purchase details and a single version increment. No stock or location changes. Clearing fields preserves acquisition identity; estimates are not coverage claims. Count basis only; a measured amount of one is not one asset. Candidate only; no route is currently mounted.",
+        "description": "Record or edit purchase and manufacturer warranty facts for exactly one recorded unit using the current placement version. An explicit save creates an individual asset if absent, atomically with purchase details and a single version increment. No stock or location changes. Clearing fields preserves acquisition identity; estimates are not coverage claims. Count basis only; a measured amount of one is not one asset. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -6762,7 +6762,7 @@
             }
           }
         },
-        "description": "Exact authorized ordinary stock placement, current catalogue definition, optional box and effective location. No search, paging, asset metadata or mutation. Candidate only; no route is currently mounted."
+        "description": "Exact authorized ordinary stock placement, current catalogue definition, optional box and effective location. No search, paging, asset metadata or mutation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/warranty-policies": {
@@ -6891,11 +6891,11 @@
             }
           }
         },
-        "description": "List current named household warranty extension definitions, optionally filtered by literal name substring. No purchase associations or eligibility inference. Candidate only; no route is currently mounted."
+        "description": "List current named household warranty extension definitions, optionally filtered by literal name substring. No purchase associations or eligibility inference. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "createWarrantyPolicy",
-        "description": "Create a named household warranty extension definition. Explicit complete terms required. No purchase association. Authorized replay with the same normalized body and key within 24 hours returns original creation snapshot. Candidate only; no route is currently mounted.",
+        "description": "Create a named household warranty extension definition. Explicit complete terms required. No purchase association. Authorized replay with the same normalized body and key within 24 hours returns original creation snapshot. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -7057,7 +7057,7 @@
     "/groups/{groupId}/warranty-policies/{policyId}": {
       "patch": {
         "operationId": "updateWarrantyPolicy",
-        "description": "Replace all current policy definition fields. Strong current If-Match and live update permission required. No automatic purchase or coverage changes. Every accepted edit advances version once; reconcile uncertain response before another edit. Candidate only; no route is currently mounted.",
+        "description": "Replace all current policy definition fields. Strong current If-Match and live update permission required. No automatic purchase or coverage changes. Every accepted edit advances version once; reconcile uncertain response before another edit. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -7344,7 +7344,7 @@
             }
           }
         },
-        "description": "Exact current household policy definition, not evidence of historical applicability. Candidate only; no route is currently mounted."
+        "description": "Exact current household policy definition, not evidence of historical applicability. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/catalogue-items/by-barcode": {
@@ -7473,7 +7473,7 @@
             }
           }
         },
-        "description": "Exact stored numeric product code, including unplaced definitions and duplicates. Leading zeros preserved; no substring or name match. Manual/keyboard-scanner lookup accepts legacy numeric codes, not a GTIN validity assertion. Candidate only; no route is currently mounted."
+        "description": "Exact stored numeric product code, including unplaced definitions and duplicates. Leading zeros preserved; no substring or name match. Manual/keyboard-scanner lookup accepts legacy numeric codes, not a GTIN validity assertion. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/containers/{containerId}/stock": {
@@ -7600,7 +7600,7 @@
             }
           }
         },
-        "description": "Positive placements in the exact authorized box, with catalogue and location context. No global search, unplaced definitions or zero quantity. Candidate only; no route is currently mounted."
+        "description": "Positive placements in the exact authorized box, with catalogue and location context. No global search, unplaced definitions or zero quantity. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/stock/by-barcode": {
@@ -7729,7 +7729,7 @@
             }
           }
         },
-        "description": "Paged positive recorded stock for exact stored numeric product code, including duplicate catalogue definitions. Preserve leading zeros; no substring, name or box-description match. No mutation. Candidate only; no route is currently mounted."
+        "description": "Paged positive recorded stock for exact stored numeric product code, including duplicate catalogue definitions. Preserve leading zeros; no substring, name or box-description match. No mutation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/placements/{placementId}/warranty-policy": {
@@ -7835,11 +7835,11 @@
             }
           }
         },
-        "description": "Read exact placement version, purchase facts, frozen selected policy terms, current policy version and server-calculated extended estimate. No association or asset creation on read. Candidate only; no route is currently mounted."
+        "description": "Read exact placement version, purchase facts, frozen selected policy terms, current policy version and server-calculated extended estimate. No association or asset creation on read. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "setPurchaseWarranty",
-        "description": "Select, replace or clear an existing individual purchase's frozen policy. Explicit policy ID and current definition version, or null, required; strong placement If-Match. No automatic policy selection, stock changes, purchase creation or eligibility claim. Review current state after uncertain response. Candidate only; no route is currently mounted.",
+        "description": "Select, replace or clear an existing individual purchase's frozen policy. Explicit policy ID and current definition version, or null, required; strong placement If-Match. No automatic policy selection, stock changes, purchase creation or eligibility claim. Review current state after uncertain response. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -8128,11 +8128,11 @@
             }
           }
         },
-        "description": "Read exact stock segment, intended use and shared lot facts. No writes. Candidate only; no route is currently mounted."
+        "description": "Read exact stock segment, intended use and shared lot facts. No writes. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "updateStockDetails",
-        "description": "Explicitly record a lot for positive untracked stock, correct shared lot facts with expected lot version, or allocate quantity to a different purpose at the same location. Strong placement If-Match. A partial allocation creates one destination segment with the same lot; returned state identifies it. No physical move, stock acquisition, consumption, sale, merge or eligibility assertion. Review before retry after uncertain response. No replay key in this candidate; reconcile current state after an uncertain write. Candidate only; no route is currently mounted.",
+        "description": "Explicitly record a lot for positive untracked stock, correct shared lot facts with expected lot version, or allocate quantity to a different purpose at the same location. Strong placement If-Match. A partial allocation creates one destination segment with the same lot; returned state identifies it. No physical move, stock acquisition, consumption, sale, merge or eligibility assertion. Review before retry after uncertain response. No replay key in this candidate; reconcile current state after an uncertain write. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -8510,13 +8510,13 @@
             }
           }
         },
-        "description": "Positive recorded stock segments with current lot facts and intended use. Filters combine before paging; null expiry is unknown, never expired. Date cutoff is inclusive and explicit. Purpose is intent, not food/category or sale eligibility. No mutation. Candidate only; no route is currently mounted."
+        "description": "Positive recorded stock segments with current lot facts and intended use. Filters combine before paging; null expiry is unknown, never expired. Date cutoff is inclusive and explicit. Purpose is intent, not food/category or sale eligibility. No mutation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/placements/{placementId}/consume": {
       "post": {
         "operationId": "consumePlacement",
-        "description": "Explicitly consume a positive canonical quantity of non-asset stock. Retain the placement, lot, purpose and location even at zero; no sale, transfer or asset retirement. Live update permission, strong If-Match and required scoped Idempotency-Key. Exact authorized replay within 24 hours returns original result before version comparison. Review current stock after uncertain expired requests. No query parameters. Candidate only; no route is currently mounted.",
+        "description": "Explicitly consume a positive canonical quantity of non-asset stock. Retain the placement, lot, purpose and location even at zero; no sale, transfer or asset retirement. Live update permission, strong If-Match and required scoped Idempotency-Key. Exact authorized replay within 24 hours returns original result before version comparison. Review current stock after uncertain expired requests. No query parameters. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -8808,7 +8808,7 @@
             }
           }
         },
-        "description": "Current authorized thumbnail and explicitly selected room-gallery fallback for at most three recent items, one recent location and one active packing box. Account-derived targets only; no arbitrary IDs, full images, titles, private-owner IDs or query parameters. No-store, read-only. Null artwork means fallback. Item room requires all positive placements in one known effective location. Candidate only; no route is currently mounted."
+        "description": "Current authorized thumbnail and explicitly selected room-gallery fallback for at most three recent items, one recent location and one active packing box. Account-derived targets only; no arbitrary IDs, full images, titles, private-owner IDs or query parameters. No-store, read-only. Null artwork means fallback. Item room requires all positive placements in one known effective location. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/production-recipes": {
@@ -8937,11 +8937,11 @@
             }
           }
         },
-        "description": "Page current recipe summaries; optional literal name search. No stock change. Candidate only; no route is currently mounted."
+        "description": "Page current recipe summaries; optional literal name search. No stock change. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "createProductionRecipe",
-        "description": "Create version 1 of an ordinary household recipe. Planning does not change stock. Required scoped receipt, exact replay within 24 hours. Candidate only; no route is currently mounted.",
+        "description": "Create version 1 of an ordinary household recipe. Planning does not change stock. Required scoped receipt, exact replay within 24 hours. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -9203,11 +9203,11 @@
             }
           }
         },
-        "description": "Get complete current immutable recipe revision. Candidate only; no route is currently mounted."
+        "description": "Get complete current immutable recipe revision. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "patch": {
         "operationId": "reviseProductionRecipe",
-        "description": "Append a complete immutable revision. Required strong If-Match and receipt. Exact authorized replay precedes current version comparison. Candidate only; no route is currently mounted.",
+        "description": "Append a complete immutable revision. Required strong If-Match and receipt. Exact authorized replay precedes current version comparison. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -9529,7 +9529,7 @@
             }
           }
         },
-        "description": "Page immutable revision summaries, newest version first. Candidate only; no route is currently mounted."
+        "description": "Page immutable revision summaries, newest version first. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/production-recipes/{recipeId}/revisions/{revision}": {
@@ -9645,7 +9645,7 @@
             }
           }
         },
-        "description": "Get exact historical revision, not current terms. Candidate only; no route is currently mounted."
+        "description": "Get exact historical revision, not current terms. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/production-events": {
@@ -9763,11 +9763,11 @@
             }
           }
         },
-        "description": "Page completed production summaries, most recent first. No stock mutation. Candidate only; no route is currently mounted."
+        "description": "Page completed production summaries, most recent first. No stock mutation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       },
       "post": {
         "operationId": "completeProduction",
-        "description": "Explicit atomic counted production; optional exact recipe reference, exact input placement versions, actual output counts and one destination per output. Live add and update permission and required scoped receipt. Stale input version returns 412. No If-Match header: versions belong to each input. No inferred scaling or stock changes on GET. Each input and output independently matches its catalogue's canonical basis; no mixed-unit summation. Candidate only; no route is currently mounted.",
+        "description": "Explicit atomic counted production; optional exact recipe reference, exact input placement versions, actual output counts and one destination per output. Live add and update permission and required scoped receipt. Stale input version returns 412. No If-Match header: versions belong to each input. No inferred scaling or stock changes on GET. Each input and output independently matches its catalogue's canonical basis; no mixed-unit summation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -10039,7 +10039,7 @@
             }
           }
         },
-        "description": "Get immutable actual input and output snapshots for completed production. Candidate only; no route is currently mounted."
+        "description": "Get immutable actual input and output snapshots for completed production. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/stock-lots/{lotId}/producer": {
@@ -10145,7 +10145,7 @@
             }
           }
         },
-        "description": "Get immediate producing event for an authorized existing lot, or null for a lot without recorded production. Missing/inaccessible lot returns 404. Candidate only; no route is currently mounted."
+        "description": "Get immediate producing event for an authorized existing lot, or null for a lot without recorded production. Missing/inaccessible lot returns 404. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     }
   },

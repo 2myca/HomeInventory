@@ -17,7 +17,8 @@ from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from .local_protocol import LocalReadProtocol, LocalValidation
 from .confirmation import confirmation_result
-from .read_routes import PREFIX, _is_uuidv7, _path_id
+from .read_routes import PREFIX, V2_PREFIX, _is_uuidv7, _path_id
+from services.boxtrack_application.quantity_projections import quantity_response
 
 
 def _unique_object(pairs):
@@ -85,7 +86,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -93,7 +94,19 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     if stock is not None and not isinstance(stock, StockTransferService):
         raise TypeError("Trusted stock service required")
     protocol = LocalReadProtocol()
-    blueprint = Blueprint("boxtrack_local_creates", __name__, url_prefix=PREFIX)
+    if type(canonical_quantities) is not bool:
+        raise TypeError("Explicit inventory contract required")
+    blueprint = Blueprint("boxtrack_local_creates_v2" if canonical_quantities else "boxtrack_local_creates",
+                          __name__, url_prefix=V2_PREFIX if canonical_quantities else PREFIX)
+
+    def quantity_result(record):
+        return quantity_response(record) if canonical_quantities else record
+
+    def transfer_result(record):
+        if not canonical_quantities:
+            return record
+        return {"remaining": quantity_response(record["remaining"]) if record["remaining"] is not None else None,
+                "destination": quantity_response(record["destination"])}
 
     @blueprint.before_request
     def establish_request():
@@ -121,7 +134,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def too_large(_error):
         return protocol.problem(413, "VALIDATION_FAILED", "Request body is too large.")
 
-    def create(group_id, operation, *resource_ids, success_status=201, body_limit=None):
+    def create(group_id, operation, *resource_ids, success_status=201, body_limit=None, project=lambda result: result):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         if request.args:
@@ -136,7 +149,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         except ValueError:
             # Domain validation messages can contain user input; do not reflect them.
             raise LocalValidation("body", "Invalid creation request.") from None
-        return jsonify(protocol.detail_body(result, g.boxtrack_request_id)), success_status
+        return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id)), success_status
 
     @blueprint.post("/groups/<group_id>/warranty-policies", provide_automatic_options=False)
     def create_warranty_policy(group_id):
@@ -245,17 +258,17 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                         provide_automatic_options=False)
         def packed_placement(group_id, container_id):
             return create(group_id, stock.create_packed_placement,
-                          _path_id(container_id, "containerId", protocol))
+                          _path_id(container_id, "containerId", protocol), project=quantity_result)
 
         @blueprint.post("/groups/<group_id>/placements/<placement_id>/transfer",
                         provide_automatic_options=False)
         def transfer_placement(group_id, placement_id):
-            return move(group_id, placement_id, "placementId", stock.transfer_placement)
+            return move(group_id, placement_id, "placementId", stock.transfer_placement, project=transfer_result)
 
         @blueprint.post("/groups/<group_id>/placements/<placement_id>/consume",
                         provide_automatic_options=False)
         def consume_placement(group_id, placement_id):
-            return move(group_id, placement_id, "placementId", stock.consume_placement)
+            return move(group_id, placement_id, "placementId", stock.consume_placement, project=quantity_result)
 
     if updates is not None:
         @blueprint.post("/groups/<group_id>/containers/<container_id>/relocate",
@@ -269,7 +282,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             return move(group_id, container_id, "containerId", updates.confirm_container_location,
                         project=confirmation_result)
 
-        def update(group_id, resource_id, field, operation):
+        def update(group_id, resource_id, field, operation, *, project=lambda result: result):
             scope = {"account_id": g.boxtrack_account_id,
                      "group_id": _path_id(group_id, "groupId", protocol)}
             resource_id = _path_id(resource_id, field, protocol)
@@ -283,9 +296,13 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                 result = operation(resource_id, payload, **scope, expected_version=version)
             except (InventoryPreconditionRequired, InventoryVersionMismatch):
                 raise
+            except StockConflict:
+                if canonical_quantities:
+                    raise
+                raise LocalValidation("body", "Invalid metadata update.") from None
             except ValueError:
                 raise LocalValidation("body", "Invalid metadata update.") from None
-            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+            return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
 
         def update_image(group_id, resource_id, field, operation):
             # Flask 3.0 has only the global request body limit. Read this
@@ -361,7 +378,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
 
         @blueprint.patch("/groups/<group_id>/placements/<placement_id>/stock-details", provide_automatic_options=False)
         def update_stock_details(group_id, placement_id):
-            return update(group_id, placement_id, "placementId", updates.update_stock_details)
+            return update(group_id, placement_id, "placementId", updates.update_stock_details, project=quantity_result)
 
         @blueprint.patch("/groups/<group_id>/placements/<placement_id>/purchase", provide_automatic_options=False)
         def set_asset_purchase(group_id, placement_id):
@@ -369,7 +386,7 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
 
         @blueprint.patch("/groups/<group_id>/placements/<placement_id>/asset", provide_automatic_options=False)
         def set_placement_asset(group_id, placement_id):
-            return update(group_id, placement_id, "placementId", updates.set_placement_asset)
+            return update(group_id, placement_id, "placementId", updates.set_placement_asset, project=quantity_result)
 
         @blueprint.patch("/groups/<group_id>/catalogue-items/<item_id>/text", provide_automatic_options=False)
         def update_item_text(group_id, item_id):

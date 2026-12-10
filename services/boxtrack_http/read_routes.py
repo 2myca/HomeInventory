@@ -12,6 +12,7 @@ from services.boxtrack_application.inventory_reads import (
 )
 
 PREFIX = "/api/boxtrack/v1"
+V2_PREFIX = "/api/boxtrack/v2"
 Authenticate = Callable[[Request], UUID]
 
 
@@ -56,7 +57,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -68,7 +69,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
     if not isinstance(service, InventoryReadService):
         raise TypeError("An inventory read service is required")
 
-    blueprint = Blueprint("boxtrack_inventory_reads", __name__, url_prefix=PREFIX)
+    if type(canonical_quantities) is not bool:
+        raise TypeError("Explicit inventory contract required")
+    # Only the isolated local composition opts into the candidate version.
+    # Hosted and existing callers keep the original v1 defaults.
+    blueprint = Blueprint("boxtrack_inventory_reads_v2" if canonical_quantities else "boxtrack_inventory_reads",
+                          __name__, url_prefix=V2_PREFIX if canonical_quantities else PREFIX)
 
     @blueprint.before_request
     def establish_request():

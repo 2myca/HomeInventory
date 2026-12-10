@@ -98,16 +98,20 @@ def legacy_state(session, parent, kind):
 
 
 class SharedMediaService:
-    def __init__(self, engine, *, check_access, check_permission):
+    def __init__(self, engine, *, check_access, check_permission, canonical_quantities=False):
         if not callable(check_access) or not callable(check_permission):
             raise TypeError("Trusted media access and permission checks required")
         self.engine = engine
         self.check_access = check_access
         self.check_permission = check_permission
+        if type(canonical_quantities) is not bool:
+            raise TypeError("Explicit internal quantity contract required")
+        self._canonical_quantities = canonical_quantities
 
     @contextmanager
     def _transaction(self, account_id, group_id):
-        with inventory_session(self.engine, authorized_group_id=group_id) as session:
+        with inventory_session(self.engine, authorized_group_id=group_id,
+                               quantity_contract=2 if self._canonical_quantities else 1) as session:
             if self.engine.dialect.name == "postgresql":
                 session.execute(text("SELECT set_config('boxtrack.media_account_id', :account, true)"),
                                 {"account": str(account_id)})
