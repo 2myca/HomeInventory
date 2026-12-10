@@ -4,28 +4,24 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `690f04f36c2745671ce4995cd616ea7115fa8827`.
-#152 owner squash-merged; Vue and modern Mac smoke passed. No open PR.
+**Verified base:** main `48fc4f1edf8f3998a1762cf3656fbfd7864e7102`.
+#153 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
 
-**Current candidate:** `candidate-measured-item-detail`. Existing catalogue manager, item
-information and filtered stock view accept explicit candidate client.
-Immutable basis creation/edit, exact aggregate/placement displays,
-canonical scope checks and measured consumption with exact remaining
-preview and receipt replay. Other stock mutation editors explicitly
-unavailable in candidate; v1 remains intact. Initial PR #153 CI failed
-at TypeScript excess-property check in existing artwork fixture (TS2353).
-Accept both complete generated search page contracts; existing tests
-unchanged. Re-run CI on repaired head before owner merge.
+**Current candidate:** `candidate-measured-stock-editors`. Existing move, pack, catalogue
+selector and batch/intended-use editors support exact candidate quantities.
+Scoped QR/destination selection, contextual creation, exact transfer receipt
+and version, response conservation, split validation and allocation preview.
+Candidate item detail move and batch links enabled. Asset and purchase
+editors still blocked in candidate. V1 unchanged; tests authored, CI pending.
 
-**Next concrete slice:** adapt movement, stock batch/allocation,
-individual asset and purchase editors, then Universal Find/box/scan
-and recent views shell, mixed recipe and production UI. Read
-MEASURED-INVENTORY.md, API-VERSIONING.md, UI-CONTROL-STANDARDS.md,
-packingQuantity.ts, quantity.ts, LocalItemInformation.vue,
-LocalStockView.vue, LocalConsumeStock.vue, LocalMovementForm.vue,
-LocalStockDetails.vue, LocalIndividualAsset.vue, LocalInventoryView.vue.
+**Next concrete slice:** individual asset and purchase editor compatibility,
+then Universal Find/box/scan and recent views shell, mixed recipe and
+production UI. Read MEASURED-INVENTORY.md, API-VERSIONING.md,
+UI-CONTROL-STANDARDS.md, packingQuantity.ts, quantity.ts,
+LocalItemInformation.vue, LocalMovementForm.vue, LocalStockDetails.vue,
+LocalIndividualAsset.vue, LocalAssetPurchase.vue, LocalInventoryView.vue.
 Complete isolated shell/actual HTTP/browser/device tests; old writer
-exclusion and backup/restore before separate offline activation.
+exclusion and backup/restore before separately approved offline activation.
 Cost/waste/reversal/MealPlanner separate. #131/#111/#75/#105 device
 acceptance deferred/open. Local v1 draft.37/v2 candidate draft.2/shared
 0031/auth 0003/hosted draft.8. No HA/GroundCore change.

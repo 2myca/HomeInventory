@@ -1987,3 +1987,20 @@ rejected the existing complete SearchMatch fixture's placement field.
 Use the union of full generated v1 and candidate v2 SearchMatchPage
 contracts. No artwork behavior changes or existing test edits. New CI
 required; initial unit tests were not reached.
+
+## 2026-12-10 — Candidate measured movement and batch allocation
+
+#153 owner squash-merged at 48fc4f1; final Vue and Mac smoke passed.
+Existing movement, catalogue selector and batch/intended-use forms use
+explicit candidate transport. Exact quantity entry and lossless unit
+selection, scoped destination records/QR, contextual creation and
+captured canonical transfer receipt/version are retained. Full/partial
+transfer response validation checks quantity conservation and identity.
+Allocation checks exact amount, shared lot, intended use and split
+identity/version; exact remaining preview. Version-only batch/allocation
+writes require review after uncertainty, not automatic retry. Candidate
+item detail enables move and batch actions including deep links. Counted
+asset and purchase editors remain explicitly unavailable pending their
+adaptation. V1 remains unchanged; no shell activation or schema change.
+Component tests authored against generated candidate client; CI pending,
+no live browser/device execution or production changes.

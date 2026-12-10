@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, assertPackingItem, catalogueBasis, type InventoryClient, type PackingItem } from '../packingQuantity'
 import { isStoredBarcode } from '../productBarcode'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
 
-type Item = LocalInventory['CatalogueItem']
+type Item = PackingItem
 const props = defineProps<{
-  id: string; label: string; inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  id: string; label: string; inventory: InventoryClient
   catalogue: Item[]; disabled?: boolean; lookupWarning?: boolean; allowCreate?: boolean
 }>()
 const emit = defineEmits<{ selected: [Item | null]; scan: []; create: [{ name: string; upc: string }]; expired: [] }>()
@@ -16,17 +18,21 @@ const selected = shallowRef<Item | null>(null)
 const query = ref('')
 const exact = ref('')
 const submitted = ref('')
-const page = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
+const page = shallowRef<LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const loading = ref(false)
 const error = ref('')
 let active = true
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
-const eligible = (row: Item) => row.groupId === props.inventory.groupId && (!exact.value || row.upc === exact.value)
+const eligible = (row: Item) => {
+  try { assertPackingItem(row, isCandidate(props.inventory)) }
+  catch { return false }
+  return row.groupId === props.inventory.groupId && (!exact.value || row.upc === exact.value)
+}
 const rows = computed(() => (page.value?.data ?? (submitted.value || exact.value || error.value || loading.value ? [] : props.catalogue)).filter(eligible))
 const options = computed(() => {
   const list = selected.value && !rows.value.some(row => row.id === selected.value?.id) ? [selected.value, ...rows.value] : rows.value
-  return list.map(row => ({ id: row.id, label: row.name, detail: [row.upc ? 'UPC ' + row.upc : '', row.category].filter(Boolean).join(' · ') }))
+  return list.map(row => ({ id: row.id, label: row.name, detail: [row.upc ? 'UPC ' + row.upc : '', row.category, isCandidate(props.inventory) ? catalogueBasis(row) : ''].filter(Boolean).join(' · ') }))
 })
 function cancelTimer() { if (timer !== undefined) clearTimeout(timer); timer = undefined }
 function invalidate() { ++generation; cancelTimer(); loading.value = false }

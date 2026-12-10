@@ -408,3 +408,20 @@ candidate detail, including direct-action links, until next increment.
 No shell activation or Universal Find adaptation yet. Component tests
 against generated candidate transport and exact subtraction authored;
 CI pending, no local browser/device execution. No schema/runtime change.
+
+## 2026-12-10 — Candidate measured movement and batch allocation
+
+#153 owner squash-merged at 48fc4f1; final Vue and Mac smoke passed.
+Existing movement, catalogue selector and batch/intended-use forms use
+explicit candidate transport. Exact quantity entry and lossless unit
+selection, scoped destination records/QR, contextual creation and
+captured canonical transfer receipt/version are retained. Full/partial
+transfer response validation checks quantity conservation and identity.
+Allocation checks exact amount, shared lot, intended use and split
+identity/version; exact remaining preview. Version-only batch/allocation
+writes require review after uncertainty, not automatic retry. Candidate
+item detail enables move and batch actions including deep links. Counted
+asset and purchase editors remain explicitly unavailable pending their
+adaptation. V1 remains unchanged; no shell activation or schema change.
+Component tests authored against generated candidate client; CI pending,
+no live browser/device execution or production changes.

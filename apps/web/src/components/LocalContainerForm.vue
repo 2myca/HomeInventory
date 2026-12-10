@@ -12,7 +12,7 @@ import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory }
 type Container = LocalInventory['Container']
 type Details = LocalInventory['UpdateContainerDetails']
 type Create = LocalInventory['CreateContainer']
-type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+type InventoryClient = Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'groupId' | 'resolveLabel' | 'locations' | 'createLocation' | 'createContainer' | 'updateContainer'>
 
 const props = defineProps<{
   inventory: InventoryClient
