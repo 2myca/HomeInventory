@@ -4,25 +4,23 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `2aca4d4f2f420bb2a171afa5765b7441cc5c9e86`.
-#155 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
+**Verified base:** main `44980b496578d6842e4f5062c197961621e7ca7f`.
+#156 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
 
-**Current candidate:** `candidate-universal-find-shell`. Existing authenticated inventory
-workspace accepts explicit candidate transport in component composition.
-Universal Find, exact barcode results, box placements, recent catalogue
-items, QR and box placement controls use shared contracts. Canonical
-amounts render without numeric coercion; scoped rows and bases validated.
-Recipe/production routes remain explicitly unavailable in the candidate,
-with no v1 fallback. Active LocalApp remains v1. Tests authored; CI pending.
+**Current candidate:** `candidate-mixed-production-ui`. Existing recipe and completed
+production UI uses explicit candidate client, canonical basis-aware
+selection, exact quantities and lossless metric unit switches, reviewed
+source balances, versioned receipt retry and immutable revision/lot
+history. Production routes available in candidate workspace composition;
+active LocalApp remains v1. Tests authored; CI pending.
 
-**Next concrete slice:** mixed-unit recipe and production UI, then isolated
-integrated authenticated shell acceptance. Read MEASURED-INVENTORY.md,
-PRODUCTION-LINEAGE.md, API-VERSIONING.md, UI-CONTROL-STANDARDS.md,
-LocalProductionWorkspace.vue, LocalProductionCompletion.vue,
-LocalCataloguePicker.vue, LocalQuantityInput.vue, quantity.ts, production
-component and candidate transport tests. Complete real HTTP/browser/device
-tests; old writer exclusion and backup/restore before separately approved
-offline activation. Cost/waste/reversal/MealPlanner separate.
+**Next concrete slice:** isolated integrated authenticated candidate
+acceptance. Read MEASURED-INVENTORY.md, PRODUCTION-LINEAGE.md,
+API-VERSIONING.md, MODERN-MAC.md, LocalApp.vue, local-shell entry,
+candidate API factory, modern Mac script/runtime, candidate HTTP and
+Vue tests. Use disposable synthetic fixture only. No auto activation,
+old writer exclusion and tested backup/restore before separately
+approved offline activation. Cost/waste/reversal/MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0031/auth 0003/hosted draft.8. No HA/GroundCore change.
 

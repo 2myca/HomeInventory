@@ -2032,3 +2032,18 @@ Production routes explicitly unavailable until their own candidate UI
 conversion. No runtime entrypoint switch or fallback, schema, migration,
 deployment or GroundCore change. Component tests authored; CI pending.
 Next mixed recipe/production UI and isolated integrated acceptance.
+
+
+## 2026-12-10 — Candidate mixed-unit production interface
+
+Shared recipe and completion forms use explicit v1 or candidate transport.
+Catalogue basis-aware entries, lossless same-dimension metric switches,
+positive exact source bounds and remaining previews; recipe plans do not
+change stock. Reviewed completion preserves per-source version, exact
+canonical body and receipt on uncertainty; response quantities compared
+by value with source conservation and output lot identity. History
+displays canonical revision and immutable event amounts, not current
+balances. Existing scan and destination controls reused. Candidate
+production links enabled; active LocalApp remains v1. No schema,
+migration, dependency, activation or deployment. CI pending.
+Next isolated integrated authenticated candidate acceptance.

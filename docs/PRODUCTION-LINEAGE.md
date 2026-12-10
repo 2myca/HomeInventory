@@ -200,3 +200,18 @@ Next: remaining media service and v2 route parity with authenticated local
 composition, generated client/UI, real-device and backup/restore gates.
 Keep activation disabled until every surface is verified and old binaries
 excluded. Cost, waste, reversal and MealPlanner remain separate slices.
+
+
+## 2026-12-10 — Candidate mixed-unit production interface
+
+Shared recipe and completion forms use explicit v1 or candidate transport.
+Catalogue basis-aware entries, lossless same-dimension metric switches,
+positive exact source bounds and remaining previews; recipe plans do not
+change stock. Reviewed completion preserves per-source version, exact
+canonical body and receipt on uncertainty; response quantities compared
+by value with source conservation and output lot identity. History
+displays canonical revision and immutable event amounts, not current
+balances. Existing scan and destination controls reused. Candidate
+production links enabled; active LocalApp remains v1. No schema,
+migration, dependency, activation or deployment. CI pending.
+Next isolated integrated authenticated candidate acceptance.
