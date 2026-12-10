@@ -136,7 +136,14 @@ async function loadHistory(page = 1) {
   history.value = null
   try {
     const result = await props.inventory.packingAdditions(token, { page, pageSize: 10 })
-    if (active && request === historyGeneration && token === props.sessionId) history.value = result
+    if (active && request === historyGeneration && token === props.sessionId) {
+      for (const row of result.data) {
+        if (candidate.value === (typeof row.quantity === 'number') || !positivePackingAmount(row.quantity))
+          throw new Error('Unexpected packing history quantity')
+        packingAmountText(row.quantity)
+      }
+      history.value = result
+    }
   } catch (cause) {
     if (!active || expired(cause) || request !== historyGeneration) return
     if (cause instanceof LocalApiError && cause.status === 404) {

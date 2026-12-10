@@ -16,7 +16,7 @@ export type PackingMatch = V1['SearchMatch'] | V2['SearchMatch']
 export type PackingHistory = V1['PackingAddition'] | V2['PackingAddition']
 export type PackingAmount = number | CanonicalQuantity
 
-export function isCandidate<T extends object>(client: T): client is T & { quantityContract: 2 } {
+export function isCandidate<T extends CatalogueCreateClient>(client: T): client is Extract<T, { quantityContract: 2 }> {
   return 'quantityContract' in client && client.quantityContract === 2
 }
 
