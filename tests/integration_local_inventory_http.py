@@ -1045,6 +1045,31 @@ class LocalInventoryHttpTests(unittest.TestCase):
             finished = self.validate(large, events, 201, method="post")["data"]
             self.assertEqual(finished["inputs"][0]["remainingQuantity"], 2)
             self.assertEqual(write(events, body, key="make")["data"], finished)
+            from services.boxtrack_application.production_events import ProductionEventService
+            from services.boxtrack_application.production_recipes import ProductionRecipeService
+            from services.boxtrack_application.quantity_projections import canonical_recipe_response, canonical_production_response
+            scope = {"account_id": self.owner.account_id, "group_id": GROUP}
+            access = lambda a, g: a == self.owner.account_id and g == GROUP
+            config = dict(check_access=access, check_permission=lambda a, g, p: access(a, g),
+                          canonical_quantities=True)
+            candidate_recipes = ProductionRecipeService(self.inventory, **config)
+            candidate_events = ProductionEventService(self.inventory, **config)
+            def exact_body(value):
+                return {**value, **{key: [{**line, "quantity": {"amount": str(line["quantity"]), "unit": "count"}}
+                                         for line in value[key]] for key in ("inputs", "outputs")}}
+            exact_recipe = candidate_recipes.create(exact_body(plan), **scope, idempotency_key="production-recipe-fixture")
+            exact_event = candidate_events.complete(exact_body(body), **scope, idempotency_key="make")
+            self.assertEqual(exact_recipe, canonical_recipe_response(saved))
+            self.assertEqual(exact_event, canonical_production_response(finished))
+            candidate = ROOT / "spec/boxtrack-local-v2.openapi.json"
+            quantity = ROOT / "spec/boxtrack-quantity-v2.schema.json"
+            registry = self.registry.with_resources([
+                (candidate.as_uri(), Resource.from_contents(json.loads(candidate.read_text()), default_specification=DRAFT202012)),
+                (quantity.as_uri(), Resource.from_contents(json.loads(quantity.read_text()), default_specification=DRAFT202012)),
+            ])
+            for name, value in (("ProductionRecipe", exact_recipe), ("ProductionEvent", exact_event)):
+                Draft202012Validator({"$ref": candidate.as_uri() + "#/components/schemas/" + name},
+                                     registry=registry, format_checker=FormatChecker()).validate(value)
             write(events, body, status=412, key="different-make")
             write(events, {**body, "outputs": [{**body["outputs"][0], "quantity": 11}]}, status=409, key="make")
             event_id, lot_id = finished["id"], finished["outputs"][0]["lotId"]

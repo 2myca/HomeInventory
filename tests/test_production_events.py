@@ -43,3 +43,15 @@ class ProductionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service.complete(BODY, **scope)
             session.assert_not_called()
+
+    def test_canonical_completion_fingerprint_and_strict_decimal(self):
+        counted = {**BODY, "inputs": [{**LINE, "quantity": {"amount": "3", "unit": "count"}}],
+                   "outputs": [{**OUTPUT, "quantity": {"amount": "10", "unit": "count"}}]}
+        self.assertEqual(normalize_completion(counted, canonical_quantities=True), BODY)
+        measured = {**counted, "inputs": [{**LINE, "quantity": {"amount": "0.125001", "unit": "mL"}}]}
+        self.assertEqual(normalize_completion(measured, canonical_quantities=True)["inputs"], measured["inputs"])
+        with self.assertRaises(ValueError):
+            normalize_completion(BODY, canonical_quantities=True)
+        with self.assertRaises(ValueError):
+            normalize_completion({**measured, "outputs": [{**OUTPUT,
+                "quantity": {"amount": "0.000000", "unit": "g"}}]}, canonical_quantities=True)

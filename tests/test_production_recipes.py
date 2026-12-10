@@ -51,3 +51,15 @@ class RecipeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service.revise(UUID(ID), BODY, **scope, expected_version=1)
             session.assert_not_called()
+
+    def test_canonical_recipe_normalization_keeps_count_fingerprints(self):
+        counted = {**BODY, "inputs": [{"itemId": ID, "quantity": {"amount": "3", "unit": "count"}}],
+                   "outputs": [{"itemId": SECOND, "quantity": {"amount": "10", "unit": "count"}}]}
+        self.assertEqual(normalize_recipe(counted, canonical_quantities=True), normalize_recipe(BODY))
+        measured = {**counted, "inputs": [{"itemId": ID, "quantity": {"amount": "0.125001", "unit": "g"}}]}
+        self.assertEqual(normalize_recipe(measured, canonical_quantities=True)["inputs"], measured["inputs"])
+        for invalid in (3, {"amount": "0.000000", "unit": "g"}, {"amount": "1.0", "unit": "g"},
+                        {"amount": "1.000000", "unit": "kg"}):
+            with self.assertRaises(ValueError):
+                normalize_recipe({**counted, "inputs": [{"itemId": ID, "quantity": invalid}]},
+                                 canonical_quantities=True)

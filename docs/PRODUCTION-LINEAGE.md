@@ -173,3 +173,30 @@ quantity basis, exact arithmetic, historical compatibility and activation
 gates. Counted production remains unchanged until reviewed measured stock
 foundation and mixed-unit production are ready. No cost, waste, reversal
 or MealPlanner contract is implied.
+
+## 2026-12-09 — Mixed-unit recipe and production candidate (0031)
+
+#148 owner squash-merged at ba66cf5; six final workflows passed. 0031
+relaxes only recipe/production unit and count-range checks: existing
+compound catalogue basis FKs require a matching canonical unit and, for
+measured catalogue, durable household marker. ASCII checks retain exact
+case; positive quantities, count bounds, before >= consumed, asset
+eligibility, household scope and immutable lot/revision links retained.
+Existing rows untouched. Recipe planning accepts explicit canonical input
+and output quantities with no stock effect. Completion locks sources in
+existing deterministic order, uses shared exact debit, validates all output
+bases/destinations before writing, and persists unit snapshots for consumed,
+before and output amounts; exact remaining reconstructed with Quantity.
+Count fingerprints and stored receipt JSON unchanged; v2 response conversion
+occurs after create_once, including old receipts. Legacy sessions still
+reject marked households. Both-engine regression authored for mixed g/mL/
+count, wrong basis, atomic output failure, replay/conflict, stale versions,
+permissions, subsequent measured output as input and historical revision;
+local candidate schema and preexisting count receipt checks plus strict
+unit tests. CI pending; no local runtime execution. No marker writer,
+mounted v2, production migration or GroundCore changes.
+
+Next: remaining media service and v2 route parity with authenticated local
+composition, generated client/UI, real-device and backup/restore gates.
+Keep activation disabled until every surface is verified and old binaries
+excluded. Cost, waste, reversal and MealPlanner remain separate slices.

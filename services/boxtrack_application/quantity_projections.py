@@ -70,3 +70,22 @@ def canonical_activity(row):
         record["details"] = {**details, **{key: historical_amount(details[key])
                               for key in fields if key in details}}
     return record
+
+
+def normalized_production_quantity(value):
+    """Validated receipt form: legacy integer count or canonical measured object."""
+    from .stock_quantities import requested_quantity
+    return requested_quantity(value, canonical=type(value) is not int)
+
+
+def canonical_recipe_response(record):
+    return {**record, **{key: [quantity_response(line) for line in record[key]]
+                        for key in ("inputs", "outputs")}}
+
+
+def canonical_production_response(record):
+    return {**record, "inputs": [
+        {**quantity_response(line), "beforeQuantity": historical_amount(line["beforeQuantity"]),
+         "remainingQuantity": historical_amount(line["remainingQuantity"])}
+        for line in record["inputs"]],
+        "outputs": [quantity_response(line) for line in record["outputs"]]}

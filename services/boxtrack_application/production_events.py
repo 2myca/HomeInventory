@@ -1,4 +1,4 @@
-"""Explicit, atomic whole-count production over ordinary inventory stock."""
+"""Explicit, atomic exact production over ordinary inventory stock."""
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from time import time_ns
@@ -21,12 +21,16 @@ from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, InventoryVersionM
 from .production_recipes import MAX_COMPONENTS
 from .production_pages import summary_page
 from .stock_details import normalize_stock_details
-from .stock_transfers import StockConflict, _quantity, _require_record
-from .stock_quantities import catalogue_basis, require_basis, debit_stock, requested_quantity
+from .stock_transfers import StockConflict, _require_record
+from .stock_quantities import (
+    catalogue_basis, require_basis, debit_stock, requested_quantity,
+    storage_amount, stored_quantity, receipt_amount,
+)
+from .quantity_projections import normalized_production_quantity, canonical_production_response
 from .write_validation import authorize_write, normalize_idempotency_key, parse_body_uuid
 
 
-def normalize_completion(payload):
+def normalize_completion(payload, *, canonical_quantities=False):
     """Complete actual quantities, no inferred output, destination or recipe scaling."""
     if not isinstance(payload, Mapping) or set(payload) != {"recipe", "inputs", "outputs"}:
         raise ValueError("Explicit production inputs and outputs required")
@@ -47,7 +51,7 @@ def normalize_completion(payload):
         if source in inputs:
             raise ValueError("Repeated source placement")
         require_expected_version(line["version"])
-        inputs[source] = {"placementId": source, "version": line["version"], "quantity": _quantity(line["quantity"])}
+        inputs[source] = {"placementId": source, "version": line["version"], "quantity": receipt_amount(requested_quantity(line["quantity"], canonical=canonical_quantities))}
     outputs = []
     for line in payload["outputs"]:
         fields = {"itemId", "quantity", "containerId", "locationId", "purpose",
@@ -67,7 +71,7 @@ def normalize_completion(payload):
             **{key: line[key] for key in ("batchCode", "producedOn", "expiresOn")}})
         if lot["produced_on"] is None:
             raise ValueError("Actual production date required")
-        outputs.append({"itemId": str(item), "quantity": _quantity(line["quantity"]),
+        outputs.append({"itemId": str(item), "quantity": receipt_amount(requested_quantity(line["quantity"], canonical=canonical_quantities)),
             "containerId": optional_id(container), "locationId": optional_id(location),
             "purpose": line["purpose"], "batchCode": lot["batch_code"],
             "producedOn": lot["produced_on"].isoformat(),
@@ -91,22 +95,30 @@ def event_record(session, group_id, event):
     outputs = session.scalars(select(ProductionOutput).where(
         ProductionOutput.group_id == group_id, ProductionOutput.event_id == event.id
     ).order_by(ProductionOutput.lot_id)).all()
+    def input_snapshot(row):
+        before = stored_quantity(row.before_quantity, row.quantity_unit)
+        taken = stored_quantity(row.quantity, row.quantity_unit)
+        return {"placementId": str(row.placement_id), "itemId": str(row.item_id),
+                "lotId": optional_id(row.lot_id), "version": row.source_version,
+                "quantity": receipt_amount(taken), "beforeQuantity": receipt_amount(before),
+                "remainingQuantity": receipt_amount(before.subtract(taken))}
     return {**event_summary(event),
-        "inputs": [{"placementId": str(row.placement_id), "itemId": str(row.item_id),
-            "lotId": optional_id(row.lot_id), "version": row.source_version,
-            "quantity": row.quantity, "beforeQuantity": row.before_quantity,
-            "remainingQuantity": row.before_quantity - row.quantity} for row in inputs],
+        "inputs": [input_snapshot(row) for row in inputs],
         "outputs": [{"placementId": str(row.placement_id), "itemId": str(row.item_id),
-            "lotId": str(row.lot_id), "quantity": row.quantity, **row.initial_facts} for row in outputs]}
+            "lotId": str(row.lot_id), "quantity": receipt_amount(stored_quantity(row.quantity, row.quantity_unit)),
+            **row.initial_facts} for row in outputs]}
 
 
 class ProductionEventService:
-    def __init__(self, engine, *, check_access, check_permission):
+    def __init__(self, engine, *, check_access, check_permission, canonical_quantities=False):
         if not callable(check_access) or not callable(check_permission):
             raise TypeError("Trusted access and permission checks required")
         self._engine = engine
         self._access = check_access
         self._permission = check_permission
+        if type(canonical_quantities) is not bool:
+            raise TypeError("Explicit internal quantity contract required")
+        self._canonical_quantities = canonical_quantities
 
     def _read_scope(self, account_id, group_id):
         _require_uuidv7(account_id, "account ID")
@@ -116,7 +128,8 @@ class ProductionEventService:
 
     def list(self, *, account_id, group_id, page=1, page_size=50):
         self._read_scope(account_id, group_id)
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
             statement = select(ProductionEvent).where(ProductionEvent.group_id == group_id).order_by(
                 ProductionEvent.occurred_at_ms.desc(), ProductionEvent.id.desc())
             return summary_page(session, statement, event_summary, page, page_size)
@@ -124,37 +137,43 @@ class ProductionEventService:
     def get(self, event_id, *, account_id, group_id):
         self._read_scope(account_id, group_id)
         _require_uuidv7(event_id, "production event ID")
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
             event = session.get(ProductionEvent, (group_id, event_id))
             if event is None:
                 raise InventoryNotFound("Inventory not found")
-            return event_record(session, group_id, event)
+            result = event_record(session, group_id, event)
+            return canonical_production_response(result) if self._canonical_quantities else result
 
     def for_output_lot(self, lot_id, *, account_id, group_id):
         """Resolve immediate producer; historical input lot IDs link earlier events."""
         self._read_scope(account_id, group_id)
         _require_uuidv7(lot_id, "lot ID")
-        with inventory_session(self._engine, authorized_group_id=group_id) as session:
+        with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
             if session.get(StockLot, (group_id, lot_id)) is None:
                 raise InventoryNotFound("Inventory not found")
             output = session.get(ProductionOutput, (group_id, lot_id))
             if output is None:
                 return None
-            return event_record(session, group_id, session.get(ProductionEvent, (group_id, output.event_id)))
+            result = event_record(session, group_id, session.get(ProductionEvent, (group_id, output.event_id)))
+            return canonical_production_response(result) if self._canonical_quantities else result
 
     def complete(self, payload, *, account_id, group_id, idempotency_key=None):
         for permission in (ADD_PERMISSION, UPDATE_PERMISSION):
             authorize_write(self._access, self._permission, account_id, group_id, permission)
-        normalized = normalize_completion(payload)
+        normalized = normalize_completion(payload, canonical_quantities=self._canonical_quantities)
         key = normalize_idempotency_key(idempotency_key)
         if key is None:
             raise ValueError("Receipt key required")
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id) as session:
+            with inventory_session(self._engine, authorized_group_id=group_id,
+                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def apply():
                     return self._complete(session, account_id, group_id, normalized)
-                return create_once(session, account_id=account_id, operation="completeProduction",
-                                   key=key, payload=normalized, create=apply)
+                result = create_once(session, account_id=account_id, operation="completeProduction",
+                                     key=key, payload=normalized, create=apply)
+                return canonical_production_response(result) if self._canonical_quantities else result
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
@@ -181,10 +200,11 @@ class ProductionEventService:
             if source.asset_id is not None:
                 raise StockConflict("Individually tracked assets require separate retirement")
             unit = catalogue_basis(session, group_id, source.item_id)
-            change = debit_stock(source, requested_quantity(line["quantity"]), unit)
+            change = debit_stock(source, normalized_production_quantity(line["quantity"]), unit)
             sources.append((source, change))
         for line in body["outputs"]:
-            require_basis(catalogue_basis(session, group_id, UUID(line["itemId"])), "count")
+            require_basis(catalogue_basis(session, group_id, UUID(line["itemId"])),
+                          normalized_production_quantity(line["quantity"]).unit)
             if line["containerId"]:
                 _require_record(session, Container, group_id, UUID(line["containerId"]))
             else:
@@ -194,10 +214,11 @@ class ProductionEventService:
         session.add(event)
         session.flush()
         for source, change in sources:
-            before, quantity = int(change.before.amount), int(change.taken.amount)
+            before, quantity = storage_amount(change.before), storage_amount(change.taken)
             session.add(ProductionInput(group_id=group_id, event_id=event.id,
                 placement_id=source.id, item_id=source.item_id, lot_id=source.lot_id,
-                source_version=source.version, quantity=quantity, before_quantity=before, quantity_unit="count"))
+                source_version=source.version, quantity=quantity, before_quantity=before,
+                quantity_unit=change.before.unit))
             change.apply(source)
             source.version += 1
             session.flush()
@@ -205,29 +226,31 @@ class ProductionEventService:
                 subject_type="placement", subject_id=source.id,
                 details={"operation": "production_input", "eventId": str(event.id),
                          "itemId": str(source.item_id), "lotId": optional_id(source.lot_id),
-                         "quantity": quantity, "remainingQuantity": source.quantity, "version": source.version})
+                         "quantity": receipt_amount(change.taken), "remainingQuantity": receipt_amount(change.remaining),
+                         "version": source.version})
         for line in body["outputs"]:
             _, facts = normalize_stock_details({"action": "createLot",
                 **{key: line[key] for key in ("batchCode", "producedOn", "expiresOn")}})
             item_id = UUID(line["itemId"])
+            quantity = normalized_production_quantity(line["quantity"])
             lot = StockLot(group_id=group_id, id=uuid7(), item_id=item_id, **facts)
             session.add(lot)
             session.flush()
             placement = Placement(group_id=group_id, id=uuid7(), item_id=item_id, lot_id=lot.id,
-                quantity=line["quantity"], purpose=line["purpose"],
+                quantity=storage_amount(quantity), quantity_unit=quantity.unit, purpose=line["purpose"],
                 container_id=UUID(line["containerId"]) if line["containerId"] else None,
                 location_id=UUID(line["locationId"]) if line["locationId"] else None)
             session.add(placement)
             session.flush()
             session.add(ProductionOutput(group_id=group_id, event_id=event.id, lot_id=lot.id,
-                placement_id=placement.id, item_id=item_id, quantity=placement.quantity, quantity_unit="count",
+                placement_id=placement.id, item_id=item_id, quantity=storage_amount(quantity), quantity_unit=quantity.unit,
                 initial_facts={key: line[key] for key in (
                     "containerId", "locationId", "purpose", "batchCode", "producedOn", "expiresOn")}))
             append_activity(session, account_id=account_id, kind="contents_changed",
                 subject_type="placement", subject_id=placement.id,
                 details={"operation": "production_output", "eventId": str(event.id),
                          "itemId": str(item_id), "lotId": str(lot.id),
-                         "quantity": placement.quantity, "version": placement.version})
+                         "quantity": receipt_amount(quantity), "version": placement.version})
         append_activity(session, account_id=account_id, kind="created",
             subject_type="productionEvent", subject_id=event.id,
             details={"inputCount": len(sources), "outputCount": len(body["outputs"])})
