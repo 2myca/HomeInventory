@@ -12,19 +12,22 @@ import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 import { isStoredBarcode } from '../productBarcode'
 import { labelCode } from '../labelCode'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, newActionKey, type createLocalApi, type LocalInventory } from '../localApi'
+import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, catalogueBasis, assertPackingItem, quantityText, positivePackingAmount, sameQuantity, type InventoryClient, type PackingItem } from '../packingQuantity'
+import { entryUnits, parseQuantityEntry, convertQuantityEntry, subtractQuantities, type CanonicalQuantity, type EntryUnit, type QuantityBasis } from '../quantity'
+import LocalQuantityInput from './LocalQuantityInput.vue'
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
 
 type Container = LocalInventory['Container']
-type Placement = LocalInventory['Placement']
-type InventoryClient = ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+type Placement = LocalInventory['Placement'] | V2['Placement']
 type Action = { kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string }
 const props = defineProps<{
   action: Action
   inventory: InventoryClient
   locations: LocalInventory['Location'][]
-  catalogue: LocalInventory['CatalogueItem'][]
+  catalogue: PackingItem[]
   lookupWarning: boolean
   initialLocationId?: string
   inline?: boolean
@@ -32,6 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 const action = props.action
 const itemId = ref('')
+const selectedItem = shallowRef<PackingItem | null>(null)
 const itemPicker = ref<InstanceType<typeof LocalCataloguePicker> | null>(null)
 const itemCreation = shallowRef<{ name: string; upc: string } | null>(null)
 const quantity = ref('1')
@@ -62,7 +66,30 @@ const error = ref('')
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number } | null>(null)
 const locked = computed(() => busy.value || !!pending.value || blocked.value)
 const title = computed(() => action.kind === 'pack' ? 'Add items to box' : action.kind === 'relocate' ? 'Move box' : action.kind === 'confirm' ? 'Confirm location' : 'Move items')
-const maxQuantity = action.kind === 'transfer' ? action.placement.quantity : 2147483647
+const candidate = computed(() => isCandidate(props.inventory))
+const maxQuantity = action.kind === 'transfer' ? (typeof action.placement.quantity === 'number' ? action.placement.quantity : 0) : 2147483647
+const exactMax = computed<CanonicalQuantity | undefined>(() => action.kind === 'transfer' && typeof action.placement.quantity !== 'number' ? action.placement.quantity : undefined)
+const basis = computed<QuantityBasis>(() => {
+  if (!candidate.value) return 'count'
+  if (action.kind === 'transfer') return exactMax.value?.unit ?? 'count'
+  return selectedItem.value ? catalogueBasis(selectedItem.value) : 'count'
+})
+const entryUnit = ref<EntryUnit>(basis.value)
+const unitOptions = computed(() => entryUnits[basis.value].map(value => ({ value, label: value })))
+if (exactMax.value && positivePackingAmount(exactMax.value) && exactMax.value.amount.startsWith('0.')) quantity.value = exactMax.value.amount
+function selectItem(row: PackingItem | null) {
+  selectedItem.value = row
+  itemId.value = row?.id ?? ''
+  if (candidate.value) { entryUnit.value = basis.value; quantity.value = '1' }
+}
+function changeUnit(unit: EntryUnit) {
+  if (locked.value || childOpen.value || unit === entryUnit.value) return
+  try {
+    quantity.value = convertQuantityEntry(quantity.value, basis.value, entryUnit.value, unit, { max: exactMax.value })
+    entryUnit.value = unit
+    error.value = ''
+  } catch { error.value = 'This quantity cannot be represented exactly in that unit.' }
+}
 const destinationBoxes = computed(() => action.kind === 'transfer'
   ? (boxPage.value?.data ?? []).filter(box => box.id !== action.placement.containerId) : [])
 let active = true
@@ -240,12 +267,12 @@ function reviewLocations(name: string) {
 function openItemCreation(draft: { name: string; upc: string }) {
   if (action.kind === 'pack' && !locked.value && !childOpen.value) itemCreation.value = draft
 }
-function createdItem(row: LocalInventory['CatalogueItem']) {
+function createdItem(row: PackingItem) {
   if (!active || !itemCreation.value) return
   const draft = itemCreation.value
   itemCreation.value = null
   if (row.groupId !== props.inventory.groupId || (draft.upc && row.upc !== draft.upc) || !itemPicker.value?.select(row)) {
-    itemId.value = ''
+    selectItem(null)
     error.value = 'Creation response did not match this inventory. Review existing definitions.'
     void itemPicker.value?.reviewCreation(draft.name, draft.upc)
   }
@@ -271,6 +298,54 @@ function makeAction() {
     const { id, version } = action.box
     return () => props.inventory.relocate(id, body, version, key)
   }
+  const inventory = props.inventory
+  if (isCandidate(inventory)) {
+    if (action.kind === 'pack') {
+      const selected = selectedItem.value
+      if (!selected || !itemPicker.value?.validSelection() || selected.groupId !== inventory.groupId || action.box.groupId !== inventory.groupId)
+        throw new Error('Choose an existing catalogue item.')
+      assertPackingItem(selected, true)
+      const amount = parseQuantityEntry(quantity.value, catalogueBasis(selected), entryUnit.value)
+      const body: V2['CreatePackedPlacement'] = { itemId: selected.id, quantity: amount, notes: notes.value.trim() || null }
+      const id = action.box.id
+      return async () => {
+        const { data } = await inventory.pack(id, body, key)
+        if (data.groupId !== inventory.groupId || data.itemId !== selected.id || data.containerId !== id || !sameQuantity(data.quantity, amount))
+          throw new Error('Unexpected packed stock')
+      }
+    }
+    const source = action.placement
+    const original = exactMax.value
+    const selected = props.catalogue.find(row => row.id === source.itemId)
+    if (!original || !selected || selected.groupId !== inventory.groupId || source.groupId !== inventory.groupId ||
+        original.unit !== catalogueBasis(selected)) throw new Error('Stock basis or identity unavailable.')
+    quantityText(original)
+    const amount = parseQuantityEntry(quantity.value, original.unit, entryUnit.value, { max: original })
+    const remaining = subtractQuantities(original, amount)
+    let body: V2['TransferPlacement']
+    if (targetKind.value === 'location') {
+      if (!locationPicker.value?.validSelection()) throw new Error('Choose a destination location.')
+      body = { quantity: amount, locationId: locationId.value }
+    } else {
+      if (!selectedBox.value || selectedBox.value.id !== containerId.value || !eligibleBox(selectedBox.value))
+        throw new Error('Choose a different destination box.')
+      body = { quantity: amount, containerId: containerId.value }
+    }
+    const { id, version, itemId: sourceItem } = source
+    return async () => {
+      const { data } = await inventory.transfer(id, body, version, key)
+      const destination = data.destination
+      const full = !positivePackingAmount(remaining)
+      if (destination.groupId !== inventory.groupId || destination.itemId !== sourceItem ||
+          !sameQuantity(destination.quantity, amount) ||
+          ('containerId' in body ? destination.containerId !== body.containerId : destination.locationId !== body.locationId || destination.containerId !== null) ||
+          (full ? data.remaining !== null || destination.id !== id || destination.version !== version + 1 :
+            !data.remaining || data.remaining.id !== id || data.remaining.itemId !== sourceItem ||
+            data.remaining.groupId !== inventory.groupId || data.remaining.version !== version + 1 ||
+            !sameQuantity(data.remaining.quantity, remaining) || destination.id === id || destination.version !== 1))
+        throw new Error('Unexpected stock movement result')
+    }
+  }
   const amount = Number(quantity.value)
   if (!/^[0-9]+$/.test(quantity.value) || !Number.isSafeInteger(amount) || amount < 1 || amount > maxQuantity) {
     throw new Error('Enter a positive whole quantity within the available amount.')
@@ -279,7 +354,7 @@ function makeAction() {
     if (!itemId.value || !itemPicker.value?.validSelection()) throw new Error('Choose an existing catalogue item.')
     const body: LocalInventory['CreatePackedPlacement'] = { itemId: itemId.value, quantity: amount, notes: notes.value.trim() || null }
     const id = action.box.id
-    return () => props.inventory.pack(id, body, key)
+    return () => inventory.pack(id, body, key)
   }
   let body: LocalInventory['TransferPlacement']
   if (targetKind.value === 'location') {
@@ -292,7 +367,7 @@ function makeAction() {
     body = { quantity: amount, containerId: containerId.value }
   }
   const { id, version } = action.placement
-  return () => props.inventory.transfer(id, body, version, key)
+  return () => inventory.transfer(id, body, version, key)
 }
 async function save() {
   if (busy.value || blocked.value || childOpen.value) return
@@ -355,18 +430,26 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
       <p><strong>{{ action.box.locationId ? locationPath(action.box.locationId, props.locations) : 'No location assigned' }}</strong></p>
       <p class="subtle">This records a sighting. It does not move the box or verify its contents.</p>
     </template>
-    <p v-else>{{ action.itemName }} · {{ action.placement.quantity }} units available. Choose where to move some or all of these items. The total quantity stays the same.</p>
+    <p v-else>{{ action.itemName }} · {{ quantityText(action.placement.quantity) }}{{ typeof action.placement.quantity === 'number' || action.placement.quantity.unit === 'count' ? ' units' : '' }} available. Choose where to move some or all of these items. The total quantity stays the same.</p>
     <p v-if="lookupWarning" class="subtle" role="status">Some location or catalogue choices may be unavailable.</p>
     <form @submit.prevent="save">
       <fieldset :disabled="locked || childOpen">
         <template v-if="action.kind === 'pack'">
           <LocalCataloguePicker id="movement-item" ref="itemPicker" label="Item definition" :inventory="inventory" :catalogue="catalogue"
             :lookup-warning="lookupWarning" :disabled="locked || childOpen" allow-create
-            @selected="itemId = $event?.id ?? ''" @scan="openScanner('product')" @create="openItemCreation" @expired="emit('expired')" />
+            @selected="selectItem" @scan="openScanner('product')" @create="openItemCreation" @expired="emit('expired')" />
         </template>
         <template v-if="action.kind === 'pack' || action.kind === 'transfer'">
-          <label for="movement-quantity">Quantity {{ action.kind === 'transfer' ? 'to move' : 'to add' }}</label>
-          <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maxQuantity" :digits="2" />
+          <template v-if="candidate && (action.kind === 'transfer' || selectedItem)">
+            <LocalChoiceButtons v-if="unitOptions.length > 1" label="Entry unit" :model-value="entryUnit" :options="unitOptions"
+              :disabled="locked || childOpen" @update:model-value="changeUnit" />
+            <LocalQuantityInput id="movement-quantity" v-model="quantity" :label="action.kind === 'transfer' ? 'Quantity to move' : 'Quantity to add'"
+              :basis="basis" :unit="entryUnit" :max="exactMax" :disabled="locked || childOpen" />
+          </template>
+          <template v-else-if="!candidate">
+            <label for="movement-quantity">Quantity {{ action.kind === 'transfer' ? 'to move' : 'to add' }}</label>
+            <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maxQuantity" :digits="2" />
+          </template>
         </template>
         <template v-if="action.kind === 'pack'">
           <label for="movement-notes">Notes (optional)</label>
