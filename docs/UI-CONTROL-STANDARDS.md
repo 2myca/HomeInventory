@@ -369,3 +369,23 @@ isolated catalogue/packing/search/stock/recipe/production screens, then
 real HTTP/browser/device acceptance, old writer exclusion and separately
 approved offline activation with backup/restore. CI pending; no local
 runtime execution. No HA/GroundCore change.
+
+## 2026-12-10 — Candidate measured Quick Pack and catalogue creation
+
+#151 owner squash-merged at 1498d1e; Vue and Mac runtime workflows passed.
+The existing LocalQuickPack and contextual LocalPackingItemCreate accept
+an explicitly discriminated generated candidate client, retaining existing
+scan, scoped pagination, photo, undo, stable retry and selection flows.
+V1 remains unchanged for existing callers. Candidate creation shows shared
+fixed measurement-basis choices; catalogue response basis must match.
+Measured packing requires matching canonical catalogue/placement basis,
+exact positive stock, same-dimension entry-unit choices and bounded shared
+quantity control. Quantity and unit are normalized before receipt capture;
+retry uses exact captured body/version/key, not mutable draft. Fractional
+source, historical additions and undo labels display exact amount and unit.
+Shared media components depend only on their unchanged media methods.
+No active shell/runtime switch: only explicit candidate component composition
+is supported in this slice; full catalogue manager/search/item/stock and
+production screens remain to be adapted before exposing the candidate shell.
+Component regressions authored against generated candidate HTTP transport;
+CI pending, no live browser/device acceptance or production changes.

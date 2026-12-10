@@ -5,7 +5,7 @@ import { mediaPreview } from '../mediaPreview'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 
 type Entry = LocalInventory['MediaEntry']
-const props = defineProps<{ inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>; disabled?: boolean; contextName?: string; selectedId?: string; sharedOnly?: boolean }>()
+const props = defineProps<{ inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'mediaLibrary'>; disabled?: boolean; contextName?: string; selectedId?: string; sharedOnly?: boolean }>()
 const emit = defineEmits<{ selected: [Entry]; clear: []; expired: [] }>()
 const inputId = useId()
 const query = ref('')

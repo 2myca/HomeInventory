@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi } from '../localApi'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
+import { isCandidate, catalogueBasis, assertPackingItem, assertPackingMatch, positivePackingAmount,
+  packingAmountText, packingItemText, type PackingClient, type PackingItem, type PackingMatch, type PackingHistory } from '../packingQuantity'
+import { entryUnits, parseQuantityEntry, convertQuantityEntry, compareQuantities, type EntryUnit, type CanonicalQuantity } from '../quantity'
+import LocalQuantityInput from './LocalQuantityInput.vue'
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
@@ -14,13 +19,13 @@ import LocalCodePicker from './LocalCodePicker.vue'
 import { isLabelCode } from '../labelCode'
 import { isStoredBarcode } from '../productBarcode'
 
-type Item = LocalInventory['CatalogueItem']
-type Match = LocalInventory['SearchMatch']
+type Item = PackingItem
+type Match = PackingMatch
 type Box = LocalInventory['Container']
 const props = defineProps<{
   box: Box
   sessionId: string | null
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: PackingClient
   locations: LocalInventory['Location'][]
   finishing: boolean
   packingError: string
@@ -35,7 +40,7 @@ const scanError = ref('')
 let scanGeneration = 0
 const submitted = ref('')
 const searchInput = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
-const catalogue = shallowRef<LocalInventory['CatalogueItemPage'] | null>(null)
+const catalogue = shallowRef<LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const item = shallowRef<Item | null>(null)
 const mode = ref<'add' | 'move'>('add')
 const sources = shallowRef<{ data: Match[]; first: number; last: number; pages: number } | null>(null)
@@ -56,7 +61,7 @@ const busy = ref(false)
 const blocked = ref(false)
 const error = ref('')
 const notice = ref('')
-const history = shallowRef<LocalInventory['PackingAdditionPage'] | null>(null)
+const history = shallowRef<LocalInventory['PackingAdditionPage'] | V2['PackingAdditionPage'] | null>(null)
 const historyLoading = ref(false)
 const historyError = ref('')
 const sessionUnavailable = ref(false)
@@ -64,16 +69,37 @@ let historyGeneration = 0
 const creating = ref(false)
 const photosOpen = ref(false)
 const photoEditing = ref(false)
-const undoChoice = shallowRef<LocalInventory['PackingAddition'] | null>(null)
+const undoChoice = shallowRef<PackingHistory | null>(null)
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number; label: string; undo?: boolean; attempted?: boolean } | null>(null)
 const locked = computed(() => !props.sessionId || sessionUnavailable.value || busy.value || !!pending.value || blocked.value || props.finishing || !!props.packingError || creating.value || photosOpen.value || scanning.value || !!undoChoice.value)
 const options = computed(() => {
   const rows = catalogue.value?.data ?? []
   return item.value && !rows.some(row => row.id === item.value?.id) ? [item.value, ...rows] : rows
 })
-const maximum = computed(() => mode.value === 'move' ? source.value?.placement.quantity ?? 0 : 2147483647)
+const candidate = computed(() => isCandidate(props.inventory))
+const basis = computed(() => candidate.value && item.value ? catalogueBasis(item.value) : 'count')
+const entryUnit = ref<EntryUnit>('count')
+watch(item, () => { entryUnit.value = basis.value }, { flush: 'sync' })
+const unitOptions = computed(() => entryUnits[basis.value].map(unit => ({ value: unit, label: unit === 'count' ? 'Count' : unit })))
+const maximum = computed(() => mode.value === 'move'
+  ? typeof source.value?.placement.quantity === 'number' ? source.value.placement.quantity : 0
+  : 2147483647)
+const exactMaximum = computed<CanonicalQuantity | undefined>(() => {
+  const amount = source.value?.placement.quantity
+  return mode.value === 'move' && amount !== undefined && typeof amount !== 'number' ? amount : undefined
+})
 const eligible = computed(() => (sources.value?.data ?? []).filter(row =>
-  row.placement.quantity > 0 && row.placement.containerId !== props.box.id))
+  positivePackingAmount(row.placement.quantity) && row.placement.containerId !== props.box.id))
+function chooseEntryUnit(unit: EntryUnit) {
+  if (locked.value || unit === entryUnit.value) return
+  try {
+    quantity.value = convertQuantityEntry(quantity.value, basis.value, entryUnit.value, unit, { max: exactMaximum.value })
+    entryUnit.value = unit
+    error.value = ''
+  } catch {
+    error.value = 'This quantity cannot be represented exactly in that unit. Edit the quantity before changing units.'
+  }
+}
 let active = true
 let queryGeneration = 0
 let sourceGeneration = 0
@@ -146,6 +172,10 @@ async function search(page = 1, term = query.value.trim(), selectUnique = false)
       ? await props.inventory.catalogueByBarcode({ q: exactCode, page, pageSize: 16 })
       : await props.inventory.catalogue({ page, pageSize: 16, ...(term ? { q: term } : {}) })
     if (active && request === queryGeneration) {
+      for (const row of response.data) {
+        if (row.groupId !== props.box.groupId) throw new Error('Unexpected catalogue scope')
+        assertPackingItem(row, candidate.value)
+      }
       if (exactCode && response.data.some(row => row.upc !== exactCode || row.groupId !== props.box.groupId)) throw new Error('Unexpected barcode match')
       catalogue.value = response
       if (selectUnique && response.meta.totalCount === 1 && response.data.length === 1) {
@@ -188,6 +218,7 @@ function sourceMatches(row: Match, term: string, code: string) {
   return words.every(word => haystack.includes(word))
 }
 function validateSource(row: Match, selected: Item | null, boxScope: Box | null) {
+  assertPackingMatch(row, candidate.value)
   if (row.item.groupId !== props.box.groupId || row.placement.groupId !== props.box.groupId ||
       row.item.id !== row.placement.itemId ||
       (row.container && (row.container.id !== row.placement.containerId || row.container.groupId !== props.box.groupId)) ||
@@ -218,7 +249,7 @@ async function loadSources(first = 1, term = sourceTerm.value, code = sourceExac
       if (!active || request !== sourceGeneration) return
       for (const row of response.data) {
         validateSource(row, selected, boxScope)
-        if (row.placement.quantity > 0 && row.placement.containerId !== props.box.id &&
+        if (positivePackingAmount(row.placement.quantity) && row.placement.containerId !== props.box.id &&
             sourceMatches(row, term, code) && !data.some(entry => entry.placement.id === row.placement.id)) data.push(row)
       }
       last = number
@@ -324,6 +355,11 @@ function chooseSource(id: string) {
   if (scopedBox.value) item.value = row.item
   sourceQuery.value = sourceText(row)
   quantity.value = '1'
+  entryUnit.value = basis.value
+  if (candidate.value && exactMaximum.value &&
+      compareQuantities(parseQuantityEntry('1', basis.value, basis.value), exactMaximum.value) > 0) {
+    quantity.value = exactMaximum.value.amount
+  }
   sourcePicker.value?.close()
 }
 function openScanner() {
@@ -409,8 +445,28 @@ function sourceName(row: Match) {
 }
 function makeAction() {
   const selected = item.value
-  const amount = Number(quantity.value)
   if (!selected) throw new Error('Choose an item first.')
+  if (isCandidate(props.inventory)) {
+    const inventory = props.inventory
+    const packingSessionId = props.sessionId
+    if (!packingSessionId || sessionUnavailable.value) throw new Error('Review the active packing session.')
+    const destination = props.box.id
+    const placement = source.value?.placement
+    if (mode.value === 'move' && (!placement || placement.itemId !== selected.id || placement.containerId === destination ||
+        !exactMaximum.value || !eligible.value.some(row => row.placement.id === placement.id && row.placement.version === placement.version)))
+      throw new Error('Choose recorded stock outside this box.')
+    const amount = parseQuantityEntry(quantity.value, catalogueBasis(selected), entryUnit.value, { max: exactMaximum.value })
+    const key = newActionKey()
+    if (mode.value === 'add') {
+      const body: V2['CreatePackedPlacement'] = { itemId: selected.id, quantity: amount, notes: notes.value.trim() || null, packingSessionId }
+      return { send: () => inventory.pack(destination, body, key), label: 'Added ' + packingItemText(amount, selected.name) }
+    }
+    if (!placement) throw new Error('Choose recorded stock outside this box.')
+    const body: V2['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
+    return { send: () => inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + packingItemText(amount, selected.name) }
+  }
+  const inventory = props.inventory
+  const amount = Number(quantity.value)
   if (!/^[0-9]+$/.test(quantity.value) || !Number.isSafeInteger(amount) || amount < 1 || amount > maximum.value) {
     throw new Error('Enter a positive whole quantity within the available amount.')
   }
@@ -420,15 +476,15 @@ function makeAction() {
   const destination = props.box.id
   if (mode.value === 'add') {
     const body: LocalInventory['CreatePackedPlacement'] = { itemId: selected.id, quantity: amount, notes: notes.value.trim() || null, packingSessionId }
-    return { send: () => props.inventory.pack(destination, body, key), label: 'Added ' + amount + ' × ' + selected.name }
+    return { send: () => inventory.pack(destination, body, key), label: 'Added ' + amount + ' × ' + selected.name }
   }
   const placement = source.value?.placement
   if (!placement || placement.itemId !== selected.id || placement.containerId === destination ||
       !eligible.value.some(row => row.placement.id === placement.id && row.placement.version === placement.version)) throw new Error('Choose recorded stock outside this box.')
   const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
-  return { send: () => props.inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
+  return { send: () => inventory.transfer(placement.id, body, placement.version, key), label: 'Moved ' + amount + ' × ' + selected.name }
 }
-function confirmUndo(row: LocalInventory['PackingAddition']) {
+function confirmUndo(row: PackingHistory) {
   if (locked.value || row.undoneAt || historyLoading.value) return
   cancelSearchTimer()
   undoChoice.value = row
@@ -441,7 +497,7 @@ function undoConfirmed() {
   const body = { packingSessionId }
   pending.value = {
     send: () => props.inventory.undoPackingAddition(row.id, body, key),
-    started: Date.now(), undo: true, label: 'Undid ' + row.quantity + ' × ' + row.itemName,
+    started: Date.now(), undo: true, label: 'Undid ' + packingItemText(row.quantity, row.itemName),
   }
   undoChoice.value = null
   void save()
@@ -510,7 +566,7 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); cancelSourceTimer()
       <LocalChoiceButtons :model-value="mode" label="Packing action" :options="[{ value: 'add', label: 'Add unrecorded stock' }, { value: 'move', label: 'Move existing stock' }]" @update:model-value="chooseMode" />
       <p class="subtle">{{ mode === 'add' ? 'Adds to inventory totals. Use only for items not already recorded.' : 'Moves recorded quantities into this box without changing the total.' }}</p>
       <LocalRecordPicker v-if="!scopedBox" id="movement-item" ref="searchInput" label="Item" :query="query" :selected-id="item?.id" :loading="searching" :disabled="locked"
-        :options="options.map(row => ({ id: row.id, label: row.name, detail: [row.upc, row.category].filter(Boolean).join(' · ') }))"
+        :options="options.map(row => ({ id: row.id, label: row.name, detail: [row.upc, row.category, candidate ? catalogueBasis(row) : ''].filter(Boolean).join(' · ') }))"
         placeholder="Search or select by name, UPC or category" scannable @scan="openScanner" @query="queryChanged" @choose="chooseItem" @search="search()">
         <template #results>
           <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
@@ -531,7 +587,7 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); cancelSourceTimer()
       <LocalRecordPicker v-if="(item || scopedBox) && mode === 'move'" id="quick-pack-source" ref="sourcePicker"
         label="Choose where to move from" :query="sourceQuery" :selected-id="source?.placement.id"
         :options="eligible.map(row => ({ id: row.placement.id, label: sourceText(row),
-          detail: row.placement.quantity + ' available' + (row.placement.locationNote ? ' · ' + row.placement.locationNote : '') + (row.item.upc ? ' · UPC ' + row.item.upc : '') }))"
+          detail: packingAmountText(row.placement.quantity) + ' available' + (row.placement.locationNote ? ' · ' + row.placement.locationNote : '') + (row.item.upc ? ' · UPC ' + row.item.upc : '') }))"
         :loading="sourceLoading" :disabled="locked" scannable placeholder="Search product, box, location or notes"
         @query="sourceChanged" @choose="chooseSource" @search="searchSources" @scan="openScanner">
         <template #results>
@@ -548,10 +604,18 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); cancelSourceTimer()
           </template>
         </template>
       </LocalRecordPicker>
-      <p v-if="source" class="subtle">Selected: {{ sourceText(source) }} · {{ source.placement.quantity }} available</p>
+      <p v-if="source" class="subtle">Selected: {{ sourceText(source) }} · {{ packingAmountText(source.placement.quantity) }} available</p>
       <form class="quick-pack-stock-form" @submit.prevent="save">
-        <label for="movement-quantity">Quantity {{ mode === 'add' ? 'to add' : 'to move' }}</label>
-        <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maximum" :digits="2" :disabled="locked || maximum < 1" />
+        <template v-if="candidate && item">
+          <LocalChoiceButtons v-if="unitOptions.length > 1" label="Entry unit" :model-value="entryUnit"
+            :options="unitOptions" :disabled="locked || mode === 'move' && !source" @update:model-value="chooseEntryUnit" />
+          <LocalQuantityInput id="movement-quantity" v-model="quantity" :label="mode === 'add' ? 'Quantity to add' : 'Quantity to move'"
+            :basis="basis" :unit="entryUnit" :max="exactMaximum" :disabled="locked || mode === 'move' && !source" />
+        </template>
+        <template v-else-if="!candidate">
+          <label for="movement-quantity">Quantity {{ mode === 'add' ? 'to add' : 'to move' }}</label>
+          <LocalNumberStepper id="movement-quantity" v-model="quantity" label="quantity" :max="maximum" :digits="2" :disabled="locked || maximum < 1" />
+        </template>
         <details v-if="mode === 'add'"><summary>Notes (optional)</summary><textarea id="movement-notes" v-model="notes" maxlength="2000" rows="2" aria-label="Packing notes" /></details>
         <button type="submit" :class="mode === 'add' ? 'local-scan-action' : 'local-primary'" :disabled="!item || mode === 'move' && !source">{{ mode === 'add' ? 'Add items to box' : 'Move items to box' }}</button>
       </form>
@@ -577,17 +641,17 @@ onBeforeUnmount(() => { active = false; cancelSearchTimer(); cancelSourceTimer()
       <p v-if="history && !history.data.length" class="subtle">No confirmed additions in this session yet.</p>
       <ul v-if="history?.data.length" class="results-list">
         <li v-for="row in history.data" :key="row.id">
-          <div class="result-info"><strong>{{ row.itemName }} × {{ row.quantity }}</strong>
+          <div class="result-info"><strong>{{ typeof row.quantity === 'number' ? row.itemName + ' × ' + row.quantity : packingItemText(row.quantity, row.itemName) }}</strong>
             <span>{{ row.kind === 'acquire' ? 'Added unrecorded stock' : 'Moved existing stock' }}</span>
             <span v-if="row.undoneAt" class="subtle">Undone {{ new Date(row.undoneAt).toLocaleString() }}</span></div>
           <time :datetime="row.occurredAt">{{ new Date(row.occurredAt).toLocaleString() }}</time>
-          <button v-if="!row.undoneAt" type="button" class="small-action" :aria-label="'Undo ' + row.itemName + ' × ' + row.quantity" :disabled="locked || historyLoading" @click="confirmUndo(row)">Undo</button>
+          <button v-if="!row.undoneAt" type="button" class="small-action" :aria-label="'Undo ' + (typeof row.quantity === 'number' ? row.itemName + ' × ' + row.quantity : packingItemText(row.quantity, row.itemName))" :disabled="locked || historyLoading" @click="confirmUndo(row)">Undo</button>
         </li>
       </ul>
       <LocalPageNav v-if="history" :meta="history.meta" label="Packing history" :busy="historyLoading || busy" @page="loadHistory" />
     </section>
     <LocalModal v-if="undoChoice" title="Undo packing action" @close="undoChoice = null">
-      <p>Undo {{ undoChoice.quantity }} × {{ undoChoice.itemName }}?</p>
+      <p>Undo {{ packingItemText(undoChoice.quantity, undoChoice.itemName) }}?</p>
       <p class="subtle">{{ undoChoice.kind === 'acquire' ? 'This removes the newly recorded quantity, not the catalogue item or its photographs.' : 'This returns the recorded quantity to its original placement without changing total stock.' }} Only unchanged stock can be reversed. Make sure the physical items match the correction.</p>
       <div class="local-form-actions">
         <button type="button" class="local-primary" @click="undoConfirmed">Confirm undo</button>

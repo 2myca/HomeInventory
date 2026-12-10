@@ -1,22 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, newActionKey, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
+import { isCandidate, catalogueBasis, type CatalogueCreateClient, type PackingItem } from '../packingQuantity'
+import type { QuantityBasis } from '../quantity'
+import LocalQuantityBasis from './LocalQuantityBasis.vue'
 import LocalModal from './LocalModal.vue'
 
 const props = defineProps<{
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  inventory: CatalogueCreateClient
   initialName: string
   initialUpc?: string
   lockUpc?: boolean
 }>()
-const emit = defineEmits<{ created: [LocalInventory['CatalogueItem']]; cancel: []; review: [string]; expired: [] }>()
+const emit = defineEmits<{ created: [PackingItem]; cancel: []; review: [string]; expired: [] }>()
 const name = ref(props.initialName)
 const upc = ref(props.initialUpc ?? '')
 const category = ref('')
+const basis = ref<QuantityBasis>('count')
+const candidate = computed(() => isCandidate(props.inventory))
 const busy = ref(false)
 const blocked = ref(false)
 const error = ref('')
-const pending = shallowRef<{ body: LocalInventory['CreateCatalogueItem']; key: string; started: number } | null>(null)
+const pending = shallowRef<{ body: LocalInventory['CreateCatalogueItem']; key: string; started: number; basis?: QuantityBasis } | null>(null)
 const locked = computed(() => busy.value || !!pending.value || blocked.value)
 let active = true
 
@@ -39,18 +44,23 @@ async function save() {
     if (!trimmed) { error.value = 'Enter an item name.'; return }
     pending.value = {
       body: { name: trimmed, upc: upc.value.trim() || null, category: category.value.trim() || null },
-      key: newActionKey(), started: Date.now(),
+      key: newActionKey(), started: Date.now(), basis: candidate.value ? basis.value : undefined,
     }
   }
   busy.value = true
   try {
     const operation = pending.value
     if (!operation) throw new Error('Missing create request')
-    const result = await props.inventory.createCatalogueItem(operation.body, operation.key)
+    const inventory = props.inventory
+    if (isCandidate(inventory) !== (operation.basis !== undefined)) throw new Error('Quantity contract changed.')
+    const result = isCandidate(inventory)
+      ? await inventory.createCatalogueItem({ ...operation.body, quantityUnit: operation.basis! }, operation.key)
+      : await inventory.createCatalogueItem(operation.body, operation.key)
     if (!active) return
     const row = result.data
     if (row.groupId !== props.inventory.groupId || !row.id || row.name !== operation.body.name ||
-        row.upc !== operation.body.upc || row.category !== operation.body.category) {
+        row.upc !== operation.body.upc || row.category !== operation.body.category ||
+        (operation.basis !== undefined && catalogueBasis(row) !== operation.basis)) {
       blocked.value = true
       error.value = 'Creation response did not match the requested definition. Review existing definitions.'
       return
@@ -82,6 +92,7 @@ onBeforeUnmount(() => { active = false })
         <input id="pack-create-upc" v-model="upc" :readonly="lockUpc" maxlength="64" autocomplete="off" />
         <label for="pack-create-category">Category (optional)</label>
         <input id="pack-create-category" v-model="category" maxlength="200" />
+        <LocalQuantityBasis v-if="candidate" v-model="basis" :disabled="locked" />
       </fieldset>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="local-form-actions">
