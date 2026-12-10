@@ -151,3 +151,23 @@ location list expose preview; separate manual/keyboard input uses the
 local generated resolver. No physical print size, camera, attachment
 status or automatic movement. See SCANNING-LABELS.md. Item information
 page reference is recorded separately in UI-DESIGN.md.
+
+## 2026-12-10 — Candidate generated client and exact quantity controls
+
+#150 owner squash-merged at 7dc9bf2; nine final PR workflows passed.
+Generate candidate draft.2 OpenAPI types alongside existing v1/auth types
+and a candidate-only typed wrapper from the maintained local transport.
+Generation asserts exact operation and method/path parity, and shares
+error, version and receipt header handling. Candidate wrapper binds to
+v2 only; auth unchanged; no auto-fallback, no active UI/runtime switch.
+Exact BigInt helpers validate bounded canonical per-row amounts and wider
+totals, normalize approved metric entry units without rounding, reject
+incompatible basis/overprecision, compare same-basis rows and support
+lossless display unit conversion. Shared compact quantity stepper keeps
+raw text drafts and explicit errors; plus/minus changes one display unit
+only within bounds. No new dependency, schema change or activation.
+Next: integrate candidate typed transport and quantity controls into
+isolated catalogue/packing/search/stock/recipe/production screens, then
+real HTTP/browser/device acceptance, old writer exclusion and separately
+approved offline activation with backup/restore. CI pending; no local
+runtime execution. No HA/GroundCore change.

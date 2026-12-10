@@ -7,59 +7,9 @@ import type { components as Auth, paths as AuthPaths } from './generated/local-a
 import type { components as Inventory, paths as InventoryPaths } from './generated/local-inventory'
 
 export type LocalSession = Auth['schemas']['Session']
-export type LocalProblem = Inventory['schemas']['Problem'] | Auth['schemas']['Error']
+import { requireSuccess, requireLogout, versionHeader, actionKey } from './localTransport'
+export { LocalApiError, newActionKey, type LocalProblem } from './localTransport'
 export type LocalInventory = Inventory['schemas']
-
-export class LocalApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly problem: LocalProblem | undefined,
-    readonly retryAfter: string | null,
-  ) {
-    // Stable, non-sensitive message; do not display arbitrary server input.
-    super(status === 401 ? 'Sign in required.'
-      : status === 412 ? 'Inventory changed. Refresh and reconcile before saving.'
-      : status === 429 ? 'Too many sign-in attempts. Try again later.'
-      : status === 503 ? 'BoxTrack is temporarily unavailable.'
-      : status === 409 ? 'This request conflicts with current inventory or session state.'
-      : 'BoxTrack could not complete the request.')
-    this.name = 'LocalApiError'
-  }
-}
-
-function requireSuccess<T>(result: { data?: T; error?: LocalProblem; response: Response }): T {
-  if (!result.response.ok || result.data === undefined) {
-    throw new LocalApiError(result.response.status, result.error, result.response.headers.get('Retry-After'))
-  }
-  return result.data
-}
-
-function requireLogout(result: { error?: LocalProblem; response: Response }) {
-  if (result.response.status !== 204) {
-    throw new LocalApiError(result.response.status, result.error, result.response.headers.get('Retry-After'))
-  }
-}
-
-function versionHeader(version: number) {
-  if (!Number.isInteger(version) || version < 1 || version > 2147483647) {
-    throw new RangeError('A current positive resource version is required.')
-  }
-  return `"${version}"`
-}
-
-function actionKey(key: string) {
-  if (!key.trim() || !/^[\x20-\x2b\x2d-\x7e]{1,64}$/.test(key)) {
-    throw new RangeError('A stable action key is required.')
-  }
-  return key
-}
-
-/** Create once per logical action, retain with original payload/version for a retry.
- * Do not generate a replacement key when the outcome is uncertain.
- */
-export function newActionKey(): string {
-  return crypto.randomUUID()
-}
 
 export function createLocalApi(fetcher?: typeof fetch) {
   const origin = window.location.origin
