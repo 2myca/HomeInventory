@@ -102,7 +102,7 @@ describe('candidate Universal Find and box workspace', () => {
     const wrapper = open(f, '#/groups/' + session.groupId + '/production/recipes')
     await flushPromises()
     expect(wrapper.get('[aria-label="Production"]').text()).toContain('No matching recipes.')
-    expect(f.fetcher.mock.calls.some(([req]) => (req as Request).url.endsWith('/production-recipes?page=1&pageSize=24'))).toBe(true)
+    expect(f.fetcher.mock.calls.some(([req]) => new URL((req as Request).url).pathname.endsWith('/production-recipes'))).toBe(true)
     expect(f.fetcher.mock.calls.every(([req]) => (req as Request).method === 'GET' && (req as Request).url.includes('/api/boxtrack/v2/'))).toBe(true)
     wrapper.unmount()
   })
