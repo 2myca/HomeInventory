@@ -8,6 +8,7 @@ lock=".local/boxtrack-modern.lock"
 project_prefix="boxtrack-modern"
 compose_file="deploy/modern-mac/compose.yml"
 preview_label="BoxTrack"
+command_label="bash modern-dev.sh"
 if [[ "${1:-}" == "--measured" ]]; then
   shift
   state=".local/boxtrack-measured"
@@ -15,6 +16,7 @@ if [[ "${1:-}" == "--measured" ]]; then
   project_prefix="boxtrack-measured"
   compose_file="deploy/modern-mac/compose.measured.yml"
   preview_label="BoxTrack synthetic measured preview"
+  command_label="bash modern-dev.sh --measured"
 fi
 origin="https://127.0.0.1:58443"
 action="${1:-up}"
@@ -121,7 +123,7 @@ case "$action" in
     if [[ -f "$state/initialized" ]]; then repair_mode=repair-existing; fi
     "${compose[@]}" exec -T db bash -s -- "$repair_mode" < deploy/modern-mac/init-auth.sh
     echo "Authentication database account repaired using the saved preview credential."
-    echo "Resume with: bash modern-dev.sh"
+    echo "Resume with: $command_label"
     exit 0;;
   diagnose)
     # Read-only probes against the existing running project. No build, start or migrate.
@@ -152,7 +154,7 @@ if [[ -f "$state/initialized" ]]; then prepare_args+=(--existing); fi
 rc=0
 "${compose[@]}" run --rm --no-deps -T app "${operator[@]}" "${prepare_args[@]}" || rc=$?
 if [[ "$rc" != 0 && "$rc" != 3 ]]; then
-  echo "Read-only database checks: bash modern-dev.sh diagnose" >&2
+  echo "Read-only database checks: ${command_label} diagnose" >&2
   echo "If MariaDB rejects boxtrack_local (1045), see docs/MODERN-MAC.md for explicit repair-auth." >&2
   exit "$rc"
 fi
@@ -178,7 +180,7 @@ for attempt in {1..60}; do
   sleep 2
 done
 if [[ "$ready" != 1 ]]; then
-  echo "Modern preview did not become ready. Inspect: bash modern-dev.sh logs" >&2
+  echo "Modern preview did not become ready. Inspect: $command_label logs" >&2
   "${compose[@]}" logs --tail=40 app >&2
   exit 1
 fi
