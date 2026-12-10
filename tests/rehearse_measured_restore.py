@@ -4,13 +4,12 @@ Neither schema is restored over the source volume. No real user data, remote
 Docker context, caller-selected SQL destination or production restore command.
 """
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
 import urllib.error
 
-from smoke_measured_mac import ORIGIN, PASSWORD, ROOT, STATE, open_request
+from smoke_measured_mac import PASSWORD, ROOT, STATE, open_request
 
 GROUP = "018f0000-0000-7000-8000-000000000200"
 API = "/api/boxtrack/v2/groups/" + GROUP
@@ -32,7 +31,10 @@ def run(args, *, data=None, capture=False):
     result = subprocess.run(args, cwd=ROOT, input=data, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, check=False)
     if result.returncode:
-        raise RuntimeError("Rehearsal command failed: " + " ".join(args[:3])
+        # Compose commands have fixed project/file arguments; report their
+        # operation only. Never log SQL data, credentials or driver errors.
+        operation = args[8] if args[:2] == ["docker", "compose"] else args[1]
+        raise RuntimeError("Rehearsal command failed: " + operation
                            + " (exit " + str(result.returncode) + ")")
     return result.stdout if capture else None
 
@@ -74,7 +76,10 @@ def snapshot(request):
     recipes = sorted(read(request, "/production-recipes"), key=lambda row: row["id"])
     revisions = [read(request, "/production-recipes/" + row["id"] +
                       "/revisions/" + str(row["version"])) for row in recipes]
-    return {"stock": stock, "events": events, "recipes": recipes, "revisions": revisions}
+    catalogue = sorted(read(request, "/catalogue-items"), key=lambda row: row["id"])
+    locations = sorted(read(request, "/locations"), key=lambda row: row["id"])
+    return {"stock": stock, "events": events, "recipes": recipes, "revisions": revisions,
+            "catalogue": catalogue, "locations": locations}
 
 
 def replay_original(request, before):
@@ -169,7 +174,8 @@ def main():
         ready(request)
         # The session token issued before backup remains valid in the restored
         # synthetic identity store; never expose it in logs.
-        assert request("/api/local-auth/v1/session")["groupId"] == GROUP
+        restored_owner = request("/api/local-auth/v1/session")
+        assert restored_owner["groupId"] == GROUP and restored_owner["accountId"] == owner["accountId"]
         assert snapshot(request) == before, "Restored API readback differs"
         replay_original(request, before)
         # Current gated v1 API must reject both reads and writes after restore.
@@ -183,7 +189,8 @@ def main():
         # Fresh password login proves restored credentials, not just a copied
         # session. No owner reset or synthetic reseeding.
         fresh = open_request()
-        assert fresh("/api/local-auth/v1/login", "POST", {"username": "owner", "password": PASSWORD})["groupId"] == GROUP
+        fresh_owner = fresh("/api/local-auth/v1/login", "POST", {"username": "owner", "password": PASSWORD})
+        assert fresh_owner["groupId"] == GROUP and fresh_owner["accountId"] == owner["accountId"]
         assert snapshot(fresh) == before
         print("Verified restored authentication, canonical stock, lineage, receipt replay and gated v1 denial.", flush=True)
     finally:
