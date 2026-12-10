@@ -4,24 +4,27 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `48fc4f1edf8f3998a1762cf3656fbfd7864e7102`.
-#153 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
+**Verified base:** main `deaea5c276a4a953e2e3494ef467b0518582b519`.
+#154 owner squash-merged; final Vue and modern Mac smoke passed. No open PR.
 
-**Current candidate:** `candidate-measured-stock-editors`. Existing move, pack, catalogue
-selector and batch/intended-use editors support exact candidate quantities.
-Scoped QR/destination selection, contextual creation, exact transfer receipt
-and version, response conservation, split validation and allocation preview.
-Candidate item detail move and batch links enabled. Asset and purchase
-editors still blocked in candidate. V1 unchanged; tests authored, CI pending.
+**Current candidate:** `candidate-individual-asset-editors`. Existing individual asset, purchase
+and warranty policy editors accept explicitly constructed v2 transport.
+Positive counted stock only; candidate stock read verifies non-lot scope,
+quantity, identity and version. Grouped identification separates exactly
+one count without changing location or total. Purchase and frozen policy
+flows retain version and explicit selection, no v1 fallback. Candidate
+item detail actions and direct links connected. PR #155 initial head 49a0bab:
+Mac runtime smoke, generation and typecheck passed; Vue 222/223 passed.
+Existing v1 direct-action message regression corrected on the same branch
+without changing accepted tests or eligibility rules. Replacement CI pending.
 
-**Next concrete slice:** individual asset and purchase editor compatibility,
-then Universal Find/box/scan and recent views shell, mixed recipe and
-production UI. Read MEASURED-INVENTORY.md, API-VERSIONING.md,
-UI-CONTROL-STANDARDS.md, packingQuantity.ts, quantity.ts,
-LocalItemInformation.vue, LocalMovementForm.vue, LocalStockDetails.vue,
-LocalIndividualAsset.vue, LocalAssetPurchase.vue, LocalInventoryView.vue.
-Complete isolated shell/actual HTTP/browser/device tests; old writer
-exclusion and backup/restore before separately approved offline activation.
+**Next concrete slice:** Universal Find/box/scan and recent views shell,
+then mixed recipe and production UI. Read MEASURED-INVENTORY.md,
+API-VERSIONING.md, UI-CONTROL-STANDARDS.md, packingQuantity.ts, quantity.ts,
+LocalInventoryView.vue, LocalItemInformation.vue, LocalApp.vue, localRoutes.ts,
+findArtwork.ts, existing candidate and LocalApp tests. Complete isolated
+shell/actual HTTP/browser/device tests; old writer exclusion and
+backup/restore before separately approved offline activation.
 Cost/waste/reversal/MealPlanner separate. #131/#111/#75/#105 device
 acceptance deferred/open. Local v1 draft.37/v2 candidate draft.2/shared
 0031/auth 0003/hosted draft.8. No HA/GroundCore change.

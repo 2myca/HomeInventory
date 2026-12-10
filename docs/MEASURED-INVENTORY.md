@@ -515,3 +515,18 @@ asset and purchase editors remain explicitly unavailable pending their
 adaptation. V1 remains unchanged; no shell activation or schema change.
 Component tests authored against generated candidate client; CI pending,
 no live browser/device execution or production changes.
+
+
+## 2026-12-10 — Candidate individual asset and purchase editors
+
+Existing forms use the explicitly selected v1 or generated v2 transport.
+Only positive counted stock qualifies, never one measured canonical unit.
+Candidate editors verify scoped stock, lot exclusion and version before
+reading asset or purchase fields; grouped identification preserves the
+source total and selects the returned new unit. Purchase and warranty
+payloads are unchanged; frozen terms, explicit policy saves, contextual
+policy creation and version-only uncertainty review remain in place.
+Candidate detail and direct action URLs use the existing controls. No
+schema, migration, dependency, activation or GroundCore change.
+Component regressions authored; CI pending. Next: Universal Find/box/scan
+and recent views, then mixed recipe/production and isolated acceptance.

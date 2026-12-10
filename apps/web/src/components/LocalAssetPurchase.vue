@@ -6,12 +6,14 @@ import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import { isCandidate, eligibleAssetCount, countedOne, type InventoryClient } from '../packingQuantity'
 
 const props = defineProps<{
   placementId: string
   itemName: string
-  inventory: ReturnType<ReturnType<typeof createLocalApi>['forSession']>
+  itemId?: string
+  inventory: InventoryClient
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 type Policy = LocalInventory['WarrantyPolicy']
@@ -217,8 +219,22 @@ async function load() {
   error.value = ''
   state.value = null
   try {
-    const result = await props.inventory.purchaseWarranty(props.placementId)
+    const inventory = props.inventory
+    // Purchase/warranty responses carry no quantity, so candidate eligibility
+    // must be checked on the scoped stock record before reading purchase facts.
+    const stock = isCandidate(inventory) ? (await inventory.stockDetails(props.placementId)).data : null
     if (!active) return
+    if (isCandidate(inventory) && (!stock || !props.itemId || stock.itemId !== props.itemId ||
+        stock.placementId !== props.placementId || stock.lot || !eligibleAssetCount(stock.quantity, true) ||
+        !countedOne(stock.quantity))) {
+      blocked.value = true
+      error.value = 'Purchase details require exactly one counted unit without a batch. Review current stock.'
+      return
+    }
+    const result = await inventory.purchaseWarranty(props.placementId)
+    if (!active) return
+    if (stock && (result.data.version !== stock.version || result.data.assetId !== stock.assetId))
+      throw new Error('Stock changed before purchase details loaded')
     accept(result.data)
   } catch (cause) {
     if (active && !expired(cause)) error.value = 'Purchase details could not be loaded.'
@@ -280,7 +296,7 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
     <p v-if="busy && !state" role="status">Loading purchase details…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice && !error" role="status">{{ notice }}</p>
-    <button v-if="!state && !busy" type="button" class="small-action" @click="load">Retry</button>
+    <button v-if="!state && !busy && !blocked" type="button" class="small-action" @click="load">Retry</button>
     <p v-if="state && !state.assetId" class="subtle">Saving purchase details will identify this unit individually without changing its quantity or location.</p>
     <form v-if="state" aria-label="Asset purchase and warranty" @submit.prevent="save">
       <fieldset :disabled="busy || blocked || creatingPolicy || policyDirty">

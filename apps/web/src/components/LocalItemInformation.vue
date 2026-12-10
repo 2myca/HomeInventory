@@ -16,7 +16,7 @@ import type { ItemAction, ItemSection, StockAction } from '../localRoutes'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
-  sameQuantity, countedOne, countedMultiple, isCounted, positivePackingAmount, legacyMatch,
+  sameQuantity, countedOne, countedMultiple, isCounted, positivePackingAmount, eligibleAssetCount,
   type InventoryClient, type PackingItem, type PackingMatch, type ItemInformation, type StockDetails } from '../packingQuantity'
 
 type Item = PackingItem
@@ -51,8 +51,13 @@ const assetPlacement = shallowRef<Match | null>(null)
 const purchasePlacement = shallowRef<Match | null>(null)
 const item = computed(() => information.value?.item)
 const candidate = computed(() => isCandidate(props.inventory))
-const legacy = computed(() => isCandidate(props.inventory) ? null : props.inventory)
-const legacyAsset = computed(() => legacyMatch(assetPlacement.value))
+function assetAllowed(row: Match) {
+  if (!eligibleAssetCount(row.placement.quantity, candidate.value)) return false
+  // A selected record has stock details; a list row must be checked by the editor.
+  if (selectedStockId.value === row.placement.id)
+    return (!candidate.value || !!stockDetails.value) && !stockDetails.value?.lot
+  return true
+}
 function validateMatch(row: Match) {
   assertPackingMatch(row, candidate.value)
   if (row.item.id !== props.itemId || row.placement.itemId !== props.itemId ||
@@ -138,7 +143,7 @@ async function loadSelectedStock() {
         if (!active || request !== stockGeneration) return
         const asset = assetResult.data
         const purchase = purchaseResult.data
-        if (asset.placementId !== id || purchase.placementId !== id || !countedOne(asset.quantity) ||
+        if (asset.placementId !== id || purchase.placementId !== id || !eligibleAssetCount(asset.quantity, candidate.value) || !countedOne(asset.quantity) ||
             asset.version !== row.placement.version || purchase.version !== row.placement.version ||
             (asset.asset?.id ?? null) !== purchase.assetId) throw new Error('Unit details changed')
         unitAsset.value = asset
@@ -195,19 +200,17 @@ async function load(recordView = false) {
     const operation = pendingStockAction
     pendingStockAction = undefined
     const row = selectedStock.value
-    if (candidate.value && (operation === 'asset' || operation === 'purchase')) {
-      stockActionError.value = 'This stock editor is not yet available in the isolated measured candidate.'
-      emit('stockActionClosed')
-    } else if (information.value && row && row.placement.id === selectedStockId.value) {
+    if (information.value && row && row.placement.id === selectedStockId.value) {
       if (operation === 'move' && positivePackingAmount(row.placement.quantity)) move(row)
-      else if (operation === 'asset' && positivePackingAmount(row.placement.quantity) && !stockDetails.value?.lot) openAsset(row)
-      else if (operation === 'purchase' && countedOne(row.placement.quantity) && !stockDetails.value?.lot) openPurchase(row)
+      else if (operation === 'asset' && assetAllowed(row)) openAsset(row)
+      else if (operation === 'purchase' && assetAllowed(row) && countedOne(row.placement.quantity)) openPurchase(row)
       else if (operation === 'lot' && positivePackingAmount(row.placement.quantity)) openLot(row)
       else if (operation === 'consume' && positivePackingAmount(row.placement.quantity) && stockDetails.value && !stockDetails.value.assetId) openConsume(row)
       else {
         stockActionError.value = operation === 'move' ? 'Moving requires a positive recorded quantity.'
-          : operation === 'asset' ? 'Identifying requires a positive recorded quantity.'
-          : operation === 'consume' ? 'Consumption requires positive, non-asset stock.' : 'This action requires one recorded unit.'
+          : operation === 'asset' ? (candidate.value ? 'Identifying requires positive counted stock without a batch.' : 'Identifying requires a positive recorded quantity.')
+          : operation === 'consume' ? 'Consumption requires positive, non-asset stock.'
+          : candidate.value ? 'This action requires one counted unit without a batch.' : 'This action requires one recorded unit.'
         emit('stockActionClosed')
       }
     } else emit('stockActionClosed')
@@ -264,7 +267,7 @@ async function reloadText() {
   }
 }
 function openAsset(row: Match) {
-  if (candidate.value || !positivePackingAmount(row.placement.quantity)) return
+  if (!assetAllowed(row)) return
   assetPlacement.value = row
   emit('stockAction', row.placement.id, 'asset')
   emit('editing', true)
@@ -330,7 +333,7 @@ async function reloadLot(id?: string) {
   if (active) { emit('changed'); emit('editing', false) }
 }
 function openPurchase(row: Match) {
-  if (candidate.value || !countedOne(row.placement.quantity)) return
+  if (!assetAllowed(row) || !countedOne(row.placement.quantity)) return
   purchasePlacement.value = row
   emit('stockAction', row.placement.id, 'purchase')
   emit('editing', true)
@@ -370,11 +373,11 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
       :item-id="lotPlacement.item.id" :item-name="lotPlacement.item.name" :inventory="inventory"
       :expected-basis="candidate ? catalogueBasis(lotPlacement.item) : undefined"
       @saved="reloadLot" @review="reloadLot" @cancel="closeLot" @expired="emit('expired')" />
-    <LocalAssetPurchase v-else-if="legacy && purchasePlacement" :placement-id="purchasePlacement.placement.id"
-      :item-name="purchasePlacement.item.name" :inventory="legacy" @saved="reloadPurchase"
+    <LocalAssetPurchase v-else-if="purchasePlacement" :placement-id="purchasePlacement.placement.id"
+      :item-id="purchasePlacement.item.id" :item-name="purchasePlacement.item.name" :inventory="inventory" @saved="reloadPurchase"
       @review="reloadPurchase" @cancel="closePurchase" @expired="emit('expired')" />
-    <LocalIndividualAsset v-else-if="legacy && legacyAsset" :placement-id="legacyAsset.placement.id"
-      :item-name="legacyAsset.item.name" :expected-quantity="legacyAsset.placement.quantity" :inventory="legacy" @saved="reloadAsset"
+    <LocalIndividualAsset v-else-if="assetPlacement" :placement-id="assetPlacement.placement.id"
+      :item-id="assetPlacement.item.id" :item-name="assetPlacement.item.name" :expected-quantity="assetPlacement.placement.quantity" :inventory="inventory" @saved="reloadAsset"
       @review="reloadAsset" @cancel="closeAsset" @expired="emit('expired')" />
     <LocalMovementForm v-else-if="moving" :action="{ kind: 'transfer', placement: moving.placement, itemName: moving.item.name }"
       :inventory="inventory" :locations="locations" :catalogue="[moving.item]" :lookup-warning="locationWarning"
@@ -451,8 +454,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
                 <button v-if="positivePackingAmount(selectedStock.placement.quantity)" type="button" class="small-action item-action-card" @click="move(selectedStock)"><LocalIcon name="move" /><span>Move items</span></button>
                 <button v-if="positivePackingAmount(selectedStock.placement.quantity) && stockDetails && !stockDetails.assetId" type="button" class="small-action item-action-card" @click="openConsume(selectedStock)"><span>Consume stock</span></button>
                 <button v-if="selectedStock.container" type="button" class="small-action item-action-card" @click="emit('box', selectedStock.container.id)"><LocalIcon name="box" /><span>Open box</span></button>
-                <button v-if="!candidate && positivePackingAmount(selectedStock.placement.quantity) && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>{{ countedMultiple(selectedStock.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</span></button>
-                <button v-if="!candidate && countedOne(selectedStock.placement.quantity) && !stockDetails?.lot" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
+                <button v-if="assetAllowed(selectedStock)" type="button" class="small-action item-action-card" @click="openAsset(selectedStock)"><LocalIcon name="tag" /><span>{{ countedMultiple(selectedStock.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</span></button>
+                <button v-if="assetAllowed(selectedStock) && countedOne(selectedStock.placement.quantity)" type="button" class="small-action item-action-card" @click="openPurchase(selectedStock)"><LocalIcon name="receipt" /><span>Purchase &amp; warranty</span></button>
                 <button v-if="positivePackingAmount(selectedStock.placement.quantity)" type="button" class="small-action item-action-card" @click="openLot(selectedStock)"><LocalIcon name="tag" /><span>Batch &amp; intended use</span></button>
               </div>
               <p v-if="selectedStock.placement.locationNote" class="subtle">{{ selectedStock.placement.locationNote }}</p>
@@ -468,7 +471,6 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
             </div>
             <p class="subtle item-stock-guidance">Select an item at a location below to view or edit its individual details.</p>
           </section>
-          <p v-if="candidate" class="subtle">Candidate preview: individual-asset and purchase editors will be connected in a subsequent increment.</p>
           <p class="subtle item-quantity-note">Recorded quantities are not a physical stock confirmation.</p>
         </div>
       </div>
@@ -491,8 +493,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
           </div>
           <div class="item-stock-row-actions">
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-            <button v-if="!candidate && positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="openAsset(row)">{{ countedMultiple(row.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</button>
-            <button v-if="!candidate && countedOne(row.placement.quantity)" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
+            <button v-if="assetAllowed(row)" type="button" class="small-action" @click="openAsset(row)">{{ countedMultiple(row.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</button>
+            <button v-if="assetAllowed(row) && countedOne(row.placement.quantity)" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
             <button v-if="positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="openLot(row)">Batch &amp; intended use</button>
             <button v-if="positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="move(row)">Move items</button>
           </div>
