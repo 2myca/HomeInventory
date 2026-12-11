@@ -238,3 +238,28 @@ preference for weighted average, FIFO, different precision or another
 allocation method is a product decision; none should be silently
 introduced. The initial method is specific source/lot identification,
 consistent with existing actual production source selection.
+
+
+## 2026-12-10 — Dormant material cost persistence foundation (0032)
+
+#163 owner squash-merged at 44e51ae, Python oracle CI passed.
+Add four empty tables: cost_household_modes (separate cost contract 1,
+not quantity contract 1), stock_acquisitions (one original acquisition
+per existing lot, scoped item/basis and explicit nullable amount/currency),
+placement_cost_states (remaining completeness), and placement_cost_components
+(one exact remaining amount per currency). No duplicate live quantities.
+Use compound household FKs and forced RLS, explicit scoped queries on
+MariaDB, Numeric(16,4) entry and Numeric(28,4) component storage with
+strict Decimal bind validation, uppercase ASCII currency checks.
+Current inventory_session denies any marked household under the existing
+shared admission lock; no cost-aware opt-in or marker setter. Migration
+does not seed a marker or infer/backfill any cost. Real-engine fixture
+tests use direct scoped insertion only and verify both contracts and
+receipt denial, unknown preexisting stock, constraints and RLS.
+CI pending. This is a dormant internal schema, not an acquisition API
+or enforced complete cost ledger. Future transactional services must
+validate ordinary lot identity (no asset), acquisition versus producer
+exclusivity, completeness/components/depletion, snapshot and value
+conservation, every mutation path and old-binary fencing before any
+cost-bearing writes can be admitted. No runtime costing, API, HA,
+production migration or GroundCore changes.

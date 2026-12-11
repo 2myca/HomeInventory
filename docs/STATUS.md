@@ -4,38 +4,35 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `9537fa8b9182af07250e6a0921795896a8962e9c`.
-#162 owner squash-merged; documentation-only activation/recovery
-proposal, no new workflows. #161's verified Python and both measured
-CI jobs (ca5c2c0) remain latest relevant executable evidence. No open PR.
+**Verified base:** main `44e51aefe6d3d4ec9ca3003868b24438d14f1859`.
+#163 owner squash-merged; Python CI passed on 6776adf (proposal oracle).
+No open PR. Owner continuation taken as approval to implement internal
+costing foundation, not production enablement.
 
-**Current candidate:** `production-costing-proposal`. Checkpoint A shared
-production costing proposal in PRODUCTION-COSTING.md plus executable
-test-only arithmetic oracle. Explicit acquisition lot identity and
-remaining placement cost; four-place money ticks consistent with
-asset purchase facts, bounded amounts, unknown versus explicit zero,
-per-currency known components with completeness, source split floor
-and last residual, weighted multi-output largest-remainder allocation,
-immutable actual event cost snapshots. No runtime/schema/contract
-change, no existing value inferred. CI pending for oracle. Proposed
-behavior requires review before actual persistence.
+**Current candidate:** `production-cost-persistence-foundation`. Additive shared migration
+0032 creates empty cost household marker, acquisition lot facts,
+placement cost state and per-currency components, compound scoped FKs,
+exact numeric bounds, forced PostgreSQL RLS. Exact money adapter rejects
+lossy binds. Under existing admission singleton, any cost marker denies
+both current contracts before inventory/receipt access. No marker writer,
+cost-aware admission, public endpoint, existing cost inference or
+stock change. Both-engine and unit regressions authored; CI pending.
+Old binaries still require offline credential fencing; schema does not
+itself enforce aggregate completeness, acquisition/production exclusivity,
+cost-bearing placement lot/asset rules or value conservation.
 
-**Next concrete slice:** after owner review of costing semantics,
-design internal acquisition and placement-cost persistence/compatibility
-boundary (no public API yet). Read PRODUCTION-COSTING.md, test-only
-oracle, asset_purchase.py, models.py, stock_details.py,
-stock_transfers.py, inventory_updates.py, stock_v2.py,
-production_events.py, quantities.py, current migrations and both-engine
-integration tests. Design additive migration and real-engine acceptance
-with household scope, constraints, exact bounds and historical
-compatibility. Keep cost-bearing writes disabled until all mutation
-paths and obsolete writer exclusion covered; do not silently change
-candidate v2 draft.2 or prior receipts. Waste/reversal, sale accounting,
-FX, pricing and MealPlanner separate. Measured activation operator,
-actual Mac/device acceptance, complete file backup and real HA
-migration remain separately gated. No HA/GroundCore change.
+**Next concrete slice:** internal exact cost value/allocator matching
+approved oracle; then transactional acquisition and mutation hooks behind
+explicit cost-aware admission design, with stock transfer/consumption/
+purpose/undo/asset and production coverage. Read PRODUCTION-COSTING.md,
+0032 migration, money_column.py, database.py, stock_transfers.py,
+inventory_updates.py, production_events.py, quantities.py and integration
+tests. No public contract change or cost-bearing enablement before
+all paths and obsolete writer gates reviewed. Waste/reversal, sale,
+FX and MealPlanner separate. Actual Mac/device acceptance, populated
+measured transition, full backups and HA migration remain gated.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
-candidate draft.2/shared 0031/auth 0003/hosted draft.8.
+candidate draft.2/shared 0032/auth 0003/hosted draft.8. No HA/GroundCore change.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

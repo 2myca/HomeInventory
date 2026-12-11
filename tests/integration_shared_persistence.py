@@ -204,6 +204,88 @@ class PersistenceTests(unittest.TestCase):
                 session.delete(session.get(QuantityHouseholdMode, group))
         self.assertEqual(creates.create_catalogue_item(payload, **scope, idempotency_key="old"), original)
 
+    def test_dormant_cost_persistence_and_admission(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, StockAcquisition, PlacementCostState,
+            PlacementCostComponent, StockLot, QuantityContractGate,
+        )
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        group, other, account, item, lot, placement = (uuid7() for _ in range(6))
+        creates = InventoryCreateService(self.engine, check_access=lambda *_: True,
+                                         check_permission=lambda *_: True)
+        scope = {"account_id": account, "group_id": group}
+        creates.create_catalogue_item({"name": "Existing uncosted"}, **scope, idempotency_key="before-cost")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(session.scalar(select(func.count()).select_from(CostHouseholdMode).where(
+                CostHouseholdMode.group_id == group)), 0)
+            session.add(CatalogueItem(group_id=group, id=item, name="Cost fixture"))
+            session.flush()
+            session.add(StockLot(group_id=group, id=lot, item_id=item))
+            session.flush()
+            session.add(Placement(group_id=group, id=placement, item_id=item, lot_id=lot, quantity=3))
+
+        def add_acquisition(**override):
+            fields = dict(group_id=group, lot_id=lot, item_id=item, quantity=Decimal("3"),
+                          quantity_unit="count", amount=Decimal("0"), currency="CAD")
+            fields.update(override)
+            with migration_fixture_session(self.engine, group) as session:
+                session.add(StockAcquisition(**fields))
+                session.flush()
+
+        self.assert_constraint_violation(add_acquisition, kind="foreign_key")
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        for contract in (1, 2):
+            with self.assertRaises(QuantityContractRequired):
+                with inventory_session(self.engine, authorized_group_id=group, quantity_contract=contract):
+                    self.fail("No current cost-aware contract")
+        with self.assertRaises(QuantityContractRequired):
+            creates.create_catalogue_item({"name": "Existing uncosted"}, **scope, idempotency_key="before-cost")
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            self.assertIsNone(session.get(CostHouseholdMode, (other,)))
+            if self.postgres:
+                self.assertIsNone(session.get(CostHouseholdMode, (group,)))
+
+        for fields, kind in [
+            ({"currency": None}, "check"),
+            ({"amount": None}, "check"),
+            ({"currency": "cad"}, "check"),
+            ({"quantity": Decimal("1.5")}, "check"),
+            ({"quantity_unit": "g"}, "foreign_key"),
+            ({"lot_id": uuid7()}, "foreign_key"),
+        ]:
+            with self.subTest(fields=fields):
+                self.assert_constraint_violation(lambda: add_acquisition(**fields), kind=kind)
+        add_acquisition()
+        self.assert_constraint_violation(add_acquisition, kind="unique")
+        with migration_fixture_session(self.engine, group) as session:
+            session.add(PlacementCostState(group_id=group, placement_id=placement, incomplete=1))
+            session.flush()
+            session.add_all([
+                PlacementCostComponent(group_id=group, placement_id=placement,
+                                       currency="CAD", amount=Decimal("0.0000")),
+                PlacementCostComponent(group_id=group, placement_id=placement,
+                                       currency="USD", amount=Decimal("999999999999999999999999.9999")),
+            ])
+        with migration_fixture_session(self.engine, group) as session:
+            acquisition = session.get(StockAcquisition, (group, lot))
+            self.assertEqual(acquisition.amount, Decimal("0.0000"))
+            self.assertEqual(acquisition.currency, "CAD")
+            self.assertEqual(acquisition.quantity, Decimal("3.000000"))
+            self.assertEqual(session.get(PlacementCostState, (group, placement)).incomplete, 1)
+            self.assertEqual(session.get(PlacementCostComponent, (group, placement, "USD")).amount,
+                             Decimal("999999999999999999999999.9999"))
+            self.assertEqual(session.get(Placement, (group, placement)).quantity, 3)
+        if self.postgres:
+            with migration_fixture_session(self.engine, other) as session:
+                self.assertIsNone(session.get(StockAcquisition, (group, lot)))
+                self.assertIsNone(session.get(PlacementCostState, (group, placement)))
+                self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
+        # Fixture is deliberately left marked; no production unmark path.
+
     def test_quantity_admission_fails_closed_if_singleton_is_missing(self):
         from services.boxtrack_persistence.database import QuantityAdmissionUnavailable
         from services.boxtrack_persistence.models import QuantityContractGate
@@ -2805,7 +2887,9 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 26)
+            self.assertEqual(len(protected), 30)
+            self.assertTrue({"cost_household_modes", "stock_acquisitions",
+                             "placement_cost_states", "placement_cost_components"} <= protected)
             self.assertIn("quantity_household_modes", protected)
             self.assertNotIn("quantity_contract_gate", protected)  # global singleton has no tenant data
             self.assertTrue({"production_events", "production_inputs", "production_outputs"} <= protected)
