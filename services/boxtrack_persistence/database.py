@@ -95,8 +95,8 @@ def _cost_candidate_session(engine: Engine, *, authorized_group_id: UUID):
     Caller must already have verified authorization. Require the explicit
     cost marker; permit only known quantity modes. No marker writer exists.
     The current inventory_session remains closed to marked households.
-    Until service history/receipts and every mutation are integrated, only
-    disposable integration tests may use this boundary.
+    Only unmounted candidate services and disposable integration tests may
+    use this boundary until all mutation paths and history are integrated.
     """
     with _scoped_session(engine, authorized_group_id) as session:
         minimum, cost_mode = _locked_contract_modes(session, authorized_group_id)

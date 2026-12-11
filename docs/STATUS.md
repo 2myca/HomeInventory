@@ -4,41 +4,34 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `9358d869e2c9d99fc7194a827d1612bb348a7c0b`.
-#165 owner squash-merged; all seven workflows passed on d26e2b6:
-Python, both-engine shared persistence, HA-local identity and HTTP,
-isolated HTTP, ordinary Mac and isolated measured acceptance. No open PR.
+**Verified base:** main `12b9082de075014189c39a0367287f062a58224b`.
+#166 owner squash-merged; all seven workflows passed on 7911bef,
+both-engine logs explicitly confirm locked debit and rollback (52 tests
+per engine). No open PR.
 
-**Current candidate:** `locked-material-cost-persistence`. Private unmounted cost-candidate
-transaction requires explicit known cost marker and scoped UUIDv7;
-reuses admission lock and PostgreSQL RLS. Existing inventory_session
-still denies marked households. Locked cost_stock adapter refreshes
-parent placement before locking children, distinguishes implicit
-unknown/depleted from explicit state, rejects asset or invalid/missing
-acquisition origins, uses exact Quantity and MaterialCost debit,
-increments version and updates remaining components in same transaction.
-Returns immutable before/taken/remaining evidence for future durable
-receipt/history; no production caller or durable cost history yet.
-Both-engine fixture regression authored for admission, scope, rollback,
-stale/insufficient debit, sequential residual and depletion. CI pending.
+**Current candidate:** `receipt-backed-stock-acquisition`. Unmounted authorized
+StockAcquisitionService creates fresh lot, placement, immutable acquisition
+facts, explicit initial cost state/components and minimized activity
+inside mandatory scoped creation receipt. Canonical quantity and exact
+money fingerprint; explicit zero/unknown, destination, dates, purpose,
+currency; no inference or duplicate lot on replay. Both-engine regression
+and unit tests authored, CI pending. Existing cost marker and API
+admission unchanged; no marker writer, public contract or deployment.
 
-**Next concrete slice:** explicit internal acquisition operation with
-new scoped lot, placement, immutable acquisition facts and exact initial
-cost state in one receipt-backed transaction; durable cost debit evidence
-design before exposing mutations. Read PRODUCTION-COSTING.md,
-cost_stock.py, material_cost.py, database.py, creation_receipts.py,
-inventory_creates.py, stock_transfers.py, stock_details.py and integration
-tests. Use candidate boundary only inside authorized unmounted services;
-no marker setter, generic admission option or HTTP wiring. Then
-transfer/consume/purpose/undo/production integration, durable snapshots,
-versioned contracts/UI and old-writer fencing. Historical producer lots
-without cost history are unknown; later costed producers must require
-explicit cost state. No public cost-bearing exposure until all paths
-and recovery gates verified. Actual Mac/device, measured activation,
-full backups and HA migration separately gated. Waste/reversal, sale,
-FX and MealPlanner separate.
+**Next concrete slice:** durable cost operation history, using separate
+scoped immutable snapshots tied to placement/version and operation
+identity (see PRODUCTION-COSTING.md). Read cost_stock.py,
+stock_acquisition.py, material_cost.py, creation_receipts.py, database.py,
+activity.py, production_events.py, models.py, current migrations and
+integration tests. Define additive schema and receipt-backed
+consumption first, then transfer/purpose allocation, packing undo and
+production output snapshots, preventing provenance/value loss on every
+mutation. No exposure until all paths, versioned API/UI, old-writer
+fencing and recovery gates verified. No real HA migration, measured
+activation or GroundCore change. Waste/reversal, sale, FX and
+MealPlanner separate. Actual Mac/device and full backups remain gated.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
-candidate draft.2/shared 0032/auth 0003/hosted draft.8. No HA/GroundCore change.
+candidate draft.2/shared 0032/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
