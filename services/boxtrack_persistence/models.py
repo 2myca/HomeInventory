@@ -11,6 +11,7 @@ from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, synonym
 
 from .quantity_column import ExactQuantityColumn, project_storage_amount
+from .money_column import ExactMoneyColumn
 
 SCHEMA = "boxtrack_inventory"
 # Native PostgreSQL UUID, portable CHAR(32) on MariaDB (including older releases).
@@ -571,4 +572,71 @@ class PackingAddition(HouseholdRecord, Base):
         CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
         CheckConstraint("quantity > 0", name="ck_packing_addition_quantity"),
         Index("packing_addition_session_idx", "group_id", "account_id", "session_id", "occurred_at_ms", "id"),
+    )
+
+
+
+# Dormant costing schema. No application writer or cost-aware admission.
+class CostHouseholdMode(Base):
+    __tablename__ = "cost_household_modes"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    minimum_contract: Mapped[int] = mapped_column(Integer, nullable=False)
+    __table_args__ = (CheckConstraint("minimum_contract = 1", name="ck_cost_contract"),)
+
+
+class StockAcquisition(Base):
+    """Immutable original acquired quantity and total, not live stock."""
+    __tablename__ = "stock_acquisitions"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    lot_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    quantity: Mapped[Decimal] = mapped_column(ExactQuantityColumn())
+    quantity_unit: Mapped[str] = mapped_column(String(5))
+    purchase_date: Mapped[date | None] = mapped_column(Date)
+    store: Mapped[str | None] = mapped_column(String(200))
+    reference: Mapped[str | None] = mapped_column(String(200))
+    amount: Mapped[Decimal | None] = mapped_column(ExactMoneyColumn(16))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
+                             name="fk_acquisition_cost_mode"),
+        ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
+            [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"],
+            name="fk_acquisition_lot"),
+        ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id", f"{SCHEMA}.catalogue_items.quantity_unit"],
+            name="fk_acquisition_basis"),
+        CheckConstraint("quantity > 0 AND (quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_acquisition_quantity"),
+        CheckConstraint("(amount IS NULL AND currency IS NULL) OR (amount IS NOT NULL AND currency IS NOT NULL AND amount >= 0 AND (LENGTH(currency) = 3 AND ASCII(SUBSTRING(currency, 1, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(currency, 2, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(currency, 3, 1)) BETWEEN 65 AND 90))", name="ck_acquisition_money"),
+    )
+
+
+class PlacementCostState(Base):
+    """Optional remaining cost state; absence on existing stock is unknown."""
+    __tablename__ = "placement_cost_states"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    incomplete: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
+                             name="fk_placement_cost_mode"),
+        ForeignKeyConstraint(["group_id", "placement_id"],
+            [f"{SCHEMA}.placements.group_id", f"{SCHEMA}.placements.id"], name="fk_cost_placement"),
+        CheckConstraint("incomplete IN (0, 1)", name="ck_placement_cost_complete"),
+    )
+
+
+class PlacementCostComponent(Base):
+    """Remaining known amount in one explicit currency; no quantity column."""
+    __tablename__ = "placement_cost_components"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(3), primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(ExactMoneyColumn())
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "placement_id"],
+            [f"{SCHEMA}.placement_cost_states.group_id", f"{SCHEMA}.placement_cost_states.placement_id"],
+            name="fk_cost_component_state"),
+        CheckConstraint("LENGTH(currency) = 3 AND ASCII(SUBSTRING(currency, 1, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(currency, 2, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(currency, 3, 1)) BETWEEN 65 AND 90", name="ck_cost_component_currency"),
+        CheckConstraint("amount >= 0", name="ck_cost_component_amount"),
     )

@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine, URL, make_url
 from sqlalchemy.orm import Session
 
-from .models import SCHEMA, QuantityContractGate, QuantityHouseholdMode
+from .models import SCHEMA, QuantityContractGate, QuantityHouseholdMode, CostHouseholdMode
 
 
 class QuantityAdmissionUnavailable(RuntimeError):
@@ -29,6 +29,14 @@ def require_quantity_contract(session, group_id, contract):
     minimum = session.scalar(select(QuantityHouseholdMode.minimum_contract).where(
         QuantityHouseholdMode.group_id == group_id).with_for_update(read=True))
     if minimum is not None and (minimum != 2 or contract != 2):
+        raise QuantityContractRequired("Inventory client upgrade required")
+    # Reuse the same installation-wide lock. A future offline costing
+    # transition must take it exclusively before creating its marker.
+    # Neither current contract is cost-aware: deny before any receipt
+    # lookup or inventory query. No runtime opt-in exists in this slice.
+    cost_mode = session.scalar(select(CostHouseholdMode.minimum_contract).where(
+        CostHouseholdMode.group_id == group_id).with_for_update(read=True))
+    if cost_mode is not None:
         raise QuantityContractRequired("Inventory client upgrade required")
     return minimum == 2
 
