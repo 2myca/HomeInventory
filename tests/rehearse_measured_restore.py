@@ -10,6 +10,7 @@ import time
 import urllib.error
 
 from smoke_measured_mac import PASSWORD, ROOT, STATE, open_request
+from rehearse_obsolete_writer import verify_fencing
 
 GROUP = "018f0000-0000-7000-8000-000000000200"
 API = "/api/boxtrack/v2/groups/" + GROUP
@@ -165,6 +166,7 @@ def main():
             # Show only non-sensitive structural progress, never dump contents.
             raise AssertionError("Restored logical schema/row dump differs")
         print("Verified identical schema and ordered row dump for both databases.", flush=True)
+        verify_fencing(target, compose, sql, dump, restored)
 
         # Use the same current build, but no bootstrap, migrations or reseed.
         run(compose(target) + ["build", "app"])

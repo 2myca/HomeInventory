@@ -4,33 +4,36 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `b119cf12a6cbe93899a10e3ba8d5e8af0bcf2cf4`.
-#159 owner squash-merged; final Python, ordinary Mac and measured Mac
-acceptance passed on head 104e67c, including full Chromium production,
-fractional consumption, movement, reconciliation and no v1 fallback.
-No open PR.
+**Verified base:** main `1f216456b44e33470e86f5bf84ba7f34a9b80ce7`.
+#160 owner squash-merged; Python and both measured Mac jobs passed on
+0cbb231. Actual logs confirm identical logical dumps, restored auth,
+canonical stock, lineage, receipt replay and gated v1 denial. AMD64
+also passed full Chromium transactions. No open PR.
 
-**Current candidate:** `measured-backup-restore-rehearsal`. CI-only offline logical
-backup of both synthetic MariaDB schemas with all app writers stopped.
-Restore into a fresh separate project and volume, retain original,
-recreate scoped DB accounts using existing explicit provisioning,
-compare deterministic SQL schema and ordered row dump before app startup.
-Start restored measured runtime without migration, reset or reseed;
-verify old session, fresh login, exact stock, revisions, producer
-lineage, original production receipt replay and gated v1 read/write
-denial. Existing acceptance retained, no runtime/contract changes.
+**Current candidate:** `measured-obsolete-writer-fencing`. In the fresh CI
+restore project only, create a temporary inventory-schema writer that
+bypasses the application admission gate. Demonstrate an uncommitted
+measured row update; account lock denies new connections but existing
+session survives. Kill the verified connection, require explicit
+connection loss on attempted commit, remove obsolete account, deny
+reconnect and compare both complete schema/row dumps. Existing restored
+runtime, account identity and exact API/replay checks follow. No real
+credentials, production image, migration, schema or runtime change.
 CI pending; actual Mac/device tests remain outstanding.
 
-**Next concrete slice:** obsolete writer exclusion evidence beyond
-current gated v1 (pre-admission binaries and deployment/credential
-fencing), and separately approved offline activation/rollback design.
-Read MEASURED-INVENTORY.md, MODERN-MAC.md, quantity admission migration
-0028, database.py, tests/rehearse_measured_restore.py, deployment configs
-and current compatibility tests. No real-data backup, production
-activation, downgrade, HA migration or automatic rollback. Costing,
-waste/reversal and MealPlanner separate.
+**Next concrete slice:** document offline activation/rollback proposal,
+including installation-wide writer inventory, stop/disable restart,
+credential replacement and secret distribution only to verified build,
+connection termination, backup scope, schema/marker verification and
+post-activation recovery. Separate approval required before any actual
+activation. Read MEASURED-INVENTORY.md, MODERN-MAC.md, SHARED-PERSISTENCE.md,
+quantity admission migration 0028, database.py, restore/fencing tests
+and deployment configs. HA-local first; do not activate or migrate
+existing HA data, downgrade, or modify GroundCore. Costing, waste/
+reversal and MealPlanner separate; develop approved independent slices
+while activation awaits owner decision.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
-candidate draft.2/shared 0031/auth 0003/hosted draft.8. No HA/GroundCore change.
+candidate draft.2/shared 0031/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
