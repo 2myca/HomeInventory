@@ -652,7 +652,7 @@ class MaterialCostOperation(HouseholdRecord, Base):
     __table_args__ = (
         ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
                              name="fk_cost_operation_mode"),
-        CheckConstraint("kind = 'consume'", name="ck_cost_operation_kind"),
+        CheckConstraint("kind IN ('consume', 'transfer', 'allocate')", name="ck_cost_operation_kind"),
         CheckConstraint("occurred_at_ms >= 0", name="ck_cost_operation_time"),
         Index("cost_operation_time_idx", "group_id", "occurred_at_ms", "id"),
     )
@@ -686,4 +686,23 @@ class MaterialCostDebit(Base):
                          name="uq_cost_debit_source_version"),
         CheckConstraint("source_version > 0 AND remaining_version > source_version AND remaining_version - source_version = 1",
                         name="ck_cost_debit_versions"),
+    )
+
+
+class MaterialCostDestination(Base):
+    """Historical moved value and destination; not a second live balance."""
+    __tablename__ = "material_cost_destinations"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    operation_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    source_placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    placement_version: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "operation_id", "source_placement_id"],
+            [f"{SCHEMA}.material_cost_debits.group_id", f"{SCHEMA}.material_cost_debits.operation_id",
+             f"{SCHEMA}.material_cost_debits.placement_id"], name="fk_cost_destination_debit"),
+        ForeignKeyConstraint(["group_id", "placement_id"],
+            [f"{SCHEMA}.placements.group_id", f"{SCHEMA}.placements.id"], name="fk_cost_destination_placement"),
+        CheckConstraint("placement_version > 0", name="ck_cost_destination_version"),
     )

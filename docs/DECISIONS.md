@@ -2312,3 +2312,31 @@ CI pending. No historical backfill or new cost-bearing production
 deployment. Next movement/purpose allocation and destination evidence,
 then undo/production, permissions/API/UI and old-writer exclusion.
 No HA migration, deployment, activation or GroundCore change.
+
+
+## 2026-12-10 — Cost-aware transfer and purpose allocation (0034)
+
+#168 owner squash-merged at f7d9e51, all seven final workflows passed
+on 6016fb2; both-engine durable consumption regression passed.
+Add material_cost_destinations scoped to source debit and destination
+placement, forced PostgreSQL RLS, and operation kinds transfer/allocate.
+An unmounted authorized CostMovementService requires exact quantity,
+source version and receipt. Full moves preserve the original live
+placement/quantity/cost, partial moves split into a fresh placement
+with same lot and exact floor/residual allocation. Purpose allocation
+changes purpose, not physical destination; transfer changes destination,
+not purpose. Cost state follows stock, including explicit unknown or
+zero; implicit unknown remains implicit. No expense, sale, new
+acquisition or merge. Debit snapshot remaining means remaining at old
+origin for movement (zero on full movement); destination snapshot
+records actual live moved identity and version at commit. Historical
+source and target metadata stored with exact quantity and cost; kind
+distinguishes movement from consumption. Generic activity contains
+no monetary value. Both-engine fixture covers partial/full movements,
+allocation, replay, conflict, permission revocation, stale version,
+foreign destination, rollback, exact conservation and RLS; CI pending.
+No public mount, marker writer, production data, HA or GroundCore
+change. No packing continuation integration yet; implement linked
+compensation for unchanged recorded packing actions next. Complete
+mutation coverage, separate cost read permission and old-writer
+fencing remain release gates.
