@@ -4,33 +4,27 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `e1cf0ea8af2defda0cba88461a27d14685bb4371`.
-#174 owner squash-merged; all seven workflows passed on 6cb8949.
-Actual both-engine logs confirm nonmonetary reads and lineage
-(60 tests per engine). No open PR.
+**Verified base:** main `31cde57728a3f2170ed21fcb45a38b1dce3f77e5`.
+#175 owner squash-merged; all seven workflows passed on 677cd30.
+Actual MariaDB/PostgreSQL logs confirm lot/asset/warranty regression
+(61 tests each). No open PR at recovery.
 
-**Current candidate:** `cost-compatible-lots-assets-warranty`. Unmounted versioned lot
-metadata, guarded individual asset identity/purchase/warranty and
-policy definition operations; separate explicit asset read surface.
-Only implicit unknown non-lot stock can establish a new batch;
-existing lot edits preserve value/origin. Asset writers lock parent
-and reject any lot or recorded cost state (including free/unknown).
-Existing non-lot uncosted stock can be identified; purchase-bearing
-responses require explicit live trusted purchase access in addition
-to existing household and write authorization. No GroundCore
-permission name invented. Both-engine regression authored, CI pending.
-Asset-specific movement, new asset acquisition and packing deferred.
-No schema/API/marker or deployment change.
+**Current candidate:** `cost-compatible-media-preferences`.
+Unmounted shared media, legacy household-only media projections and
+HA-local personal recent views/preferences. Fixed private cost
+transaction boundary; reuse existing ACL/account RLS, resource
+versions, private audience and enabled-owner lock. No monetary
+projection, stock or cost mutation. Both-engine and real HA-local
+regressions authored; CI pending, not locally executed. Existing
+mounted admission unchanged. No schema/API/marker or deployment change.
 
-**Next concrete slice:** shared media and personal preferences
-compatibility. Read COST-COMPATIBILITY.md, shared_media.py,
-inventory_updates.py, recent_views.py, workspace_preferences.py,
-room_gallery.py, local auth adapters and integration tests. Preserve
-system/household/private visibility, local enabled-owner lock, version
-and nonmonetary projections. Then asset-specific movement/acquisition
-and packing parity or explicit reviewed deferral, separate cost
-read/write authorization, versioned API/UI, integrated recovery and
-writer exclusion. No public costing before full release gates.
+**Next concrete slice:** asset-specific movement/acquisition and
+packing parity or explicit reviewed deferral. Read COST-COMPATIBILITY.md,
+ASSET-STOCK-METADATA.md, stock_transfers.py, cost_movement.py,
+cost_packing.py, cost_asset_metadata.py and integration tests.
+Then separate cost read/write authorization, versioned API/UI,
+integrated recovery and writer exclusion. Unrestricted raw activity
+remains blocked. No public costing before release gates.
 Actual Mac/device, measured activation, full backups and HA migration
 separate; waste/general reversal, sales, FX and MealPlanner separate.
 No HA/GroundCore change. #131/#111/#75/#105 device acceptance deferred/open.

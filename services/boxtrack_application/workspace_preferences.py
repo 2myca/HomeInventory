@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from services.boxtrack_local_auth.models import LocalOwner
-from services.boxtrack_persistence.database import inventory_session
+from services.boxtrack_persistence.database import inventory_session, _cost_candidate_session
 from services.boxtrack_persistence.models import WorkspacePreference
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 
@@ -31,6 +31,10 @@ class WorkspacePreferenceService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _transaction(self, group_id):
+        return inventory_session(self._inventory, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     def _run(self, *, account_id, group_id, value=None):
         _require_uuidv7(account_id, "account")
         _require_uuidv7(group_id, "group")
@@ -43,8 +47,7 @@ class WorkspacePreferenceService:
             ).with_for_update())
             if owner is None:
                 raise InventoryNotFound("Inventory not found")
-            with inventory_session(self._inventory, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._transaction(group_id) as session:
                 row = session.get(WorkspacePreference, (group_id, account_id))
                 if value is not None:
                     if row is None:
@@ -61,3 +64,13 @@ class WorkspacePreferenceService:
 
     def save(self, body, **scope):
         return self._run(value=normalize_preferences(body), **scope)
+
+
+class CostWorkspacePreferenceService(WorkspacePreferenceService):
+    """Unmounted candidate; retain the existing enabled local-owner lock."""
+
+    def __init__(self, auth_engine, inventory_engine):
+        super().__init__(auth_engine, inventory_engine, canonical_quantities=True)
+
+    def _transaction(self, group_id):
+        return _cost_candidate_session(self._inventory, authorized_group_id=group_id)

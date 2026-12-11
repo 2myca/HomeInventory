@@ -286,6 +286,108 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_media_privacy_and_stock_preservation(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from uuid6 import uuid7
+        from services.boxtrack_application.shared_media import SharedMediaService
+        from services.boxtrack_application.cost_media import CostSharedMediaService, CostLegacyMediaService
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, MaterialCostOperation, RecentView,
+        )
+        group, foreign, owner, peer, outsider, item, room = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": owner}
+        other = {"group_id": group, "account_id": peer}
+        allowed = {(owner, group), (peer, group), (outsider, foreign)}
+        access = unittest.mock.Mock(side_effect=lambda a, g: (a, g) in allowed)
+        permission = unittest.mock.Mock(return_value=True)
+        config = dict(check_access=access, check_permission=permission)
+        media = CostSharedMediaService(self.engine, **config)
+        legacy = CostLegacyMediaService(self.engine, **config)
+        old = SharedMediaService(self.engine, **config, canonical_quantities=True)
+        for household in (group, foreign):
+            with inventory_session(self.engine, authorized_group_id=household) as session:
+                session.add_all([CatalogueItem(group_id=household, id=item, name="Fixture"),
+                                 Location(group_id=household, id=room, name="Garage")])
+            with migration_fixture_session(self.engine, household) as session:
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                if household == foreign:
+                    session.add(CostHouseholdMode(group_id=household, minimum_contract=1))
+        with self.assertRaises(QuantityContractRequired):
+            media.list(**scope, page=1, page_size=50)
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        acquired = StockAcquisitionService(self.engine, **config).acquire({
+            "itemId": str(item), "quantity": {"amount": "2", "unit": "count"},
+            "containerId": None, "locationId": str(room), "purpose": "household",
+            "batchCode": None, "producedOn": None, "expiresOn": None,
+            "purchaseDate": None, "store": None, "reference": None,
+            "amount": "12.3456", "currency": "CAD"}, **scope, idempotency_key="media-stock")
+        placement = UUID(acquired["placementId"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            before = locked_remaining_cost(session, group_id=group, placement_id=placement)
+            version = session.get(CatalogueItem, (group, item)).version
+            session.add(RecentView(group_id=group, account_id=owner, kind="catalogue",
+                                   resource_id=item, viewed_at_ms=1))
+        stream = BytesIO()
+        Image.new("RGB", (32, 32), "red").save(stream, format="PNG")
+        data = base64.b64encode(stream.getvalue()).decode("ascii")
+        upload = {"action": "upload", "title": "Shared photo", "image": data}
+        with patch("services.boxtrack_application.shared_media.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                media.change("item", item, upload, **scope, expected_version=version)
+        self.assertEqual(media.gallery("item", item, **scope, page=1, page_size=50)[1].total_count, 0)
+        public = media.change("item", item, upload, **scope, expected_version=version)
+        secret = media.change("item", item, {**upload, "title": "Private", "visibility": "private"},
+                              **scope, expected_version=public["version"])
+        self.assertEqual(secret["version"], public["version"])
+        for denied in (other, {"group_id": foreign, "account_id": outsider}):
+            with self.assertRaises(InventoryNotFound):
+                media.image(UUID(secret["mediaId"]), **denied)
+            self.assertNotIn(secret["mediaId"], {row["id"] for row in
+                media.list(**denied, page=1, page_size=50).items})
+        self.assertEqual(media.gallery("item", item, **other, page=1, page_size=50)[1].total_count, 1)
+        self.assertEqual(media.gallery("item", item, **scope, page=1, page_size=50)[1].total_count, 2)
+        self.assertEqual(len(legacy.item_photos(item, **scope)["photos"]), 1)
+        self.assertEqual(media.find_artwork(**scope)[0]["id"], str(item))
+        self.assertNotIn("materialCosts", media.find_artwork(**scope)[0])
+        with self.assertRaises(InventoryNotFound):
+            media.change("item", item, {"action": "attach", "mediaId": secret["mediaId"]},
+                         **other, expected_version=public["version"])
+        with self.assertRaises(ValueError):
+            media.change("location", room, {"action": "select", "mediaId": secret["mediaId"]},
+                         **scope, expected_version=1)
+        with self.assertRaises(InventoryVersionMismatch):
+            media.change("item", item, upload, **scope, expected_version=version)
+        garage = next(row for row in media.list(**scope, page=1, page_size=50, query="Garage").items
+                      if row["systemKey"] == "garage")
+        selected = legacy.set_location_gallery(room, {"imageId": "garage"}, **scope, expected_version=1)
+        self.assertEqual(selected["imageId"], "garage")
+        self.assertEqual(media.gallery("location", room, **scope, page=1, page_size=50)[1].items[0]["id"],
+                         garage["id"])
+        self.assertEqual(legacy.location_gallery(room, **scope), selected)
+        legacy.set_item_photo(item, 1, {"image": data}, **scope, expected_version=public["version"])
+        self.assertEqual(media.gallery("item", item, **scope, page=1, page_size=50)[1].total_count, 2)
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            media.change("item", item, upload, **scope, expected_version=public["version"] + 1)
+        access.side_effect = None
+        access.return_value = False
+        with self.assertRaises(InventoryNotFound):
+            media.find_artwork(**scope)
+        access.return_value = True
+        with self.assertRaises(QuantityContractRequired):
+            old.list(**scope, page=1, page_size=50)
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=placement), before)
+            self.assertEqual(session.scalar(select(func.count()).select_from(MaterialCostOperation).where(
+                MaterialCostOperation.group_id == group)), 0)
+
     def test_cost_lot_asset_warranty_metadata_boundaries(self):
         from uuid6 import uuid7
         from services.boxtrack_application.cost_asset_metadata import (

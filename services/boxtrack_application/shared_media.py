@@ -108,10 +108,13 @@ class SharedMediaService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _inventory_transaction(self, group_id):
+        return inventory_session(self.engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     @contextmanager
     def _transaction(self, account_id, group_id):
-        with inventory_session(self.engine, authorized_group_id=group_id,
-                               quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._inventory_transaction(group_id) as session:
             if self.engine.dialect.name == "postgresql":
                 session.execute(text("SELECT set_config('boxtrack.media_account_id', :account, true)"),
                                 {"account": str(account_id)})

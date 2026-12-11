@@ -24,12 +24,12 @@ deployment approval.
 | Location/container edit, relocate, confirm / inventory_updates.py, cost_metadata.py | Internal verified #173 | Preserve placement/lot/value; box relocation updates box location only; historical packing position refers to box identity, not a copied room name; confirmation is not contents verification |
 | Stock lot create/edit / cost_asset_metadata.py | Internal candidate, CI pending | Only implicit unknown non-lot stock can establish batch identity; versioned metadata edits preserve cost origin and historical facts; no relink or price edit |
 | Asset identification, purchase, warranty / cost_asset_metadata.py | Internal candidate, CI pending | Existing uncosted non-lot or individual asset only; deny any recorded material state or lot including unknown/free. Require explicit trusted purchase access for purchase/warranty monetary responses. Asset-specific movement, new asset acquisition and packing remain blocked. |
-| Legacy image and shared media / inventory_updates.py, shared_media.py | Blocked | Preserve existing private/system/household visibility and version guards; no new access to cost snapshots |
+| Legacy image and shared media / inventory_updates.py, shared_media.py, cost_media.py | Internal candidate, CI pending | Fixed boundary; existing household/private/system visibility, RLS, version guards and bounded artwork; legacy image projections household-only |
 | Search, barcode, ordinary inventory, stock details, item/box activity summaries, labels / cost_reads.py | Internal verified #174 | Explicit canonical nonmonetary projection; available stock excludes zero, recorded placements retain zero for lineage |
 | Asset details, warranty definitions, purchase/warranty reads / cost_asset_metadata.py | Internal candidate, CI pending | Separate explicit asset reader; purchase-bearing responses require live trusted purchase-access callback |
-| Unrestricted activity and media reads | Blocked | Review minimized projections and privacy before admitting |
+| Unrestricted activity | Blocked | Review minimized projections and privacy before admitting; media uses only existing scoped methods |
 | Production event list/get/producer / cost_reads.py | Internal verified #174 | Existing immutable quantity lineage only; no monetary joins or completion method |
-| Recent views, workspace preferences / recent_views.py, workspace_preferences.py | Blocked | Local enabled owner lock and minimized nonmonetary projections |
+| Recent views, workspace preferences / recent_views.py, workspace_preferences.py | Internal HA-local candidate, CI pending | Local enabled owner lock and canonical nonmonetary projections; no permission change |
 | Cost history and acquisition read | Not implemented | Separate explicit cost-read authorization proposal before public mount; account scope on personal packing cost evidence |
 | Generic count bridge / stock_v2.py | Prohibited for marked households | Existing v1/v2 admission unchanged; never bypass via fallback |
 | Import/export, legacy HA, migrations, jobs, raw SQL, old binaries | Deployment gate | Inventory of all writers, offline credential fencing, consistent backup/restore, explicit operator approval; no automatic marker |
@@ -48,7 +48,7 @@ fingerprint is unchanged. Local packing continuation keeps the
 separate auth-owner transaction and personal history; no generic
 packing receipt read may expose cost fields.
 
-Next: shared media and personal preference operations, followed by asset-specific movement/acquisition review and monetary authorization. The read
+Next: asset-specific movement/acquisition and packing parity or reviewed deferral, followed by monetary authorization. The read
 candidate reuses only explicitly reviewed nonmonetary methods.
 Available-stock lists exclude depleted placements; historical and
 recorded-placement queries retain their exact zero balance. Never infer
