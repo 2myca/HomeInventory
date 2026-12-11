@@ -286,6 +286,88 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_recipe_planning_keeps_stock_and_value_unchanged(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.production_recipes import CostRecipeService, ProductionRecipeService
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_production import CostProductionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, MaterialCostOperation, ProductionEvent,
+        )
+        group, foreign, account, item, result_item, room, foreign_item = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": account}
+        access, permission = unittest.mock.Mock(return_value=True), unittest.mock.Mock(return_value=True)
+        config = dict(check_access=access, check_permission=permission)
+        recipes = CostRecipeService(self.engine, **config)
+        legacy = ProductionRecipeService(self.engine, **config, canonical_quantities=True)
+        acquire = StockAcquisitionService(self.engine, **config)
+        produce = CostProductionService(self.engine, **config)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Input"),
+                             CatalogueItem(group_id=group, id=result_item, name="Output"),
+                             Location(group_id=group, id=room, name="Room")])
+        with inventory_session(self.engine, authorized_group_id=foreign) as session:
+            session.add(CatalogueItem(group_id=foreign, id=foreign_item, name="Foreign"))
+        plan = {"name": "First revision", "inputs": [{"itemId": str(item),
+            "quantity": {"amount": "1", "unit": "count"}}], "outputs": [{"itemId": str(result_item),
+            "quantity": {"amount": "2", "unit": "count"}}]}
+        original_recipe = legacy.create(plan, **scope, idempotency_key="existing-plan")
+        with self.assertRaises(QuantityContractRequired):
+            recipes.create(plan, **scope, idempotency_key="before-marker")
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        stock = acquire.acquire({"itemId": str(item), "quantity": {"amount": "3", "unit": "count"},
+            "containerId": None, "locationId": str(room), "purpose": "household", "batchCode": None,
+            "producedOn": None, "expiresOn": None, "purchaseDate": None, "store": None,
+            "reference": None, "amount": "10", "currency": "CAD"}, **scope, idempotency_key="stock")
+        placement = UUID(stock["placementId"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            before = locked_remaining_cost(session, group_id=group, placement_id=placement)
+        # Prior canonical planning receipt is still valid in the new candidate.
+        self.assertEqual(recipes.create(plan, **scope, idempotency_key="existing-plan"), original_recipe)
+        fresh = recipes.create({**plan, "name": "Fresh plan"}, **scope, idempotency_key="fresh")
+        recipe_id = UUID(fresh["id"])
+        revised = recipes.revise(recipe_id, {**plan, "name": "Second revision"}, **scope,
+                                 expected_version=1, idempotency_key="revise")
+        self.assertEqual(revised["version"], 2)
+        self.assertEqual(recipes.get(recipe_id, **scope, version=1), fresh)
+        self.assertEqual(recipes.get(recipe_id, **scope), revised)
+        self.assertEqual(recipes.revisions(recipe_id, **scope).total_count, 2)
+        self.assertEqual(recipes.list(**scope, query="Second").total_count, 1)
+        with self.assertRaises(InventoryVersionMismatch):
+            recipes.revise(recipe_id, plan, **scope, expected_version=1, idempotency_key="stale")
+        with self.assertRaises(InventoryNotFound):
+            recipes.create({**plan, "inputs": [{"itemId": str(foreign_item),
+                "quantity": {"amount": "1", "unit": "count"}}]}, **scope, idempotency_key="foreign")
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            recipes.create(plan, **scope, idempotency_key="existing-plan")
+        permission.return_value = True
+        access.return_value = False
+        with self.assertRaises(InventoryNotFound):
+            recipes.get(recipe_id, **scope)
+        access.return_value = True
+        with self.assertRaises(QuantityContractRequired):
+            legacy.get(recipe_id, **scope)
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=placement), before)
+            for model in (MaterialCostOperation, ProductionEvent):
+                self.assertEqual(session.scalar(select(func.count()).select_from(model).where(
+                    model.group_id == group)), 0)
+        result = produce.complete({"recipe": {"id": str(recipe_id), "version": 1},
+            "inputs": [{"placementId": str(placement), "version": stock["version"],
+                        "quantity": {"amount": "1", "unit": "count"}}],
+            "outputs": [{"itemId": str(result_item), "quantity": {"amount": "2", "unit": "count"},
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": None, "producedOn": "2026-12-11", "expiresOn": None}],
+            "outputWeights": [1]}, **scope, idempotency_key="produce")
+        self.assertEqual(result["recipe"], {"id": str(recipe_id), "version": 1})
+        self.assertEqual(result["materialCosts"]["total"]["components"],
+                         [{"currency": "CAD", "amount": "3.3333"}])
+
     def test_actual_production_cost_and_downstream_conservation(self):
         from uuid6 import uuid7
         from services.boxtrack_application.stock_acquisition import StockAcquisitionService
