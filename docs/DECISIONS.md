@@ -2487,3 +2487,22 @@ frozen warranty terms; CI pending. Asset movement/new asset acquisition
 and packing parity still deferred, not a completed asset workflow.
 Next media/preferences, then remaining parity and authorization
 review. No public contract, schema, activation, HA or GroundCore change.
+
+
+## 2026-12-11 — Cost-compatible media and personal preferences
+
+#175 owner squash-merged at 31cde577; all seven final workflows passed
+on 677cd30, both-engine lot/asset/warranty regression passed (61 tests
+each). Add fixed unmounted candidate boundaries for shared media,
+legacy household-only image projections, and HA-local recent views
+and workspace preferences. Reuse existing media ACLs, transaction-local
+account RLS, parent versions, shared room artwork restrictions and
+private association isolation. Retain existing enabled local-owner lock
+and canonical catalogue projection. No stock or cost mutation, monetary
+projection, new permission, marker writer, public contract or runtime
+mount. Regressions authored for both engines and actual disposable
+HA-local owner; CI pending. Existing mounted admission unchanged.
+Unrestricted activity, gift ACLs and system-admin media remain separate.
+Next asset-specific movement/acquisition and packing parity or reviewed
+deferral, then financial authorization and versioned API/UI. No HA
+migration, deployment, production activation or GroundCore change.

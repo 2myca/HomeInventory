@@ -125,3 +125,15 @@ matches ID/version, uses decorative fallback on missing/revoked/error.
 No persistent browser cache, new dependencies, database or hosted changes.
 Synthetic both-engine, local HTTP and Vue cold/warm regressions added;
 CI pending. #131 physical/manual acceptance remains deferred.
+
+
+## 2026-12-11 — Unmounted costing candidate compatibility
+
+CostSharedMediaService retains the existing account-scoped transaction
+RLS and media visibility predicates via a fixed cost candidate boundary.
+CostLegacyMediaService reuses only household image/room artwork methods;
+private association changes still do not advance shared versions or
+appear in ordinary history. No monetary data is projected and no stock
+or cost rows are mutated. Both-engine regression authored; CI pending.
+Existing mounted media routes, system administration and restricted
+gift/personal-resource ACL release gates remain unchanged.

@@ -118,8 +118,7 @@ class InventoryUpdateService:
         # Replacing or clearing a link never deletes the underlying asset.
         model, _, subject = TARGETS[kind]
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._metadata_transaction(group_id) as session:
                 parent = session.scalar(select(model).where(model.group_id == group_id,
                     model.id == resource).with_for_update())
                 if parent is None:

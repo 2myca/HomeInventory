@@ -738,6 +738,83 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.item_id == subject))
                 session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
+    def test_cost_candidate_personal_preferences_and_recents(self):
+        from sqlalchemy import delete
+        from sqlalchemy.orm import Session
+        from uuid6 import uuid7
+        from services.boxtrack_application.recent_views import RecentViewService, CostRecentViewService
+        from services.boxtrack_application.workspace_preferences import (
+            WorkspacePreferenceService, CostWorkspacePreferenceService,
+        )
+        from services.boxtrack_application.inventory_reads import InventoryNotFound
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, RecentView, WorkspacePreference,
+        )
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        scope = {"account_id": self.owner.account_id, "group_id": GROUP}
+        recent = CostRecentViewService(self.auth, self.inventory)
+        prefs = CostWorkspacePreferenceService(self.auth, self.inventory)
+        old_recent = RecentViewService(self.auth, self.inventory, canonical_quantities=True)
+        old_prefs = WorkspacePreferenceService(self.auth, self.inventory, canonical_quantities=True)
+        default = {"showUpcoming": True, "disabledWorkspaces": []}
+        chosen = {"showUpcoming": False, "disabledWorkspaces": ["pantry"]}
+        for service in (recent, prefs):
+            with self.assertRaises(QuantityContractRequired):
+                service.get(**scope)
+        try:
+            with Session(self.inventory) as session, session.begin():
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                session.add(CostHouseholdMode(group_id=GROUP, minimum_contract=1))
+            for service in (old_recent, old_prefs):
+                with self.assertRaises(QuantityContractRequired):
+                    service.get(**scope)
+            with _cost_candidate_session(self.inventory, authorized_group_id=GROUP) as session:
+                def snapshot():
+                    return (session.get(CatalogueItem, (GROUP, ITEM)).version,
+                            session.get(Placement, (GROUP, PLACEMENT)).quantity,
+                            session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                                InventoryActivity.group_id == GROUP)))
+                before = snapshot()
+            self.assertEqual(prefs.get(**scope), default)
+            self.assertEqual(prefs.save(chosen, **scope), chosen)
+            self.assertEqual(CostWorkspacePreferenceService(self.auth, self.inventory).get(**scope), chosen)
+            with self.assertRaises(ValueError):
+                prefs.save({"showUpcoming": True, "disabledWorkspaces": ["storage"]}, **scope)
+            recorded = recent.record("catalogue", ITEM, **scope)
+            self.assertEqual(recorded["items"][0]["id"], str(ITEM))
+            self.assertEqual(recorded["items"][0]["quantityUnit"], "count")
+            self.assertEqual(CostRecentViewService(self.auth, self.inventory).get(**scope), recorded)
+            with self.assertRaises(InventoryNotFound):
+                recent.record("catalogue", uuid7(), **scope)
+            for service in (recent, prefs):
+                with self.assertRaises(InventoryNotFound):
+                    service.get(account_id=uuid7(), group_id=GROUP)
+                with self.assertRaises(InventoryNotFound):
+                    service.get(account_id=self.owner.account_id, group_id=OTHER)
+            manage_owner_sessions(self.auth, enabled=False, environ=MODE)
+            with self.assertRaises(InventoryNotFound):
+                recent.record("container", BOX, **scope)
+            with self.assertRaises(InventoryNotFound):
+                prefs.save(default, **scope)
+            manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+            with _cost_candidate_session(self.inventory, authorized_group_id=GROUP) as session:
+                after = (session.get(CatalogueItem, (GROUP, ITEM)).version,
+                         session.get(Placement, (GROUP, PLACEMENT)).quantity,
+                         session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                             InventoryActivity.group_id == GROUP)))
+                self.assertEqual(after, before)
+        finally:
+            manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+            with Session(self.inventory) as session, session.begin():
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                for model in (RecentView, WorkspacePreference):
+                    session.execute(delete(model).where(model.group_id == GROUP,
+                        model.account_id == self.owner.account_id))
+                marker = session.get(CostHouseholdMode, GROUP)
+                if marker is not None:
+                    session.delete(marker)
+
     def test_cost_candidate_continuation_is_owner_scoped_and_nonmonetary(self):
         from sqlalchemy.orm import Session
         from uuid6 import uuid7
