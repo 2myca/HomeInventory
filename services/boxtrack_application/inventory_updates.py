@@ -256,16 +256,22 @@ class InventoryUpdateService:
         except StaleDataError:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
+    def _asset_transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
+    def _asset_placement(self, session, group_id, placement_id):
+        return session.scalar(select(Placement).where(
+            Placement.group_id == group_id, Placement.id == placement_id,
+        ).with_for_update())
+
     def set_asset_purchase(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                            group_id: UUID, expected_version: int | None = None) -> dict:
         self._authorize(account_id, group_id, placement_id, expected_version)
         fields = normalize_asset_purchase(payload)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
-                placement = session.scalar(select(Placement).where(
-                    Placement.group_id == group_id, Placement.id == placement_id,
-                ).with_for_update())
+            with self._asset_transaction(group_id) as session:
+                placement = self._asset_placement(session, group_id, placement_id)
                 if placement is None:
                     raise InventoryNotFound("Inventory not found")
                 if placement.version != expected_version:
@@ -321,11 +327,8 @@ class InventoryUpdateService:
             policy_version = selection["policyVersion"]
             require_expected_version(policy_version)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
-                placement = session.scalar(select(Placement).where(
-                    Placement.group_id == group_id, Placement.id == placement_id,
-                ).with_for_update())
+            with self._asset_transaction(group_id) as session:
+                placement = self._asset_placement(session, group_id, placement_id)
                 if placement is None:
                     raise InventoryNotFound("Inventory not found")
                 if placement.version != expected_version:
@@ -389,11 +392,8 @@ class InventoryUpdateService:
         serial = normalize_text(payload["serialNumber"], "serialNumber", 200, optional=True)
         model = normalize_text(payload["modelNumber"], "modelNumber", 200, optional=True)
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
-                placement = session.scalar(select(Placement).where(
-                    Placement.group_id == group_id, Placement.id == placement_id,
-                ).with_for_update())
+            with self._asset_transaction(group_id) as session:
+                placement = self._asset_placement(session, group_id, placement_id)
                 if placement is None:
                     raise InventoryNotFound("Inventory not found")
                 if placement.version != expected_version:

@@ -4,36 +4,36 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `708f99c4a4aaf21add954f333438488c55b3ccf5`.
-#173 owner squash-merged; all seven workflows passed on 1777fd7.
-Actual both-engine logs confirm metadata/numbering/receipt regression
-(59 tests per engine). No open PR.
+**Verified base:** main `e1cf0ea8af2defda0cba88461a27d14685bb4371`.
+#174 owner squash-merged; all seven workflows passed on 6cb8949.
+Actual both-engine logs confirm nonmonetary reads and lineage
+(60 tests per engine). No open PR.
 
-**Current candidate:** `cost-compatible-inventory-reads`. Explicit unmounted
-CostInventoryReadService and CostProductionReadService reuse scoped
-canonical inventory/navigation and historical production projections.
-No monetary joins or acquisition/asset purchase/warranty/media/raw
-activity exposure. Preserve positive available-stock filtering and
-explicit zero in recorded-placement/history views. Both-engine
-regression authored for exact measured readback, barcode, QR, scope,
-depletion, producer lineage, minimized activity, revoked access,
-unchanged value and current-contract denial. CI pending. No schema,
-public API, marker or deployment change.
+**Current candidate:** `cost-compatible-lots-assets-warranty`. Unmounted versioned lot
+metadata, guarded individual asset identity/purchase/warranty and
+policy definition operations; separate explicit asset read surface.
+Only implicit unknown non-lot stock can establish a new batch;
+existing lot edits preserve value/origin. Asset writers lock parent
+and reject any lot or recorded cost state (including free/unknown).
+Existing non-lot uncosted stock can be identified; purchase-bearing
+responses require explicit live trusted purchase access in addition
+to existing household and write authorization. No GroundCore
+permission name invented. Both-engine regression authored, CI pending.
+Asset-specific movement, new asset acquisition and packing deferred.
+No schema/API/marker or deployment change.
 
-**Next concrete slice:** reviewed lot metadata and individual asset/
-warranty compatibility. Read COST-COMPATIBILITY.md, inventory_updates.py,
-stock_details.py, asset_purchase.py, warranty_policy.py, cost_stock.py,
-cost_packing.py, inventory_reads.py, database.py and both-engine tests.
-Permit metadata-only versioned lot edits preserving identity and
-history; decide eligible unknown stock lot creation and explicit
-asset-only operations without converting valued ordinary stock.
-Then shared media and local preferences, separate cost read/write
-authorization and versioned API/UI. All unreviewed operations remain
-blocked. No public costing before full coverage, synthetic integrated
-runtime, recovery and writer exclusion. Actual Mac/device, measured
-activation, full backups and HA migration separate; waste/general
-reversal, sales, FX and MealPlanner separate. No HA/GroundCore change.
-#131/#111/#75/#105 device acceptance deferred/open.
+**Next concrete slice:** shared media and personal preferences
+compatibility. Read COST-COMPATIBILITY.md, shared_media.py,
+inventory_updates.py, recent_views.py, workspace_preferences.py,
+room_gallery.py, local auth adapters and integration tests. Preserve
+system/household/private visibility, local enabled-owner lock, version
+and nonmonetary projections. Then asset-specific movement/acquisition
+and packing parity or explicit reviewed deferral, separate cost
+read/write authorization, versioned API/UI, integrated recovery and
+writer exclusion. No public costing before full release gates.
+Actual Mac/device, measured activation, full backups and HA migration
+separate; waste/general reversal, sales, FX and MealPlanner separate.
+No HA/GroundCore change. #131/#111/#75/#105 device acceptance deferred/open.
 Local v1 draft.37/v2 candidate draft.2/shared 0036/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven

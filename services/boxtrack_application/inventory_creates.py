@@ -62,8 +62,7 @@ class InventoryCreateService:
         self._authorize(account_id, group_id)
         normalized = normalize_warranty_policy(payload)
         key = normalize_idempotency_key(idempotency_key)
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                               quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._metadata_transaction(group_id) as session:
             def create():
                 record = WarrantyPolicy(group_id=group_id, id=uuid7(),
                     **{attr: normalized[wire] for wire, attr in POLICY_FIELDS.items()})
