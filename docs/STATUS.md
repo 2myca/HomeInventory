@@ -4,39 +4,38 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `82f5be2eb0d3f0b84109ee164c9772784a85b96c`.
-#167 owner squash-merged; all seven workflows passed on ca270bb.
-Actual MariaDB and PostgreSQL logs confirm receipt-backed acquisition
-(53 tests per engine). No open PR.
+**Verified base:** main `f7d9e51e46edf4ad93a96459cbfb572d7f728453`.
+#168 owner squash-merged; all seven workflows passed on 6016fb2.
+Actual MariaDB and PostgreSQL logs confirm durable consumption/replay
+(54 tests per engine). No open PR.
 
-**Current candidate:** `durable-cost-consumption`. Additive migration 0033 adds
-scoped material cost operation headers and debit snapshots with
-placement/lot/item references, unique source version and forced
-PostgreSQL RLS. Unmounted CostConsumptionService uses live update
-permission, mandatory receipt, locked exact quantity/value debit,
-append-only policy/before/taken/remaining evidence and minimized
-activity in one transaction. Snapshot decimal strings and explicit
-completeness survive receipt expiry; no public history reader.
-Both-engine regressions authored, CI pending. No cost marker writer,
-existing-contract opt-in or API exposure. DB role can still edit rows;
-append-only is a service invariant, not a tamper-proof ledger.
+**Current candidate:** `cost-aware-stock-movement`. Additive 0034 extends
+material cost operation kinds to transfer/allocate and adds durable
+scoped destination evidence with FK to source debit and destination
+placement, PostgreSQL RLS. Unmounted CostMovementService authorizes
+live update permission, requires receipt/version, validates scoped
+destination, preserves full placement identity or creates a new
+partial split with exact value, lot and purpose. Origin remainder
+snapshot is logical at old origin (zero on full move, not a depleted
+live placement); destination snapshot carries moved value. No expense
+or acquisition duplication. Both-engine regression authored; CI pending.
 
-**Next concrete slice:** cost-aware stock movement and purpose
-allocation. Read PRODUCTION-COSTING.md, cost_stock.py, cost_history.py,
-cost_consumption.py, stock_transfers.py, inventory_updates.py,
-stock_acquisition.py, stock_quantities.py, 0033 migration and integration
-tests. Extend operation kind and durable destination snapshots
-additively; preserve lot, purpose, destination, exact currency value,
-zero/unknown and version/replay. Full moves must not recognize expense.
-Partial split must record both remaining and destination state.
-Then packing undo and production output costing, versioned API/UI
-and full compatibility/recovery acceptance. No public costing before
-complete mutation coverage, separate cost read authorization and
-old-writer fencing. Actual Mac/device, measured activation, full
-backups and HA migration remain separate. Waste/reversal, sale, FX and
-MealPlanner separate. No HA/GroundCore change.
+**Next concrete slice:** cost-aware packing undo design and implementation
+for receipt-backed recorded additions, with exact unchanged source and
+destination versions, provenance and cost snapshots. Read
+PRODUCTION-COSTING.md, cost_movement.py, cost_history.py, cost_stock.py,
+stock_acquisition.py, stock_transfers.py, packing_history.py, 0034 and
+integration tests. Distinguish legacy packing history from costing;
+no deletion of durable history or invented cost, use compensating
+operation and linked evidence. Then production output cost snapshots,
+full mutation coverage, versioned API/UI and compatibility acceptance.
+Costing stays unmounted, no marker writer or public reader until
+separate cost read authorization, old-writer fencing and recovery
+verified. Actual Mac/device, measured activation, full backups and
+HA migration remain separate. Waste/reversal, sale, FX and MealPlanner
+separate. No HA/GroundCore change.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
-candidate draft.2/shared 0033/auth 0003/hosted draft.8.
+candidate draft.2/shared 0034/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where

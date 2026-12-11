@@ -286,6 +286,107 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_movement_and_purpose_conservation(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_movement import CostMovementService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_application.material_cost import MaterialCost, combine_costs
+        from services.boxtrack_persistence.database import _cost_candidate_session
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, MaterialCostOperation, MaterialCostDebit,
+            MaterialCostDestination,
+        )
+        group, other, account, item, room, box, foreign = (uuid7() for _ in range(7))
+        scope = {"group_id": group, "account_id": account}
+        access = unittest.mock.Mock(return_value=True)
+        permission = unittest.mock.Mock(return_value=True)
+        acquire = StockAcquisitionService(self.engine, check_access=access, check_permission=permission)
+        move = CostMovementService(self.engine, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Craft material"),
+                             Location(group_id=group, id=room, name="Room")])
+            session.flush()
+            session.add(Container(group_id=group, id=box, location_id=room, number=1))
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            session.add(Location(group_id=other, id=foreign, name="Other"))
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        body = {"itemId": str(item), "quantity": {"amount": "3", "unit": "count"},
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": None, "producedOn": None, "expiresOn": None,
+                "purchaseDate": None, "store": None, "reference": None,
+                "amount": "10", "currency": "CAD"}
+        acquired = acquire.acquire(body, **scope, idempotency_key="acq")
+        source = UUID(acquired["placementId"])
+        v = acquired["version"]
+        one = {"amount": "1", "unit": "count"}
+        two = {"amount": "2", "unit": "count"}
+        request = {"quantity": one, "containerId": str(box)}
+        def transfer(key, payload=request, version=v):
+            return move.transfer(source, payload, **scope, expected_version=version, idempotency_key=key)
+        with self.assertRaises(InventoryNotFound):
+            transfer("foreign", {"quantity": one, "locationId": str(foreign)})
+        with self.assertRaises(StockConflict):
+            transfer("same", {"quantity": one, "locationId": str(room)})
+        with patch("services.boxtrack_application.cost_movement.append_activity",
+                   side_effect=RuntimeError("after destination history")):
+            with self.assertRaisesRegex(RuntimeError, "after destination history"):
+                transfer("partial")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=source).version, v)
+            self.assertEqual(session.scalar(select(func.count()).select_from(MaterialCostOperation).where(
+                MaterialCostOperation.group_id == group)), 0)
+            self.assertEqual(session.scalar(select(func.count()).select_from(Placement).where(
+                Placement.group_id == group)), 1)
+        partial = transfer("partial")
+        dest = UUID(partial["destination"]["placementId"])
+        self.assertNotEqual(dest, source)
+        self.assertFalse(partial["full"])
+        self.assertEqual(partial["destination"]["cost"]["components"][0]["amount"], "3.3333")
+        self.assertEqual(partial["remaining"]["cost"]["components"][0]["amount"], "6.6667")
+        self.assertEqual(transfer("partial"), partial)
+        with self.assertRaises(CreationConflict):
+            transfer("partial", {"quantity": two, "containerId": str(box)})
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            transfer("partial")
+        permission.return_value = True
+        with self.assertRaises(InventoryVersionMismatch):
+            transfer("stale")
+        full = transfer("full", {"quantity": two, "containerId": str(box)}, partial["version"])
+        self.assertTrue(full["full"])
+        self.assertEqual(full["destination"]["placementId"], str(source))
+        self.assertEqual(full["destination"]["cost"]["components"][0]["amount"], "6.6667")
+        self.assertEqual(full["remaining"]["quantity"]["amount"], "0")
+        allocated = move.allocate(source, {"quantity": one, "purpose": "sale"}, **scope,
+                                  expected_version=full["version"], idempotency_key="allocate")
+        sale = UUID(allocated["destination"]["placementId"])
+        self.assertEqual(allocated["destination"]["cost"]["components"][0]["amount"], "3.3333")
+        self.assertEqual(allocated["target"]["purpose"], "sale")
+        final = move.allocate(dest, {"quantity": one, "purpose": None}, **scope,
+            expected_version=partial["destination"]["version"], idempotency_key="allocate-full")
+        self.assertTrue(final["full"])
+        self.assertEqual(final["destination"]["placementId"], str(dest))
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            states = [locked_remaining_cost(session, group_id=group, placement_id=p)
+                      for p in (source, dest, sale)]
+            self.assertEqual(combine_costs([s.cost for s in states]), MaterialCost.from_acquisition("10", "CAD"))
+            self.assertEqual(sum(int(s.quantity.amount) for s in states), 3)
+            self.assertEqual({s.lot_id for s in states}, {UUID(acquired["lotId"])})
+            self.assertEqual([session.get(Placement, (group, p)).purpose for p in (source, dest, sale)],
+                             ["household", None, "sale"])
+            for model in (MaterialCostOperation, MaterialCostDebit, MaterialCostDestination):
+                self.assertEqual(session.scalar(select(func.count()).select_from(model).where(model.group_id == group)), 4)
+            record = session.get(MaterialCostDestination, (group, UUID(partial["operationId"])))
+            self.assertEqual(record.snapshot["destination"], partial["destination"])
+            self.assertEqual(record.snapshot["origin"]["locationId"], str(room))
+            self.assertEqual(record.snapshot["target"]["containerId"], str(box))
+        if self.postgres:
+            with migration_fixture_session(self.engine, other) as session:
+                self.assertIsNone(session.get(MaterialCostDestination, (group, UUID(partial["operationId"]))))
+
     def test_durable_cost_consumption_and_replay(self):
         from decimal import Decimal
         from uuid6 import uuid7
@@ -3180,7 +3281,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 32)
+            self.assertEqual(len(protected), 33)
+            self.assertIn("material_cost_destinations", protected)
             self.assertTrue({"material_cost_operations", "material_cost_debits"} <= protected)
             self.assertTrue({"cost_household_modes", "stock_acquisitions",
                              "placement_cost_states", "placement_cost_components"} <= protected)
