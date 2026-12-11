@@ -263,3 +263,26 @@ exclusivity, completeness/components/depletion, snapshot and value
 conservation, every mutation path and old-binary fencing before any
 cost-bearing writes can be admitted. No runtime costing, API, HA,
 production migration or GroundCore changes.
+
+
+## 2026-12-10 — Exact internal material cost allocation
+
+#164 owner squash-merged at 42321c1; all six final workflows passed
+on 6c846af, with the dormant cost persistence/admission test passing
+on both real database engines. Add material_cost.py as an immutable
+internal value and pure calculation boundary. Use four-place integer
+money ticks with exact Decimal storage conversion and the existing
+Quantity value; reject invalid basis, insufficient quantity, overflow,
+duplicate currencies and invalid empty/depleted state. Currency order
+canonical; explicit zero component preserved. Floor source splits,
+full residual on depletion, per-currency combination and deterministic
+largest-remainder output allocation follow the accepted oracle.
+No inferred cost, FX, lot lookup, permission or DB mutation.
+The independent test-only oracle is unchanged; new tests compare
+implementation parity, Decimal context independence, maximum amounts,
+mixed currencies/incomplete, downstream output use and exhaustive
+small allocations. CI pending. No admission change or service wiring.
+Next locked persistence adapter and narrow internal transaction
+design, then acquisition and complete mutation coverage. Keep existing
+cost marker denial and public contracts unchanged; no activation,
+production migration, HA or GroundCore change.

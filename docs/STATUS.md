@@ -4,33 +4,41 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `44e51aefe6d3d4ec9ca3003868b24438d14f1859`.
-#163 owner squash-merged; Python CI passed on 6776adf (proposal oracle).
-No open PR. Owner continuation taken as approval to implement internal
-costing foundation, not production enablement.
+**Verified base:** main `42321c17854eac679881b93108b6e8cf06bf6875`.
+#164 owner squash-merged; all six workflows passed on 6c846af:
+Python, shared MariaDB/PostgreSQL, HA-local HTTP, isolated HTTP,
+ordinary Mac and isolated measured acceptance. Actual both-engine
+logs confirm dormant cost persistence/admission regression passed
+(51 tests per engine, PostgreSQL-specific RLS skipped on MariaDB).
+No open PR.
 
-**Current candidate:** `production-cost-persistence-foundation`. Additive shared migration
-0032 creates empty cost household marker, acquisition lot facts,
-placement cost state and per-currency components, compound scoped FKs,
-exact numeric bounds, forced PostgreSQL RLS. Exact money adapter rejects
-lossy binds. Under existing admission singleton, any cost marker denies
-both current contracts before inventory/receipt access. No marker writer,
-cost-aware admission, public endpoint, existing cost inference or
-stock change. Both-engine and unit regressions authored; CI pending.
-Old binaries still require offline credential fencing; schema does not
-itself enforce aggregate completeness, acquisition/production exclusivity,
-cost-bearing placement lot/asset rules or value conservation.
+**Current candidate:** `exact-material-cost-allocation`. Internal immutable
+MaterialCost vector with canonical currency ordering, exact bounded
+integer ticks and Decimal storage conversion, explicit unknown/
+depleted/free distinction, existing Quantity-based source debit,
+floor/residual and largest-remainder weighted output allocation,
+per-currency sums and overflow rejection. Independent proposal oracle
+unchanged; parity, invalid state, low Decimal context, downstream use
+and exhaustive small allocations authored. No service wiring, schema,
+contract, marker, acquisition writer or cost-aware admission.
+CI pending.
 
-**Next concrete slice:** internal exact cost value/allocator matching
-approved oracle; then transactional acquisition and mutation hooks behind
-explicit cost-aware admission design, with stock transfer/consumption/
-purpose/undo/asset and production coverage. Read PRODUCTION-COSTING.md,
-0032 migration, money_column.py, database.py, stock_transfers.py,
-inventory_updates.py, production_events.py, quantities.py and integration
-tests. No public contract change or cost-bearing enablement before
-all paths and obsolete writer gates reviewed. Waste/reversal, sale,
-FX and MealPlanner separate. Actual Mac/device acceptance, populated
-measured transition, full backups and HA migration remain gated.
+**Next concrete slice:** transactional cost persistence adapter and
+explicit internal-only cost-aware admission design. Read
+PRODUCTION-COSTING.md, material_cost.py, money_column.py, 0032,
+database.py, stock_quantities.py, stock_transfers.py, inventory_updates.py,
+production_events.py, creation_receipts.py and both-engine integration
+tests. Define locked placement remaining state load/write, missing
+state vs unknown/depleted, provenance/asset/lot constraints and immutable
+debit evidence; no existing generic transaction may enter a cost-marked
+household. Any internal opt-in must be narrow, tested and unmounted;
+cost-bearing stock remains disabled until every mutation path,
+old-writer fencing and versioned API/UI rollout are reviewed. Follow
+with acquisition, transfer/consume/purpose/undo and production
+integration; preserve receipts and exact historical quantities.
+Actual Mac/device acceptance, populated measured transition, full
+backups and HA migration remain separately gated. Waste/reversal,
+sale, FX and MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0032/auth 0003/hosted draft.8. No HA/GroundCore change.
 
