@@ -286,6 +286,100 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_locked_material_cost_debit_and_rollback(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_stock import (
+            locked_remaining_cost, debit_remaining_cost,
+        )
+        from services.boxtrack_application.material_cost import EMPTY_COST, UNKNOWN_COST, MaterialCost
+        from services.boxtrack_application.quantities import Quantity
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, StockAcquisition, PlacementCostState,
+            PlacementCostComponent, StockLot, QuantityContractGate,
+        )
+        group, other, item, lot, source, legacy, missing = (uuid7() for _ in range(7))
+        with self.assertRaises(QuantityContractRequired):
+            with _cost_candidate_session(self.engine, authorized_group_id=group):
+                self.fail("Unmarked household must not enter cost candidate")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            with self.assertRaises(RuntimeError):
+                locked_remaining_cost(session, group_id=group, placement_id=source)
+            session.add(CatalogueItem(group_id=group, id=item, name="Cost debit fixture"))
+            session.flush()
+            session.add(StockLot(group_id=group, id=lot, item_id=item))
+            session.flush()
+            session.add_all([
+                Placement(group_id=group, id=source, item_id=item, lot_id=lot, quantity=3),
+                Placement(group_id=group, id=legacy, item_id=item, quantity=2),
+                Placement(group_id=group, id=missing, item_id=item, lot_id=lot, quantity=1),
+            ])
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+            session.flush()
+            session.add(StockAcquisition(group_id=group, lot_id=lot, item_id=item,
+                quantity=Decimal("4"), quantity_unit="count", amount=Decimal("10"), currency="CAD"))
+            session.add(PlacementCostState(group_id=group, placement_id=source, incomplete=0))
+            session.flush()
+            session.add(PlacementCostComponent(group_id=group, placement_id=source,
+                currency="CAD", amount=Decimal("10")))
+        def amount(n):
+            return Quantity(Decimal(n), "count")
+        def debit(session, version, n):
+            return debit_remaining_cost(session, group_id=group, placement_id=source,
+                                        expected_version=version, requested=amount(n))
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            original = locked_remaining_cost(session, group_id=group, placement_id=source)
+            self.assertEqual(original.cost, MaterialCost.from_acquisition("10", "CAD"))
+            self.assertEqual(original.quantity, amount(3))
+            self.assertTrue(original.recorded)
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=legacy).cost,
+                             UNKNOWN_COST)
+            with self.assertRaises(StockConflict):
+                locked_remaining_cost(session, group_id=group, placement_id=missing)
+            with self.assertRaises(RuntimeError):
+                locked_remaining_cost(session, group_id=other, placement_id=source)
+            with self.assertRaises(InventoryNotFound):
+                locked_remaining_cost(session, group_id=group, placement_id=uuid7())
+        with self.assertRaisesRegex(RuntimeError, "fixture rollback"):
+            with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+                result = debit(session, original.version, 1)
+                self.assertEqual(result.taken_cost, MaterialCost.from_acquisition("3.3333", "CAD"))
+                self.assertEqual(result.remaining.cost, MaterialCost.from_acquisition("6.6667", "CAD"))
+                raise RuntimeError("fixture rollback")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=source), original)
+            result = debit(session, original.version, 1)
+            self.assertEqual(result.before, original)
+            self.assertEqual(result.remaining.version, original.version + 1)
+            self.assertEqual(result.remaining.quantity, amount(2))
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            with self.assertRaises(InventoryVersionMismatch):
+                debit(session, original.version, 1)
+            with self.assertRaises(StockConflict):
+                debit(session, result.remaining.version, 3)
+            second = debit(session, result.remaining.version, 1)
+            final = debit(session, second.remaining.version, 1)
+            self.assertEqual(final.taken_cost, MaterialCost.from_acquisition("3.3334", "CAD"))
+            self.assertEqual(final.remaining.cost, EMPTY_COST)
+            self.assertEqual(final.remaining.quantity, amount(0))
+            unknown = debit_remaining_cost(session, group_id=group, placement_id=legacy,
+                expected_version=1, requested=amount(2))
+            self.assertEqual(unknown.taken_cost, UNKNOWN_COST)
+            self.assertEqual(unknown.remaining.cost, EMPTY_COST)
+            self.assertFalse(unknown.remaining.recorded)
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=source),
+                             final.remaining)
+            self.assertIsNone(session.get(PlacementCostComponent, (group, source, "CAD")))
+            self.assertEqual(session.get(StockAcquisition, (group, lot)).amount, Decimal("10"))
+        for contract in (1, 2):
+            with self.assertRaises(QuantityContractRequired):
+                with inventory_session(self.engine, authorized_group_id=group, quantity_contract=contract):
+                    self.fail("Existing contract must remain closed")
+
     def test_quantity_admission_fails_closed_if_singleton_is_missing(self):
         from services.boxtrack_persistence.database import QuantityAdmissionUnavailable
         from services.boxtrack_persistence.models import QuantityContractGate

@@ -286,3 +286,29 @@ Next locked persistence adapter and narrow internal transaction
 design, then acquisition and complete mutation coverage. Keep existing
 cost marker denial and public contracts unchanged; no activation,
 production migration, HA or GroundCore change.
+
+
+## 2026-12-10 — Locked internal material cost persistence
+
+#165 owner squash-merged at 9358d86; all seven final workflows passed
+on d26e2b6. Add private unmounted _cost_candidate_session requiring
+explicit cost marker 1, known quantity mode, verified caller scope,
+existing singleton lock and PostgreSQL transaction-local RLS. No
+generic opt-in, marker writer or public route; inventory_session still
+denies both existing contracts. Only disposable integration tests use
+the new candidate boundary. cost_stock.py locks/refreshes the scoped
+placement before cost children, distinguishes implicit legacy unknown
+and depleted from explicit state, rejects individual assets, conflicting
+acquisition/producer origin and acquired lot missing state. Known cost
+requires acquisition or producer lot. Debit uses exact quantity and cost
+arithmetic, advances placement version, updates existing cost state and
+components atomically, preserves implicit unknown without inventing
+cost, returns immutable policy/before/taken/remaining evidence. Durable
+receipt/history and cost-bearing producer completeness are not yet
+implemented; the primitive must not be called by a production service
+until it persists evidence in the same transaction. No activation,
+backfill, schema, API, deployment or GroundCore change. Both-engine
+fixture tests authored for scope, marker, rollback, stale versions,
+insufficient quantity, residual and depletion; CI pending. Next
+receipt-backed acquisition, then full stock/production mutation coverage
+and durable history. Old-binary fencing remains mandatory.

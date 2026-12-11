@@ -17,7 +17,7 @@ class QuantityContractRequired(QuantityAdmissionUnavailable):
     """The household requires a newer inventory contract."""
 
 
-def require_quantity_contract(session, group_id, contract):
+def _locked_contract_modes(session, group_id):
     # The singleton is a shared transaction lock, not a process cache. Any
     # future offline administrative mode change must take an exclusive lock
     # here before touching a household marker. Only explicitly opted-in
@@ -28,15 +28,14 @@ def require_quantity_contract(session, group_id, contract):
         raise QuantityAdmissionUnavailable("Quantity contract gate unavailable")
     minimum = session.scalar(select(QuantityHouseholdMode.minimum_contract).where(
         QuantityHouseholdMode.group_id == group_id).with_for_update(read=True))
-    if minimum is not None and (minimum != 2 or contract != 2):
-        raise QuantityContractRequired("Inventory client upgrade required")
-    # Reuse the same installation-wide lock. A future offline costing
-    # transition must take it exclusively before creating its marker.
-    # Neither current contract is cost-aware: deny before any receipt
-    # lookup or inventory query. No runtime opt-in exists in this slice.
     cost_mode = session.scalar(select(CostHouseholdMode.minimum_contract).where(
         CostHouseholdMode.group_id == group_id).with_for_update(read=True))
-    if cost_mode is not None:
+    return minimum, cost_mode
+
+
+def require_quantity_contract(session, group_id, contract):
+    minimum, cost_mode = _locked_contract_modes(session, group_id)
+    if (minimum is not None and (minimum != 2 or contract != 2)) or cost_mode is not None:
         raise QuantityContractRequired("Inventory client upgrade required")
     return minimum == 2
 
@@ -61,6 +60,17 @@ def inventory_session(engine: Engine, *, authorized_group_id: UUID, quantity_con
     """
     if type(quantity_contract) is not int or quantity_contract not in (1, 2):
         raise ValueError("Unknown internal quantity contract")
+    with _scoped_session(engine, authorized_group_id) as session:
+        try:
+            session.info["boxtrack_measured_mode"] = require_quantity_contract(
+                session, authorized_group_id, quantity_contract)
+            yield session
+        finally:
+            session.info.pop("boxtrack_measured_mode", None)
+
+
+@contextmanager
+def _scoped_session(engine, authorized_group_id):
     if (not isinstance(authorized_group_id, UUID)
             or authorized_group_id.version != 7
             or authorized_group_id.variant != RFC_4122):
@@ -73,9 +83,29 @@ def inventory_session(engine: Engine, *, authorized_group_id: UUID, quantity_con
             )
         session.info["boxtrack_group_id"] = authorized_group_id
         try:
-            session.info["boxtrack_measured_mode"] = require_quantity_contract(
-                session, authorized_group_id, quantity_contract)
             yield session
         finally:
-            session.info.pop("boxtrack_measured_mode", None)
             session.info.pop("boxtrack_group_id", None)
+
+
+@contextmanager
+def _cost_candidate_session(engine: Engine, *, authorized_group_id: UUID):
+    """Unmounted internal candidate, not a public API or generic opt-in.
+
+    Caller must already have verified authorization. Require the explicit
+    cost marker; permit only known quantity modes. No marker writer exists.
+    The current inventory_session remains closed to marked households.
+    Until service history/receipts and every mutation are integrated, only
+    disposable integration tests may use this boundary.
+    """
+    with _scoped_session(engine, authorized_group_id) as session:
+        minimum, cost_mode = _locked_contract_modes(session, authorized_group_id)
+        if cost_mode != 1 or minimum not in (None, 2):
+            raise QuantityContractRequired("Inventory client upgrade required")
+        session.info["boxtrack_measured_mode"] = minimum == 2
+        session.info["boxtrack_cost_candidate"] = True
+        try:
+            yield session
+        finally:
+            session.info.pop("boxtrack_cost_candidate", None)
+            session.info.pop("boxtrack_measured_mode", None)
