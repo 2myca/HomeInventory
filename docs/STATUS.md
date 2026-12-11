@@ -4,34 +4,37 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `1f216456b44e33470e86f5bf84ba7f34a9b80ce7`.
-#160 owner squash-merged; Python and both measured Mac jobs passed on
-0cbb231. Actual logs confirm identical logical dumps, restored auth,
-canonical stock, lineage, receipt replay and gated v1 denial. AMD64
-also passed full Chromium transactions. No open PR.
+**Verified base:** main `fa2ed1033a3339b6bfad133c12e8fb721b2361dc`.
+#161 owner squash-merged; Python and both measured Mac jobs passed on
+ca5c2c0. Actual logs confirm uncommitted direct SQL update, locked account
+reconnect denial with live existing session, explicit connection loss,
+rollback, account removal, exact logical dumps and restored API acceptance.
+No open PR.
 
-**Current candidate:** `measured-obsolete-writer-fencing`. In the fresh CI
-restore project only, create a temporary inventory-schema writer that
-bypasses the application admission gate. Demonstrate an uncommitted
-measured row update; account lock denies new connections but existing
-session survives. Kill the verified connection, require explicit
-connection loss on attempted commit, remove obsolete account, deny
-reconnect and compare both complete schema/row dumps. Existing restored
-runtime, account identity and exact API/replay checks follow. No real
-credentials, production image, migration, schema or runtime change.
-CI pending; actual Mac/device tests remain outstanding.
+**Current candidate:** `measured-activation-recovery-proposal`. Document proposed offline
+activation/recovery sequence and release gates in MEASURED-ACTIVATION.md.
+Distinguish legacy HA import from populated modern counted-to-measured
+transition; verify deployment writer/principal inventory, restart
+prevention, scoped replacement credentials, connection drain, consistent
+both-schema/file backup and independent restore, exclusive marker
+transaction and readback, controlled release, interruption and
+post-write recovery without silent loss or downgrade. No operator code,
+marker changes, HA migration, deployment or production authorization.
+Documentation-only review; no new executable acceptance.
 
-**Next concrete slice:** document offline activation/rollback proposal,
-including installation-wide writer inventory, stop/disable restart,
-credential replacement and secret distribution only to verified build,
-connection termination, backup scope, schema/marker verification and
-post-activation recovery. Separate approval required before any actual
-activation. Read MEASURED-INVENTORY.md, MODERN-MAC.md, SHARED-PERSISTENCE.md,
-quantity admission migration 0028, database.py, restore/fencing tests
-and deployment configs. HA-local first; do not activate or migrate
-existing HA data, downgrade, or modify GroundCore. Costing, waste/
-reversal and MealPlanner separate; develop approved independent slices
-while activation awaits owner decision.
+**Next concrete slice:** independent production costing design proposal
+while measured activation remains gated. Read PRODUCTION-LINEAGE.md,
+MEASURED-INVENTORY.md, REQUIREMENTS.md, existing purchase/asset facts,
+stock lot and production services/models, exact quantity arithmetic and
+tests/spec. Propose explicit currency/acquisition and lot cost basis,
+unknown vs zero, exact fractional cost allocation and immutable
+production cost snapshots, rounding/conservation and corrections scope.
+Agree on behavior before schema/API changes; no assumed historic values,
+automatic pricing, sale accounting, waste/reversal or MealPlanner in
+this slice. Synthetic populated-counted transition operator rehearsal,
+actual Mac/device acceptance, complete file backup and reviewed real
+HA migration/cutover remain separately gated; owner approval required
+before production activation. No GroundCore change.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0031/auth 0003/hosted draft.8.
 
