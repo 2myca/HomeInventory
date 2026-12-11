@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from services.boxtrack_persistence.models import (
     Placement, PlacementCostState, PlacementCostComponent, StockAcquisition,
-    ProductionOutput,
+    ProductionOutput, ProductionCostEvent, ProductionCostOutput,
 )
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 from .inventory_updates import MAX_VERSION, InventoryVersionMismatch, require_expected_version
@@ -64,6 +64,7 @@ def _lock_remaining(session, group_id, placement_id):
         raise StockConflict("Invalid placement quantity basis")
     quantity = stored_quantity(row.quantity, unit)
     acquisition = producer = None
+    costed_producer = False
     if row.lot_id is not None:
         acquisition = session.get(StockAcquisition, (group_id, row.lot_id))
         producer = session.get(ProductionOutput, (group_id, row.lot_id))
@@ -75,6 +76,12 @@ def _lock_remaining(session, group_id, placement_id):
         if producer is not None and (producer.item_id != row.item_id
                                       or producer.quantity_unit != unit):
             raise StockConflict("Invalid production cost origin")
+        if producer is not None:
+            header = session.get(ProductionCostEvent, (group_id, producer.event_id))
+            output = session.get(ProductionCostOutput, (group_id, row.lot_id))
+            if (header is None) != (output is None) or (output is not None and output.event_id != producer.event_id):
+                raise StockConflict("Incomplete production cost origin")
+            costed_producer = header is not None
     state = session.scalar(select(PlacementCostState).where(
         PlacementCostState.group_id == group_id,
         PlacementCostState.placement_id == placement_id
@@ -87,7 +94,7 @@ def _lock_remaining(session, group_id, placement_id):
     if state is None:
         # Historical uncosted stock is unknown, not free. An explicitly
         # acquired lot must never silently lose a recorded cost state.
-        if acquisition is not None or components:
+        if acquisition is not None or costed_producer or components:
             raise StockConflict("Required material cost state is missing")
         cost = UNKNOWN_COST if quantity.amount > 0 else EMPTY_COST
     else:

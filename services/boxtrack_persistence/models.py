@@ -652,7 +652,7 @@ class MaterialCostOperation(HouseholdRecord, Base):
     __table_args__ = (
         ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
                              name="fk_cost_operation_mode"),
-        CheckConstraint("kind IN ('consume', 'transfer', 'allocate', 'packing_undo')", name="ck_cost_operation_kind"),
+        CheckConstraint("kind IN ('consume', 'transfer', 'allocate', 'packing_undo', 'production')", name="ck_cost_operation_kind"),
         CheckConstraint("occurred_at_ms >= 0", name="ck_cost_operation_time"),
         Index("cost_operation_time_idx", "group_id", "occurred_at_ms", "id"),
     )
@@ -744,4 +744,42 @@ class PackingCostUndo(Base):
             [f"{SCHEMA}.material_cost_operations.group_id", f"{SCHEMA}.material_cost_operations.id"],
             name="fk_packing_cost_undo_operation"),
         UniqueConstraint("group_id", "operation_id", name="uq_packing_cost_undo_operation"),
+    )
+
+
+class ProductionCostEvent(Base):
+    """Actual combined material cost; event ID is also cost operation ID."""
+    __tablename__ = "production_cost_events"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    total_cost: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "event_id"],
+            [f"{SCHEMA}.production_events.group_id", f"{SCHEMA}.production_events.id"],
+            name="fk_production_cost_event"),
+        ForeignKeyConstraint(["group_id", "event_id"],
+            [f"{SCHEMA}.material_cost_operations.group_id", f"{SCHEMA}.material_cost_operations.id"],
+            name="fk_production_cost_operation"),
+    )
+
+
+class ProductionCostOutput(Base):
+    """Immutable initial allocated cost; live balance belongs to placement."""
+    __tablename__ = "production_cost_outputs"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    lot_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    weight: Mapped[int] = mapped_column(Integer)
+    initial_cost: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "lot_id"],
+            [f"{SCHEMA}.production_outputs.group_id", f"{SCHEMA}.production_outputs.lot_id"],
+            name="fk_production_cost_output"),
+        ForeignKeyConstraint(["group_id", "event_id"],
+            [f"{SCHEMA}.production_cost_events.group_id", f"{SCHEMA}.production_cost_events.event_id"],
+            name="fk_production_cost_parent"),
+        UniqueConstraint("group_id", "event_id", "ordinal", name="uq_production_cost_order"),
+        CheckConstraint("ordinal >= 0 AND ordinal < 50", name="ck_production_cost_order"),
+        CheckConstraint("weight >= 1 AND weight <= 1000000", name="ck_production_cost_weight"),
     )

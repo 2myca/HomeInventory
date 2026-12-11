@@ -439,3 +439,31 @@ Both-engine regressions authored; CI pending. Future actual
 production cost output snapshots, complete mutation coverage, separate
 read permissions, old-writer fencing and recovery before release.
 No HA deployment, production migration/activation or GroundCore change.
+
+
+## 2026-12-11 — Actual production material cost (0036)
+
+#170 owner squash-merged at e9a1862; all seven final workflows passed
+on c5b872a; both-engine packing compensation regression passed.
+Add scoped production_cost_events and production_cost_outputs,
+forced PostgreSQL RLS, production operation kind and immutable
+per-source debit snapshots under the production event's ID. Private
+unmounted CostProductionService requires live add/update permission,
+explicit reviewed positive weights matching ordered outputs, canonical
+quantities and receipt. Reuse existing production completion validation,
+recipe revision and quantity/lot lineage via candidate-only adapter;
+lock all sources and validate cost before decrement, use exact
+per-currency debit and allocation, preserve incompleteness, create
+output lot/placement explicit cost states and append historical
+cost evidence atomically. Record output order and weights independent
+of lot sort. Output used again contributes only its remaining cost.
+Costed producer lot with missing cost state or inconsistent origin
+fails closed; historical noncosted producers remain unknown. Existing
+contract path and receipts unchanged. Both-engine regression authored
+for mixed quantity/currency, unknown, rollback, replay, conflict,
+permission, stale version, downstream production, conservation and RLS;
+CI pending. No public cost reader, contract or runtime mount. Recipe
+planning and packing continuation still need compatible candidate
+services; review every remaining mutation and access boundary before
+versioned API/UI and recovery acceptance. No HA migration, activation,
+deployment or GroundCore change.

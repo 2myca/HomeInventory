@@ -178,7 +178,11 @@ class ProductionEventService:
             raise InventoryVersionMismatch("Inventory version changed") from None
 
     @staticmethod
-    def _complete(session, account_id, group_id, body):
+    def _complete(session, account_id, group_id, body, *, costing=None):
+        # Internal candidate extension only. Neither current contract can
+        # supply a costing adapter or enter a cost-marked household.
+        if (session.info.get("boxtrack_cost_candidate") is True) != (costing is not None):
+            raise RuntimeError("Production requires the matching transaction boundary")
         recipe = body["recipe"]
         recipe_id = UUID(recipe["id"]) if recipe else None
         recipe_version = recipe["version"] if recipe else None
@@ -213,15 +217,20 @@ class ProductionEventService:
             occurred_at_ms=time_ns() // 1_000_000, recipe_id=recipe_id, recipe_version=recipe_version)
         session.add(event)
         session.flush()
+        if costing is not None:
+            costing.begin(session, event, sources)
         for source, change in sources:
             before, quantity = storage_amount(change.before), storage_amount(change.taken)
             session.add(ProductionInput(group_id=group_id, event_id=event.id,
                 placement_id=source.id, item_id=source.item_id, lot_id=source.lot_id,
                 source_version=source.version, quantity=quantity, before_quantity=before,
                 quantity_unit=change.before.unit))
-            change.apply(source)
-            source.version += 1
-            session.flush()
+            if costing is None:
+                change.apply(source)
+                source.version += 1
+                session.flush()
+            else:
+                costing.debit(session, event, source, change)
             append_activity(session, account_id=account_id, kind="contents_changed",
                 subject_type="placement", subject_id=source.id,
                 details={"operation": "production_input", "eventId": str(event.id),
@@ -246,6 +255,9 @@ class ProductionEventService:
                 placement_id=placement.id, item_id=item_id, quantity=storage_amount(quantity), quantity_unit=quantity.unit,
                 initial_facts={key: line[key] for key in (
                     "containerId", "locationId", "purpose", "batchCode", "producedOn", "expiresOn")}))
+            if costing is not None:
+                session.flush()
+                costing.output(session, event, placement, quantity)
             append_activity(session, account_id=account_id, kind="contents_changed",
                 subject_type="placement", subject_id=placement.id,
                 details={"operation": "production_output", "eventId": str(event.id),
@@ -254,4 +266,5 @@ class ProductionEventService:
         append_activity(session, account_id=account_id, kind="created",
             subject_type="productionEvent", subject_id=event.id,
             details={"inputCount": len(sources), "outputCount": len(body["outputs"])})
-        return event_record(session, group_id, event)
+        result = event_record(session, group_id, event)
+        return result if costing is None else {**result, "materialCosts": costing.finish()}
