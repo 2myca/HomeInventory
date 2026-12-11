@@ -286,6 +286,100 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_receipt_backed_cost_acquisition(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_application.material_cost import MaterialCost, UNKNOWN_COST
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityHouseholdMode, QuantityContractGate,
+            StockAcquisition, StockLot, PlacementCostState, PlacementCostComponent,
+        )
+        group, other, account, item, measured, room, box, foreign_room = (uuid7() for _ in range(8))
+        scope = {"account_id": account, "group_id": group}
+        access, permission = unittest.mock.Mock(return_value=True), unittest.mock.Mock(return_value=True)
+        service = StockAcquisitionService(self.engine, check_access=access, check_permission=permission)
+        body = {"itemId": str(item), "quantity": {"amount": "3", "unit": "count"},
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": "A", "producedOn": None, "expiresOn": None,
+                "purchaseDate": "2026-12-10", "store": "Store", "reference": "Receipt",
+                "amount": "10", "currency": "CAD"}
+        with self.assertRaises(QuantityContractRequired):
+            service.acquire(body, **scope, idempotency_key="unmarked")
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Counted"),
+                             Location(group_id=group, id=room, name="Pantry")])
+            session.flush()
+            session.add(Container(group_id=group, id=box, location_id=room, number=1))
+        with inventory_session(self.engine, authorized_group_id=other) as session:
+            session.add(Location(group_id=other, id=foreign_room, name="Other"))
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add_all([CostHouseholdMode(group_id=group, minimum_contract=1),
+                             QuantityHouseholdMode(group_id=group, minimum_contract=2)])
+            session.flush()
+            session.add(CatalogueItem(group_id=group, id=measured, name="Flour",
+                                      quantity_unit="g", measured_contract=2))
+        first = service.acquire(body, **scope, idempotency_key="first")
+        self.assertEqual(first["amount"], "10.0000")
+        self.assertFalse(first["costIncomplete"])
+        self.assertEqual(service.acquire({**body, "amount": "10.0000"}, **scope,
+                                         idempotency_key="first"), first)
+        with self.assertRaises(CreationConflict):
+            service.acquire({**body, "amount": "11"}, **scope, idempotency_key="first")
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            service.acquire(body, **scope, idempotency_key="first")
+        permission.return_value = True
+        zero = service.acquire({**body, "amount": "0"}, **scope, idempotency_key="zero")
+        unknown = service.acquire({**body, "amount": None, "currency": None},
+                                  **scope, idempotency_key="unknown")
+        fractional = service.acquire({**body, "itemId": str(measured),
+            "quantity": {"amount": "250.000001", "unit": "g"}, "amount": "2.3456",
+            "containerId": str(box), "locationId": None}, **scope, idempotency_key="measured")
+        self.assertEqual(len({row["lotId"] for row in (first, zero, unknown, fractional)}), 4)
+        self.assertTrue(unknown["costIncomplete"])
+        self.assertFalse(zero["costIncomplete"])
+        with self.assertRaises(InventoryNotFound):
+            service.acquire({**body, "locationId": str(foreign_room)}, **scope, idempotency_key="foreign")
+        with self.assertRaises(StockConflict):
+            service.acquire({**body, "itemId": str(measured)}, **scope, idempotency_key="wrong-unit")
+        with patch("services.boxtrack_application.stock_acquisition.append_activity",
+                   side_effect=RuntimeError("fixture failure")):
+            with self.assertRaisesRegex(RuntimeError, "fixture failure"):
+                service.acquire(body, **scope, idempotency_key="rollback")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            for model in (StockLot, Placement, StockAcquisition, PlacementCostState,
+                          CreationReceipt, InventoryActivity):
+                self.assertEqual(session.scalar(select(func.count()).select_from(model).where(
+                    model.group_id == group)), 4)
+            self.assertEqual(session.scalar(select(func.count()).select_from(PlacementCostComponent).where(
+                PlacementCostComponent.group_id == group)), 3)
+            for result, cost in [(first, MaterialCost.from_acquisition("10", "CAD")),
+                                 (zero, MaterialCost.from_acquisition("0", "CAD")),
+                                 (unknown, UNKNOWN_COST),
+                                 (fractional, MaterialCost.from_acquisition("2.3456", "CAD"))]:
+                state = locked_remaining_cost(session, group_id=group,
+                                              placement_id=UUID(result["placementId"]))
+                self.assertEqual(state.cost, cost)
+                self.assertEqual(state.quantity.to_wire(), result["quantity"])
+                self.assertTrue(state.recorded)
+                original = session.get(StockAcquisition, (group, UUID(result["lotId"])))
+                self.assertEqual(original.quantity, state.quantity.amount)
+                self.assertEqual(original.currency, result["currency"])
+                self.assertEqual(original.amount, Decimal(result["amount"]) if result["amount"] else None)
+            for row in session.scalars(select(InventoryActivity).where(InventoryActivity.group_id == group)):
+                self.assertNotIn("amount", row.details)
+                self.assertNotIn("reference", row.details)
+        recovered = service.acquire(body, **scope, idempotency_key="rollback")
+        self.assertEqual(service.acquire(body, **scope, idempotency_key="rollback"), recovered)
+        for contract in (1, 2):
+            with self.assertRaises(QuantityContractRequired):
+                with inventory_session(self.engine, authorized_group_id=group, quantity_contract=contract):
+                    self.fail("Cost candidate must stay unmounted")
+
     def test_locked_material_cost_debit_and_rollback(self):
         from decimal import Decimal
         from uuid6 import uuid7

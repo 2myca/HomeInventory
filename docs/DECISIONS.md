@@ -2239,3 +2239,50 @@ fixture tests authored for scope, marker, rollback, stale versions,
 insufficient quantity, residual and depletion; CI pending. Next
 receipt-backed acquisition, then full stock/production mutation coverage
 and durable history. Old-binary fencing remains mandatory.
+
+
+## 2026-12-10 — Receipt-backed internal acquisition
+
+#166 owner squash-merged at 12b9082, all seven workflows passed.
+Both-engine logs confirm locked cost debit and rollback. Add unmounted
+StockAcquisitionService with live ordinary add permission before any
+transaction or replay, mandatory scoped receipt, exact canonical
+quantity and normalized four-place acquisition total, explicit nullable
+currency/date/store/reference and lot facts, exactly one destination
+and explicit purpose. Each actual acquisition creates a fresh ordinary
+lot and placement, immutable acquisition facts, explicit remaining
+cost state (unknown or complete, including zero), per-currency components
+and minimized activity together. Replays return original creation
+snapshot within existing 24-hour receipt window; changed input conflicts.
+No generic activity monetary amounts or references. No inferred past
+cost, existing lot attachment, asset or packing undo integration.
+Both-engine fixtures cover distinct acquisitions, replay, permission
+revocation, foreign destination, wrong basis, counted and measured
+stock, rollback after flush and retry, exact readback and existing
+contract denial; unit tests cover normalization and authorization.
+CI pending. No schema or public contract change, marker writer,
+runtime mount, deployment, production migration or GroundCore changes.
+
+### Next history design (proposal)
+
+The existing receipt expires; it is not permanent financial history.
+Use append-only scoped cost-operation identity with actor, timestamp,
+policy version and explicit operation kind, linked to immutable
+placement/version and acquisition/producer facts. Record exact
+canonical before/taken/remaining quantity and per-currency cost
+components/completeness and destination/output snapshots, including
+allocation weights and ordered output identity for production. Use
+relational scoped foreign keys and bounded exact amounts where
+appropriate; canonical JSON snapshots must contain only decimal
+strings and explicit currencies, never floating point or mutable
+joins. Durable operation IDs survive receipt expiry. Store history
+in the same transaction as stock/version/cost mutation and receipt;
+receipt response references original operation ID. No cost values in
+generic activity. Review separate cost read authorization before
+mounting. Undo/reversal is a new linked immutable operation, not
+history deletion or recalculation at a changed price. Test real
+engines for rollback after flush, replay, stale versions, conservation,
+foreign scope, missing state, concurrency and recovery. First
+implement debit/consumption evidence; then move, purpose, packing
+undo, production. Old-binary fencing and complete mutation coverage
+remain mandatory before release.
