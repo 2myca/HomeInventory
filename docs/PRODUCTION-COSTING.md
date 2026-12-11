@@ -535,3 +535,28 @@ state; CI pending. Next lot and asset/warranty compatibility, then
 media/preferences, separate cost authorization and versioned API/UI.
 No schema/public contract change, marker setter, deployment, production
 migration or GroundCore change.
+
+
+## 2026-12-11 — Cost-compatible lot and individual asset metadata
+
+#174 owner squash-merged at e1cf0ea; all seven final workflows passed
+on 6cb8949; both-engine nonmonetary read regression passed.
+Add narrow unmounted lot metadata and individual asset/warranty
+services. New batch identity only for positive implicit unknown
+non-lot ordinary stock. Existing lot metadata edits require placement
+and lot versions, preserve identity, monetary state and immutable
+acquisition/production snapshots. Asset identification and purchase
+writes reuse existing guarded operations with parent-first locking;
+reject all lot stock and any explicit material cost state, even
+zero/unknown. Non-lot legacy uncosted stock may be explicitly
+identified; existing asset purchase and warranty facts remain separate.
+Separate trusted purchase-access callback required for purchase-bearing
+read and mutation responses, in addition to ordinary access/permissions;
+no new platform permission identifier or runtime adapter. Existing
+warranty definitions and frozen purchase terms retained. Both-engine
+regression authored for rollback, stale lot version, unchanged cost,
+zero/unknown rejection, asset split, separate financial access and
+frozen warranty terms; CI pending. Asset movement/new asset acquisition
+and packing parity still deferred, not a completed asset workflow.
+Next media/preferences, then remaining parity and authorization
+review. No public contract, schema, activation, HA or GroundCore change.

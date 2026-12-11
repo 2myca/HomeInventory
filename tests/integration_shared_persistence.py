@@ -286,6 +286,119 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_lot_asset_warranty_metadata_boundaries(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_asset_metadata import (
+            CostLotMetadataService, CostAssetMetadataService, CostWarrantyCreateService, CostAssetReadService,
+        )
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_application.material_cost import UNKNOWN_COST
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, PlacementCostState, StockAcquisition, MaterialCostOperation,
+        )
+        group, account, item, room, legacy, grouped = (uuid7() for _ in range(6))
+        scope = {"group_id": group, "account_id": account}
+        access, permission, financial = (unittest.mock.Mock(return_value=True) for _ in range(3))
+        config = dict(check_access=access, check_permission=permission)
+        lots = CostLotMetadataService(self.engine, **config)
+        assets = CostAssetMetadataService(self.engine, **config, check_purchase_access=financial)
+        reads = CostAssetReadService(self.engine, check_access=access, check_purchase_access=financial)
+        policies = CostWarrantyCreateService(self.engine, **config)
+        acquire = StockAcquisitionService(self.engine, **config)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Fixture"),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add_all([Placement(group_id=group, id=legacy, item_id=item, quantity=2),
+                             Placement(group_id=group, id=grouped, item_id=item, quantity=3)])
+        facts = {"action": "createLot", "batchCode": "Batch", "producedOn": None, "expiresOn": None}
+        with self.assertRaises(QuantityContractRequired):
+            lots.update_stock_details(legacy, facts, **scope, expected_version=1)
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        made = lots.update_stock_details(legacy, facts, **scope, expected_version=1)
+        self.assertEqual(made["quantity"], {"amount": "2", "unit": "count"})
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=legacy).cost, UNKNOWN_COST)
+        body = {"itemId": str(item), "quantity": {"amount": "1", "unit": "count"},
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": "Original", "producedOn": None, "expiresOn": None,
+                "purchaseDate": None, "store": None, "reference": None, "amount": "10.1234", "currency": "CAD"}
+        bought = acquire.acquire(body, **scope, idempotency_key="bought")
+        source = UUID(bought["placementId"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            original = locked_remaining_cost(session, group_id=group, placement_id=source)
+        edit = {**facts, "action": "editLot", "lotVersion": 1, "batchCode": "Corrected"}
+        with patch("services.boxtrack_application.cost_asset_metadata.append_activity", side_effect=RuntimeError("rollback")):
+            with self.assertRaises(RuntimeError):
+                lots.update_stock_details(source, edit, **scope, expected_version=bought["version"])
+        edited = lots.update_stock_details(source, edit, **scope, expected_version=bought["version"])
+        self.assertEqual(edited["lot"]["id"], bought["lotId"])
+        self.assertEqual(edited["lot"]["version"], 2)
+        with self.assertRaises(InventoryVersionMismatch):
+            lots.update_stock_details(source, edit, **scope, expected_version=edited["version"])
+        with self.assertRaises(ValueError):
+            lots.update_stock_details(source, {"action": "allocate", "quantity": body["quantity"], "purpose": "sale"},
+                                      **scope, expected_version=edited["version"])
+        asset_body = {"serialNumber": "S-01", "modelNumber": None}
+        purchase = {"purchaseDate": "2024-02-29", "amount": "1234.5678", "currency": "CAD",
+                    "store": "Fixture", "warrantyDuration": 2, "warrantyUnit": "years"}
+        for value, currency, key in [("0", "CAD", "zero"), (None, None, "unknown")]:
+            row = acquire.acquire({**body, "amount": value, "currency": currency}, **scope, idempotency_key=key)
+            with self.assertRaises(StockConflict):
+                assets.set_asset_purchase(UUID(row["placementId"]), purchase, **scope, expected_version=row["version"])
+        with self.assertRaises(StockConflict):
+            assets.set_placement_asset(source, asset_body, **scope, expected_version=edited["version"])
+        with self.assertRaises(StockConflict):
+            assets.set_asset_purchase(source, purchase, **scope, expected_version=edited["version"])
+        with self.assertRaises(StockConflict):
+            assets.set_placement_asset(legacy, {**asset_body, "identifyOne": True}, **scope,
+                                      expected_version=made["version"])
+        identified = assets.set_placement_asset(grouped, {**asset_body, "identifyOne": True},
+                                                **scope, expected_version=1)
+        asset_placement = UUID(identified["placementId"])
+        self.assertEqual(identified["quantity"], {"amount": "1", "unit": "count"})
+        self.assertEqual(reads.placement_asset(asset_placement, **scope), identified)
+        financial.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            assets.set_asset_purchase(asset_placement, purchase, **scope, expected_version=identified["version"])
+        with self.assertRaises(InventoryWriteForbidden):
+            reads.asset_purchase(asset_placement, **scope)
+        self.assertEqual(reads.placement_asset(asset_placement, **scope), identified)
+        financial.return_value = True
+        saved = assets.set_asset_purchase(asset_placement, purchase, **scope, expected_version=identified["version"])
+        self.assertEqual(saved["purchase"]["amount"], "1234.5678")
+        policy_body = {"name": "Original terms", "mode": "double", "fixedDuration": None,
+                       "fixedUnit": None, "capDuration": 1, "capUnit": "years", "capBasis": "additional"}
+        policy = policies.create_warranty_policy(policy_body, **scope, idempotency_key="policy")
+        self.assertEqual(policies.create_warranty_policy(policy_body, **scope, idempotency_key="policy"), policy)
+        selected = assets.set_purchase_warranty(asset_placement, {"policyId": policy["id"], "policyVersion": 1},
+                                                **scope, expected_version=saved["version"])
+        assets.update_warranty_policy(UUID(policy["id"]), {**policy_body, "name": "New terms"},
+                                      **scope, expected_version=1)
+        historical = reads.purchase_warranty(asset_placement, **scope)
+        self.assertEqual(historical["policy"]["name"], "Original terms")
+        self.assertEqual(historical["policy"]["currentVersion"], 2)
+        self.assertEqual(historical["estimatedExtendedExpiry"], selected["estimatedExtendedExpiry"])
+        financial.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            reads.purchase_warranty(asset_placement, **scope)
+        with self.assertRaises(InventoryWriteForbidden):
+            assets.set_purchase_warranty(asset_placement, None, **scope, expected_version=selected["version"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            remaining = locked_remaining_cost(session, group_id=group, placement_id=source)
+            self.assertEqual((remaining.cost, remaining.quantity, remaining.lot_id),
+                             (original.cost, original.quantity, original.lot_id))
+            self.assertEqual(remaining.version, original.version + 1)
+            self.assertEqual(str(session.get(StockAcquisition, (group, original.lot_id)).amount), "10.1234")
+            self.assertEqual(session.get(Placement, (group, grouped)).quantity, 2)
+            self.assertIsNone(session.get(PlacementCostState, (group, asset_placement)))
+            self.assertEqual(session.scalar(select(func.count()).select_from(MaterialCostOperation).where(
+                MaterialCostOperation.group_id == group)), 0)
+
     def test_cost_candidate_nonmonetary_reads_and_lineage(self):
         from uuid6 import uuid7
         from services.boxtrack_application.cost_reads import CostInventoryReadService, CostProductionReadService
