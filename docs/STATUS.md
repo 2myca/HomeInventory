@@ -4,41 +4,39 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `42321c17854eac679881b93108b6e8cf06bf6875`.
-#164 owner squash-merged; all six workflows passed on 6c846af:
-Python, shared MariaDB/PostgreSQL, HA-local HTTP, isolated HTTP,
-ordinary Mac and isolated measured acceptance. Actual both-engine
-logs confirm dormant cost persistence/admission regression passed
-(51 tests per engine, PostgreSQL-specific RLS skipped on MariaDB).
-No open PR.
+**Verified base:** main `9358d869e2c9d99fc7194a827d1612bb348a7c0b`.
+#165 owner squash-merged; all seven workflows passed on d26e2b6:
+Python, both-engine shared persistence, HA-local identity and HTTP,
+isolated HTTP, ordinary Mac and isolated measured acceptance. No open PR.
 
-**Current candidate:** `exact-material-cost-allocation`. Internal immutable
-MaterialCost vector with canonical currency ordering, exact bounded
-integer ticks and Decimal storage conversion, explicit unknown/
-depleted/free distinction, existing Quantity-based source debit,
-floor/residual and largest-remainder weighted output allocation,
-per-currency sums and overflow rejection. Independent proposal oracle
-unchanged; parity, invalid state, low Decimal context, downstream use
-and exhaustive small allocations authored. No service wiring, schema,
-contract, marker, acquisition writer or cost-aware admission.
-CI pending.
+**Current candidate:** `locked-material-cost-persistence`. Private unmounted cost-candidate
+transaction requires explicit known cost marker and scoped UUIDv7;
+reuses admission lock and PostgreSQL RLS. Existing inventory_session
+still denies marked households. Locked cost_stock adapter refreshes
+parent placement before locking children, distinguishes implicit
+unknown/depleted from explicit state, rejects asset or invalid/missing
+acquisition origins, uses exact Quantity and MaterialCost debit,
+increments version and updates remaining components in same transaction.
+Returns immutable before/taken/remaining evidence for future durable
+receipt/history; no production caller or durable cost history yet.
+Both-engine fixture regression authored for admission, scope, rollback,
+stale/insufficient debit, sequential residual and depletion. CI pending.
 
-**Next concrete slice:** transactional cost persistence adapter and
-explicit internal-only cost-aware admission design. Read
-PRODUCTION-COSTING.md, material_cost.py, money_column.py, 0032,
-database.py, stock_quantities.py, stock_transfers.py, inventory_updates.py,
-production_events.py, creation_receipts.py and both-engine integration
-tests. Define locked placement remaining state load/write, missing
-state vs unknown/depleted, provenance/asset/lot constraints and immutable
-debit evidence; no existing generic transaction may enter a cost-marked
-household. Any internal opt-in must be narrow, tested and unmounted;
-cost-bearing stock remains disabled until every mutation path,
-old-writer fencing and versioned API/UI rollout are reviewed. Follow
-with acquisition, transfer/consume/purpose/undo and production
-integration; preserve receipts and exact historical quantities.
-Actual Mac/device acceptance, populated measured transition, full
-backups and HA migration remain separately gated. Waste/reversal,
-sale, FX and MealPlanner separate.
+**Next concrete slice:** explicit internal acquisition operation with
+new scoped lot, placement, immutable acquisition facts and exact initial
+cost state in one receipt-backed transaction; durable cost debit evidence
+design before exposing mutations. Read PRODUCTION-COSTING.md,
+cost_stock.py, material_cost.py, database.py, creation_receipts.py,
+inventory_creates.py, stock_transfers.py, stock_details.py and integration
+tests. Use candidate boundary only inside authorized unmounted services;
+no marker setter, generic admission option or HTTP wiring. Then
+transfer/consume/purpose/undo/production integration, durable snapshots,
+versioned contracts/UI and old-writer fencing. Historical producer lots
+without cost history are unknown; later costed producers must require
+explicit cost state. No public cost-bearing exposure until all paths
+and recovery gates verified. Actual Mac/device, measured activation,
+full backups and HA migration separately gated. Waste/reversal, sale,
+FX and MealPlanner separate.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0032/auth 0003/hosted draft.8. No HA/GroundCore change.
 
