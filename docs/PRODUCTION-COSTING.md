@@ -488,3 +488,26 @@ contract, marker setter, production activation or GroundCore change.
 Next narrow metadata creates/edits and read compatibility; all
 unreviewed operations remain blocked. Separate cost-read authorization,
 versioned API/UI, integrated recovery and writer fencing required.
+
+
+## 2026-12-11 — Cost-compatible storage and catalogue metadata
+
+#172 owner squash-merged at d7a0434; all seven final workflows passed
+on 24c84a4. Actual logs confirm both-engine recipe and real HA-local
+packing continuation regressions. Add narrow internal cost metadata
+create/update services reusing existing validation, receipts, live
+permissions, canonical basis, version checks, number allocation and
+activity. Explicit reviewed methods only; no inherited legacy stock,
+asset, warranty or media writers. Whole-box relocation changes only
+the box location, retaining stock identity and value, while
+confirmation is an explicit sighting, not contents verification.
+Packing position continues to refer to the box identity. Require
+candidate creation/relocation/confirmation receipts; old compatible
+metadata receipts replay unchanged. Both-engine regression authored
+for prior receipt replay, foreign references, allocation rollback,
+measured admission, unchanged stock/value, metadata versions,
+relocation/confirmation replay and denied unsafe paths. CI pending.
+No public mount, schema/API/marker change or production deployment.
+Next nonmonetary inventory and production reads, then remaining
+operation review and separate cost-read authorization. No HA
+migration, activation or GroundCore change.

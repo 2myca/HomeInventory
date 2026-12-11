@@ -4,34 +4,35 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `ca176f061abe3d74990c37bdbb67ad2d9e65e120`.
-#171 owner squash-merged; all seven workflows passed on ca23cac.
-Actual both-engine logs confirm production cost and downstream
-conservation (57 tests per engine). No open PR.
+**Verified base:** main `d7a0434bcea72a0df259e1a13fef23c899c09eaf`.
+#172 owner squash-merged; all seven workflows passed on 24c84a4.
+Actual logs confirm recipe planning (58 tests per engine) and
+HA-local packing continuation (33 HTTP tests). No open PR.
 
-**Current candidate:** `cost-compatible-planning-continuation`. Add COST-COMPATIBILITY.md
-operation matrix; narrow unmounted CostRecipeService and
-CostPackingContinuationService reuse canonical recipe revisions,
-existing receipt fingerprints and personal local enabled-owner lock,
-active target and minimized history. No stock/value mutation or
-generic admission opt-in; existing services remain closed to cost
-marker. Both-engine recipe and HA-local real-auth continuation
-regressions authored; CI pending. No schema/API/marker change.
+**Current candidate:** `cost-compatible-storage-metadata`. Narrow unmounted
+CostMetadataCreateService and CostMetadataUpdateService reuse only
+reviewed catalogue/location/container creation, metadata/text,
+whole-box relocation and physical confirmation. Preserve historical
+receipt fingerprints, mandatory candidate create/move/confirm receipt,
+quantity-basis admission, printed number allocator, versions and
+nonmonetary activity. Explicit method surface (no inherited stock,
+asset, warranty or media writers); ordinary services still deny cost
+marker. Both-engine regression authored, CI pending. No schema, API,
+marker, quantity or monetary behavior change.
 
-**Next concrete slice:** narrow candidate catalogue/location/container
-creation and safe metadata edits, preserve numbering and quantity
-basis, receipt/version and activity; review exact implementation and
-test against cost-bearing placements. Read COST-COMPATIBILITY.md,
-inventory_creates.py, inventory_updates.py, inventory_reads.py,
-stock_v2.py, database.py, container_numbers.py and tests. Continue
-nonmonetary reads and production history, reviewed lot/asset/media
-and personal preferences, explicit unsupported-path denials. Separate
-cost-read authorization and versioned API/UI before mounting.
-Then synthetic integrated runtime, recovery and old-writer exclusion.
-No public costing until operation review complete. Actual Mac/device,
-measured activation, full backups and HA migration separate; waste,
-general reversal, sales, FX and MealPlanner separate. No HA/GroundCore
-change. #131/#111/#75/#105 device acceptance deferred/open.
+**Next concrete slice:** nonmonetary canonical inventory reads and
+production history in the cost candidate. Read COST-COMPATIBILITY.md,
+inventory_reads.py, measured_stock_reads.py, quantity_projections.py,
+production_events.py, inventory.py, HTTP contracts and both-engine
+tests. Preserve household scope, canonical quantities, zero balance
+semantics, existing activity projections; no implicit cost disclosure.
+Then reviewed lot/asset/media/personal preferences, separate cost-read
+authorization and versioned API/UI. No public costing until operation
+review complete, synthetic integrated runtime, recovery and old-writer
+fencing verified. Actual Mac/device, measured activation, full backups
+and HA migration separate; waste/general reversal, sales, FX and
+MealPlanner separate. No HA/GroundCore change.
+#131/#111/#75/#105 device acceptance deferred/open.
 Local v1 draft.37/v2 candidate draft.2/shared 0036/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven
