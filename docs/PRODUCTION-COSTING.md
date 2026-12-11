@@ -413,3 +413,29 @@ change. No packing continuation integration yet; implement linked
 compensation for unchanged recorded packing actions next. Complete
 mutation coverage, separate cost read permission and old-writer
 fencing remain release gates.
+
+
+## 2026-12-10 — Cost-aware packing and exact compensation (0035)
+
+#169 owner squash-merged at 14b5402, all seven final workflows passed
+on 526533a; both-engine movement regression passed. Add private
+packing_cost_additions and packing_cost_undos with household/actor
+scope, forced PostgreSQL RLS, linked original movement and one
+compensating cost operation. Unmounted candidate uses existing active
+personal packing target and receipt-backed acquisition/transfer
+callbacks; generic packing history stays nonmonetary. Capture exact
+source-before and destination/remainder snapshots (including notes,
+position, versions, lot and cost). Undo requires same active session
+and account, unchanged stock and cost, validates original quantity
+and cost conservation, restores original source position and exact
+value, retains cancelled split/acquisition as zero-balance stock
+instead of deleting immutable lineage. Original acquisition fact is
+not rewritten; cancellation is packing_undo, not consumption/sale.
+Receipt, compensation history, version advances, undone timestamp
+and activity commit atomically. No generic merging or arbitrary undo.
+Tests use synthetic preexisting active targets; no cost-aware
+continuation/read endpoint, production mount or public contract.
+Both-engine regressions authored; CI pending. Future actual
+production cost output snapshots, complete mutation coverage, separate
+read permissions, old-writer fencing and recovery before release.
+No HA deployment, production migration/activation or GroundCore change.
