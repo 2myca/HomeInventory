@@ -7,7 +7,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from uuid6 import uuid7
 
 from services.boxtrack_persistence.creation_receipts import create_once
-from services.boxtrack_persistence.database import inventory_session
+from services.boxtrack_persistence.database import inventory_session, _cost_candidate_session
 from services.boxtrack_persistence.models import (
     CatalogueItem, ProductionRecipe, RecipeRevision, RecipeComponent,
 )
@@ -78,6 +78,10 @@ class ProductionRecipeService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     @staticmethod
     def _summary(row):
         return {"id": str(row.recipe_id), "version": row.version, "name": row.name}
@@ -90,8 +94,7 @@ class ProductionRecipeService:
 
     def list(self, *, account_id, group_id, page=1, page_size=50, query=None):
         self._read_scope(account_id, group_id)
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._transaction(group_id) as session:
             statement = select(RecipeRevision).join(ProductionRecipe, and_(
                 RecipeRevision.group_id == ProductionRecipe.group_id,
                 RecipeRevision.recipe_id == ProductionRecipe.id,
@@ -106,8 +109,7 @@ class ProductionRecipeService:
     def revisions(self, recipe_id, *, account_id, group_id, page=1, page_size=50):
         self._read_scope(account_id, group_id)
         _require_uuidv7(recipe_id, "recipe ID")
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._transaction(group_id) as session:
             if session.get(ProductionRecipe, (group_id, recipe_id)) is None:
                 raise InventoryNotFound("Inventory not found")
             statement = select(RecipeRevision).where(
@@ -123,8 +125,7 @@ class ProductionRecipeService:
             raise InventoryNotFound("Inventory not found")
         if version is not None:
             require_expected_version(version)
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._transaction(group_id) as session:
             recipe = session.get(ProductionRecipe, (group_id, recipe_id))
             if recipe is None:
                 raise InventoryNotFound("Inventory not found")
@@ -160,8 +161,7 @@ class ProductionRecipeService:
         key = normalize_idempotency_key(idempotency_key)
         if key is None:
             raise ValueError("Receipt key required")
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._transaction(group_id) as session:
             def apply():
                 recipe = ProductionRecipe(group_id=group_id, id=uuid7())
                 session.add(recipe)
@@ -185,8 +185,7 @@ class ProductionRecipeService:
             raise ValueError("Receipt key required")
         fingerprint = {"recipeId": str(recipe_id), "expectedVersion": expected_version, **normalized}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._transaction(group_id) as session:
                 def apply():
                     recipe = session.scalar(select(ProductionRecipe).where(
                         ProductionRecipe.group_id == group_id, ProductionRecipe.id == recipe_id
@@ -209,3 +208,19 @@ class ProductionRecipeService:
                 return canonical_recipe_response(result) if self._canonical_quantities else result
         except StaleDataError:
             raise InventoryVersionMismatch("Recipe version changed") from None
+
+
+
+class CostRecipeService(ProductionRecipeService):
+    """Unmounted recipe-only candidate; no stock or cost mutations.
+
+    Keep recipe revision and receipt semantics identical to the canonical
+    service. No generic opt-in on the existing service or transaction.
+    """
+
+    def __init__(self, engine, *, check_access, check_permission):
+        super().__init__(engine, check_access=check_access,
+                         check_permission=check_permission, canonical_quantities=True)
+
+    def _transaction(self, group_id):
+        return _cost_candidate_session(self._engine, authorized_group_id=group_id)

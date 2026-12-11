@@ -1,0 +1,61 @@
+# Costing candidate compatibility and release matrix
+
+2026-12-11. Internal candidate only. Current v1 and candidate v2 still
+reject cost-marked households at the persistent admission gate before
+receipt lookup. Do not replace their transaction boundary wholesale.
+Review each operation against quantity, remaining monetary value,
+provenance, versions, permissions, history, receipt and recovery.
+The statuses below describe implementation at this checkpoint, not
+deployment approval.
+
+| Existing surface / source | Cost candidate status | Required compatibility action |
+| --- | --- | --- |
+| Explicit acquisition / stock_acquisition.py | Internal implemented #167 | New lot and acquisition, explicit initial cost; no implicit merge or existing-value backfill |
+| Consume / stock_transfers.py | Internal replacement #168 | Exact quantity and value debit, immutable history; never use old consume |
+| Transfer / stock_transfers.py | Internal replacement #169 | Preserve full identity, partial cost split, destination evidence |
+| Allocate / inventory_updates.py | Internal replacement #169 | Preserve physical position, move value; no sale accounting |
+| Packed acquisition, transfer, undo / stock_transfers.py | Internal replacement #170 | Personal active target; exact snapshots and linked compensation; old undo deletes placements and is prohibited |
+| Production completion / production_events.py | Internal replacement #171 | Same lineage transaction, reviewed output weights, durable input/output evidence, explicit cost on producer lots |
+| Recipe create/revise/get/list/revisions / production_recipes.py | Internal candidate in this PR, CI pending | Reuse immutable revisions, canonical quantities, current permissions and existing receipt fingerprints; no stock mutation |
+| Personal packing continuation / packing_continuation.py | Internal HA-local candidate in this PR, CI pending | Preserve enabled owner lock, session token and minimized history; no monetary evidence in generic history |
+| Catalogue/location/container/warranty creation / inventory_creates.py | Blocked | Review exact basis/number allocation, receipt replay and metadata only; implement narrow candidate methods |
+| Catalogue edit and text / inventory_updates.py | Blocked | Preserve item ID/basis, version guards, no quantity reinterpretation |
+| Location/container edit, relocate, confirm / inventory_updates.py | Blocked | Preserve placement/lot/value; assess relocation and packing snapshot semantics, version and confirmation |
+| Stock lot create/edit / inventory_updates.py | Blocked | Only explicit eligible unknown ordinary stock may acquire a non-cost lot; versioned metadata edits must preserve cost origin and history; no relink or price edit |
+| Asset identification, purchase, warranty / inventory_updates.py | Blocked | Keep asset purchase domain separate; no valued ordinary stock conversion without explicit policy; allow only reviewed asset-specific operations |
+| Legacy image and shared media / inventory_updates.py, shared_media.py | Blocked | Preserve existing private/system/household visibility and version guards; no new access to cost snapshots |
+| Search, barcode, ordinary inventory, details, activity, labels, warranty reads / inventory_reads.py, measured_stock_reads.py | Blocked | Use canonical quantity projection and current scope; do not attach monetary fields by default; avoid deleted/zero-balance misinterpretation |
+| Production event list/get/producer / production_events.py | Blocked | Historical non-monetary read parity; separately authorized cost snapshot reader, no recomputation from live balances |
+| Recent views, workspace preferences / recent_views.py, workspace_preferences.py | Blocked | Local enabled owner lock and minimized nonmonetary projections |
+| Cost history and acquisition read | Not implemented | Separate explicit cost-read authorization proposal before public mount; account scope on personal packing cost evidence |
+| Generic count bridge / stock_v2.py | Prohibited for marked households | Existing v1/v2 admission unchanged; never bypass via fallback |
+| Import/export, legacy HA, migrations, jobs, raw SQL, old binaries | Deployment gate | Inventory of all writers, offline credential fencing, consistent backup/restore, explicit operator approval; no automatic marker |
+
+## Boundary and next implementation order
+
+All current mounted routes in services/boxtrack_http/local_creates.py,
+read_routes.py, and local/hosted composition remain unchanged. Candidate
+methods are internal only. No generic session injection parameter or
+caller-provided admission switch. Recipe and packing continuation are
+narrow subclasses with fixed canonical candidate boundaries; they
+reuse existing validation, authorization, locking and projections.
+Existing recipe receipts can replay without changing historical shape
+because recipe revisions are non-value-mutating and the canonical
+fingerprint is unchanged. Local packing continuation keeps the
+separate auth-owner transaction and personal history; no generic
+packing receipt read may expose cost fields.
+
+Next: catalogue/location/container creation and safe metadata updates,
+then nonmonetary reads, production history, reviewed lot/asset/media
+and preference operations. For each explicitly decide supported or
+blocked; a blocked operation must not be mounted, must not fall back
+to an old service, and needs a clear user-facing explanation in the
+future contract. Do not silently broaden the candidate scope.
+
+Before public rollout: independently audit every inventory transaction
+caller including local/hosted composition, import/migration utilities
+and deployment jobs; confirm all required user workflows supported or
+explicitly deferred, separate authorization for cost amounts and
+history, versioned spec/generated client/UI, synthetic integrated
+runtime, exact restore and obsolete writer exclusion. No cost marker
+writer, real activation, legacy migration or GroundCore changes.

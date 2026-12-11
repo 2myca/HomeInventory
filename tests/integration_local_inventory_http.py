@@ -738,6 +738,90 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.item_id == subject))
                 session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == subject))
 
+    def test_cost_candidate_continuation_is_owner_scoped_and_nonmonetary(self):
+        from sqlalchemy.orm import Session
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_continuation import (
+            PackingContinuationService, CostPackingContinuationService,
+        )
+        from services.boxtrack_application.inventory_reads import InventoryNotFound
+        from services.boxtrack_application.stock_quantities import StockConflict
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, PackingContinuation, PackingAddition,
+        )
+        from services.boxtrack_application.packing_history import record_addition
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        scope = {"account_id": self.owner.account_id, "group_id": GROUP}
+        service = CostPackingContinuationService(self.auth, self.inventory)
+        old = PackingContinuationService(self.auth, self.inventory, canonical_quantities=True)
+        empty = {"box": None, "sessionId": None}
+        previous = old.get(**scope)
+        if previous["sessionId"] is not None:
+            old.set(None, UUID(previous["sessionId"]), **scope)
+        with self.assertRaises(QuantityContractRequired):
+            service.get(**scope)
+        # Reuse this disposable installation's actual local owner and lock.
+        # Remove only this synthetic marker/history after the test.
+        token = None
+        addition_id = None
+        try:
+            with Session(self.inventory) as session, session.begin():
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                session.add(CostHouseholdMode(group_id=GROUP, minimum_contract=1))
+            with self.assertRaises(QuantityContractRequired):
+                old.get(**scope)
+            self.assertEqual(service.get(**scope), empty)
+            with self.assertRaises(InventoryNotFound):
+                service.get(account_id=uuid7(), group_id=GROUP)
+            with self.assertRaises(InventoryNotFound):
+                service.get(account_id=self.owner.account_id, group_id=OTHER)
+            with _cost_candidate_session(self.inventory, authorized_group_id=GROUP) as session:
+                before = (session.get(Container, (GROUP, BOX)).version,
+                          session.get(Placement, (GROUP, PLACEMENT)).quantity,
+                          session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                              InventoryActivity.group_id == GROUP)))
+            started = service.set(BOX, None, **scope)
+            token = UUID(started["sessionId"])
+            self.assertEqual(service.set(BOX, token, **scope), started)
+            with self.assertRaises(StockConflict):
+                service.set(None, uuid7(), **scope)
+            with _cost_candidate_session(self.inventory, authorized_group_id=GROUP) as session:
+                # Existing minimized packing projection deliberately excludes
+                # receipt internals, regardless of the stored snapshot.
+                row = record_addition(session, group_id=GROUP, account_id=self.owner.account_id,
+                    session_id=token, container_id=BOX, item_id=ITEM, quantity=1,
+                    kind="acquire", result={"privateFixture": "not a public field"})
+                addition_id = row.id
+            restarted = CostPackingContinuationService(self.auth, self.inventory)
+            self.assertEqual(restarted.get(**scope), started)
+            history = restarted.additions(token, **scope)
+            self.assertEqual(history.total_count, 1)
+            self.assertEqual(history.items[0]["quantity"], {"amount": "1", "unit": "count"})
+            self.assertNotIn("privateFixture", history.items[0])
+            self.assertEqual(restarted.set(None, token, **scope), empty)
+            with self.assertRaises(InventoryNotFound):
+                restarted.additions(token, **scope)
+            with _cost_candidate_session(self.inventory, authorized_group_id=GROUP) as session:
+                after = (session.get(Container, (GROUP, BOX)).version,
+                         session.get(Placement, (GROUP, PLACEMENT)).quantity,
+                         session.scalar(select(func.count()).select_from(InventoryActivity).where(
+                             InventoryActivity.group_id == GROUP)))
+                self.assertEqual(after, before)
+        finally:
+            with Session(self.inventory) as session, session.begin():
+                session.scalar(select(QuantityContractGate.singleton).with_for_update())
+                if addition_id is not None:
+                    row = session.get(PackingAddition, (GROUP, addition_id))
+                    if row is not None:
+                        session.delete(row)
+                active = session.get(PackingContinuation, (GROUP, self.owner.account_id))
+                if active is not None and active.session_id == token:
+                    session.delete(active)
+                marker = session.get(CostHouseholdMode, GROUP)
+                if marker is not None:
+                    session.delete(marker)
+
     def test_packing_continuation_persists_without_inventory_mutation(self):
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         browser = self.app.test_client()

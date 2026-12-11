@@ -467,3 +467,24 @@ planning and packing continuation still need compatible candidate
 services; review every remaining mutation and access boundary before
 versioned API/UI and recovery acceptance. No HA migration, activation,
 deployment or GroundCore change.
+
+
+## 2026-12-11 — Cost-compatible recipe and packing navigation
+
+#171 owner squash-merged at ca176f0; all seven final workflows passed
+on ca23cac; actual MariaDB and PostgreSQL logs confirm production
+cost and downstream conservation. See COST-COMPATIBILITY.md for the
+initial operation-by-operation review and explicit blocked paths.
+Add narrow unmounted CostRecipeService and CostPackingContinuationService
+with fixed private candidate transaction, canonical quantities,
+existing recipe validation/revision and receipt behavior, and
+unchanged HA-local enabled-owner lock, session tokens and minimized
+personal history. No generic admission option, monetary projection,
+stock or cost mutation. Tests authored for old planning receipt
+replay, revisions, scope, revoked permission, unchanged cost/stock,
+recipe-linked production, actual local owner continuation and
+nonmonetary history. CI pending; no runtime mount, schema, public
+contract, marker setter, production activation or GroundCore change.
+Next narrow metadata creates/edits and read compatibility; all
+unreviewed operations remain blocked. Separate cost-read authorization,
+versioned API/UI, integrated recovery and writer fencing required.

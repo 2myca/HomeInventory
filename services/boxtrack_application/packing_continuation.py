@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from uuid6 import uuid7
 
 from services.boxtrack_local_auth.models import LocalOwner
-from services.boxtrack_persistence.database import inventory_session
+from services.boxtrack_persistence.database import inventory_session, _cost_candidate_session
 from services.boxtrack_persistence.models import Container, PackingContinuation
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 from .records import container_record
@@ -20,6 +20,10 @@ class PackingContinuationService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _transaction(self, group_id):
+        return inventory_session(self._inventory, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     def _run(self, *, account_id, group_id, action=None, history=None):
         _require_uuidv7(account_id, "account")
         _require_uuidv7(group_id, "group")
@@ -30,8 +34,7 @@ class PackingContinuationService:
             ).with_for_update())
             if owner is None:
                 raise InventoryNotFound("Inventory not found")
-            with inventory_session(self._inventory, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._transaction(group_id) as session:
                 row = lock_active_packing(session, group_id, account_id)
                 if history is not None:
                     session_id, page, page_size = history
@@ -78,3 +81,18 @@ class PackingContinuationService:
         if expected is not None:
             _require_uuidv7(expected, "session")
         return self._run(action=(target, expected), **scope)
+
+
+
+class CostPackingContinuationService(PackingContinuationService):
+    """Unmounted candidate retaining the existing enabled local-owner lock.
+
+    Personal target navigation and minimized history only. Monetary
+    snapshots remain separate and are not exposed by additions().
+    """
+
+    def __init__(self, auth_engine, inventory_engine):
+        super().__init__(auth_engine, inventory_engine, canonical_quantities=True)
+
+    def _transaction(self, group_id):
+        return _cost_candidate_session(self._inventory, authorized_group_id=group_id)

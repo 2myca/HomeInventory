@@ -4,38 +4,35 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `e9a18621911efc8248088a6fb37d26a2a85710f2`.
-#170 owner squash-merged; all seven workflows passed on c5b872a.
-Actual MariaDB and PostgreSQL logs confirm exact packing compensation
-(56 tests per engine). No open PR.
+**Verified base:** main `ca176f061abe3d74990c37bdbb67ad2d9e65e120`.
+#171 owner squash-merged; all seven workflows passed on ca23cac.
+Actual both-engine logs confirm production cost and downstream
+conservation (57 tests per engine). No open PR.
 
-**Current candidate:** `exact-production-output-costing`. Additive 0036 adds
-production cost event and ordered output allocation snapshots with
-scoped FKs and forced RLS; existing cost operation header and debit
-history capture each source under same production event ID. Unmounted
-CostProductionService reuses existing completion transaction via private
-candidate-only adapter, exact explicit output weights, source locks and
-versions, mixed currency/incomplete propagation, atomic receipt and
-output lot cost state. Historical noncosted production untouched;
-costed producer missing state rejected. Both-engine tests authored,
-CI pending. No public contract, marker setter or deployment.
+**Current candidate:** `cost-compatible-planning-continuation`. Add COST-COMPATIBILITY.md
+operation matrix; narrow unmounted CostRecipeService and
+CostPackingContinuationService reuse canonical recipe revisions,
+existing receipt fingerprints and personal local enabled-owner lock,
+active target and minimized history. No stock/value mutation or
+generic admission opt-in; existing services remain closed to cost
+marker. Both-engine recipe and HA-local real-auth continuation
+regressions authored; CI pending. No schema/API/marker change.
 
-**Next concrete slice:** cost candidate compatibility and missing
-operation inventory. Review existing ordinary inventory read/write,
-packing continuation, recipe create/revise/read, lot metadata, assets,
-media, box/location changes and all scoped transaction callers;
-implement compatible non-value-mutating operations and explicit
-fail-closed unsupported paths without exposing public costing.
-Read PRODUCTION-COSTING.md, production_events.py, cost_production.py,
-cost_stock.py, cost_packing.py, database.py, existing HTTP contracts
-and integration tests. Separate cost read authorization and versioned
-API design before mounting. Then generated client/UI, integrated
-synthetic runtime and recovery/fencing acceptance. No public exposure
-before complete mutation coverage. Actual Mac/device, measured
-activation, full backups and real HA migration separate; waste/general
-reversal, sales, FX and MealPlanner separate. No HA/GroundCore change.
-#131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
-candidate draft.2/shared 0036/auth 0003/hosted draft.8.
+**Next concrete slice:** narrow candidate catalogue/location/container
+creation and safe metadata edits, preserve numbering and quantity
+basis, receipt/version and activity; review exact implementation and
+test against cost-bearing placements. Read COST-COMPATIBILITY.md,
+inventory_creates.py, inventory_updates.py, inventory_reads.py,
+stock_v2.py, database.py, container_numbers.py and tests. Continue
+nonmonetary reads and production history, reviewed lot/asset/media
+and personal preferences, explicit unsupported-path denials. Separate
+cost-read authorization and versioned API/UI before mounting.
+Then synthetic integrated runtime, recovery and old-writer exclusion.
+No public costing until operation review complete. Actual Mac/device,
+measured activation, full backups and HA migration separate; waste,
+general reversal, sales, FX and MealPlanner separate. No HA/GroundCore
+change. #131/#111/#75/#105 device acceptance deferred/open.
+Local v1 draft.37/v2 candidate draft.2/shared 0036/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
