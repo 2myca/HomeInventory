@@ -2129,3 +2129,20 @@ drain and terminate old sessions, replace secrets, prevent old binaries
 obtaining new credentials, preserve verified backups and reject
 destructive downgrade. Hosted PostgreSQL fencing is a separate
 deployment gate. CI pending.
+
+
+## 2026-12-10 — Proposed offline measured activation and recovery
+
+#161 owner squash-merged at fa2ed10; Python and both measured runtime
+jobs passed on ca5c2c0. Actual logs prove the synthetic database
+fencing mechanism, rollback, exact dump reconciliation and subsequent
+restored runtime acceptance. [MEASURED-ACTIVATION.md](MEASURED-ACTIVATION.md)
+records the proposed offline procedure, release gates and recovery
+decision matrix. Legacy HA migration and modern measured activation
+are distinct, neither authorized by this PR. A populated counted-to-
+measured rehearsal, production backup including external files,
+deployment-specific writer fencing, actual device/HA acceptance,
+reviewed operator implementation and explicit owner approval remain
+outstanding. No executable operator, marker, schema, API, runtime,
+production data or GroundCore changes. Independent production costing
+design can continue without activating the candidate.

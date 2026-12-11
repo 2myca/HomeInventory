@@ -85,3 +85,13 @@ the explicit scoped initializer described in [CONTAINER-NUMBERS.md](CONTAINER-NU
 after the target importer finishes and before allowing writers. A restored
 older target backup likewise needs reconciliation of subsequent issued
 numbers. No automatic HA migration or activation is introduced.
+
+
+## Measured inventory activation is a separate change
+
+See [MEASURED-ACTIVATION.md](MEASURED-ACTIVATION.md) for the proposed offline
+activation, fencing, backup and recovery gates after a verified modern
+counted target exists. Do not combine initial legacy import/cutover with
+measured activation, use the Mac synthetic seed on existing data, or treat
+a migration archive as a complete restorable SQL backup. This is a proposal,
+not approval to migrate, change credentials or activate production.
