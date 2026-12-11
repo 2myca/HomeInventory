@@ -640,3 +640,50 @@ class PlacementCostComponent(Base):
         CheckConstraint("LENGTH(currency) = 3 AND ASCII(SUBSTRING(currency, 1, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(currency, 2, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(currency, 3, 1)) BETWEEN 65 AND 90", name="ck_cost_component_currency"),
         CheckConstraint("amount >= 0", name="ck_cost_component_amount"),
     )
+
+
+class MaterialCostOperation(HouseholdRecord, Base):
+    """Append-only internal cost operation header, not a replay receipt."""
+    __tablename__ = "material_cost_operations"
+    actor_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    kind: Mapped[str] = mapped_column(String(32))
+    policy: Mapped[str] = mapped_column(String(32))
+    occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
+                             name="fk_cost_operation_mode"),
+        CheckConstraint("kind = 'consume'", name="ck_cost_operation_kind"),
+        CheckConstraint("occurred_at_ms >= 0", name="ck_cost_operation_time"),
+        Index("cost_operation_time_idx", "group_id", "occurred_at_ms", "id"),
+    )
+
+
+class MaterialCostDebit(Base):
+    """Historical source debit snapshot; never a second live balance."""
+    __tablename__ = "material_cost_debits"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    operation_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    item_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    source_version: Mapped[int] = mapped_column(Integer)
+    remaining_version: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "operation_id"],
+            [f"{SCHEMA}.material_cost_operations.group_id", f"{SCHEMA}.material_cost_operations.id"],
+            name="fk_cost_debit_operation"),
+        ForeignKeyConstraint(["group_id", "placement_id"],
+            [f"{SCHEMA}.placements.group_id", f"{SCHEMA}.placements.id"],
+            name="fk_cost_debit_placement"),
+        ForeignKeyConstraint(["group_id", "item_id"],
+            [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"],
+            name="fk_cost_debit_item"),
+        ForeignKeyConstraint(["group_id", "item_id", "lot_id"],
+            [f"{SCHEMA}.stock_lots.group_id", f"{SCHEMA}.stock_lots.item_id", f"{SCHEMA}.stock_lots.id"],
+            name="fk_cost_debit_lot"),
+        UniqueConstraint("group_id", "placement_id", "source_version",
+                         name="uq_cost_debit_source_version"),
+        CheckConstraint("source_version > 0 AND remaining_version > source_version AND remaining_version - source_version = 1",
+                        name="ck_cost_debit_versions"),
+    )
