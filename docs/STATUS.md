@@ -4,37 +4,36 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `fa2ed1033a3339b6bfad133c12e8fb721b2361dc`.
-#161 owner squash-merged; Python and both measured Mac jobs passed on
-ca5c2c0. Actual logs confirm uncommitted direct SQL update, locked account
-reconnect denial with live existing session, explicit connection loss,
-rollback, account removal, exact logical dumps and restored API acceptance.
-No open PR.
+**Verified base:** main `9537fa8b9182af07250e6a0921795896a8962e9c`.
+#162 owner squash-merged; documentation-only activation/recovery
+proposal, no new workflows. #161's verified Python and both measured
+CI jobs (ca5c2c0) remain latest relevant executable evidence. No open PR.
 
-**Current candidate:** `measured-activation-recovery-proposal`. Document proposed offline
-activation/recovery sequence and release gates in MEASURED-ACTIVATION.md.
-Distinguish legacy HA import from populated modern counted-to-measured
-transition; verify deployment writer/principal inventory, restart
-prevention, scoped replacement credentials, connection drain, consistent
-both-schema/file backup and independent restore, exclusive marker
-transaction and readback, controlled release, interruption and
-post-write recovery without silent loss or downgrade. No operator code,
-marker changes, HA migration, deployment or production authorization.
-Documentation-only review; no new executable acceptance.
+**Current candidate:** `production-costing-proposal`. Checkpoint A shared
+production costing proposal in PRODUCTION-COSTING.md plus executable
+test-only arithmetic oracle. Explicit acquisition lot identity and
+remaining placement cost; four-place money ticks consistent with
+asset purchase facts, bounded amounts, unknown versus explicit zero,
+per-currency known components with completeness, source split floor
+and last residual, weighted multi-output largest-remainder allocation,
+immutable actual event cost snapshots. No runtime/schema/contract
+change, no existing value inferred. CI pending for oracle. Proposed
+behavior requires review before actual persistence.
 
-**Next concrete slice:** independent production costing design proposal
-while measured activation remains gated. Read PRODUCTION-LINEAGE.md,
-MEASURED-INVENTORY.md, REQUIREMENTS.md, existing purchase/asset facts,
-stock lot and production services/models, exact quantity arithmetic and
-tests/spec. Propose explicit currency/acquisition and lot cost basis,
-unknown vs zero, exact fractional cost allocation and immutable
-production cost snapshots, rounding/conservation and corrections scope.
-Agree on behavior before schema/API changes; no assumed historic values,
-automatic pricing, sale accounting, waste/reversal or MealPlanner in
-this slice. Synthetic populated-counted transition operator rehearsal,
-actual Mac/device acceptance, complete file backup and reviewed real
-HA migration/cutover remain separately gated; owner approval required
-before production activation. No GroundCore change.
+**Next concrete slice:** after owner review of costing semantics,
+design internal acquisition and placement-cost persistence/compatibility
+boundary (no public API yet). Read PRODUCTION-COSTING.md, test-only
+oracle, asset_purchase.py, models.py, stock_details.py,
+stock_transfers.py, inventory_updates.py, stock_v2.py,
+production_events.py, quantities.py, current migrations and both-engine
+integration tests. Design additive migration and real-engine acceptance
+with household scope, constraints, exact bounds and historical
+compatibility. Keep cost-bearing writes disabled until all mutation
+paths and obsolete writer exclusion covered; do not silently change
+candidate v2 draft.2 or prior receipts. Waste/reversal, sale accounting,
+FX, pricing and MealPlanner separate. Measured activation operator,
+actual Mac/device acceptance, complete file backup and real HA
+migration remain separately gated. No HA/GroundCore change.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
 candidate draft.2/shared 0031/auth 0003/hosted draft.8.
 

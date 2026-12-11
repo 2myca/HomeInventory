@@ -1,0 +1,240 @@
+# Shared production costing — behavior proposal
+
+2026-12-10. Checkpoint A for review. This document and its arithmetic
+oracle are proposals, not a new schema, API, accounting ledger or release.
+Measured activation and existing HA migration remain independently gated.
+
+## Product behavior
+
+Pantry, Crafts, Garden, Make & Sell and other ordinary inventory
+workspaces use the same catalogue, stock placements, stock lots, and
+actual production events. Record an optional purchase/acquisition total
+for a specific quantity of stock; calculate the value actually used
+during production and carry it to output lots. A recipe plan never
+consumes stock, allocates actual cost or creates a financial transaction.
+A recipe estimate, current replacement price, selling price, profit
+and historical actual cost are different facts. None is silently
+substituted for another.
+
+An individually tracked asset already has explicit purchase amount and
+currency (asset_purchases, 0020). Preserve that record and warranty
+behavior; do not copy it into every ordinary unit or consume assets via
+production. Existing catalogue/placement/lot records and historical
+events have no ordinary cost basis today. Do not infer one from
+catalogue names, old purchase metadata, asset values, retail prices,
+workspace, currency preferences or historical quantities.
+
+## Acquisition and cost identity
+
+- Ordinary acquired stock has a distinct acquisition identity scoped
+  to the existing household/item and a specific positive canonical
+  quantity, optional purchase date/store/reference, and an explicit
+  total amount and currency or both absent. One lot may contain stock
+  from a single acquisition or production output; reuse existing
+  stock lot identity and create a lot for costed acquisitions when no
+  batch code exists. Do not merge separately acquired stock based on
+  a common batch label or catalogue ID. Different costs for the same
+  item remain distinguishable when selecting stock.
+- First exposure should be an explicit acquisition operation with
+  versioned/receipt-backed stock creation; cost entry is optional.
+  UI may calculate an entry total from a stated price and quantity
+  for review, but persist the confirmed acquisition total, not an
+  imprecise per-unit rate. The user can enter the actual net total
+  including taxes/discount/shipping already accounted for, if desired.
+  No automatic tax handling or invoice apportionment.
+- Historical existing stock is unknown by default; attaching an
+  acquisition basis to currently uncosted stock is a separately
+  reviewed opening-balance operation for its *remaining* quantity,
+  not a fabricated historical purchase or modification of old events.
+  A new acquisition must never increment an existing valued placement
+  without explicit identity and conservation. New ordinary stock
+  through current uncosted actions remains unknown.
+- Model cost state for the exact placement remainder, with provenance
+  to its acquisition/producer lot. Placements remain the only stock
+  quantity owners. Do not store a second inventory quantity on a lot
+  or count the immutable acquisition/event total as live value.
+  Proposed future persistence: immutable acquisition and event facts,
+  per-placement remaining cost components, append-only snapshots of
+  allocation/debit effects. Precise schema and permission boundary
+  follow review. Retain zero placements for lineage, with no remaining
+  cost after full depletion.
+
+## Exact money and completeness
+
+Use explicit three-letter currency as with the existing asset purchase
+contract; validate syntax and do not infer an exchange rate or default
+currency. Entry total: nonnegative canonical decimal text, at most 12
+whole and four fractional digits, matching Numeric(16,4) purchase
+precision; no float, exponent, negative amount or rounding on input.
+Use integer ticks of 0.0001 currency units for allocation, not binary
+floating point or a rounded unit price. Proposed computed component
+and event per-currency upper bound: 24 whole and four decimal digits
+(Numeric(28,4)); reject overflow before mutation. Wider roll-up totals
+require an explicitly reviewed bound, never silently overflow.
+Amounts and currency codes remain strings on the eventual wire;
+numeric representation must not depend on UI currency display digits.
+A unit price is a derived display estimate, not authoritative.
+
+A proposed cost vector has known nonnegative amounts keyed by
+currency (one component per currency) and an incomplete/unknown flag.
+No cost information = empty vector + incomplete; an explicitly free
+acquisition = zero with its recorded currency + complete. A partially
+known production output retains known components and incomplete status;
+unknown does not mean zero, and a known subtotal is not a complete
+cost. Preserve zero components when a known small positive amount
+allocates to zero ticks; show allocated zero, not an assertion of a
+free acquisition. Fully depleted remainder has zero value and no
+remaining unknown portion, while historical evidence retains what
+was used. Multiple currencies remain separate (e.g. CAD 2.5000 and
+USD 1.0000); never add them as a single monetary total or perform
+automatic FX. No implicit cost for labour, overhead, equipment
+depreciation, electricity or packaging not recorded as material.
+Show "materials cost", not total economic cost or profit.
+
+## Allocation and conservation
+
+All operations operate on the current locked placement and its
+remaining cost, not on the original lot total divided by changing
+stock. Quantity basis is the authoritative catalogue unit; validate
+using the existing exact Quantity rules. Convert canonical counts to
+integer count ticks, other bases to integer millionths. Same item/unit
+only for splitting. No density/package conversions in this proposal.
+
+For each known currency component C (integer money ticks), a partial
+transfer/debit taking q quantity ticks out of Q available (0 < q <= Q)
+takes floor(C*q/Q), and leaves C - taken. On full debit use all
+remaining ticks. The floor residual stays with remaining stock until
+later allocation; sequential splits are intentionally order-dependent
+at the last 0.0001 tick but never create/destroy value. This is a
+proposed accounting policy, not a change to quantity rounding.
+Retain incomplete on both positive children of incomplete stock;
+a depleted remainder is complete zero/empty. Example: CAD 10.0000
+over 3 counted units -> 3.3333, then 3.3333, then 3.3334. One kg of
+flour bought for CAD 5.0000, 250 g used -> CAD 1.2500, remainder
+CAD 3.7500. Moving stock transfers cost, not an expense.
+
+For each actual production event:
+
+1. Lock and validate all exact input placement versions, quantities
+   and current cost state; calculate source cost taken and remaining.
+   A cost edit affecting a reviewed source must invalidate its version.
+   Review the actual material quantities and allocated cost before
+   committing. Missing costs remain incomplete, not a reason to force
+   fictitious price entry or block ordinary production.
+2. Sum consumed known components per currency; preserve incomplete
+   if any actual input is incomplete. Use one output's entire material
+   cost if there is one output. With multiple outputs, require explicit
+   positive integer relative cost weights, one per ordered output
+   (proposed 1..1,000,000; max 50 outputs as today). Offer a quantity-
+   proportional suggestion for same item/unit only where representable,
+   requiring confirmation; never compare grams of one item with counts
+   of another or automatically distribute by selling price.
+3. Allocate each currency independently by floor(total * weight / sum).
+   Distribute remaining indivisible ticks by descending integer
+   remainder (largest-remainder method), breaking ties by reviewed
+   output order. All outputs inherit incomplete if any input unknown.
+   Even when all known components allocate to zero, incomplete remains.
+   Output cost sum equals input known cost exactly in each currency.
+4. In the existing transaction decrement sources, advance versions,
+   create ordinary output lots/placements and immutable cost snapshots,
+   add minimized activity, persist the receipt with the canonical
+   cost-related request and response. Save source identity/version,
+   before/taken/remaining amounts, unknown flag, output weight,
+   allocated total, currency and policy version; no later joins to
+   mutable acquisition prices for historical actual cost.
+   An exact authorized retry must return the original snapshot without
+   repeating cost allocation or stock changes. Conflict/stale source/
+   wrong basis/overflow/failed output rolls back quantities and value
+   together. Use the existing 24-hour receipt window and uncertainty
+   handling; historical receipts remain unchanged.
+5. Produced stock may later be used as an input; only its remaining
+   material cost is consumed, no double charging of original upstream
+   purchases. Later sale/household purpose or physical destination
+   change does not edit its production history.
+
+Example: CAD 1.2500 flour + CAD 0.7500 milk -> 4 rolls, material cost
+CAD 2.0000 (CAD 0.5000 each if all same output lot). If the milk cost
+is unknown, show CAD 1.2500 known plus incomplete; do not label the
+four rolls as having a complete CAD 1.2500 cost. For two different
+output lots with confirmed weights 2:1 and CAD 10.0000 total,
+allocate CAD 6.6667 and CAD 3.3333. A simultaneous USD cost is
+allocated separately. No actual market or tax prices assumed.
+
+## Integration boundaries and safe incremental delivery
+
+The current stock services support transfer, consumption, packing undo,
+purpose allocation, lot creation/edit/linking, individual asset
+identification, and production debit. Review each path before
+admitting cost-bearing stock. All changes to quantity or lot identity
+must preserve/reconcile value; incompatible merges and relinking that
+would orphan cost provenance must fail closed. Partial purpose
+allocation is a split just like movement. Full movement retains cost.
+Consumption records an immutable material cost debit. Packing undo
+can reverse an exact unchanged allocation only when snapshot/version
+and cost provenance match; never recalculate an old allocation from
+a newer price or auto-return an unknown value. Uncosted legacy
+stock must retain existing behavior. Asset purchase facts remain
+distinct; converting costed ordinary stock to an asset needs a
+separate explicit rule, not an implicit discard or duplication.
+
+No new cost-bearing mutation exposed until **every** affected write
+path is cost-aware or explicitly blocked for cost-bearing records.
+An older binary or client unaware of the cost invariant must not be
+able to edit valued stock; design persistence constraints, admission
+and fencing/version strategy as a separate compatibility review.
+Do not silently introduce new receipt shape or required fields into
+v1 or candidate v2 draft.2; agree on a versioned contract and rollout.
+Use household FKs, live permissions and PostgreSQL forced RLS in
+future persistence; MariaDB scoped queries. Cost read visibility
+needs explicit review (ordinary inventory only, no gifts/private
+records, no new GroundCore policy assumption or public price data).
+UI use existing record selectors, exact amount controls and explicit
+review; currency choice can remember a preference but the saved
+currency is always explicit. Optional cost entry never blocks packing
+ordinary uncosted inventory. No independent costing silo.
+
+Corrections to recorded cost, waste/spoilage and production reversal
+will need immutable adjustments and rules for downstream lineage.
+Do not allow in-place overwrites of consumed or historical cost.
+Refunds, discounts after purchase, disposal, profit/sale accounting,
+Square integration, invoice splitting, current valuation, exchange
+conversion, labour/overhead and MealPlanner are outside this first
+slice. Keep them separately reviewable. Do not activate measured
+inventory, migrate HA or change GroundCore.
+
+## Acceptance before implementation
+
+The test-only standard-library oracle
+`tests/test_production_costing_proposal.py` illustrates proposed exact
+integer allocation, known/unknown semantics and bounded input.
+It is not an application API or proof of database behavior.
+
+- Acquisition: explicit zero versus unknown; exact decimals, currency
+  validation, overprecision, invalid amount/currency pair, bound;
+  separate acquisition identities and no asset purchase duplication.
+- Quantity proportional split, move, purpose allocation, debit and
+  last remainder; conserved known components and incomplete markers.
+  Repeated 0.0001 allocation, fractional g/mL/mm, full depletion,
+  incompatible units, invalid weights and overflow.
+- Multi-output weighting and deterministic tie-break; known and
+  unknown inputs, mixed currencies, produced output as later input;
+  no cost or stock change from recipe planning.
+- Future real MariaDB/PostgreSQL: schema/constraint/tenant/permission
+  tests, replay conflict, concurrency/stale price review, rollback on
+  post-flush failure, old receipts, compatible v1 behavior, protected
+  cost-bearing rows on obsolete writers, preservation across restore.
+- Future API/UI: versioned generated types, per-source review,
+  known/unknown labels, currency-separated totals and no mutation
+  until confirmation; actual browser/device acceptance.
+
+## Decisions for review
+
+Proposed defaults: 4-place money ticks aligned with asset purchases,
+floor on source splits with residual retained, largest-remainder
+weighted allocation on multiple outputs, multi-currency separate
+components, incomplete propagated without blocking production.
+Confirm these semantics before persistence and HTTP design. A
+preference for weighted average, FIFO, different precision or another
+allocation method is a product decision; none should be silently
+introduced. The initial method is specific source/lot identification,
+consistent with existing actual production source selection.
