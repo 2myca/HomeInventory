@@ -2438,3 +2438,27 @@ No public mount, schema/API/marker change or production deployment.
 Next nonmonetary inventory and production reads, then remaining
 operation review and separate cost-read authorization. No HA
 migration, activation or GroundCore change.
+
+
+## 2026-12-11 — Cost-compatible nonmonetary inventory and production reads
+
+#173 owner squash-merged at 708f99c; all seven final workflows passed
+on 1777fd7. Actual MariaDB and PostgreSQL logs confirm metadata
+regression (59 tests per engine). Add explicit unmounted
+CostInventoryReadService and CostProductionReadService reusing existing
+canonical projections, scoped queries and live access checks via the
+private candidate boundary. Search, barcode, QR labels, catalogue,
+storage, stock details and minimized item/box activity are supported;
+production list/get/producer uses existing immutable quantity lineage
+without monetary snapshots. Available stock excludes zero quantities;
+recorded-placement search/details retain exact zero for historical
+navigation, not available stock or contents verification. No general
+raw activity, asset/purchase/warranty/media or cost reader on this
+surface; no production completion or generic admission switch. Both-
+engine regression authored for actual acquired/produced stock,
+measured quantities, scope, depletion, replay-independent lineage,
+minimized history, privacy, revoked access and unchanged monetary
+state; CI pending. Next lot and asset/warranty compatibility, then
+media/preferences, separate cost authorization and versioned API/UI.
+No schema/public contract change, marker setter, deployment, production
+migration or GroundCore change.

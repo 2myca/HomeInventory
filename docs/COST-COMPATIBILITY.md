@@ -18,15 +18,16 @@ deployment approval.
 | Production completion / production_events.py | Internal replacement #171 | Same lineage transaction, reviewed output weights, durable input/output evidence, explicit cost on producer lots |
 | Recipe create/revise/get/list/revisions / production_recipes.py | Internal verified #172 | Reuse immutable revisions, canonical quantities, current permissions and existing receipt fingerprints; no stock mutation |
 | Personal packing continuation / packing_continuation.py | Internal HA-local verified #172 | Preserve enabled owner lock, session token and minimized history; no monetary evidence in generic history |
-| Catalogue/location/container creation / inventory_creates.py, cost_metadata.py | Internal candidate, CI pending | Preserve basis admission, historical numbering and receipt replay; require receipt for new candidate operations |
+| Catalogue/location/container creation / inventory_creates.py, cost_metadata.py | Internal verified #173 | Preserve basis admission, historical numbering and receipt replay; require receipt for new candidate operations |
 | Warranty policy creation/edit | Blocked | Review separately with asset/warranty operations |
-| Catalogue edit and text / inventory_updates.py, cost_metadata.py | Internal candidate, CI pending | Preserve item ID/basis, version guards, no quantity reinterpretation |
-| Location/container edit, relocate, confirm / inventory_updates.py, cost_metadata.py | Internal candidate, CI pending | Preserve placement/lot/value; box relocation updates box location only; historical packing position refers to box identity, not a copied room name; confirmation is not contents verification |
+| Catalogue edit and text / inventory_updates.py, cost_metadata.py | Internal verified #173 | Preserve item ID/basis, version guards, no quantity reinterpretation |
+| Location/container edit, relocate, confirm / inventory_updates.py, cost_metadata.py | Internal verified #173 | Preserve placement/lot/value; box relocation updates box location only; historical packing position refers to box identity, not a copied room name; confirmation is not contents verification |
 | Stock lot create/edit / inventory_updates.py | Blocked | Only explicit eligible unknown ordinary stock may acquire a non-cost lot; versioned metadata edits must preserve cost origin and history; no relink or price edit |
 | Asset identification, purchase, warranty / inventory_updates.py | Blocked | Keep asset purchase domain separate; no valued ordinary stock conversion without explicit policy; allow only reviewed asset-specific operations |
 | Legacy image and shared media / inventory_updates.py, shared_media.py | Blocked | Preserve existing private/system/household visibility and version guards; no new access to cost snapshots |
-| Search, barcode, ordinary inventory, details, activity, labels, warranty reads / inventory_reads.py, measured_stock_reads.py | Blocked | Use canonical quantity projection and current scope; do not attach monetary fields by default; avoid deleted/zero-balance misinterpretation |
-| Production event list/get/producer / production_events.py | Blocked | Historical non-monetary read parity; separately authorized cost snapshot reader, no recomputation from live balances |
+| Search, barcode, ordinary inventory, stock details, item/box activity summaries, labels / cost_reads.py | Internal candidate, CI pending | Explicit canonical nonmonetary projection; available stock excludes zero, recorded placements retain zero for lineage |
+| Unrestricted activity, asset purchase/warranty, asset details and media reads | Blocked | Review minimized projections, separate asset semantics and privacy before admitting |
+| Production event list/get/producer / cost_reads.py | Internal candidate, CI pending | Existing immutable quantity lineage only; no monetary joins or completion method |
 | Recent views, workspace preferences / recent_views.py, workspace_preferences.py | Blocked | Local enabled owner lock and minimized nonmonetary projections |
 | Cost history and acquisition read | Not implemented | Separate explicit cost-read authorization proposal before public mount; account scope on personal packing cost evidence |
 | Generic count bridge / stock_v2.py | Prohibited for marked households | Existing v1/v2 admission unchanged; never bypass via fallback |
@@ -46,8 +47,12 @@ fingerprint is unchanged. Local packing continuation keeps the
 separate auth-owner transaction and personal history; no generic
 packing receipt read may expose cost fields.
 
-Next: nonmonetary reads and production history, followed by reviewed
-lot/asset/media and preference operations. Metadata candidate uses
+Next: reviewed lot/asset/media and preference operations. The read
+candidate reuses only explicitly reviewed nonmonetary methods.
+Available-stock lists exclude depleted placements; historical and
+recorded-placement queries retain their exact zero balance. Never infer
+contents verification from stock absence. Full raw activity is withheld;
+item/box summaries retain existing minimized projections. Metadata candidate uses
 an explicit method surface with no inherited stock/asset/media/warranty
 writers; no generic session opt-in. Whole-box relocation leaves stock
 attached to the same box and does not create a material cost event. For each explicitly decide supported or

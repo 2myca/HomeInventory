@@ -286,6 +286,131 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_candidate_nonmonetary_reads_and_lineage(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_reads import CostInventoryReadService, CostProductionReadService
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        from services.boxtrack_application.production_events import ProductionEventService
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_production import CostProductionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityHouseholdMode, QuantityContractGate, MaterialCostOperation,
+        )
+        group, foreign, account, room, box, item, output_item, foreign_item = (uuid7() for _ in range(8))
+        scope = {"group_id": group, "account_id": account}
+        access = unittest.mock.Mock(return_value=True)
+        config = dict(check_access=access, check_permission=lambda *_: True)
+        reads = CostInventoryReadService(self.engine, check_access=access)
+        lineage = CostProductionReadService(self.engine, check_access=access)
+        ordinary = CanonicalStockReadService(self.engine, check_access=access)
+        old_lineage = ProductionEventService(self.engine, **config, canonical_quantities=True)
+        acquire = StockAcquisitionService(self.engine, **config)
+        produce = CostProductionService(self.engine, **config)
+        with inventory_session(self.engine, authorized_group_id=foreign) as session:
+            session.add(CatalogueItem(group_id=foreign, id=foreign_item, name="Foreign flour", upc="00123"))
+        with self.assertRaises(QuantityContractRequired):
+            reads.locations(**scope)
+        with self.assertRaises(QuantityContractRequired):
+            lineage.list(**scope)
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add_all([CostHouseholdMode(group_id=group, minimum_contract=1),
+                             QuantityHouseholdMode(group_id=group, minimum_contract=2)])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([Location(group_id=group, id=room, name="Pantry"),
+                CatalogueItem(group_id=group, id=item, name="Flour", upc="00123",
+                              quantity_unit="g", measured_contract=2),
+                CatalogueItem(group_id=group, id=output_item, name="Rolls")])
+            session.flush()
+            session.add(Container(group_id=group, id=box, location_id=room, number=42, label="Materials"))
+        q = lambda amount, unit: {"amount": amount, "unit": unit}
+        body = {"itemId": str(item), "quantity": q("250.000001", "g"),
+                "containerId": str(box), "locationId": None, "purpose": "household",
+                "batchCode": "A", "producedOn": None, "expiresOn": None,
+                "purchaseDate": "2026-12-11", "store": "Private supplier fixture",
+                "reference": "Private purchase fixture", "amount": "10.1234", "currency": "CAD"}
+        purchased = acquire.acquire(body, **scope, idempotency_key="acquire")
+        source = UUID(purchased["placementId"])
+        self.assertEqual(reads.catalogue_by_barcode("00123", **scope).total_count, 1)
+        self.assertEqual(reads.catalogue_by_barcode("123", **scope).total_count, 0)
+        self.assertEqual(reads.search("Flour", **scope).items[0]["placement"]["quantity"], body["quantity"])
+        self.assertEqual(reads.stock_by_barcode("00123", **scope).total_count, 1)
+        self.assertEqual(reads.container_stock(box, **scope).total_count, 1)
+        self.assertEqual(reads.stock_view(container_id=box, **scope).total_count, 1)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], body["quantity"])
+        self.assertEqual(reads.resolve_label(f"boxtrack:v1:{group}:container:{box}", **scope)["container"]["number"], 42)
+        self.assertEqual(reads.location_containers(room, **scope).items[0]["container"]["id"], str(box))
+        with self.assertRaises(InventoryNotFound):
+            reads.item_information(foreign_item, **scope)
+        with self.assertRaises(InventoryNotFound):
+            reads.resolve_label(f"boxtrack:v1:{foreign}:container:{box}", **scope)
+        result = produce.complete({"recipe": None,
+            "inputs": [{"placementId": str(source), "version": purchased["version"], "quantity": body["quantity"]}],
+            "outputs": [{"itemId": str(output_item), "quantity": q("2", "count"),
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": "Finished", "producedOn": "2026-12-11", "expiresOn": None}],
+            "outputWeights": [1]}, **scope, idempotency_key="produce")
+        event_id = UUID(result["id"])
+        lot_id = UUID(result["outputs"][0]["lotId"])
+        output_placement = UUID(result["outputs"][0]["placementId"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            before = locked_remaining_cost(session, group_id=group, placement_id=output_placement)
+            operation_count = session.scalar(select(func.count()).select_from(MaterialCostOperation).where(
+                MaterialCostOperation.group_id == group))
+        historical = lineage.get(event_id, **scope)
+        self.assertEqual(historical, {k: v for k, v in result.items() if k != "materialCosts"})
+        self.assertEqual(lineage.for_output_lot(lot_id, **scope), historical)
+        self.assertIsNone(lineage.for_output_lot(UUID(purchased["lotId"]), **scope))
+        self.assertEqual(lineage.list(**scope).items[0]["id"], str(event_id))
+        with self.assertRaises(InventoryNotFound):
+            lineage.for_output_lot(uuid7(), **scope)
+        with self.assertRaises(InventoryNotFound):
+            lineage.get(uuid7(), **scope)
+        self.assertEqual(reads.stock_by_barcode("00123", **scope).total_count, 0)
+        self.assertEqual(reads.container_stock(box, **scope).total_count, 0)
+        self.assertEqual(reads.stock_view(container_id=box, **scope).total_count, 0)
+        zero = q("0.000000", "g")
+        self.assertEqual(reads.placement_information(source, **scope)["placement"]["quantity"], zero)
+        self.assertEqual(reads.stock_details(source, **scope)["quantity"], zero)
+        self.assertEqual(reads.item_information(item, **scope)["recordedQuantity"], zero)
+        # Recorded-placement views retain zero rows for historical navigation;
+        # never confuse these with available stock or contents verification.
+        self.assertEqual(reads.item_placements(item, **scope).items[0]["placement"]["quantity"], zero)
+        self.assertEqual(reads.container_placements(box, **scope).items[0]["quantity"], zero)
+        self.assertEqual(reads.search("Flour", **scope).items[0]["placement"]["quantity"], zero)
+        activities = reads.item_activity(item, **scope).items
+        self.assertEqual({row["kind"] for row in activities}, {"stock_added", "stock_production_input"})
+        self.assertTrue(all(set(row) == {"kind", "occurredAt"} for row in activities))
+        # Test actual result shape rather than just assuming no monetary joins.
+        projections = [historical, lineage.list(**scope).items,
+            reads.catalogue_items(**scope).items, reads.locations(**scope).items,
+            reads.containers(**scope).items, reads.search("Rolls", **scope).items,
+            reads.stock_view(**scope).items, reads.stock_details(output_placement, **scope),
+            reads.item_information(output_item, **scope), activities]
+        encoded = json.dumps(projections)
+        for secret in ("10.1234", "CAD", "Private supplier fixture", "Private purchase fixture",
+                       "materialCosts", "currency", "costIncomplete", "initialCost"):
+            self.assertNotIn(secret, encoded)
+        for name in ("asset_purchase", "purchase_warranty", "warranty_policies", "placement_asset",
+                     "item_photos", "custom_location_image", "activity"):
+            self.assertFalse(hasattr(reads, name))
+        self.assertFalse(hasattr(lineage, "complete"))
+        access.return_value = False
+        for read in (lambda: reads.search("Flour", **scope), lambda: lineage.get(event_id, **scope)):
+            with self.assertRaises(InventoryNotFound):
+                read()
+        access.return_value = True
+        with self.assertRaises(QuantityContractRequired):
+            ordinary.search("Flour", **scope)
+        with self.assertRaises(QuantityContractRequired):
+            old_lineage.get(event_id, **scope)
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=output_placement), before)
+            self.assertEqual(session.scalar(select(func.count()).select_from(MaterialCostOperation).where(
+                MaterialCostOperation.group_id == group)), operation_count)
+
     def test_cost_metadata_preserves_stock_numbering_and_receipts(self):
         from decimal import Decimal
         from uuid6 import uuid7
