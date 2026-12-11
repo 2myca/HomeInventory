@@ -286,6 +286,120 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_actual_production_cost_and_downstream_conservation(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_production import CostProductionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_application.material_cost import MaterialCost, EMPTY_COST, combine_costs
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityHouseholdMode, QuantityContractGate,
+            ProductionCostEvent, ProductionCostOutput, MaterialCostDebit,
+            MaterialCostOperation, ProductionEvent, ProductionOutput, PlacementCostState,
+        )
+        group, other, account, room, flour, water, jars, dough, rolls = (uuid7() for _ in range(9))
+        scope = {"group_id": group, "account_id": account}
+        access, permission = unittest.mock.Mock(return_value=True), unittest.mock.Mock(return_value=True)
+        acquire = StockAcquisitionService(self.engine, check_access=access, check_permission=permission)
+        produce = CostProductionService(self.engine, check_access=access, check_permission=permission)
+        q = lambda amount, unit="count": {"amount": amount, "unit": unit}
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add_all([QuantityHouseholdMode(group_id=group, minimum_contract=2),
+                             CostHouseholdMode(group_id=group, minimum_contract=1)])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([Location(group_id=group, id=room, name="Pantry"),
+                CatalogueItem(group_id=group, id=flour, name="Flour", quantity_unit="g", measured_contract=2),
+                CatalogueItem(group_id=group, id=water, name="Water", quantity_unit="mL", measured_contract=2),
+                CatalogueItem(group_id=group, id=jars, name="Jars"),
+                CatalogueItem(group_id=group, id=dough, name="Dough", quantity_unit="g", measured_contract=2),
+                CatalogueItem(group_id=group, id=rolls, name="Rolls")])
+        def bought(item, quantity, amount, currency, key):
+            return acquire.acquire({"itemId": str(item), "quantity": quantity,
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": None, "producedOn": None, "expiresOn": None,
+                "purchaseDate": None, "store": None, "reference": None,
+                "amount": amount, "currency": currency}, **scope, idempotency_key=key)
+        f = bought(flour, q("1000.000000", "g"), "10", "CAD", "flour")
+        w = bought(water, q("500.000000", "mL"), None, None, "water")
+        j = bought(jars, q("3"), "3", "USD", "jars")
+        def source(row, quantity):
+            return {"placementId": row["placementId"], "version": row["version"], "quantity": quantity}
+        def output(item, quantity):
+            return {"itemId": str(item), "quantity": quantity, "containerId": None,
+                    "locationId": str(room), "purpose": "household", "batchCode": "B",
+                    "producedOn": "2026-12-11", "expiresOn": None}
+        body = {"recipe": None, "inputs": [source(f, q("250.000000", "g")),
+            source(w, q("100.000000", "mL")), source(j, q("1"))],
+            "outputs": [output(dough, q("350.000000", "g")), output(rolls, q("2"))],
+            "outputWeights": [2, 1]}
+        for weights in ([1], [0, 1], [True, 1], [1000001, 1]):
+            with self.assertRaises(ValueError):
+                produce.complete({**body, "outputWeights": weights}, **scope, idempotency_key="bad")
+        with patch("services.boxtrack_application.production_events.append_activity",
+                   side_effect=[None, None, None, RuntimeError("after costed output")]):
+            with self.assertRaisesRegex(RuntimeError, "after costed output"):
+                produce.complete(body, **scope, idempotency_key="make")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            for model in (ProductionEvent, ProductionCostEvent, ProductionCostOutput, MaterialCostDebit):
+                self.assertEqual(session.scalar(select(func.count()).select_from(model).where(model.group_id == group)), 0)
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=UUID(f["placementId"])).cost,
+                             MaterialCost.from_acquisition("10", "CAD"))
+        result = produce.complete(body, **scope, idempotency_key="make")
+        costs = result["materialCosts"]
+        self.assertEqual(costs["total"], {"incomplete": True, "components": [
+            {"currency": "CAD", "amount": "2.5000"}, {"currency": "USD", "amount": "1.0000"}]})
+        self.assertEqual([row["weight"] for row in costs["outputs"]], [2, 1])
+        self.assertEqual(costs["outputs"][0]["cost"], {"incomplete": True, "components": [
+            {"currency": "CAD", "amount": "1.6667"}, {"currency": "USD", "amount": "0.6667"}]})
+        self.assertEqual(produce.complete({**body, "inputs": list(reversed(body["inputs"]))},
+                         **scope, idempotency_key="make"), result)
+        with self.assertRaises(CreationConflict):
+            produce.complete({**body, "outputWeights": [1, 2]}, **scope, idempotency_key="make")
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            produce.complete(body, **scope, idempotency_key="make")
+        permission.return_value = True
+        with self.assertRaises(InventoryVersionMismatch):
+            produce.complete(body, **scope, idempotency_key="stale")
+        first_id = UUID(result["id"])
+        product = costs["outputs"][0]
+        second = produce.complete({"recipe": None, "inputs": [{"placementId": product["placementId"],
+            "version": 1, "quantity": q("350.000000", "g")}],
+            "outputs": [output(rolls, q("4"))], "outputWeights": [1]}, **scope, idempotency_key="second")
+        self.assertEqual(second["materialCosts"]["total"], product["cost"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            header = session.get(ProductionCostEvent, (group, first_id))
+            self.assertEqual(header.total_cost, costs["total"])
+            self.assertEqual(session.get(MaterialCostOperation, (group, first_id)).kind, "production")
+            for row in costs["outputs"]:
+                stored = session.get(ProductionCostOutput, (group, UUID(row["lotId"])))
+                self.assertEqual((stored.ordinal, stored.weight, stored.initial_cost),
+                                 (row["ordinal"], row["weight"], row["cost"]))
+                self.assertEqual(session.get(ProductionOutput, (group, UUID(row["lotId"]))).event_id, first_id)
+            self.assertEqual(locked_remaining_cost(session, group_id=group,
+                placement_id=UUID(product["placementId"])).cost, EMPTY_COST)
+            self.assertEqual(session.scalar(select(func.count()).select_from(MaterialCostDebit).where(
+                MaterialCostDebit.group_id == group)), 4)
+            balances = [locked_remaining_cost(session, group_id=group, placement_id=UUID(row["placementId"])).cost
+                        for row in (f, w, j, costs["outputs"][1], second["materialCosts"]["outputs"][0])]
+            self.assertEqual(combine_costs(balances), MaterialCost((("CAD", 100000), ("USD", 30000)), True))
+        # Costed producer must never silently become an unknown historical lot.
+        with migration_fixture_session(self.engine, group) as session:
+            session.delete(session.get(PlacementCostState, (group, UUID(product["placementId"]))))
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            with self.assertRaises(StockConflict):
+                locked_remaining_cost(session, group_id=group, placement_id=UUID(product["placementId"]))
+        if self.postgres:
+            with migration_fixture_session(self.engine, other) as session:
+                self.assertIsNone(session.get(ProductionCostEvent, (group, first_id)))
+                self.assertIsNone(session.get(ProductionCostOutput, (group, UUID(product["lotId"]))))
+        for contract in (1, 2):
+            with self.assertRaises(QuantityContractRequired):
+                with inventory_session(self.engine, authorized_group_id=group, quantity_contract=contract):
+                    self.fail("Existing contracts must remain closed")
+
     def test_cost_packing_exact_compensation(self):
         from uuid6 import uuid7
         from services.boxtrack_application.cost_packing import CostPackingService
@@ -3387,7 +3501,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 35)
+            self.assertEqual(len(protected), 37)
+            self.assertTrue({"production_cost_events", "production_cost_outputs"} <= protected)
             self.assertTrue({"packing_cost_additions", "packing_cost_undos"} <= protected)
             self.assertIn("material_cost_destinations", protected)
             self.assertTrue({"material_cost_operations", "material_cost_debits"} <= protected)

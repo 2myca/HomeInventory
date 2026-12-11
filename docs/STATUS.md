@@ -4,40 +4,38 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `14b54029f5518358e91af5238027c94b9b01f0d5`.
-#169 owner squash-merged; all seven workflows passed on 526533a.
-Actual MariaDB and PostgreSQL logs confirm movement and purpose
-conservation (55 tests per engine). No open PR.
+**Verified base:** main `e9a18621911efc8248088a6fb37d26a2a85710f2`.
+#170 owner squash-merged; all seven workflows passed on c5b872a.
+Actual MariaDB and PostgreSQL logs confirm exact packing compensation
+(56 tests per engine). No open PR.
 
-**Current candidate:** `cost-aware-packing-compensation`. Additive migration 0035
-private packing cost additions and linked compensations with scoped
-FKs, per-account PostgreSQL RLS and packing_undo operation kind.
-Unmounted CostPackingService reuses active personal packing target,
-existing nonmonetary packing history, acquisition/movement callbacks
-and receipt. Undo locks action and complete before/after placement,
-lot/version and cost snapshots, restores exact unchanged source value
-and position; cancelled acquisition/split retains zero placement and
-original acquisition/movement history. No general reversal or deletion.
-Fixture tests cover partial/full/cancelled acquisition, replay, peer
-denial, stale stock, rollback and RLS; CI pending. Active target setup
-is existing schema fixture only; no cost-aware continuation endpoint.
+**Current candidate:** `exact-production-output-costing`. Additive 0036 adds
+production cost event and ordered output allocation snapshots with
+scoped FKs and forced RLS; existing cost operation header and debit
+history capture each source under same production event ID. Unmounted
+CostProductionService reuses existing completion transaction via private
+candidate-only adapter, exact explicit output weights, source locks and
+versions, mixed currency/incomplete propagation, atomic receipt and
+output lot cost state. Historical noncosted production untouched;
+costed producer missing state rejected. Both-engine tests authored,
+CI pending. No public contract, marker setter or deployment.
 
-**Next concrete slice:** production output costing with immutable
-actual source debit and output allocation history, reuse recipe and
-production services without changing current public contract. Read
-PRODUCTION-COSTING.md, PRODUCTION-LINEAGE.md, production_events.py,
-production_recipes.py, cost_stock.py, cost_history.py, material_cost.py,
-cost_packing.py, models.py and integration tests. Require exact
-reviewed output weights, unknown propagation, per-currency conservation,
-source version and mandatory receipt; enforce explicit state on costed
-producer lots. Then full mutation/continuation coverage, versioned API/UI,
-separate cost read authorization and compatibility acceptance.
-Costing stays unmounted; old-writer fencing, full recovery, actual
-Mac/device, measured activation and HA migration remain separately gated.
-Waste/general reversal, sale, FX and MealPlanner separate. No
-HA/GroundCore change.
+**Next concrete slice:** cost candidate compatibility and missing
+operation inventory. Review existing ordinary inventory read/write,
+packing continuation, recipe create/revise/read, lot metadata, assets,
+media, box/location changes and all scoped transaction callers;
+implement compatible non-value-mutating operations and explicit
+fail-closed unsupported paths without exposing public costing.
+Read PRODUCTION-COSTING.md, production_events.py, cost_production.py,
+cost_stock.py, cost_packing.py, database.py, existing HTTP contracts
+and integration tests. Separate cost read authorization and versioned
+API design before mounting. Then generated client/UI, integrated
+synthetic runtime and recovery/fencing acceptance. No public exposure
+before complete mutation coverage. Actual Mac/device, measured
+activation, full backups and real HA migration separate; waste/general
+reversal, sales, FX and MealPlanner separate. No HA/GroundCore change.
 #131/#111/#75/#105 device acceptance deferred/open. Local v1 draft.37/v2
-candidate draft.2/shared 0035/auth 0003/hosted draft.8.
+candidate draft.2/shared 0036/auth 0003/hosted draft.8.
 
 **Owner UX priorities:** shared typed/category/capability-driven
 backend across RV, Inventory, Belongings and other workspaces where
