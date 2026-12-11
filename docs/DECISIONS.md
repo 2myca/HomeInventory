@@ -2286,3 +2286,29 @@ foreign scope, missing state, concurrency and recovery. First
 implement debit/consumption evidence; then move, purpose, packing
 undo, production. Old-binary fencing and complete mutation coverage
 remain mandatory before release.
+
+
+## 2026-12-10 — Durable material consumption history (0033)
+
+#167 owner squash-merged at 82f5be2; all seven final workflows passed
+on ca270bb, both-engine logs confirm receipt-backed acquisition.
+Add empty material_cost_operations and material_cost_debits, scoped
+to cost-marked household and existing placement/item/lot, unique
+source placement version, explicit policy/actor/time and exact
+before/taken/remaining canonical quantity and cost JSON snapshots.
+Only consume kind admitted; future kinds require reviewed migration.
+Operation ID is independent of the expiring receipt. The unmounted
+CostConsumptionService authorizes live update permission before
+receipt lookup, locks/debits quantity and value, validates evidence
+against policy, inserts header/debit, records minimized activity and
+commits receipt atomically. Unknown and allocated zero remain distinct,
+depleted balance empty; original acquisition untouched. Cost history
+survives receipt expiry and subsequent consumption. No public reader,
+marker setter or generic cost-aware admission; append-only at service
+boundary, not protection against privileged raw SQL. Both-engine
+fixtures cover rollback after history flush, stale version, replay,
+revocation, residual, unknown, expiry, RLS and current-contract denial;
+CI pending. No historical backfill or new cost-bearing production
+deployment. Next movement/purpose allocation and destination evidence,
+then undo/production, permissions/API/UI and old-writer exclusion.
+No HA migration, deployment, activation or GroundCore change.

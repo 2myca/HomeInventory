@@ -286,6 +286,111 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_durable_cost_consumption_and_replay(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_consumption import CostConsumptionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_application.material_cost import MaterialCost, EMPTY_COST
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, MaterialCostOperation, MaterialCostDebit,
+            StockAcquisition,
+        )
+        group, other, account, item, room = (uuid7() for _ in range(5))
+        scope = {"account_id": account, "group_id": group}
+        access = unittest.mock.Mock(return_value=True)
+        permission = unittest.mock.Mock(return_value=True)
+        acquire = StockAcquisitionService(self.engine, check_access=access, check_permission=permission)
+        consume = CostConsumptionService(self.engine, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Material"),
+                             Location(group_id=group, id=room, name="Room")])
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        body = {"itemId": str(item), "quantity": {"amount": "3", "unit": "count"},
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": None, "producedOn": None, "expiresOn": None,
+                "purchaseDate": None, "store": None, "reference": None,
+                "amount": "10", "currency": "CAD"}
+        first = acquire.acquire(body, **scope, idempotency_key="acquire")
+        source = UUID(first["placementId"])
+        original_version = first["version"]
+        def debit(version, key, n="1"):
+            return consume.consume(source, {"quantity": {"amount": n, "unit": "count"}},
+                **scope, expected_version=version, idempotency_key=key)
+        with patch("services.boxtrack_application.cost_consumption.append_activity",
+                   side_effect=RuntimeError("fixture after history flush")):
+            with self.assertRaisesRegex(RuntimeError, "fixture after history flush"):
+                debit(original_version, "first")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            state = locked_remaining_cost(session, group_id=group, placement_id=source)
+            self.assertEqual(state.quantity.to_wire(), body["quantity"])
+            self.assertEqual(state.cost, MaterialCost.from_acquisition("10", "CAD"))
+            for model in (MaterialCostOperation, MaterialCostDebit):
+                self.assertEqual(session.scalar(select(func.count()).select_from(model).where(
+                    model.group_id == group)), 0)
+            self.assertEqual(session.scalar(select(func.count()).select_from(CreationReceipt).where(
+                CreationReceipt.group_id == group)), 1)
+        result = debit(original_version, "first")
+        self.assertEqual(result["taken"]["cost"], {"incomplete": False,
+            "components": [{"currency": "CAD", "amount": "3.3333"}]})
+        self.assertEqual(result["remaining"]["cost"]["components"][0]["amount"], "6.6667")
+        self.assertEqual(debit(original_version, "first"), result)
+        with self.assertRaises(CreationConflict):
+            debit(original_version, "first", "2")
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            debit(original_version, "first")
+        permission.return_value = True
+        with self.assertRaises(InventoryVersionMismatch):
+            debit(original_version, "stale")
+        second = debit(result["version"], "second")
+        final = debit(second["version"], "final")
+        self.assertEqual(final["taken"]["cost"]["components"][0]["amount"], "3.3334")
+        self.assertEqual(final["remaining"]["cost"], {"incomplete": False, "components": []})
+        self.assertEqual(debit(original_version, "first"), result)
+        unknown = acquire.acquire({**body, "amount": None, "currency": None},
+                                   **scope, idempotency_key="unknown")
+        unknown_debit = consume.consume(UUID(unknown["placementId"]),
+            {"quantity": {"amount": "3", "unit": "count"}}, **scope,
+            expected_version=unknown["version"], idempotency_key="unknown-consume")
+        self.assertEqual(unknown_debit["taken"]["cost"], {"incomplete": True, "components": []})
+        self.assertEqual(unknown_debit["remaining"]["cost"], {"incomplete": False, "components": []})
+        # Expire the original scoped receipt without touching durable evidence.
+        operation_id = UUID(result["operationId"])
+        with migration_fixture_session(self.engine, group) as session:
+            for receipt in session.scalars(select(CreationReceipt).where(
+                CreationReceipt.group_id == group, CreationReceipt.operation == "consumeStockWithCost")):
+                receipt.expires_at = 0
+        with self.assertRaises(InventoryVersionMismatch):
+            debit(original_version, "first")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            history = session.get(MaterialCostDebit, (group, operation_id, source))
+            self.assertEqual(history.snapshot, {k: result[k] for k in ("before", "taken", "remaining")})
+            header = session.get(MaterialCostOperation, (group, operation_id))
+            self.assertEqual((header.actor_id, header.kind, header.policy),
+                             (account, "consume", "material-cost-v1"))
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=source).cost, EMPTY_COST)
+            self.assertEqual(session.get(StockAcquisition, (group, UUID(first["lotId"]))).amount, Decimal("10"))
+            for model in (MaterialCostOperation, MaterialCostDebit):
+                self.assertEqual(session.scalar(select(func.count()).select_from(model).where(
+                    model.group_id == group)), 4)
+            for activity in session.scalars(select(InventoryActivity).where(
+                    InventoryActivity.group_id == group)):
+                self.assertNotIn("cost", activity.details)
+                self.assertNotIn("amount", activity.details)
+        if self.postgres:
+            with migration_fixture_session(self.engine, other) as session:
+                self.assertIsNone(session.get(MaterialCostOperation, (group, operation_id)))
+                self.assertIsNone(session.get(MaterialCostDebit, (group, operation_id, source)))
+        for contract in (1, 2):
+            with self.assertRaises(QuantityContractRequired):
+                with inventory_session(self.engine, authorized_group_id=group, quantity_contract=contract):
+                    self.fail("Current contracts must remain closed")
+
     def test_receipt_backed_cost_acquisition(self):
         from decimal import Decimal
         from uuid6 import uuid7
@@ -3075,7 +3180,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 30)
+            self.assertEqual(len(protected), 32)
+            self.assertTrue({"material_cost_operations", "material_cost_debits"} <= protected)
             self.assertTrue({"cost_household_modes", "stock_acquisitions",
                              "placement_cost_states", "placement_cost_components"} <= protected)
             self.assertIn("quantity_household_modes", protected)
