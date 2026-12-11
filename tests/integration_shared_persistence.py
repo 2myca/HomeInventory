@@ -286,6 +286,112 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_packing_exact_compensation(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_packing import CostPackingService
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_consumption import CostConsumptionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_application.material_cost import MaterialCost, EMPTY_COST
+        from services.boxtrack_application.packing_history import scope_history
+        from services.boxtrack_persistence.database import _cost_candidate_session
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityContractGate, PackingContinuation, PackingAddition,
+            PackingCostAddition, PackingCostUndo, StockAcquisition, MaterialCostOperation,
+        )
+        group, account, peer, item, room, box, token, peer_token = (uuid7() for _ in range(8))
+        scope = {"group_id": group, "account_id": account}
+        active = {**scope, "packing_session_id": token}
+        access, permission = unittest.mock.Mock(return_value=True), unittest.mock.Mock(return_value=True)
+        packing = CostPackingService(self.engine, check_access=access, check_permission=permission)
+        acquire = StockAcquisitionService(self.engine, check_access=access, check_permission=permission)
+        consume = CostConsumptionService(self.engine, check_access=access, check_permission=permission)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Material"),
+                             Location(group_id=group, id=room, name="Room")])
+            session.flush()
+            session.add(Container(group_id=group, id=box, location_id=room, number=1))
+            session.flush()
+            session.add_all([PackingContinuation(group_id=group, account_id=account, session_id=token, container_id=box),
+                             PackingContinuation(group_id=group, account_id=peer, session_id=peer_token, container_id=box)])
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        body = {"itemId": str(item), "quantity": {"amount": "3", "unit": "count"},
+                "containerId": None, "locationId": str(room), "purpose": "household",
+                "batchCode": None, "producedOn": None, "expiresOn": None,
+                "purchaseDate": None, "store": None, "reference": None,
+                "amount": "10", "currency": "CAD"}
+        original = acquire.acquire(body, **scope, idempotency_key="source")
+        source = UUID(original["placementId"])
+        partial_body = {"quantity": {"amount": "1", "unit": "count"}, "containerId": str(box)}
+        def transfer(payload, version, key):
+            return packing.transfer(source, payload, **active, expected_version=version, idempotency_key=key)
+        def undo(result, key):
+            return packing.undo(UUID(result["additionId"]), **active, idempotency_key=key)
+        with self.assertRaises(StockConflict):
+            packing.transfer(source, partial_body, **scope, packing_session_id=uuid7(),
+                             expected_version=original["version"], idempotency_key="wrong-session")
+        partial = transfer(partial_body, original["version"], "partial")
+        self.assertEqual(transfer(partial_body, original["version"], "partial"), partial)
+        target = UUID(partial["destination"]["placementId"])
+        with self.assertRaises(InventoryNotFound):
+            packing.undo(UUID(partial["additionId"]), group_id=group, account_id=peer,
+                         packing_session_id=peer_token, idempotency_key="peer")
+        with patch("services.boxtrack_application.cost_packing.append_activity",
+                   side_effect=RuntimeError("after compensation flush")):
+            with self.assertRaisesRegex(RuntimeError, "after compensation flush"):
+                undo(partial, "undo-partial")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=source).cost,
+                             MaterialCost.from_acquisition("6.6667", "CAD"))
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=target).cost,
+                             MaterialCost.from_acquisition("3.3333", "CAD"))
+        reverted = undo(partial, "undo-partial")
+        self.assertEqual(undo(partial, "undo-partial"), reverted)
+        with self.assertRaises(StockConflict):
+            undo(partial, "different-undo")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            restored = locked_remaining_cost(session, group_id=group, placement_id=source)
+            self.assertEqual(restored.quantity.to_wire(), body["quantity"])
+            self.assertEqual(restored.cost, MaterialCost.from_acquisition("10", "CAD"))
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=target).cost, EMPTY_COST)
+            self.assertEqual(session.get(Placement, (group, target)).quantity, 0)
+            self.assertEqual(session.get(Placement, (group, source)).location_id, room)
+        full = transfer({"quantity": body["quantity"], "containerId": str(box)}, restored.version, "full")
+        undo(full, "undo-full")
+        boxed = {**body, "containerId": str(box), "locationId": None, "amount": "0"}
+        bought = packing.acquire(boxed, **active, idempotency_key="box-acquire")
+        self.assertEqual(packing.acquire(boxed, **active, idempotency_key="box-acquire"), bought)
+        undo(bought, "undo-acquire")
+        unknown = packing.acquire({**boxed, "amount": None, "currency": None}, **active,
+                                  idempotency_key="unknown")
+        consume.consume(UUID(unknown["placementId"]), {"quantity": {"amount": "1", "unit": "count"}},
+                        **scope, expected_version=unknown["version"], idempotency_key="changed")
+        with self.assertRaises(StockConflict):
+            undo(unknown, "stale")
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            scope_history(session, account)
+            self.assertEqual(session.scalar(select(func.count()).select_from(PackingCostAddition).where(
+                PackingCostAddition.group_id == group, PackingCostAddition.account_id == account)), 4)
+            self.assertEqual(session.scalar(select(func.count()).select_from(PackingCostUndo).where(
+                PackingCostUndo.group_id == group, PackingCostUndo.account_id == account)), 3)
+            record = session.get(PackingCostUndo, (group, UUID(partial["additionId"])))
+            self.assertEqual(record.operation_id, UUID(reverted["operationId"]))
+            self.assertEqual(session.get(MaterialCostOperation, (group, record.operation_id)).kind, "packing_undo")
+            self.assertEqual(session.get(StockAcquisition, (group, UUID(bought["lotId"]))).currency, "CAD")
+            self.assertEqual(locked_remaining_cost(session, group_id=group,
+                                                   placement_id=UUID(bought["placementId"])).cost, EMPTY_COST)
+            self.assertEqual(session.get(Placement, (group, source)).location_id, room)
+            history = session.get(PackingAddition, (group, UUID(bought["additionId"])))
+            self.assertNotIn("cost", history.result)
+            self.assertIsNotNone(history.undone_at_ms)
+        if self.postgres:
+            with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+                scope_history(session, peer)
+                self.assertIsNone(session.get(PackingCostAddition, (group, UUID(partial["additionId"]))))
+                self.assertIsNone(session.get(PackingCostUndo, (group, UUID(partial["additionId"]))))
+
     def test_cost_movement_and_purpose_conservation(self):
         from uuid6 import uuid7
         from services.boxtrack_application.stock_acquisition import StockAcquisitionService
@@ -3281,7 +3387,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 33)
+            self.assertEqual(len(protected), 35)
+            self.assertTrue({"packing_cost_additions", "packing_cost_undos"} <= protected)
             self.assertIn("material_cost_destinations", protected)
             self.assertTrue({"material_cost_operations", "material_cost_debits"} <= protected)
             self.assertTrue({"cost_household_modes", "stock_acquisitions",

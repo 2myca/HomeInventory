@@ -652,7 +652,7 @@ class MaterialCostOperation(HouseholdRecord, Base):
     __table_args__ = (
         ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
                              name="fk_cost_operation_mode"),
-        CheckConstraint("kind IN ('consume', 'transfer', 'allocate')", name="ck_cost_operation_kind"),
+        CheckConstraint("kind IN ('consume', 'transfer', 'allocate', 'packing_undo')", name="ck_cost_operation_kind"),
         CheckConstraint("occurred_at_ms >= 0", name="ck_cost_operation_time"),
         Index("cost_operation_time_idx", "group_id", "occurred_at_ms", "id"),
     )
@@ -705,4 +705,43 @@ class MaterialCostDestination(Base):
         ForeignKeyConstraint(["group_id", "placement_id"],
             [f"{SCHEMA}.placements.group_id", f"{SCHEMA}.placements.id"], name="fk_cost_destination_placement"),
         CheckConstraint("placement_version > 0", name="ck_cost_destination_version"),
+    )
+
+
+class PackingCostAddition(Base):
+    """Private immutable cost snapshots for one confirmed packing action."""
+    __tablename__ = "packing_cost_additions"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    addition_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    movement_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "addition_id"],
+            [f"{SCHEMA}.packing_additions.group_id", f"{SCHEMA}.packing_additions.id"],
+            name="fk_packing_cost_addition"),
+        ForeignKeyConstraint(["group_id"], [f"{SCHEMA}.cost_household_modes.group_id"],
+                             name="fk_packing_cost_mode"),
+        ForeignKeyConstraint(["group_id", "movement_id"],
+            [f"{SCHEMA}.material_cost_operations.group_id", f"{SCHEMA}.material_cost_operations.id"],
+            name="fk_packing_cost_movement"),
+    )
+
+
+class PackingCostUndo(Base):
+    """One immutable compensation linked to its original packing action."""
+    __tablename__ = "packing_cost_undos"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    addition_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    operation_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "addition_id"],
+            [f"{SCHEMA}.packing_cost_additions.group_id", f"{SCHEMA}.packing_cost_additions.addition_id"],
+            name="fk_packing_cost_undo_addition"),
+        ForeignKeyConstraint(["group_id", "operation_id"],
+            [f"{SCHEMA}.material_cost_operations.group_id", f"{SCHEMA}.material_cost_operations.id"],
+            name="fk_packing_cost_undo_operation"),
+        UniqueConstraint("group_id", "operation_id", name="uq_packing_cost_undo_operation"),
     )
