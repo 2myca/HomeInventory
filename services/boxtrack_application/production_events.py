@@ -120,6 +120,10 @@ class ProductionEventService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _read_transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     def _read_scope(self, account_id, group_id):
         _require_uuidv7(account_id, "account ID")
         _require_uuidv7(group_id, "household ID")
@@ -128,8 +132,7 @@ class ProductionEventService:
 
     def list(self, *, account_id, group_id, page=1, page_size=50):
         self._read_scope(account_id, group_id)
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._read_transaction(group_id) as session:
             statement = select(ProductionEvent).where(ProductionEvent.group_id == group_id).order_by(
                 ProductionEvent.occurred_at_ms.desc(), ProductionEvent.id.desc())
             return summary_page(session, statement, event_summary, page, page_size)
@@ -137,8 +140,7 @@ class ProductionEventService:
     def get(self, event_id, *, account_id, group_id):
         self._read_scope(account_id, group_id)
         _require_uuidv7(event_id, "production event ID")
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._read_transaction(group_id) as session:
             event = session.get(ProductionEvent, (group_id, event_id))
             if event is None:
                 raise InventoryNotFound("Inventory not found")
@@ -149,8 +151,7 @@ class ProductionEventService:
         """Resolve immediate producer; historical input lot IDs link earlier events."""
         self._read_scope(account_id, group_id)
         _require_uuidv7(lot_id, "lot ID")
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._read_transaction(group_id) as session:
             if session.get(StockLot, (group_id, lot_id)) is None:
                 raise InventoryNotFound("Inventory not found")
             output = session.get(ProductionOutput, (group_id, lot_id))

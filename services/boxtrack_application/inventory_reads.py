@@ -62,6 +62,10 @@ class InventoryReadService:
         self._engine = engine
         self._check_access = check_access
 
+    def _read_transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=self._quantity_contract)
+
     @contextmanager
     def _reader(self, *, account_id: UUID, group_id: UUID):
         _require_uuidv7(account_id, "authenticated account ID")
@@ -72,8 +76,7 @@ class InventoryReadService:
         # unexpected exceptions also propagate, never grant access.
         if self._check_access(account_id, group_id) is not True:
             raise InventoryNotFound("Inventory not found")
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                               quantity_contract=self._quantity_contract) as session:
+        with self._read_transaction(group_id) as session:
             yield InventoryReader(session)
 
     def warranty_policies(self, *, account_id: UUID, group_id: UUID,

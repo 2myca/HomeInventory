@@ -4,34 +4,35 @@ Updated 2026-12-10. **HA-local delivery first.** Start a new development session
 
 ## Current continuation checkpoint
 
-**Verified base:** main `d7a0434bcea72a0df259e1a13fef23c899c09eaf`.
-#172 owner squash-merged; all seven workflows passed on 24c84a4.
-Actual logs confirm recipe planning (58 tests per engine) and
-HA-local packing continuation (33 HTTP tests). No open PR.
+**Verified base:** main `708f99c4a4aaf21add954f333438488c55b3ccf5`.
+#173 owner squash-merged; all seven workflows passed on 1777fd7.
+Actual both-engine logs confirm metadata/numbering/receipt regression
+(59 tests per engine). No open PR.
 
-**Current candidate:** `cost-compatible-storage-metadata`. Narrow unmounted
-CostMetadataCreateService and CostMetadataUpdateService reuse only
-reviewed catalogue/location/container creation, metadata/text,
-whole-box relocation and physical confirmation. Preserve historical
-receipt fingerprints, mandatory candidate create/move/confirm receipt,
-quantity-basis admission, printed number allocator, versions and
-nonmonetary activity. Explicit method surface (no inherited stock,
-asset, warranty or media writers); ordinary services still deny cost
-marker. Both-engine regression authored, CI pending. No schema, API,
-marker, quantity or monetary behavior change.
+**Current candidate:** `cost-compatible-inventory-reads`. Explicit unmounted
+CostInventoryReadService and CostProductionReadService reuse scoped
+canonical inventory/navigation and historical production projections.
+No monetary joins or acquisition/asset purchase/warranty/media/raw
+activity exposure. Preserve positive available-stock filtering and
+explicit zero in recorded-placement/history views. Both-engine
+regression authored for exact measured readback, barcode, QR, scope,
+depletion, producer lineage, minimized activity, revoked access,
+unchanged value and current-contract denial. CI pending. No schema,
+public API, marker or deployment change.
 
-**Next concrete slice:** nonmonetary canonical inventory reads and
-production history in the cost candidate. Read COST-COMPATIBILITY.md,
-inventory_reads.py, measured_stock_reads.py, quantity_projections.py,
-production_events.py, inventory.py, HTTP contracts and both-engine
-tests. Preserve household scope, canonical quantities, zero balance
-semantics, existing activity projections; no implicit cost disclosure.
-Then reviewed lot/asset/media/personal preferences, separate cost-read
-authorization and versioned API/UI. No public costing until operation
-review complete, synthetic integrated runtime, recovery and old-writer
-fencing verified. Actual Mac/device, measured activation, full backups
-and HA migration separate; waste/general reversal, sales, FX and
-MealPlanner separate. No HA/GroundCore change.
+**Next concrete slice:** reviewed lot metadata and individual asset/
+warranty compatibility. Read COST-COMPATIBILITY.md, inventory_updates.py,
+stock_details.py, asset_purchase.py, warranty_policy.py, cost_stock.py,
+cost_packing.py, inventory_reads.py, database.py and both-engine tests.
+Permit metadata-only versioned lot edits preserving identity and
+history; decide eligible unknown stock lot creation and explicit
+asset-only operations without converting valued ordinary stock.
+Then shared media and local preferences, separate cost read/write
+authorization and versioned API/UI. All unreviewed operations remain
+blocked. No public costing before full coverage, synthetic integrated
+runtime, recovery and writer exclusion. Actual Mac/device, measured
+activation, full backups and HA migration separate; waste/general
+reversal, sales, FX and MealPlanner separate. No HA/GroundCore change.
 #131/#111/#75/#105 device acceptance deferred/open.
 Local v1 draft.37/v2 candidate draft.2/shared 0036/auth 0003/hosted draft.8.
 
