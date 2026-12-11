@@ -2146,3 +2146,22 @@ reviewed operator implementation and explicit owner approval remain
 outstanding. No executable operator, marker, schema, API, runtime,
 production data or GroundCore changes. Independent production costing
 design can continue without activating the candidate.
+
+
+## 2026-12-10 — Shared production material costing proposal
+
+#162 owner squash-merged at 9537fa8 (documentation-only). See
+[PRODUCTION-COSTING.md](PRODUCTION-COSTING.md) for Checkpoint A:
+explicit acquisition/lot basis and remaining placement cost, exact
+four-place money ticks (no implicit currency), unknown/partial versus
+explicit zero, independent currency components, source debit/split
+floor with residual retained, confirmed output weights and deterministic
+largest-remainder allocation, immutable historical snapshots and
+atomic receipt-backed integration. Existing individual asset purchase
+facts and old history are not retroactively inferred or rewritten.
+Test-only arithmetic oracle authored; CI pending. Proposed semantics
+require owner review before schema/contract work. No runtime, migration,
+activation, HA or GroundCore change. Costs are materials only;
+corrections, waste/reversal, labour, overhead, FX, sale and MealPlanner
+remain separate. All stock mutation paths and obsolete writer protection
+must be reviewed before admitting cost-bearing stock.
