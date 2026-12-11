@@ -286,6 +286,136 @@ class PersistenceTests(unittest.TestCase):
                 self.assertIsNone(session.get(PlacementCostComponent, (group, placement, "USD")))
         # Fixture is deliberately left marked; no production unmark path.
 
+    def test_cost_metadata_preserves_stock_numbering_and_receipts(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_metadata import CostMetadataCreateService, CostMetadataUpdateService
+        from services.boxtrack_application.stock_acquisition import StockAcquisitionService
+        from services.boxtrack_application.cost_stock import locked_remaining_cost
+        from services.boxtrack_persistence.database import _cost_candidate_session, QuantityContractRequired
+        from services.boxtrack_persistence.models import (
+            CostHouseholdMode, QuantityHouseholdMode, QuantityContractGate,
+            StockAcquisition, MaterialCostOperation, PlacementCostComponent,
+        )
+        group, foreign, account, foreign_room = (uuid7() for _ in range(4))
+        scope = {"group_id": group, "account_id": account}
+        access, permission = unittest.mock.Mock(return_value=True), unittest.mock.Mock(return_value=True)
+        config = dict(check_access=access, check_permission=permission)
+        creates = CostMetadataCreateService(self.engine, **config)
+        updates = CostMetadataUpdateService(self.engine, **config)
+        legacy_create = InventoryCreateService(self.engine, **config, canonical_quantities=True)
+        legacy_update = InventoryUpdateService(self.engine, **config, canonical_quantities=True)
+        acquire = StockAcquisitionService(self.engine, **config)
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            initialize_number_sequence(session, historical_next_number=42)
+        with inventory_session(self.engine, authorized_group_id=foreign) as session:
+            session.add(Location(group_id=foreign, id=foreign_room, name="Foreign"))
+        room = legacy_create.create_location({"name": "Pantry"}, **scope, idempotency_key="room")
+        item = legacy_create.create_catalogue_item({"name": "Flour", "quantityUnit": "count"},
+                                                   **scope, idempotency_key="item")
+        box_body = {"label": "Original", "locationId": room["id"]}
+        original_box = legacy_create.create_container(box_body, **scope, idempotency_key="box")
+        self.assertEqual(original_box["number"], 42)
+        with self.assertRaises(QuantityContractRequired):
+            creates.create_location({"name": "Unavailable"}, **scope, idempotency_key="unmarked")
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=group, minimum_contract=1))
+        self.assertEqual(creates.create_location({"name": "Pantry"}, **scope, idempotency_key="room"), room)
+        self.assertEqual(creates.create_catalogue_item({"name": "Flour", "quantityUnit": "count"},
+                                                       **scope, idempotency_key="item"), item)
+        self.assertEqual(creates.create_container(box_body, **scope, idempotency_key="box"), original_box)
+        with self.assertRaises(CreationConflict):
+            creates.create_container({**box_body, "label": "Different"}, **scope, idempotency_key="box")
+        with self.assertRaises(QuantityContractRequired):
+            creates.create_catalogue_item({"name": "Mass", "quantityUnit": "g"}, **scope, idempotency_key="mass")
+        with self.assertRaises(InventoryNotFound):
+            creates.create_location({"name": "Child", "parentId": str(foreign_room)},
+                                    **scope, idempotency_key="foreign")
+        with self.assertRaises(InventoryNotFound):
+            creates.create_container({"locationId": str(foreign_room)}, **scope, idempotency_key="foreign-box")
+        with self.assertRaises(ValueError):
+            creates.create_container(box_body, **scope)
+        permission.return_value = False
+        with self.assertRaises(InventoryWriteForbidden):
+            creates.create_container(box_body, **scope, idempotency_key="box")
+        permission.return_value = True
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(QuantityHouseholdMode(group_id=group, minimum_contract=2))
+        flour = creates.create_catalogue_item({"name": "Measured flour", "quantityUnit": "g"},
+                                             **scope, idempotency_key="mass")
+        self.assertEqual(flour["quantityUnit"], "g")
+        child = creates.create_location({"name": "Shelf", "parentId": room["id"]},
+                                       **scope, idempotency_key="shelf")
+        with patch("services.boxtrack_application.inventory_creates.append_activity",
+                   side_effect=RuntimeError("after allocation")):
+            with self.assertRaisesRegex(RuntimeError, "after allocation"):
+                creates.create_container({"label": "New", "locationId": child["id"]},
+                                         **scope, idempotency_key="new-box")
+        box = creates.create_container({"label": "New", "locationId": child["id"]},
+                                       **scope, idempotency_key="new-box")
+        self.assertEqual(box["number"], 43)
+        b = UUID(box["id"])
+        i = UUID(flour["id"])
+        stock = acquire.acquire({"itemId": flour["id"], "quantity": {"amount": "250.125000", "unit": "g"},
+            "containerId": box["id"], "locationId": None, "purpose": "household", "batchCode": None,
+            "producedOn": None, "expiresOn": None, "purchaseDate": None, "store": None,
+            "reference": None, "amount": "10.1234", "currency": "CAD"}, **scope, idempotency_key="stock")
+        p = UUID(stock["placementId"])
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            before = locked_remaining_cost(session, group_id=group, placement_id=p)
+        updated = updates.update_catalogue_item(i, {"name": "Renamed flour"}, **scope,
+                                               expected_version=flour["version"])
+        self.assertEqual(updated["quantityUnit"], "g")
+        updates.update_item_text(i, {"description": "Baking"}, **scope, expected_version=updated["version"])
+        with self.assertRaises(ValueError):
+            updates.update_catalogue_item(i, {"quantityUnit": "count"}, **scope,
+                                          expected_version=updated["version"])
+        with self.assertRaises(InventoryVersionMismatch):
+            updates.update_catalogue_item(i, {"name": "Stale"}, **scope, expected_version=flour["version"])
+        updates.update_location(UUID(child["id"]), {"name": "Renamed shelf"}, **scope,
+                                expected_version=child["version"])
+        labelled = updates.update_container_details(b, {"label": "Materials"}, **scope,
+                                                   expected_version=box["version"])
+        self.assertEqual(labelled["number"], box["number"])
+        destination = {"locationId": room["id"]}
+        with self.assertRaises(InventoryNotFound):
+            updates.relocate_container(b, {"locationId": str(foreign_room)}, **scope,
+                                       expected_version=labelled["version"], idempotency_key="foreign-move")
+        with patch("services.boxtrack_application.inventory_updates.append_activity",
+                   side_effect=RuntimeError("after relocation")):
+            with self.assertRaisesRegex(RuntimeError, "after relocation"):
+                updates.relocate_container(b, destination, **scope, expected_version=labelled["version"],
+                                           idempotency_key="move")
+        moved = updates.relocate_container(b, destination, **scope, expected_version=labelled["version"],
+                                           idempotency_key="move")
+        self.assertEqual(updates.relocate_container(b, destination, **scope,
+            expected_version=labelled["version"], idempotency_key="move"), moved)
+        confirmed = updates.confirm_container_location(b, destination, **scope,
+            expected_version=moved["version"], idempotency_key="confirm")
+        self.assertEqual(confirmed["container"]["number"], 43)
+        self.assertEqual(updates.confirm_container_location(b, destination, **scope,
+            expected_version=moved["version"], idempotency_key="confirm"), confirmed)
+        with self.assertRaises(QuantityContractRequired):
+            legacy_update.update_container_details(b, {"label": "Blocked"}, **scope,
+                                                    expected_version=confirmed["container"]["version"])
+        with self.assertRaises(QuantityContractRequired):
+            legacy_create.create_container(box_body, **scope, idempotency_key="box")
+        for name in ("update_stock_details", "set_placement_asset", "set_asset_purchase",
+                     "set_purchase_warranty", "set_item_photo", "update_warranty_policy"):
+            self.assertFalse(hasattr(updates, name))
+        self.assertFalse(hasattr(creates, "create_warranty_policy"))
+        with _cost_candidate_session(self.engine, authorized_group_id=group) as session:
+            self.assertEqual(locked_remaining_cost(session, group_id=group, placement_id=p), before)
+            self.assertEqual(session.get(Placement, (group, p)).container_id, b)
+            self.assertEqual(session.get(Container, (group, b)).location_id, UUID(room["id"]))
+            self.assertEqual(session.get(ContainerNumberSequence, group).next_number, 44)
+            self.assertEqual(session.get(StockAcquisition, (group, UUID(stock["lotId"]))).amount, Decimal("10.1234"))
+            self.assertEqual(session.get(PlacementCostComponent, (group, p, "CAD")).amount, Decimal("10.1234"))
+            self.assertEqual(session.scalar(select(func.count()).select_from(MaterialCostOperation).where(
+                MaterialCostOperation.group_id == group)), 0)
+
     def test_cost_recipe_planning_keeps_stock_and_value_unchanged(self):
         from uuid6 import uuid7
         from services.boxtrack_application.production_recipes import CostRecipeService, ProductionRecipeService

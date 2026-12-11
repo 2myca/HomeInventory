@@ -65,6 +65,10 @@ class InventoryUpdateService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _metadata_transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     def _authorize(self, account_id, group_id, record_id, expected_version):
         authorize_write(self._check_access, self._check_permission, account_id, group_id,
                         UPDATE_PERMISSION)
@@ -487,8 +491,7 @@ class InventoryUpdateService:
         normalized = {"containerId": str(container_id), "locationId": str(location_id),
                       "expectedVersion": expected_version}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._metadata_transaction(group_id) as session:
                 def relocate():
                     box = session.scalar(select(Container).where(
                         Container.group_id == group_id, Container.id == container_id,
@@ -533,8 +536,7 @@ class InventoryUpdateService:
         normalized = {"containerId": str(container_id), "locationId": str(location_id),
                       "expectedVersion": expected_version}
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._metadata_transaction(group_id) as session:
                 def confirm():
                     box = session.scalar(select(Container).where(
                         Container.group_id == group_id, Container.id == container_id,
@@ -570,8 +572,7 @@ class InventoryUpdateService:
     def _update(self, model, record_id, group_id, expected_version, fields, mapper,
                 account_id, subject_type):
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._metadata_transaction(group_id) as session:
                 record = session.scalar(select(model).where(
                     model.group_id == group_id, model.id == record_id,
                 ))

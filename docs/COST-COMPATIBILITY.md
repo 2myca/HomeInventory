@@ -16,11 +16,12 @@ deployment approval.
 | Allocate / inventory_updates.py | Internal replacement #169 | Preserve physical position, move value; no sale accounting |
 | Packed acquisition, transfer, undo / stock_transfers.py | Internal replacement #170 | Personal active target; exact snapshots and linked compensation; old undo deletes placements and is prohibited |
 | Production completion / production_events.py | Internal replacement #171 | Same lineage transaction, reviewed output weights, durable input/output evidence, explicit cost on producer lots |
-| Recipe create/revise/get/list/revisions / production_recipes.py | Internal candidate in this PR, CI pending | Reuse immutable revisions, canonical quantities, current permissions and existing receipt fingerprints; no stock mutation |
-| Personal packing continuation / packing_continuation.py | Internal HA-local candidate in this PR, CI pending | Preserve enabled owner lock, session token and minimized history; no monetary evidence in generic history |
-| Catalogue/location/container/warranty creation / inventory_creates.py | Blocked | Review exact basis/number allocation, receipt replay and metadata only; implement narrow candidate methods |
-| Catalogue edit and text / inventory_updates.py | Blocked | Preserve item ID/basis, version guards, no quantity reinterpretation |
-| Location/container edit, relocate, confirm / inventory_updates.py | Blocked | Preserve placement/lot/value; assess relocation and packing snapshot semantics, version and confirmation |
+| Recipe create/revise/get/list/revisions / production_recipes.py | Internal verified #172 | Reuse immutable revisions, canonical quantities, current permissions and existing receipt fingerprints; no stock mutation |
+| Personal packing continuation / packing_continuation.py | Internal HA-local verified #172 | Preserve enabled owner lock, session token and minimized history; no monetary evidence in generic history |
+| Catalogue/location/container creation / inventory_creates.py, cost_metadata.py | Internal candidate, CI pending | Preserve basis admission, historical numbering and receipt replay; require receipt for new candidate operations |
+| Warranty policy creation/edit | Blocked | Review separately with asset/warranty operations |
+| Catalogue edit and text / inventory_updates.py, cost_metadata.py | Internal candidate, CI pending | Preserve item ID/basis, version guards, no quantity reinterpretation |
+| Location/container edit, relocate, confirm / inventory_updates.py, cost_metadata.py | Internal candidate, CI pending | Preserve placement/lot/value; box relocation updates box location only; historical packing position refers to box identity, not a copied room name; confirmation is not contents verification |
 | Stock lot create/edit / inventory_updates.py | Blocked | Only explicit eligible unknown ordinary stock may acquire a non-cost lot; versioned metadata edits must preserve cost origin and history; no relink or price edit |
 | Asset identification, purchase, warranty / inventory_updates.py | Blocked | Keep asset purchase domain separate; no valued ordinary stock conversion without explicit policy; allow only reviewed asset-specific operations |
 | Legacy image and shared media / inventory_updates.py, shared_media.py | Blocked | Preserve existing private/system/household visibility and version guards; no new access to cost snapshots |
@@ -45,9 +46,11 @@ fingerprint is unchanged. Local packing continuation keeps the
 separate auth-owner transaction and personal history; no generic
 packing receipt read may expose cost fields.
 
-Next: catalogue/location/container creation and safe metadata updates,
-then nonmonetary reads, production history, reviewed lot/asset/media
-and preference operations. For each explicitly decide supported or
+Next: nonmonetary reads and production history, followed by reviewed
+lot/asset/media and preference operations. Metadata candidate uses
+an explicit method surface with no inherited stock/asset/media/warranty
+writers; no generic session opt-in. Whole-box relocation leaves stock
+attached to the same box and does not create a material cost event. For each explicitly decide supported or
 blocked; a blocked operation must not be mounted, must not fall back
 to an old service, and needs a clear user-facing explanation in the
 future contract. Do not silently broaden the candidate scope.

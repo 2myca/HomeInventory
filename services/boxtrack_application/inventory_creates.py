@@ -49,6 +49,10 @@ class InventoryCreateService:
             raise TypeError("Explicit internal quantity contract required")
         self._canonical_quantities = canonical_quantities
 
+    def _metadata_transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     def _authorize(self, account_id, group_id):
         authorize_write(self._check_access, self._check_permission, account_id, group_id,
                         ADD_PERMISSION)
@@ -88,8 +92,7 @@ class InventoryCreateService:
             _require_uuidv7(parent, "parentId")
         key = normalize_idempotency_key(idempotency_key)
         normalized = {"name": name, "parentId": str(parent) if parent is not None else None}
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                               quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._metadata_transaction(group_id) as session:
             def create():
                 if parent is not None:
                     found = session.scalar(select(Location.id).where(
@@ -128,8 +131,7 @@ class InventoryCreateService:
             raise ValueError("Receipt key required")
         if unit != "count":
             normalized["quantityUnit"] = unit
-        with inventory_session(self._engine, authorized_group_id=group_id,
-                               quantity_contract=2 if self._canonical_quantities else 1) as session:
+        with self._metadata_transaction(group_id) as session:
             if unit != "count" and not session.info.get("boxtrack_measured_mode"):
                 raise QuantityContractRequired("Measured inventory is not activated")
             def create():
@@ -173,8 +175,7 @@ class InventoryCreateService:
         normalized.update({wire: details[attr] for wire, attr in CONTAINER_DETAIL_FIELDS.items()
                            if details.get(attr) is not None})
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                               quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._metadata_transaction(group_id) as session:
                 def create():
                     if location is not None:
                         found = session.scalar(select(Location.id).where(
