@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, provide, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouteStore } from '../stores/route'
 import { LocalApiError, type LocalInventory } from '../localApi'
@@ -12,7 +12,9 @@ import AppShell from './AppShell.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 import { isStoredBarcode } from '../productBarcode'
 import LocalLabelLookup from './LocalLabelLookup.vue'
-import LocalFindDashboard from './LocalFindDashboard.vue'
+import HomeView from './views/HomeView.vue'
+import { useHomeRecents } from '../composables/useHomeRecents'
+import combMark from '../assets/brand/comb-mark.svg'
 import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
 import SettingsView from './views/SettingsView.vue'
@@ -116,10 +118,10 @@ async function switchPacking() {
   if (target && await changePacking(target.id) && active && selected.value?.id === target.id) startMovement({ kind: 'pack', box: target })
 }
 async function resumePacking() {
-  if (packingBusy.value) return
+  if (!routeStore.allowNavigation() || packingBusy.value) return
   await loadPacking()
   const box = packing.value?.box
-  if (!box || packingError.value || !active || task.value !== 'find') return
+  if (!box || packingError.value || !active || !isHome.value) return
   task.value = 'pack'
   await openBox(box.id)
   if (active && selected.value?.id === box.id) {
@@ -131,37 +133,7 @@ async function finishPacking() {
   if (await changePacking(null) && movement.value?.kind === 'pack') await refreshMovement()
 }
 const activityOpen = ref(false)
-const recentBoxes = shallowRef<Container[]>([])
-const recentLocations = shallowRef<Location[]>([])
-const recentItems = shallowRef<CatalogueItem[]>([])
-const recentUnavailable = ref(false)
-const recentLoading = ref(true)
-let recentQueue: Promise<void> = Promise.resolve()
-function applyRecents(data: LocalInventory['RecentViews'] | V2['RecentViews']) {
-  if (candidate.value) {
-    for (const row of data.items) validateItem(row)
-    if ([...data.boxes, ...data.locations].some(row => row.groupId !== props.groupId)) throw new Error('Unexpected recent scope')
-  }
-  recentBoxes.value = data.boxes
-  recentLocations.value = data.locations
-  recentItems.value = data.items
-  recentUnavailable.value = false
-}
-function queueRecent(body?: LocalInventory['RecentViewInput']) {
-  recentQueue = recentQueue.then(async () => {
-    if (!active) return
-    try {
-      const result = body ? await props.inventory.recordRecentView(body) : await props.inventory.recentViews()
-      if (active) applyRecents(result.data)
-    } catch (cause) {
-      if (!active) return
-      if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
-      else recentUnavailable.value = true
-    } finally {
-      if (active) recentLoading.value = false
-    }
-  })
-}
+const { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents } = useHomeRecents(props.inventory, props.groupId, failed)
 function rememberLocation(record: Location) {
   queueRecent({ kind: 'location', resourceId: record.id })
 }
@@ -178,7 +150,10 @@ function submitSearch() {
     if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
     boxFilter.value = term
     void browse()
-  } else void search()
+  } else {
+    if (isHome.value) workspace('find')
+    void search()
+  }
 }
 const searchScanner = ref(false)
 const scannerAutoStart = ref(false)
@@ -262,6 +237,18 @@ const routeLoading = ref(false)
 const routeStore = useRouteStore()
 const { routeNotice, currentRoute } = storeToRefs(routeStore)
 const { blockedNavigation, setRoute, restoreRoute } = routeStore
+const isHome = computed(() => currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'home')
+function focusFind() {
+  void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') searchInput.value?.focus() })
+}
+watch(currentRoute, (route, previous) => {
+  if (route?.kind === 'workspace' && route.page === 'find' && previous?.kind !== 'scanner' && window.innerWidth > 700) focusFind()
+}, { flush: 'post' })
+function scanFromNavigation() {
+  if (!routeStore.allowNavigation()) return
+  routeStore.requestNavigation({ kind: 'scanner', groupId: props.groupId, page: 'find' })
+  scannerAutoStart.value = true
+}
 
 function navigationLock() {
   return {
@@ -592,9 +579,7 @@ function failed(cause: unknown) {
     packing.value = null
     packingSwitch.value = null
     preferences.value = null
-    recentBoxes.value = []
-    recentLocations.value = []
-    recentItems.value = []
+    clearRecents()
     selected.value = null
     placements.value = null
     locations.value = []
@@ -810,8 +795,8 @@ function openProduction(route: ProductionRoute) {
   task.value = 'find'
   setRoute(route)
 }
-function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
-  if (blockedNavigation()) return
+function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings', tapped = false) {
+  if (!routeStore.allowNavigation()) return
   productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
@@ -832,6 +817,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
     task.value = 'find'
     closeBox()
     view.value = 'search'
+    if (tapped) focusFind()
     // Show the find workspace even before a search is submitted.
     if (query.value.trim()) void search()
     else {
@@ -1134,7 +1120,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell :navigation-disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" :preferences-saving="preferencesSaving" @navigate="navigate">
+  <AppShell @navigate="navigate($event, true)" @scan="scanFromNavigation">
     <template #account><slot name="account" /></template>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
       <section v-if="routeError" aria-label="Link unavailable" class="detail">
@@ -1169,8 +1155,9 @@ onBeforeUnmount(() => {
         @box="openLabelBox" @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
       <template v-if="movement?.kind !== 'pack'">
-      <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner">
+      <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner" :class="{ 'comb-home-search': isHome, 'comb-find-search': task === 'find' && !isHome }">
         <div class="welcome">
+          <img v-if="isHome" :src="combMark" alt="" class="comb-home-mark" />
           <h1>{{ task === 'pack' ? 'Find a box to pack' : 'Find anything in Comb' }}</h1>
           <p>{{ task === 'pack' ? 'Search or scan a box label, then choose Add items to box.' : 'Your stuff, food, projects, inventory, and more — all in one place.' }}</p>
         </div>
@@ -1186,10 +1173,10 @@ onBeforeUnmount(() => {
       <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
-      <LocalFindDashboard v-if="task === 'find' && !submitted && !selected && !detailLoading"
+      <HomeView v-if="isHome && !submitted && !selected && !detailLoading" :disabled="routeStore.navigationLocked"
         :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
-        @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
+        @find="navigate('search', true)" @scan="scanFromNavigation" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" @start-form="startForm" />
       <p v-if="error" role="alert" class="alert">{{ error }} <button v-if="barcodeCode && !loading && !selected && !detailLoading" type="button" class="small-action" @click="searchBarcode(barcodeCode)">Retry exact lookup</button></p>

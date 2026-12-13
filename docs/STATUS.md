@@ -6,6 +6,10 @@ Modern local and measured frontend visible BoxTrack copy renamed to Comb, includ
 
 ## UI/UX workstream checkpoint — 2026-12-13
 
+Phase 1 (#188), branch `phase-1-home-navigation`, based on `2afebe6` (#210 and #211 merged, no open PRs). Home and Find separated; responsive navigation, More sheet and shared route-store lock; global Scan reuses existing scanner. Home-only recent activity state/queue extracted; LocalInventoryView 1276 → 1263 physical lines. HomeView replaces LocalFindDashboard. Existing search, packing and domain contracts preserved. Synthetic Home desktop/390px phone screenshots through the existing find-dashboard-screenshots artifact. GitHub Actions only; final run links in PR. No functional costing advancement. Next UI phase: #189; #186 0b-3 remains separate.
+
+## Prior UI/UX checkpoint — 2026-12-13
+
 Phase 0b-2 (#186), branch `phase-0b-search-field`, based on main
 `b3b3e9704c5304589fcbc88dc0250f6154e23e43` after #208 and #209 merged
 and #185 closed. Shared SearchField overlay replaces the implementation

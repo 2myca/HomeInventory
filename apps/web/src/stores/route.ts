@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { localRouteHash, parseLocalRoute, type LocalRoute } from '../localRoutes'
 
 type NavigationLock = {
@@ -25,17 +25,28 @@ export const useRouteStore = defineStore('local-route', () => {
   const routeNotice = ref('')
   const routeGeneration = ref(0)
   let applyRoute: ApplyRoute | undefined
-  let readLock: (() => NavigationLock) | undefined
+  const readLock = shallowRef<(() => NavigationLock) | undefined>()
+  const dialogRevision = ref(0)
+  let observer: MutationObserver | undefined
 
   function invalidate() { return ++routeGeneration.value }
   function isCurrent(request: number) { return request === routeGeneration.value }
 
   function blockedNavigation() {
-    const lock = readLock?.()
+    // Track the DOM lock as well as the reactive workflow inputs.
+    void dialogRevision.value
+    const lock = readLock.value?.()
     if (!lock) return false
     return !!lock.form || !!lock.movement || !!lock.scanPlacement || !!lock.boxItemEditor || lock.managerEditing || lock.barcodeCreating ||
       lock.preferencesSaving || !!lock.packingSwitch || (lock.packingBusy && lock.packing !== null) ||
       !!document.querySelector('dialog[open][data-close-blocked="true"]')
+  }
+
+  const navigationLocked = computed(blockedNavigation)
+  function allowNavigation() {
+    if (!blockedNavigation()) return true
+    routeNotice.value = 'Finish or cancel the current action before navigating.'
+    return false
   }
 
   // Internal transitions intentionally do not check the lock: the caller
@@ -54,10 +65,7 @@ export const useRouteStore = defineStore('local-route', () => {
   // User-initiated links must use the same lock as browser history, unlike
   // internal setRoute transitions which may be closing the locked action.
   function requestNavigation(route: LocalRoute) {
-    if (blockedNavigation()) {
-      routeNotice.value = 'Finish or cancel the current action before navigating.'
-      return
-    }
+    if (!allowNavigation()) return
     const hash = localRouteHash(route)
     if (window.location.hash !== hash) window.history.pushState(null, '', hash)
     void restoreRoute()
@@ -88,7 +96,10 @@ export const useRouteStore = defineStore('local-route', () => {
 
   function start(render: ApplyRoute, lock: () => NavigationLock) {
     applyRoute = render
-    readLock = lock
+    readLock.value = lock
+    observer?.disconnect()
+    observer = new MutationObserver(() => { ++dialogRevision.value })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-close-blocked'] })
     acceptedHash.value = ''
     currentRoute.value = null
     routeNotice.value = ''
@@ -104,12 +115,14 @@ export const useRouteStore = defineStore('local-route', () => {
     window.removeEventListener('beforeunload', beforeUnload)
     invalidate()
     applyRoute = undefined
-    readLock = undefined
+    observer?.disconnect()
+    observer = undefined
+    readLock.value = undefined
     acceptedHash.value = ''
     currentRoute.value = null
     routeNotice.value = ''
   }
 
   return { currentRoute, acceptedHash, routeNotice, routeGeneration, invalidate, isCurrent,
-    blockedNavigation, setRoute, requestNavigation, restoreRoute, start, stop }
+    blockedNavigation, navigationLocked, allowNavigation, setRoute, requestNavigation, restoreRoute, start, stop }
 })

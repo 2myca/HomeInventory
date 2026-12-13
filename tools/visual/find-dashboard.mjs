@@ -96,8 +96,8 @@ async function exerciseFixture(page) {
   await captureBoxDetail(page)
   const packing = page.waitForResponse(response => response.url().endsWith('/packing-continuation') && response.request().method() === 'POST' && response.ok())
   await Promise.all([packing, page.getByRole('button', { name: 'Add items to box', exact: true }).click()])
-  // Reload Find, keeping the persisted packing session and actual recent views.
-  await page.goto(new URL('/?visual=1#/find', base).href)
+  // Reload Home, keeping the persisted packing session and actual recent views.
+  await page.goto(new URL('/?visual=1#/home', base).href)
 }
 
 // Automated WCAG checks complement rather than replace manual assessment of
@@ -120,8 +120,8 @@ try {
       await signIn.click()
       await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await exerciseFixture(page)
-      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true }).click()
-      const dashboard = page.getByRole('region', { name: 'Find dashboard' })
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Home', exact: true }).click()
+      const dashboard = page.getByRole('region', { name: 'Home', exact: true })
       await dashboard.waitFor({ state: 'visible' })
       await page.getByText('Loading recent activity…', { exact: true }).waitFor({ state: 'hidden' })
       await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
@@ -131,32 +131,25 @@ try {
         if (!document.fonts.check('600 16px Inter') || ![...document.fonts].some(font => font.family === 'Inter' && font.status === 'loaded')) throw new Error('Self-hosted Inter failed to load')
         await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
       })
-      // WCAG contrast technique for text on a variable photograph: an opaque
-      // continuous dark halo forms the immediate background around the white
-      // glyphs. paint-order stroke fill preserves the white glyph interiors.
-      // Check the actual computed colors/opacity/geometry, not the source tokens.
-      // Axe cannot automatically evaluate a gradient/image background.
-      const heroContrast = await page.locator('.local-search-banner .welcome').evaluate(element => {
-        const luminance = color => {
-          const channels = color.match(/[\d.]+/g).map(Number)
-          if (channels.length !== 3 && !(channels.length === 4 && channels[3] === 1)) {
-            throw new Error('Expected an opaque computed hero text or halo color: ' + color)
-          }
-          return channels.slice(0, 3).map(channel => {
-            const s = channel / 255
-            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-          }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
-        }
-        return [...element.querySelectorAll('h1, p')].map(node => {
+      // The new Home uses semantic solid colours instead of a photograph.
+      // Keep the real computed-colour audit for the three action roles.
+      const heroContrast = await dashboard.locator('.comb-home-action').evaluateAll(nodes => {
+        const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(n => {
+          const s = n / 255
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+        }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+        return nodes.map(node => {
           const style = getComputedStyle(node)
-          const foreground = luminance(style.color)
-          const halo = luminance(style.webkitTextStrokeColor)
-          const ratio = (Math.max(foreground, halo) + 0.05) / (Math.min(foreground, halo) + 0.05)
-          return { element: node.tagName, ratio, strokeWidth: parseFloat(style.webkitTextStrokeWidth), paintOrder: style.paintOrder }
+          const foreground = luminance(style.color), background = luminance(style.backgroundColor)
+          return { label: node.textContent, ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05), height: node.getBoundingClientRect().height }
         })
       })
-      if (heroContrast.length !== 2 || heroContrast.some(result => result.ratio < 4.5 || result.strokeWidth < 2 || !result.paintOrder.startsWith('stroke'))) {
-        throw new Error('Hero text requires a continuous opaque halo at >=4.5:1 contrast')
+      if (heroContrast.length !== 3 || heroContrast.some(result => result.ratio < 4.5 || result.height < 88)) {
+        throw new Error('Home actions require >=4.5:1 contrast and >=88px height')
+      }
+      if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+        await dashboard.locator('.comb-resume').waitFor({ state: 'visible' })
+        await dashboard.getByRole('region', { name: 'Recent activity' }).waitFor({ state: 'visible' })
       }
       // Exercise keyboard disclosure and focus restoration without signing out.
       const account = page.getByRole('button', { name: 'Account options' })
@@ -172,18 +165,22 @@ try {
         return element.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
       })
       if (!focus) throw new Error('Account keyboard focus indicator is missing')
-      await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
-      await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
+      if (name === 'desktop') {
+        await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
+        await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
+      } else if (await page.getByRole('searchbox', { name: 'Search your inventory' }).isVisible()) {
+        throw new Error('Phone Home must start with actions, not search')
+      }
       // Remove the test-only focus ring before capturing the resting layout.
       await account.evaluate(element => element.blur())
-      // The same six navigation actions become a persistent bottom tab bar
-      // on phones, without a duplicate landmark or changed route handlers.
+      // One navigation landmark; five phone actions, seven sidebar destinations.
       const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-      if (await navigation.count() !== 1 || await navigation.getByRole('button').count() !== 6) {
-        throw new Error('Expected one navigation landmark with six task buttons')
+      const expectedNav = name === 'mobile' ? ['Home', 'Find', 'Scan', 'Pack', 'More'] : ['Home', 'Find', 'Pack', 'Locations', 'Items', 'Labels', 'Settings']
+      if (await navigation.count() !== 1 || JSON.stringify((await navigation.getByRole('button').allTextContents()).map(text => text.trim())) !== JSON.stringify(expectedNav)) {
+        throw new Error('Unexpected navigation destinations or order')
       }
-      if (await navigation.getByRole('button', { name: 'Find', exact: true }).getAttribute('aria-current') !== 'page') {
-        throw new Error('Find navigation state is not exposed')
+      if (await navigation.getByRole('button', { name: 'Home', exact: true }).getAttribute('aria-current') !== 'page') {
+        throw new Error('Home navigation state is not exposed')
       }
       const navGeometry = () => navigation.evaluate(element => {
         const rect = element.getBoundingClientRect()
@@ -210,7 +207,7 @@ try {
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
       if (overflow) throw new Error(name + ': page overflows horizontally')
-      await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
+      await page.screenshot({ path: join(output, 'find-home-' + name + '.png'), animations: 'disabled', fullPage: false })
       if (name === 'mobile') await page.screenshot({ path: join(output, 'find-mobile-full.png'), animations: 'disabled', fullPage: true })
       // Execute the locally installed audit in Playwright's evaluation world.
       // The application's CSP remains enabled, including during screenshots.
@@ -222,7 +219,13 @@ try {
         return { violations: result.violations.map(summarize), incomplete: result.incomplete.map(summarize), passedRules: result.passes.map(rule => rule.id) }
       })
       auditResults.push({ viewport: name, width, height, heroContrast, ...audit })
-      console.log('Captured ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
+      console.log('Captured Home ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
+      await navigation.getByRole('button', { name: 'Find', exact: true }).click()
+      const search = page.getByRole('searchbox', { name: 'Search your inventory' })
+      await search.waitFor({ state: 'visible' })
+      await page.waitForFunction(() => document.activeElement?.id === 'modern-search')
+      if (await dashboard.isVisible()) throw new Error('Find must not duplicate Home')
+      await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await captureCreateBox(page)
       if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
         const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
