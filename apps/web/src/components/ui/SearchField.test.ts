@@ -82,6 +82,59 @@ describe('SearchField', () => {
     } finally { wrapper.unmount() }
   })
 
+
+  it('does not show a no-match message on initial focus with an empty query', async () => {
+    const wrapper = mount(SearchField, { props: { ...props, query: '', options: [] } })
+    try {
+      await wrapper.get('input').trigger('focus')
+      expect(wrapper.get('input').attributes('aria-expanded')).toBe('true')
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('suppresses the empty message during typing, debounce and explicit search', async () => {
+    const wrapper = mount(SearchField, { props: { ...props, query: '', options: [] } })
+    try {
+      const field = wrapper.get('input')
+      await field.setValue('missing')
+      expect(wrapper.emitted('query')).toEqual([['missing']])
+      await wrapper.setProps({ query: 'missing' })
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+      await field.trigger('keydown', { key: 'Enter' })
+      expect(wrapper.emitted('search')).toHaveLength(1)
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+      await wrapper.setProps({ loading: true })
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+      await wrapper.setProps({ loading: false })
+      expect(wrapper.get('.comb-search-empty').text()).toBe('No matches. Try another word or scan.')
+      await field.setValue('another')
+      await wrapper.setProps({ query: 'another' })
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('shows the empty message after a non-empty search finishes with no options', async () => {
+    const wrapper = mount(SearchField, { props: { ...props, query: 'missing', options: [], loading: true } })
+    try {
+      await wrapper.get('input').trigger('focus')
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+      await wrapper.setProps({ loading: false })
+      expect(wrapper.get('.comb-search-empty').text()).toBe('No matches. Try another word or scan.')
+      await wrapper.setProps({ query: '   ' })
+      expect(wrapper.find('.comb-search-empty').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('clears pending when an option ID list changes without a loading transition', async () => {
+    const wrapper = mount(SearchField, { props })
+    try {
+      await wrapper.get('input').setValue('missing')
+      await wrapper.setProps({ query: 'missing' })
+      await wrapper.setProps({ options: [] })
+      expect(wrapper.get('.comb-search-empty').text()).toBe('No matches. Try another word or scan.')
+    } finally { wrapper.unmount() }
+  })
+
   it('flips on desktop and uses the phone visual viewport below the input', async () => {
     const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')
     const viewport = Object.getOwnPropertyDescriptor(window, 'visualViewport')
