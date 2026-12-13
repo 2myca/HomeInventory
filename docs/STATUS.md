@@ -2,6 +2,10 @@
 
 ## UI/UX workstream checkpoint — 2026-12-13
 
+Phase 0a-5 (final #185), branch `phase-0a-split-box-pack`, based on main with #206 and #207 merged. Box and Pack presentation extracted; LocalInventoryView 1375 → 1276 physical lines, BoxView 172, PackView 58. All orchestration, lock inputs, route resolution and child APIs remain in place. Added box edit, pending packing start/add/finish, packing switch and stale box detail navigation regressions without changing existing assertions. #185 is complete on owner squash-merge; orchestration retirement is tracked per redesign phase (#188, #189, #190, #191, #192), each reporting LocalInventoryView line count. No temporary composables. GitHub Actions only, no local build or tests; final-head run links and results in PR. Functional costing, brand and #186 workstreams remain separate.
+
+## Prior UI/UX checkpoint — 2026-12-13
+
 Phase 0a-4 (#185), branch `phase-0a-split-locations-items`, based on squash-merged #205 at `e864df3df2bfb7b7edd7ca155325a5ca182cccdb` with #204 merged and no open PR at recovery. Locations and Items route composition extracted: LocalInventoryView 1374 → 1375 lines, LocationsView 53 lines, ItemsView 63 lines (physical lines). Shared reference manager and all child API/state/focus implementations retained; route resolution, navigation locks and cross-workspace context stay authenticated. Added location edit, both placement task navigation locks and stale location resolution regressions; existing assertions unchanged and no tests moved. GitHub Actions only, no local build or tests; final-head run links and actual results in PR. Next UI slice: Box and Pack after 0a-4 merges. Functional costing and #202 brand workstreams remain separate.
 
 ## Prior UI/UX checkpoint — 2026-12-13
