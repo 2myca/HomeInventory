@@ -6,10 +6,14 @@ const props = defineProps<{ id: string; label: string; query: string; selectedId
 const emit = defineEmits<{ query: [value: string]; choose: [id: string]; search: []; scan: [] }>()
 const expanded = ref(false)
 const active = ref(-1)
+const pending = ref(false)
 // Never carry a highlighted row index into a newly loaded/reordered page.
 // Even a same-length page can refer to entirely different records.
-watch(() => props.options.map(option => option.id).join('\u0000'), () => { active.value = -1 }, { flush: 'sync' })
-watch(() => props.loading, () => { active.value = -1 }, { flush: 'sync' })
+watch(() => props.options.map(option => option.id).join('\u0000'), () => { active.value = -1; pending.value = false }, { flush: 'sync' })
+watch(() => props.loading, (loading, previous) => {
+  active.value = -1
+  if (previous && !loading) pending.value = false
+}, { flush: 'sync' })
 watch(() => props.disabled, disabled => { if (disabled) close() }, { flush: 'sync' })
 const input = ref<HTMLInputElement | null>(null)
 const listId = useId()
@@ -64,7 +68,7 @@ function open() { if (!props.disabled) expanded.value = true }
 function close() { expanded.value = false; active.value = -1 }
 function focus() { if (!props.disabled) { input.value?.focus(); open() } }
 defineExpose({ focus, close })
-function changed(event: Event) { if (!props.disabled) { open(); active.value = -1; emit('query', (event.target as HTMLInputElement).value) } }
+function changed(event: Event) { if (!props.disabled) { open(); active.value = -1; pending.value = true; emit('query', (event.target as HTMLInputElement).value) } }
 function choose(id: string) { if (props.disabled || props.loading || !props.options.some(option => option.id === id)) return; emit('choose', id); close() }
 function key(event: KeyboardEvent) {
   if (props.disabled || event.isComposing) return
@@ -80,7 +84,7 @@ function key(event: KeyboardEvent) {
     event.preventDefault()
     const option = props.options[active.value]
     if (expanded.value && option && !props.loading) choose(option.id)
-    else { open(); emit('search') }
+    else { open(); pending.value = true; emit('search') }
   }
 }
 function overlayKey(event: KeyboardEvent) {
@@ -114,7 +118,7 @@ function lostFocus(event: FocusEvent) {
           <span>{{ option.label }}</span><small v-if="option.detail">{{ option.detail }}</small>
         </li>
       </ul>
-      <p v-if="!loading && !options.length" class="subtle comb-search-empty">No matches. Try another word or scan.</p>
+      <p v-if="query.trim() !== '' && !pending && !loading && options.length === 0" class="subtle comb-search-empty">No matches. Try another word or scan.</p>
       <slot name="results" />
     </div>
   </div>
