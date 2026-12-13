@@ -133,7 +133,7 @@ async function finishPacking() {
   if (await changePacking(null) && movement.value?.kind === 'pack') await refreshMovement()
 }
 const activityOpen = ref(false)
-const { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents } = useHomeRecents(props.inventory, props.groupId, failed)
+const { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents, observedRecentOrder } = useHomeRecents(props.inventory, props.groupId, failed)
 function rememberLocation(record: Location) {
   queueRecent({ kind: 'location', resourceId: record.id })
 }
@@ -1174,7 +1174,7 @@ onBeforeUnmount(() => {
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <HomeView v-if="isHome && !submitted && !selected && !detailLoading" :disabled="routeStore.navigationLocked"
-        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
+        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :observed-order="observedRecentOrder" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
         @find="navigate('search', true)" @scan="scanFromNavigation" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"

@@ -822,23 +822,43 @@ describe('modern authenticated Vue entry', () => {
     } finally { Object.defineProperty(window, 'innerWidth', width) }
   })
 
-  it('limits the phone Home recent preview to five actual records and expands View all', async () => {
+  it('shows a single mixed recent list in confirmed visit order, limited to five on either viewport', async () => {
     const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
-    const wrapper = mount(HomeView, { props: {
-      packing: null, packingBusy: false, packingError: '', preferences: null,
-      boxes: [box, { ...box, id: 'other-box' }], locations: [room, { ...room, id: 'other-room' }],
-      allLocations: [room], items: [item, { ...item, id: 'other-item' }], loading: false, unavailable: false,
-    } })
     try {
-      expect(wrapper.find('.comb-resume').exists()).toBe(false)
-      expect(wrapper.find('[aria-label="Workspaces"]').exists()).toBe(false)
-      expect(wrapper.findAll('.find-recents button')).toHaveLength(5)
-      await wrapper.get('.find-view-all').trigger('click')
-      expect(wrapper.findAll('.find-recents button')).toHaveLength(6)
-      await wrapper.get('.find-view-all').trigger('click')
-      expect(wrapper.findAll('.find-recents button')).toHaveLength(5)
-    } finally { wrapper.unmount(); Object.defineProperty(window, 'innerWidth', width) }
+      for (const size of [390, 1440]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: size })
+        const wrapper = mount(HomeView, { props: {
+          packing: null, packingBusy: false, packingError: '', preferences: null,
+          boxes: [box, { ...box, id: 'other-box' }], locations: [room, { ...room, id: 'other-room' }],
+          allLocations: [room], items: [item, { ...item, id: 'other-item' }], loading: false, unavailable: false,
+          observedOrder: ['catalogue:' + item.id, 'location:' + room.id, 'container:' + box.id],
+        } })
+        try {
+          const rows = () => wrapper.findAll('.comb-home-recents li button')
+          expect(wrapper.find('.comb-resume').exists()).toBe(false)
+          expect(wrapper.find('[aria-label="Workspaces"]').exists()).toBe(false)
+          expect(wrapper.findAll('ul[aria-label="Recent records"]')).toHaveLength(1)
+          expect(wrapper.findAll('.comb-home-recents h3')).toHaveLength(0)
+          expect(rows()).toHaveLength(5)
+          expect(rows().slice(0, 3).map(row => row.attributes('data-recent-kind'))).toEqual(['catalogue', 'location', 'container'])
+          expect(rows().every(row => row.find('.comb-recent-type').exists() && row.find('.comb-recent-chevron').exists())).toBe(true)
+          await wrapper.get('.find-view-all').trigger('click')
+          expect(rows()).toHaveLength(6)
+          await rows()[0]!.trigger('click')
+          expect(wrapper.emitted('item')).toEqual([[item]])
+          await rows()[1]!.trigger('click')
+          expect(wrapper.emitted('location')).toEqual([[room]])
+          await rows()[2]!.trigger('click')
+          expect(wrapper.emitted('box')).toEqual([[box.id]])
+          await wrapper.get('.find-view-all').trigger('click')
+          expect(rows()).toHaveLength(5)
+          // On cold reload no global historical order is supplied; preserve
+          // each server-ranked queue rather than fabricating timestamps.
+          await wrapper.setProps({ observedOrder: [] })
+          expect(rows().slice(0, 3).map(row => row.attributes('data-recent-kind'))).toEqual(['container', 'location', 'catalogue'])
+        } finally { wrapper.unmount() }
+      }
+    } finally { Object.defineProperty(window, 'innerWidth', width) }
   })
 
   it('keeps the same shell and blocks the Home logo during a box edit before allowing navigation', async () => {
@@ -2476,7 +2496,7 @@ describe('first Mac feedback', () => {
     expect(dashboard().text()).not.toContain('Continue where you left off')
     expect(dashboard().text()).not.toContain('No boxes opened yet')
     expect(dashboard().text()).not.toContain('Camping tote')
-    expect(dashboard().findAll('.find-recents section')).toHaveLength(0)
+    expect(dashboard().find('.comb-home-recents').exists()).toBe(false)
     expect(dashboard().find('.comb-resume').exists()).toBe(false)
     expect(wrapper.find('[aria-label="Inventory boxes"]').exists()).toBe(false)
     expect(wrapper.find('.local-workspace-bar').exists()).toBe(false)
@@ -2489,7 +2509,7 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Home')!.trigger('click')
     await flushPromises()
     expect(dashboard().text()).toContain('Camping tote')
-    expect(dashboard().findAll('.find-recents section')).toHaveLength(1)
+    expect(dashboard().findAll('.comb-home-recents li')).toHaveLength(1)
     expect(dashboard().text()).not.toContain('No boxes opened yet')
     wrapper.unmount()
   })

@@ -10,6 +10,9 @@ export function useHomeRecents(inventory: InventoryClient, groupId: string, expi
   const recentItems = shallowRef<PackingItem[]>([])
   const recentUnavailable = ref(false)
   const recentLoading = ref(true)
+  // Display-only session ordering. The API supplies per-kind ordering but no
+  // timestamps or cross-kind ranks. Never persist or infer historical timestamps.
+  const observedRecentOrder = shallowRef<string[]>([])
   let active = true
   let recentQueue: Promise<void> = Promise.resolve()
   function apply(data: LocalInventory['RecentViews'] | V2['RecentViews']) {
@@ -30,7 +33,19 @@ export function useHomeRecents(inventory: InventoryClient, groupId: string, expi
       if (!active) return
       try {
         const result = body ? await inventory.recordRecentView(body) : await inventory.recentViews()
-        if (active) apply(result.data)
+        if (active) {
+          apply(result.data)
+          const present = new Set([
+            ...result.data.boxes.map(row => 'container:' + row.id),
+            ...result.data.locations.map(row => 'location:' + row.id),
+            ...result.data.items.map(row => 'catalogue:' + row.id),
+          ])
+          const key = body ? body.kind + ':' + body.resourceId : null
+          observedRecentOrder.value = [
+            ...(key && present.has(key) ? [key] : []),
+            ...observedRecentOrder.value.filter(row => row !== key && present.has(row)),
+          ]
+        }
       } catch (cause) {
         if (!active) return
         if (cause instanceof LocalApiError && cause.status === 401) expired(cause)
@@ -45,7 +60,8 @@ export function useHomeRecents(inventory: InventoryClient, groupId: string, expi
     recentBoxes.value = []
     recentLocations.value = []
     recentItems.value = []
+    observedRecentOrder.value = []
   }
   onBeforeUnmount(clearRecents)
-  return { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents }
+  return { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents, observedRecentOrder }
 }

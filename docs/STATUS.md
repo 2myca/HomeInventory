@@ -364,3 +364,8 @@ PR 1a-1 of #202, branch `phase-1a-brand-foundation`, based on verified main `78e
 ## Parallel UI/UX checkpoint — 2026-12-13 (#186, 0b-1)
 
 Branch `phase-0b-ui-primitives`, based on main `7db8d16ca261057f6c9db6501811723a07354f06` with #205 and #207 merged. Added BottomSheet, queued Toast with Undo, and responsive ActionMenu, with component tests and existing route-lock integration coverage. AppShell mounts one ToastHost; no existing screen/picker, route, API, dependency or workflow changes. Usage rules in UI-CONTROL-STANDARDS.md. GitHub Actions only, no local build or tests; final run results in PR. Subsequent #186 picker migration waits for #185. This is a separate checkpoint from the parallel #185 and functional workstreams.
+
+
+### Phase 1 polish (#213), based on #212 squash merge `8cc97af`
+
+Search focus ring, compact mixed Home recents, explicit phone viewport and bottom screenshot evidence; no navigation, Find result, API or workflow changes. Cross-kind history limitation recorded in UI-DESIGN and DECISIONS; final CI validation in PR. Functional roadmap remains paused at individual asset acquisition, movement and packing compatibility.
