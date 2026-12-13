@@ -12,7 +12,7 @@ import ssl
 import subprocess
 import urllib.error
 import urllib.request
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 ORIGIN = "https://127.0.0.1:58443"
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +25,9 @@ def verify_brand_assets(html, fetch):
     favicon = re.search(r'<link\b[^>]*\brel="icon"[^>]*\bhref="([^"]+)"', html)
     assert favicon, "Missing built SVG favicon link"
     href = favicon.group(1)
-    assert re.fullmatch(r'(?:\./|/)?assets/comb-favicon-[\w-]+\.svg', href), href
+    icon_url = urlsplit(href)
+    assert not icon_url.scheme and not icon_url.netloc and not icon_url.fragment, href
+    assert re.fullmatch(r'(?:\./|/)?assets/comb-favicon-[\w-]+\.svg', icon_url.path), href
     svg = fetch(urljoin("/", href))
     assert "<svg" in svg and "#1F4A2E" in svg
     styles = re.findall(r'href="((?:\./|/)?assets/[^"]+\.css)"', html)
