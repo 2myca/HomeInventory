@@ -2514,6 +2514,31 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('moves confirmed mixed Home visits to the front without losing other recent records', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    const prefix = '#/groups/' + session.groupId
+    async function visit(hash: string) {
+      window.history.pushState(null, '', hash)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+    }
+    try {
+      await flushPromises()
+      await visit(prefix + '/boxes/' + box.id)
+      await visit(prefix + '/locations/' + room.id)
+      await visit(prefix + '/items/' + item.id)
+      await visit('#/home')
+      const kinds = () => wrapper.findAll('.comb-home-recents button').map(row => row.attributes('data-recent-kind'))
+      expect(kinds()).toEqual(['catalogue', 'location', 'container'])
+      await wrapper.get('.comb-home-recents button[data-recent-kind="container"]').trigger('click')
+      await flushPromises()
+      await visit('#/home')
+      expect(kinds()).toEqual(['container', 'catalogue', 'location'])
+    } finally { wrapper.unmount() }
+  })
+
   it('dismisses the QR dialog on cancel and restores focus to the trigger', async () => {
     const f = fixture()
     f.signIn()

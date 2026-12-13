@@ -200,6 +200,13 @@ try {
         await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
         await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
         homeSearchFocus = await checkSearchFocus(page)
+        await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
+        const focusAudit = await page.evaluate(async () => {
+          const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
+          return { violations: result.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })),
+            incomplete: result.incomplete.map(({ id }) => id) }
+        })
+        auditResults.push({ viewport: 'home-focus-desktop', width, height, homeSearchFocus, ...focusAudit })
         await page.screenshot({ path: join(output, 'find-home-desktop-focus.png'), animations: 'disabled', fullPage: false })
         await page.getByRole('searchbox', { name: 'Search your inventory' }).blur()
       } else if (await page.getByRole('searchbox', { name: 'Search your inventory' }).isVisible()) {
@@ -268,7 +275,7 @@ try {
       // Execute the locally installed audit in Playwright's evaluation world.
       // The application's CSP remains enabled, including during screenshots.
       // Avoid an inline <script> element, which script-src 'self' correctly blocks.
-      await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
+      if (name !== 'desktop') await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
       const audit = await page.evaluate(async () => {
         const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
         const summarize = ({ id, impact, description, nodes }) => ({ id, impact, description, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })
