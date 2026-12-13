@@ -1,5 +1,9 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import tokens from './tokens.css?raw'
+
+// Read the actual declarations, bypassing Vitest's CSS module stub.
+const tokens = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 
 const declarations = new Map(
   Array.from(tokens.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g), ([, name, value]) => [name, value.trim()]),
