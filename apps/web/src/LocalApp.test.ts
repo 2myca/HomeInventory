@@ -62,6 +62,9 @@ function fixture() {
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
   let preferenceSaveGate: Promise<void> | null = null
   let labelLookupGate: Promise<void> | null = null
+  let packingChangeGate: Promise<void> | null = null
+  let packingAddGate: Promise<void> | null = null
+  let boxDetailGate: Promise<void> | null = null
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let dashboardPreviews: LocalInventory['FindArtworkPreview'][] = []
   let showContents = false
@@ -132,6 +135,7 @@ function fixture() {
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
     if (path === base + '/packing-continuation') {
       if (request.method === 'POST') {
+        if (packingChangeGate) await packingChangeGate
         const body = await request.clone().json() as LocalInventory['PackingContinuationInput']
         if (body.expectedSessionId !== packing.sessionId) return json({ code: 'CONFLICT' }, 409)
         packing = body.containerId === null ? { box: null, sessionId: null } : { box: currentBox, sessionId: packing.box?.id === body.containerId && packing.sessionId ? packing.sessionId : '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0') }
@@ -539,6 +543,7 @@ function fixture() {
       return json({ data: { confirmation: null }, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/containers/' + box.id) {
+      if (request.method === 'GET' && boxDetailGate) await boxDetailGate
       if (request.method === 'PATCH') {
         if (staleEdit) {
           staleEdit = false
@@ -554,6 +559,7 @@ function fixture() {
     if (created && path === base + '/containers/' + created.id + '/placements') return json(page([], url))
     if (path === base + '/containers/' + box.id + '/placements') {
       if (request.method === 'POST') {
+        if (packingAddGate) await packingAddGate
         const key = request.headers.get('Idempotency-Key')!
         if (stockReceipts.has(key)) return json(stockReceipts.get(key), 201)
         const body = await request.clone().json() as LocalInventory['CreatePackedPlacement']
@@ -588,6 +594,10 @@ function fixture() {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
     delayPreferenceSave: (gate: Promise<void>) => { preferenceSaveGate = gate },
     delayLabelLookup: (gate: Promise<void>) => { labelLookupGate = gate },
+    delayPackingChange: (gate: Promise<void>) => { packingChangeGate = gate },
+    delayPackingAdd: (gate: Promise<void>) => { packingAddGate = gate },
+    delayBoxDetail: (gate: Promise<void>) => { boxDetailGate = gate },
+    packingElsewhere: () => { packing = { box: { ...box, id: '018f0000-0000-7000-8000-000000000987', number: 43 }, sessionId: '018f0000-0000-7000-8000-000000000098' } },
     dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
       dashboardPreviews = rows
       recents.items = [item]
@@ -2734,6 +2744,172 @@ describe('first Mac feedback', () => {
       expect(window.location.hash).toBe('#/home')
       expect(wrapper.find('[aria-label="Location details"]').exists()).toBe(false)
       expect(wrapper.find('.local-reference-manager').exists()).toBe(false)
+      expect(wrapper.find('#modern-search').exists()).toBe(true)
+    } finally { release(); wrapper.unmount() }
+  })
+
+  it('retains a box edit draft against section, Home and browser navigation', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
+      await wrapper.findAll('button').find(button => button.text() === 'Edit details')!.trigger('click')
+      const link = parent + '/edit'
+      await wrapper.get('#box-label').setValue('Unsubmitted box draft')
+      expect(window.location.hash).toBe(link)
+      expect(nav('Items').attributes('disabled')).toBeDefined()
+      await nav('Items').trigger('click')
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      expect(window.location.hash).toBe(link)
+      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+      window.history.replaceState(null, '', '#/items')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe(link)
+      expect((wrapper.get('#box-label').element as HTMLInputElement).value).toBe('Unsubmitted box draft')
+      await wrapper.get('.local-container-form button.small-action').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(parent)
+      expect(nav('Items').attributes('disabled')).toBeUndefined()
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'PATCH')).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('locks navigation during a pending packing start, active addition and session finish', async () => {
+    const f = fixture()
+    f.signIn()
+    let releaseStart!: () => void
+    let releaseAdd!: () => void
+    let releaseFinish!: () => void
+    f.delayPackingChange(new Promise<void>(resolve => { releaseStart = resolve }))
+    f.delayPackingAdd(new Promise<void>(resolve => { releaseAdd = resolve }))
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    const link = parent + '/pack'
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
+    const assertLocked = async () => {
+      await nav('Items').trigger('click')
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      expect(window.location.hash).toBe(link)
+      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+      window.history.replaceState(null, '', '#/items')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe(link)
+    }
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.box-pack-action').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+      await assertLocked()
+      releaseStart()
+      await flushPromises()
+      const panel = () => wrapper.get('[aria-label="Quick packing"]')
+      expect(panel().text()).toContain('Packing Box 42')
+      expect(nav('Items').attributes('disabled')).toBeDefined()
+      await panel().get('#movement-item').setValue('Lantern')
+      await panel().get('#movement-item').trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      await panel().get('#movement-item').trigger('keydown', { key: 'ArrowDown' })
+      await panel().get('#movement-item').trigger('keydown', { key: 'Enter' })
+      await panel().get('.quick-pack-stock-form').trigger('submit')
+      await flushPromises()
+      expect(panel().get('fieldset').attributes('disabled')).toBeDefined()
+      expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' &&
+        new URL((request as Request).url).pathname === base + '/containers/' + box.id + '/placements')).toBe(true)
+      await assertLocked()
+      releaseAdd()
+      await flushPromises()
+      expect(panel().text()).toContain('Added 1 × Lantern to Box 42.')
+      f.delayPackingChange(new Promise<void>(resolve => { releaseFinish = resolve }))
+      await panel().findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
+      await flushPromises()
+      expect(panel().text()).toContain('Finishing…')
+      await assertLocked()
+      releaseFinish()
+      await flushPromises()
+      expect(window.location.hash).toBe(parent)
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+    } finally { releaseStart(); releaseAdd(); releaseFinish?.(); wrapper.unmount() }
+  })
+
+  it('keeps the packing switch and its pending session change locked against navigation', async () => {
+    const f = fixture()
+    f.signIn()
+    f.packingElsewhere()
+    let release!: () => void
+    f.delayPackingChange(new Promise<void>(resolve => { release = resolve }))
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    const link = parent + '/pack'
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
+    const assertLocked = async () => {
+      await nav('Items').trigger('click')
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      expect(window.location.hash).toBe(link)
+      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+      window.history.replaceState(null, '', '#/items')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe(link)
+    }
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+      expect(wrapper.get('dialog[open]').text()).toContain('Switch packing box?')
+      await assertLocked()
+      await wrapper.get('dialog[open]').findAll('button').find(button => button.text() === 'Switch packing box')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(wrapper.get('.box-pack-action').attributes('disabled')).toBeDefined()
+      await assertLocked()
+      release()
+      await flushPromises()
+      expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 42')
+      await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(parent)
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+    } finally { release(); wrapper.unmount() }
+  })
+
+  it('ignores a stale box detail response after navigating away from its scoped link', async () => {
+    const f = fixture()
+    f.signIn()
+    let release!: () => void
+    f.delayBoxDetail(new Promise<void>(resolve => { release = resolve }))
+    const link = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', link)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('Opening box…')
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      release()
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      expect(wrapper.find('[aria-label="Selected box details"]').exists()).toBe(false)
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
       expect(wrapper.find('#modern-search').exists()).toBe(true)
     } finally { release(); wrapper.unmount() }
   })
