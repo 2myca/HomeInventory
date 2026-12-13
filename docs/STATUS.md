@@ -2,6 +2,10 @@
 
 ## UI/UX workstream checkpoint — 2026-12-13
 
+Phase 0a-4 (#185), branch `phase-0a-split-locations-items`, based on squash-merged #205 at `e864df3df2bfb7b7edd7ca155325a5ca182cccdb` with #204 merged and no open PR at recovery. Locations and Items route composition extracted: LocalInventoryView 1374 → 1375 lines, LocationsView 53 lines, ItemsView 63 lines (physical lines). Shared reference manager and all child API/state/focus implementations retained; route resolution, navigation locks and cross-workspace context stay authenticated. Added location edit, both placement task navigation locks and stale location resolution regressions; existing assertions unchanged and no tests moved. GitHub Actions only, no local build or tests; final-head run links and actual results in PR. Next UI slice: Box and Pack after 0a-4 merges. Functional costing and #202 brand workstreams remain separate.
+
+## Prior UI/UX checkpoint — 2026-12-13
+
 Phase 0a-3 (#185), branch `phase-0a-split-settings-labels`, based on squash-merged PR #203 at `78e76c6c8c2db6f0bc6c6bd5c75df970a0df2228` with no other open PR. Settings and Labels route views extracted: LocalInventoryView 1386 → 1374 lines, SettingsView 36 lines, LabelsView 17 lines (physical lines). Existing shared preferences, save lock, route guards and QR/warranty components retained. Added integration coverage for pending preference saves and late label responses; no existing assertions changed or moved. GitHub Actions only; no local build or tests. Final-head CI and review required before owner squash-merge; see this slice's PR for run links. Next UI slice: Locations and Items extraction, after 0a-3 is merged. Functional costing checkpoint remains separate.
 
 ## Prior UI/UX checkpoint — 2026-12-13
