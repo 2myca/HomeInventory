@@ -18,13 +18,13 @@ import { isStoredBarcode } from '../productBarcode'
 import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
-import LocalScanPlacement from './LocalScanPlacement.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
-import LocalStockView from './LocalStockView.vue'
 import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
 import SettingsView from './views/SettingsView.vue'
 import LabelsView from './views/LabelsView.vue'
+import LocationsView from './views/LocationsView.vue'
+import ItemsView from './views/ItemsView.vue'
 import LocalBoxActivity from './LocalBoxActivity.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
@@ -1149,23 +1149,24 @@ onBeforeUnmount(() => {
         <button type="button" class="small-action" @click="restoreRoute(true)">Retry link</button>
       </section>
       <p v-else-if="routeLoading" role="status">Opening shared link…</p>
-      <LocalScanPlacement v-else-if="scanPlacement" :order="scanPlacement" :inventory="inventory" :locations="locations"
-        :lookup-warning="lookupLoading || lookupLimited || !!lookupError" @done="finishPlacement" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalReferenceManager v-else-if="manager" :key="managerInstance" :kind="manager" :inventory="inventory"
-        :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId" :return-label="returnStockView ? 'Back to stock list' : returnBoxId ? 'Back to box' : returnSearch ? 'Back to search results' : undefined" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate" :group-id="groupId" @route-create="referenceCreate" @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox" @editing="managerEditing = $event"
-        @stock-list="openStockView('all', $event)" @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))">
-        <template #location-actions>
-          <div class="local-form-actions">
-            <button type="button" class="local-scan-action" @click="startPlacement('box')">Place box — box first</button>
-            <button type="button" class="local-scan-action" @click="startPlacement('location')">Place boxes — location first</button>
-          </div>
-        </template>
-      </LocalReferenceManager>
+      <LocationsView v-else-if="scanPlacement || manager === 'locations'" :inventory="inventory" :group-id="groupId"
+        :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError" :manager-instance="managerInstance"
+        :scan-placement="scanPlacement" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate"
+        @start-placement="startPlacement" @done="finishPlacement" @route-create="referenceCreate" @route-action="referenceActionRoute"
+        @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @box="openLocationBox"
+        @editing="managerEditing = $event" @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <ItemsView v-else-if="manager === 'catalogue'" :inventory="inventory" :group-id="groupId" :locations="locations"
+        :location-warning="lookupLoading || lookupLimited || !!lookupError" :manager-instance="managerInstance"
+        :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId"
+        :return-label="returnStockView ? 'Back to stock list' : returnBoxId ? 'Back to box' : returnSearch ? 'Back to search results' : undefined"
+        :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" :initial-action="initialReferenceAction" :initial-create="initialCreate"
+        @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" @route-create="referenceCreate" @route-action="referenceActionRoute"
+        @action-closed="closeReferenceAction" @route-selection="managerRoute" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox"
+        @editing="managerEditing = $event" @stock-list="openStockView('all', $event)" @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalProductionWorkspace v-else-if="productionRoute" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="inventory" :locations="locations"
         @navigate="openProduction" @back="openStockView('all')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalStockView v-else-if="stockViewRoute" :route="stockViewRoute" :inventory="inventory" :locations="locations"
-        @change="changeStockView" @open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <ItemsView v-else-if="stockViewRoute" :stock-view-route="stockViewRoute" :inventory="inventory" :group-id="groupId" :locations="locations"
+        @stock-change="changeStockView" @stock-open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
       <SettingsView v-else-if="currentRoute?.kind === 'warranty-policy' || (currentRoute?.kind === 'workspace' && currentRoute.page === 'settings')"
         :warranty-route="currentRoute.kind === 'warranty-policy' ? currentRoute : null" :inventory="inventory" :group-id="groupId"
         :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError"

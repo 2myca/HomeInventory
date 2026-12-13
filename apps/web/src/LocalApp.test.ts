@@ -2638,6 +2638,106 @@ describe('first Mac feedback', () => {
     wrapper.unmount()
   })
 
+  it('keeps a location edit draft locked against section, Home and browser navigation', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
+      await nav('Locations').trigger('click')
+      await flushPromises()
+      await wrapper.get('.local-reference-manager li button').trigger('click')
+      const link = '#/groups/' + session.groupId + '/locations/' + room.id + '/edit'
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('#reference-name').setValue('Private location draft')
+      expect(nav('Items').attributes('disabled')).toBeDefined()
+      await nav('Items').trigger('click')
+      expect(window.location.hash).toBe(link)
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      expect(window.location.hash).toBe(link)
+      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+      window.history.replaceState(null, '', '#/items')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe(link)
+      expect((wrapper.get('#reference-name').element as HTMLInputElement).value).toBe('Private location draft')
+      await wrapper.get('dialog[open]').trigger('cancel')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/locations')
+      expect(nav('Items').attributes('disabled')).toBeUndefined()
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'PATCH')).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps both placement tasks locked against section, Home and browser navigation until Done', async () => {
+    const f = fixture()
+    f.signIn()
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
+      for (const entry of [
+        { button: 'Place box — box first', route: 'place-box-first', title: 'Box-first placement' },
+        { button: 'Place boxes — location first', route: 'place-location-first', title: 'Location-first placement' },
+      ]) {
+        await nav('Locations').trigger('click')
+        await flushPromises()
+        await wrapper.findAll('button').find(button => button.text() === entry.button)!.trigger('click')
+        await flushPromises()
+        const link = '#/groups/' + session.groupId + '/locations/' + entry.route
+        const panel = () => wrapper.get('[aria-label="Scan placement"]')
+        expect(window.location.hash).toBe(link)
+        expect(nav('Items').attributes('disabled')).toBeDefined()
+        await nav('Items').trigger('click')
+        expect(window.location.hash).toBe(link)
+        await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+        expect(window.location.hash).toBe(link)
+        expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+        window.history.replaceState(null, '', '#/items')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        await flushPromises()
+        expect(window.location.hash).toBe(link)
+        expect(panel().text()).toContain(entry.title)
+        await panel().findAll('button').find(button => button.text() === 'Done')!.trigger('click')
+        await flushPromises()
+        expect(window.location.hash).toBe('#/locations')
+        expect(nav('Items').attributes('disabled')).toBeUndefined()
+        await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+        await flushPromises()
+        expect(window.location.hash).toBe('#/home')
+      }
+      expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET' ||
+        new URL((request as Request).url).pathname === base + '/recent-views')).toBe(true)
+    } finally { wrapper.unmount() }
+  })
+
+  it('does not mount a stale location view after leaving an unresolved scoped location link', async () => {
+    const f = fixture()
+    f.signIn()
+    let release!: () => void
+    f.delayLabelLookup(new Promise<void>(resolve => { release = resolve }))
+    const link = '#/groups/' + session.groupId + '/locations/' + room.id
+    window.history.replaceState(null, '', link)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('Opening shared link…')
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      release()
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      expect(wrapper.find('[aria-label="Location details"]').exists()).toBe(false)
+      expect(wrapper.find('.local-reference-manager').exists()).toBe(false)
+      expect(wrapper.find('#modern-search').exists()).toBe(true)
+    } finally { release(); wrapper.unmount() }
+  })
+
   it('opens both scoped scan workflows directly and restores Locations on Done', async () => {
     const f = fixture()
     f.signIn()

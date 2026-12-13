@@ -1,5 +1,11 @@
 # BoxTrack visual and interaction direction — owner feedback 2026-12-07
 
+## Architecture — Phase 0a-4 (#185), 2026-12-13
+
+`components/views/LocationsView.vue` composes the existing reference manager (location hierarchy, details, gallery, print and edit entry points) and both placement tasks. `components/views/ItemsView.vue` composes the existing catalogue/stock record manager and recorded-stock views. The existing shared reference manager, item-information, stock and placement components retain their form, focus, request-generation and unmount handling; no extra DOM wrapper is introduced. Box's editor-only reference manager and Pack remain in LocalInventoryView; production remains independent.
+
+The parent still owns route resolution, manager instance keys, route-entry parameters, cross-workspace return context, shared lookups and the live navigation lock. Both views forward editing and completion events synchronously; scanPlacement stays in the parent, as do routeStore.isCurrent guards for exact location resolution. The stock-view and production precedence, route hashes, and Find/Items navigation highlights are unchanged. No new API calls or changes to record components.
+
 ## Architecture — Phase 0a-3 (#185), 2026-12-13
 
 `LocalInventoryView.vue` remains the authenticated route orchestrator and chooses `components/views/SettingsView.vue` and `LabelsView.vue` from the accepted Pinia route, after existing route-error, household and other view guards. Settings composes the existing workspace-preferences and keyed warranty-policy components, using the accepted warranty route rather than a duplicate local route ref. Warranty sub-navigation retains the existing internal setRoute semantics; the Back, editing and expiry events return to the parent. Labels composes the existing QR lookup with unchanged record-opening events. Label preview and printing still belong to the shared record screens.
