@@ -23,14 +23,14 @@ import LocalFindDashboard from './LocalFindDashboard.vue'
 import LocalStockView from './LocalStockView.vue'
 import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
-import LocalWorkspaceSettings from './LocalWorkspaceSettings.vue'
-import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
+import SettingsView from './views/SettingsView.vue'
+import LabelsView from './views/LabelsView.vue'
 import LocalBoxActivity from './LocalBoxActivity.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
+import { localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
 
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
@@ -245,7 +245,6 @@ const lookupLoading = ref(true)
 const manager = ref<'locations' | 'catalogue' | null>(null)
 const managerEditing = ref(false)
 const task = ref<'find' | 'pack' | 'labels' | 'settings'>('find')
-const warrantyRoute = shallowRef<WarrantyPolicyRoute | null>(null)
 const stockViewRoute = shallowRef<StockViewRoute | null>(null)
 const productionRoute = shallowRef<ProductionRoute | null>(null)
 const returnStockView = shallowRef<StockViewRoute | null>(null)
@@ -267,7 +266,7 @@ const managerInstance = ref(0)
 const routeError = ref('')
 const routeLoading = ref(false)
 const routeStore = useRouteStore()
-const { routeNotice } = storeToRefs(routeStore)
+const { routeNotice, currentRoute } = storeToRefs(routeStore)
 const { blockedNavigation, setRoute, restoreRoute } = routeStore
 
 function navigationLock() {
@@ -282,7 +281,6 @@ function workspace(page: Workspace) {
   productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
-  warrantyRoute.value = null
   referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
@@ -448,7 +446,6 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
   productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
-  warrantyRoute.value = null
   query.value = ''
   packQuery.value = ''
   boxFilter.value = ''
@@ -483,7 +480,6 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
   }
   if (route.kind === 'warranty-policy') {
     task.value = 'settings'
-    warrantyRoute.value = route
     return
   }
   if (route.kind === 'scanner') {
@@ -811,12 +807,6 @@ function closeManager(restore = true, refresh = true) {
     else void browse()
     if (id) void openBox(id)
   }
-}
-function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
-  const route: WarrantyPolicyRoute = { kind: 'warranty-policy', groupId: props.groupId, ...(policyId ? { policyId } : {}), ...(operation ? { operation } : {}) }
-  task.value = 'settings'
-  warrantyRoute.value = route
-  setRoute(route)
 }
 function openProduction(route: ProductionRoute) {
   if (route.groupId !== props.groupId) return
@@ -1176,14 +1166,12 @@ onBeforeUnmount(() => {
         @navigate="openProduction" @back="openStockView('all')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalStockView v-else-if="stockViewRoute" :route="stockViewRoute" :inventory="inventory" :locations="locations"
         @change="changeStockView" @open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalWarrantyPolicies v-else-if="task === 'settings' && warrantyRoute" :key="localRouteHash(warrantyRoute)" :route="warrantyRoute" :inventory="inventory" @navigate="openWarrantyPolicies" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalWorkspaceSettings v-else-if="task === 'settings'" :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError" @save="savePreferences" @retry="loadPreferences" @warranty="openWarrantyPolicies()" />
-      <section v-else-if="task === 'labels'" aria-label="Labels">
-        <h2>Labels</h2>
-        <p>Find an existing QR label to open its box or location. Preview and print labels from the corresponding record.</p>
-        <LocalLabelLookup :inventory="inventory" :locations="locations" open-locations @box="openLabelBox"
-          @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
-      </section>
+      <SettingsView v-else-if="currentRoute?.kind === 'warranty-policy' || (currentRoute?.kind === 'workspace' && currentRoute.page === 'settings')"
+        :warranty-route="currentRoute.kind === 'warranty-policy' ? currentRoute : null" :inventory="inventory" :group-id="groupId"
+        :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError"
+        @save="savePreferences" @retry="loadPreferences" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <LabelsView v-else-if="currentRoute?.kind === 'workspace' && currentRoute.page === 'labels'" :inventory="inventory" :locations="locations"
+        @box="openLabelBox" @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
       <template v-if="movement?.kind !== 'pack'">
       <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner">

@@ -60,6 +60,8 @@ function fixture() {
   let policyKey = ''
   const policyId = '018f0000-0000-7000-8000-000000000995'
   let preferences: LocalInventory['WorkspacePreferences'] = { showUpcoming: true, disabledWorkspaces: [] }
+  let preferenceSaveGate: Promise<void> | null = null
+  let labelLookupGate: Promise<void> | null = null
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let dashboardPreviews: LocalInventory['FindArtworkPreview'][] = []
   let showContents = false
@@ -187,7 +189,10 @@ function fixture() {
       return json({ data: policy, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/workspace-preferences') {
-      if (request.method === 'POST') preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
+      if (request.method === 'POST') {
+        if (preferenceSaveGate) await preferenceSaveGate
+        preferences = await request.clone().json() as LocalInventory['WorkspacePreferences']
+      }
       return json({ data: preferences, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/find-artwork') return json({ data: dashboardPreviews, meta: { requestId: 'fixture' } })
@@ -208,6 +213,7 @@ function fixture() {
       return json({ data: recents, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/labels/resolve') {
+      if (labelLookupGate) await labelLookupGate
       const code = url.searchParams.get('code')
       const foundRoom = rooms.find(value => code === labelCode('location', value))
       const data = code === labelCode('container', currentBox)
@@ -580,6 +586,8 @@ function fixture() {
   })
   return {
     fetcher, api: createLocalApi(fetcher), signIn: () => { signedIn = true },
+    delayPreferenceSave: (gate: Promise<void>) => { preferenceSaveGate = gate },
+    delayLabelLookup: (gate: Promise<void>) => { labelLookupGate = gate },
     dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
       dashboardPreviews = rows
       recents.items = [item]
@@ -615,6 +623,74 @@ beforeEach(() => { window.history.replaceState(null, '', window.location.pathnam
 afterEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
 
 describe('modern authenticated Vue entry', () => {
+  it('keeps the Settings route and draft locked while the real preferences save is pending', async () => {
+    const f = fixture()
+    f.signIn()
+    let release!: () => void
+    f.delayPreferenceSave(new Promise<void>(resolve => { release = resolve }))
+    window.history.replaceState(null, '', '#/settings')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      const settings = () => wrapper.get('[aria-label="Settings"]')
+      await settings().get('input[role="switch"]').setValue(false)
+      await settings().get('form').trigger('submit')
+      await flushPromises()
+      expect(settings().get('fieldset').attributes('disabled')).toBeDefined()
+      expect(settings().text()).toContain('Saving…')
+      const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
+      await nav('Labels').trigger('click')
+      expect(window.location.hash).toBe('#/settings')
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      expect(window.location.hash).toBe('#/settings')
+      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+      window.history.replaceState(null, '', '#/labels')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(window.location.hash).toBe('#/settings')
+      expect(settings().get('fieldset').attributes('disabled')).toBeDefined()
+      expect((settings().get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
+      release()
+      await flushPromises()
+      expect(settings().get('fieldset').attributes('disabled')).toBeUndefined()
+      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      await nav('Settings').trigger('click')
+      await flushPromises()
+      expect((settings().get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
+      const saves = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+        request.method === 'POST' && new URL(request.url).pathname === base + '/workspace-preferences')
+      expect(saves).toHaveLength(1)
+    } finally { release(); wrapper.unmount() }
+  })
+
+  it('does not display a late Labels lookup response after leaving and reopening the workspace', async () => {
+    const f = fixture()
+    f.signIn()
+    let release!: () => void
+    f.delayLabelLookup(new Promise<void>(resolve => { release = resolve }))
+    window.history.replaceState(null, '', '#/labels')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      await wrapper.get('.local-label-lookup > button').trigger('click')
+      await wrapper.get('#local-qr-code').setValue(labelCode('container', box))
+      await wrapper.get('.local-label-lookup form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Finding label…')
+      await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/settings')
+      release()
+      await flushPromises()
+      await wrapper.findAll('.nav-link').find(button => button.text() === 'Labels')!.trigger('click')
+      await wrapper.get('.local-label-lookup > button').trigger('click')
+      expect(wrapper.find('.local-label-result').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Finding label…')
+    } finally { release(); wrapper.unmount() }
+  })
+
   it('opens Home by default and keeps exactly one active navigation item on every representative route', async () => {
     const f = fixture()
     f.signIn()
