@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
+import ToastHost from './ui/ToastHost.vue'
 import combMark from '../assets/brand/comb-mark.svg'
 import { localRouteHash, type LocalRoute, type Workspace } from '../localRoutes'
 import { useRouteStore } from '../stores/route'
@@ -73,6 +74,7 @@ const activeNav = computed(() => navForRoute(routeStore.currentRoute))
       <slot />
       <footer v-if="dev" class="page-foot">BoxTrack · Authenticated local preview</footer>
     </main>
+    <ToastHost />
   </div>
 </template>
 
