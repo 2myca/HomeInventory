@@ -2,6 +2,10 @@
 
 ## UI/UX workstream checkpoint — 2026-12-13
 
+Phase 0a-3 (#185), branch `phase-0a-split-settings-labels`, based on squash-merged PR #203 at `78e76c6c8c2db6f0bc6c6bd5c75df970a0df2228` with no other open PR. Settings and Labels route views extracted: LocalInventoryView 1386 → 1374 lines, SettingsView 36 lines, LabelsView 17 lines (physical lines). Existing shared preferences, save lock, route guards and QR/warranty components retained. Added integration coverage for pending preference saves and late label responses; no existing assertions changed or moved. GitHub Actions only; no local build or tests. Final-head CI and review required before owner squash-merge; see this slice's PR for run links. Next UI slice: Locations and Items extraction, after 0a-3 is merged. Functional costing checkpoint remains separate.
+
+## Prior UI/UX checkpoint — 2026-12-13
+
 Phase 0a-2 (#185), branch `phase-0a-shell-home`, based on squash-merged PR #199 at `4fc415a662f738a885c4d0cb2e398c6571324b00` with no other open PR. Persistent AppShell, canonical Home route, guarded logo link and single route-derived active navigation (#195 item 1). Existing Find dashboard serves Home until #188; BoxTrack branding remains until #202. GitHub Actions only; no local build or tests. Final-head CI and review required before owner squash-merge; see this slice's PR for run links. Next UI slice: 0a-3, Settings and Labels extraction, after 0a-2 is merged. Functional costing checkpoint remains separate.
 
 ## Prior UI/UX checkpoint — 2026-12-12
