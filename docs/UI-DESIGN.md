@@ -1292,3 +1292,9 @@ existing cream/forest/sage/mobile shell retained. No API/schema/HA
 change. Actual multi-source production submission form is next separate
 increment; no invented completion affordance. Component/route tests
 authored; CI and real browser/device acceptance pending.
+
+## Brand foundation — Comb, 2026-12-13 (#200, #202 PR 1a-1)
+
+Comb is the working display name; selected geometric brand board in `docs/design/reference/brand/`. Three flat-topped honeycomb cells represent storage places: honey top, pollen bottom-left and lime bottom-right, outlined in forest. The shell uses the bundled SVG mark and visible Fredoka wordmark as a single Home link, accessible as “Comb home”; the existing route lock, keyboard focus and mobile/desktop layout are unchanged. The HTML entry points use Comb titles, beeswax theme colour and the bundled SVG favicon. Body remains Inter. Fredoka is reserved for headings/wordmark, with only the shell wordmark switched in this slice.
+
+See [UI-CONTROL-STANDARDS.md](UI-CONTROL-STANDARDS.md) for the current action roles, accessibility rules and token test. Existing CSS names remain aliases; future action-colour adoption, headings, display-copy rename, character art, manifest/PNG icons and Home redesign are separate. Room photos, APIs and storage identifiers remain unchanged. Trademark clearance remains required before public/commercial release as recorded in #200. Phone/desktop synthetic header visual evidence is a CI/review gate; do not infer physical-device acceptance from unit tests.

@@ -323,3 +323,7 @@ Next: authenticated local inventory read transport.
 protocol compose the existing login with the six real inventory reads.
 Separate local read OpenAPI, two-database CI without GroundCore runtime.
 No write routes or deployed runtime changes. See INVENTORY-HTTP.md.
+
+## Parallel UI/UX checkpoint — 2026-12-13: Comb brand foundation
+
+PR 1a-1 of #202, branch `phase-1a-brand-foundation`, based on verified main `78e76c6c8c2db6f0bc6c6bd5c75df970a0df2228` (squash-merged #203). Semantic palette/legacy aliases, contrast regression, pinned local Fredoka (wordmark only), SVG mark/mono/favicon and HTML brand metadata. The logo selectors alone change in LocalApp.test.ts. GitHub Actions only, no local build/tests; final-head run links and actual results in the PR. Header synthetic screenshot review remains distinct from tests. No views or LocalInventoryView.vue touched; #185 extraction continues independently. Next brand slice: 1a-2 visible copy rename only after #185 view extraction merges; subsequent Home/navigation in #188. Functional checkpoint above is unchanged. Owner reviews and squash-merges; no deployment or migration.

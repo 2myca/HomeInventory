@@ -636,7 +636,7 @@ describe('modern authenticated Vue entry', () => {
         const nav = wrapper.get('nav[aria-label="Main navigation"]')
         expect(nav.findAll('[aria-current="page"]').map(button => button.text())).toEqual([active])
         expect(nav.findAll('.active').map(button => button.text())).toEqual([active])
-        expect(wrapper.get('a[aria-label="Home"]').attributes('href')).toBe('#/home')
+        expect(wrapper.get('a[aria-label="Comb home"]').attributes('href')).toBe('#/home')
         if (!hash || hash === '#/' || hash === '#/home') {
           expect(window.location.hash).toBe('#/home')
           expect(wrapper.get('h1').text()).toContain('Find anything in BoxTrack')
@@ -654,7 +654,7 @@ describe('modern authenticated Vue entry', () => {
     try {
       await flushPromises()
       const nav = wrapper.get('nav[aria-label="Main navigation"]').element
-      const logo = wrapper.get('a[aria-label="Home"]')
+      const logo = wrapper.get('a[aria-label="Comb home"]')
       await wrapper.findAll('button').find(button => button.text() === 'Edit details')!.trigger('click')
       await logo.trigger('click')
       await flushPromises()

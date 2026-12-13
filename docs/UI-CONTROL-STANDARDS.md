@@ -425,3 +425,26 @@ asset and purchase editors remain explicitly unavailable pending their
 adaptation. V1 remains unchanged; no shell activation or schema change.
 Component tests authored against generated candidate client; CI pending,
 no live browser/device execution or production changes.
+
+## 2026-12-13 — Comb colour roles (#200, #202 PR 1a-1)
+
+This is the current brand standard and supersedes older BoxTrack action-colour guidance where it differs. Existing controls retain their aliases and behaviour in this foundation PR; task-specific Pack/create and other action migration belongs to later approved UI slices.
+
+| Semantic token | Hex | Role | Foreground |
+| --- | --- | --- | --- |
+| `--color-ink` | #1B2A1F | Body text and icons | — |
+| `--color-primary` | #1F4A2E | Find, navigation, primary buttons | White |
+| `--color-scan` | #C9ED61 | Scan and Place | Ink or forest |
+| `--color-pack` | #F2A33A | Pack and create | Ink |
+| `--color-celebrate` | #FFD45C | Highlights, celebration, chips | Ink |
+| `--color-surface` | #FBF5E6 | Page background | Ink or secondary |
+| `--color-card` | #FFFFFF | Cards and sheets | Ink or secondary |
+| `--color-danger` | #A33B32 | Destructive actions only | White |
+| `--color-secondary` | #66705F | Secondary text | On surface/card |
+| `--color-border` | #E8E3D9 | Warm neutral borders | Not text |
+| `--color-surface-muted` | #F3F0E9 | Muted surfaces | Dark text |
+| `--color-nav-active` | #E4ECCF | Active navigation tint | Dark text |
+
+Light accents (lime, honey, pollen) always carry dark text; never use them as text or thin lines on light backgrounds. Honey and pollen never mean danger. Each action retains its colour everywhere: Find = forest, Scan/Place = lime, Pack/create = honey. Use danger red only for destructive actions. Do not rely on colour alone to communicate state. No cardboard-box hero imagery; existing room photos remain unchanged. Character art is for empty states, success, onboarding and gentle errors, never dense lists or destructive confirmations; motion must respect prefers-reduced-motion. Dark mode is deferred; semantic roles remain stable.
+
+WCAG AA normal-text threshold is 4.5:1. `apps/web/src/tokens.test.ts` reads the CSS and checks ink on surface/card, white on primary, ink on scan/pack/celebrate, primary on scan, secondary on surface/card and white on danger. Existing muted and danger values already pass (4.77:1 on beeswax and 6.50:1 for white on danger); no adjustment required. Automated token contrast is not a full screen accessibility audit.

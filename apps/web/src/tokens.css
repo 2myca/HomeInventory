@@ -7,20 +7,46 @@
   font-display: swap;
 }
 
-/* Modern BoxTrack palette and shared geometry. Legacy preview is separate. */
+/* Fredoka: one Latin weight-variable WOFF2 from the pinned Fontsource package. */
+@font-face {
+  font-family: 'Fredoka Variable';
+  src: url('@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+/* Comb semantic palette and shared geometry. Legacy preview is separate. */
 .local-shell {
-  --bg: #F7F4EE;
-  --surface: #FFFFFF;
-  --surface-muted: #F3F0E9;
-  --ink: #1B2A1F;
-  --muted: #66705F;
-  --line: #E8E3D9;
-  --forest: #1F4A2E;
-  --forest-hover: #173A24;
-  --sage-active: #E4ECCF;
-  --lime: #C9ED61;
-  --lime-hover: #B3D646;
-  --danger: #A33B32;
+  --color-ink: #1B2A1F;
+  --color-primary: #1F4A2E;
+  --color-primary-hover: #173A24;
+  --color-scan: #C9ED61;
+  --color-scan-hover: #B3D646;
+  --color-pack: #F2A33A;
+  --color-celebrate: #FFD45C;
+  --color-surface: #FBF5E6;
+  --color-card: #FFFFFF;
+  --color-danger: #A33B32;
+  --color-secondary: #66705F;
+  --color-border: #E8E3D9;
+  --color-surface-muted: #F3F0E9;
+  --color-nav-active: #E4ECCF;
+  --font-display: 'Fredoka Variable', Inter, ui-sans-serif, sans-serif;
+
+  /* Compatibility aliases: keep existing consumers unchanged. */
+  --bg: var(--color-surface);
+  --surface: var(--color-card);
+  --surface-muted: var(--color-surface-muted);
+  --ink: var(--color-ink);
+  --muted: var(--color-secondary);
+  --line: var(--color-border);
+  --forest: var(--color-primary);
+  --forest-hover: var(--color-primary-hover);
+  --sage-active: var(--color-nav-active);
+  --lime: var(--color-scan);
+  --lime-hover: var(--color-scan-hover);
+  --danger: var(--color-danger);
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
