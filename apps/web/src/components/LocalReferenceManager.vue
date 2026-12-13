@@ -190,7 +190,7 @@ async function locationCreated() {
   if (!active || editor.value?.kind !== 'locations' || editor.value.original) return
   editor.value = null
   emit('actionClosed')
-  notice.value = 'Saved to BoxTrack.'
+  notice.value = 'Saved to Comb.'
   ++refreshKey.value
   emit('changed')
   if (!props.editorOnly) await load(1)
@@ -253,7 +253,7 @@ async function save() {
     editor.value = null
     emit('actionClosed')
     pending.value = null
-    notice.value = 'Saved to BoxTrack.'
+    notice.value = 'Saved to Comb.'
     ++refreshKey.value
     emit('changed')
     if (!props.editorOnly) await load(current.original ? lastPage : 1)

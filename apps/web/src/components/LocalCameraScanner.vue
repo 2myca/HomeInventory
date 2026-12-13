@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <button type="button" class="small-action" @click="stop">Stop camera</button>
       <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
-      <p role="status">{{ productCameraAvailable ? 'Point the camera at a BoxTrack QR or product barcode.' : 'Point the camera at a BoxTrack QR label.' }} The camera stops after one valid code.</p>
+      <p role="status">{{ productCameraAvailable ? 'Point the camera at a Comb QR or product barcode.' : 'Point the camera at a Comb QR label.' }} The camera stops after one valid code.</p>
       <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
     </template>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>

@@ -47,8 +47,8 @@ async function lookup() {
   }
   if (!isLabelCode(code)) {
     error.value = props.productCodes && !props.selectionKind
-      ? 'Enter a BoxTrack QR code or numeric product barcode. Legacy URLs and other labels are not supported.'
-      : 'Enter a BoxTrack QR code. Legacy URLs, UPCs and other labels are not supported here.'
+      ? 'Enter a Comb QR code or numeric product barcode. Legacy URLs and other labels are not supported.'
+      : 'Enter a Comb QR code. Legacy URLs, UPCs and other labels are not supported here.'
     return
   }
   const request = generation
@@ -78,7 +78,7 @@ onBeforeUnmount(() => { ++generation })
     <button v-else-if="!searchMode" type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
     <template v-if="expanded">
       <form class="local-form-actions" @submit.prevent="lookup">
-        <label for="local-qr-code">{{ productCodes && !selectionKind ? 'Paste or scan a QR code or product barcode' : 'Paste or scan a BoxTrack label code' }}</label>
+        <label for="local-qr-code">{{ productCodes && !selectionKind ? 'Paste or scan a QR code or product barcode' : 'Paste or scan a Comb label code' }}</label>
         <input id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
         <button type="submit" class="small-action" :disabled="busy">Find label</button>
       </form>

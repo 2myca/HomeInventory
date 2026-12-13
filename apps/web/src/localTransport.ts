@@ -14,9 +14,9 @@ export class LocalApiError extends Error {
     super(status === 401 ? 'Sign in required.'
       : status === 412 ? 'Inventory changed. Refresh and reconcile before saving.'
       : status === 429 ? 'Too many sign-in attempts. Try again later.'
-      : status === 503 ? 'BoxTrack is temporarily unavailable.'
+      : status === 503 ? 'Comb is temporarily unavailable.'
       : status === 409 ? 'This request conflicts with current inventory or session state.'
-      : 'BoxTrack could not complete the request.')
+      : 'Comb could not complete the request.')
     this.name = 'LocalApiError'
   }
 }

@@ -58,7 +58,7 @@ onBeforeUnmount(() => { active = false })
       <p v-else-if="mismatch" role="status">Box details changed. Refresh before confirming.</p>
       <template v-else-if="confirmation">
         <strong><time :datetime="confirmation.recordedAt">{{ formatTime(confirmation.recordedAt) }}</time></strong>
-        <p class="subtle">At {{ location }} · time recorded by BoxTrack</p>
+        <p class="subtle">At {{ location }} · time recorded by Comb</p>
       </template>
       <p v-else-if="loaded">Not confirmed at the current location.</p>
       <p v-else>Confirmation status not loaded.</p>

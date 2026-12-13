@@ -48,7 +48,7 @@ function printLabel() {
   }
   try {
     const doc = target.document
-    doc.title = 'BoxTrack label'
+    doc.title = 'Comb label'
     const style = doc.createElement('style')
     style.textContent = `@page { size: ${layout.value.width}mm ${layout.value.height}mm; margin: 0; }
       html, body { margin: 0; padding: 0; background: white; color: black; }
@@ -88,7 +88,7 @@ const geometry = computed(() => expanded.value ? qrGeometry(code.value) : null)
         </div>
       </div>
       <div ref="paper" class="local-label-paper" :style="paperStyle">
-        <svg :viewBox="'0 0 ' + geometry.size + ' ' + geometry.size" role="img" :style="{ width: layout.qr + 'mm', height: layout.qr + 'mm' }" aria-label="BoxTrack QR code" shape-rendering="crispEdges">
+        <svg :viewBox="'0 0 ' + geometry.size + ' ' + geometry.size" role="img" :style="{ width: layout.qr + 'mm', height: layout.qr + 'mm' }" aria-label="Comb QR code" shape-rendering="crispEdges">
           <rect :width="geometry.size" :height="geometry.size" fill="white"/>
           <path :d="geometry.path" fill="black"/>
         </svg>
