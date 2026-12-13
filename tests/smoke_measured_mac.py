@@ -8,6 +8,8 @@ import subprocess
 import urllib.error
 import urllib.request
 
+from smoke_modern_mac import verify_brand_assets
+
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local/boxtrack-measured"
 ORIGIN = "https://127.0.0.1:58443"
@@ -45,6 +47,8 @@ def open_request():
             raw = response.read()
             if response.headers.get_content_type() in ("application/json", "application/problem+json"):
                 return json.loads(raw)
+            if path.endswith(".woff2"):
+                return raw
             return raw.decode()
 
     return request
@@ -53,7 +57,9 @@ def open_request():
 def main():
     request = open_request()
     assert request("/healthz") == {"status": "ready", "mode": "synthetic-measured-mac"}
-    assert "Synthetic measured preview" in request("/")
+    html = request("/")
+    assert "Synthetic measured preview" in html
+    verify_brand_assets(html, request)
     request("/api/local-auth/v1/session", expected=401)
     session = request("/api/local-auth/v1/login", "POST", {"username": "owner", "password": PASSWORD})
     group = session["groupId"]
