@@ -8,6 +8,7 @@ import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, qua
   positivePackingAmount, type InventoryClient, type PackingItem, type PackingMatch } from '../packingQuantity'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
+import AppShell from './AppShell.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import LocalReferenceManager from './LocalReferenceManager.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
@@ -39,7 +40,6 @@ const candidate = computed(() => isCandidate(props.inventory))
 
 const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
 const emit = defineEmits<{ expired: [] }>()
-const dev = import.meta.env.DEV
 const findArtwork = createFindArtwork()
 provide(findArtworkKey, findArtwork)
 const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
@@ -1150,38 +1150,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-layout">
-    <aside class="sidebar">
-      <div class="logo"><div class="logo-icon"><LocalIcon name="brand" /></div><span>BoxTrack</span></div>
-      <nav aria-label="Main navigation" class="nav">
-        <button class="nav-link" :class="{ active: !manager && task === 'find' }"
-          :aria-current="!manager && task === 'find' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('search')">
-          <LocalIcon name="search" /> Find</button>
-        <button class="nav-link" :class="{ active: manager === 'locations' }"
-          :aria-current="manager === 'locations' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('locations')">
-          <LocalIcon name="location" /> Locations</button>
-        <button class="nav-link" :class="{ active: !manager && task === 'pack' }"
-          :aria-current="!manager && task === 'pack' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('boxes')">
-          <LocalIcon name="box" /> Pack</button>
-        <button class="nav-link" :class="{ active: !manager && task === 'labels' }"
-          :aria-current="!manager && task === 'labels' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('labels')">
-          <LocalIcon name="box" /> Labels</button>
-        <button class="nav-link" :class="{ active: manager === 'catalogue' }"
-          :aria-current="manager === 'catalogue' ? 'page' : undefined"
-          :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" type="button" @click="navigate('catalogue')">
-          <LocalIcon name="items" /> Items</button>
-        <button class="nav-link" :class="{ active: !manager && task === 'settings' }" :aria-current="!manager && task === 'settings' ? 'page' : undefined" :disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing || preferencesSaving" type="button" @click="navigate('settings')"><LocalIcon name="settings" /> Settings</button>
-      </nav>
-      <p v-if="form || movement || scanPlacement || boxItemEditor || managerEditing" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
-      <div v-if="dev" class="sidebar-foot"><span class="sidebar-label">CONNECTED TO</span>
-        <strong>Authenticated local API</strong><span>Authenticated interface preview</span></div>
-    </aside>
-    <main class="main">
-      <div class="local-main-chrome"><slot name="account" /></div>
+  <AppShell :navigation-disabled="!!form || !!movement || !!scanPlacement || !!boxItemEditor || managerEditing" :preferences-saving="preferencesSaving" @navigate="navigate">
+    <template #account><slot name="account" /></template>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
       <section v-if="routeError" aria-label="Link unavailable" class="detail">
         <p role="alert">{{ routeError }}</p>
@@ -1412,7 +1382,5 @@ onBeforeUnmount(() => {
         :inventory="inventory" :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @changed="refreshEditedBoxItem" @close="closeBoxItemEditor" @expired="failed(new LocalApiError(401, undefined, null))" />
       </template>
-      <footer v-if="dev" class="page-foot">BoxTrack · Authenticated local preview</footer>
-    </main>
-  </div>
+  </AppShell>
 </template>

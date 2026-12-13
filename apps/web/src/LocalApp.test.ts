@@ -615,6 +615,65 @@ beforeEach(() => { window.history.replaceState(null, '', window.location.pathnam
 afterEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
 
 describe('modern authenticated Vue entry', () => {
+  it('opens Home by default and keeps exactly one active navigation item on every representative route', async () => {
+    const f = fixture()
+    f.signIn()
+    const prefix = '#/groups/' + session.groupId
+    const routes = [
+      ['', 'Find'], ['#/', 'Find'], ['#/home', 'Find'], ['#/find', 'Find'],
+      ['#/pack', 'Pack'], ['#/locations', 'Locations'], ['#/items', 'Items'],
+      ['#/labels', 'Labels'], ['#/settings', 'Settings'],
+      [prefix + '/boxes/' + box.id, 'Pack'], [prefix + '/items/' + item.id, 'Items'],
+      [prefix + '/locations/' + room.id, 'Locations'],
+      [prefix + '/boxes/' + box.id + '/move', 'Pack'],
+      [prefix + '/locations/place-box-first', 'Locations'],
+    ]
+    for (const [hash, active] of routes) {
+      window.history.replaceState(null, '', hash || window.location.pathname + window.location.search)
+      const wrapper = mount(LocalApp, { props: { api: f.api } })
+      try {
+        await flushPromises()
+        const nav = wrapper.get('nav[aria-label="Main navigation"]')
+        expect(nav.findAll('[aria-current="page"]').map(button => button.text())).toEqual([active])
+        expect(nav.findAll('.active').map(button => button.text())).toEqual([active])
+        expect(wrapper.get('a[aria-label="Home"]').attributes('href')).toBe('#/home')
+        if (!hash || hash === '#/' || hash === '#/home') {
+          expect(window.location.hash).toBe('#/home')
+          expect(wrapper.get('h1').text()).toContain('Find anything in BoxTrack')
+        }
+      } finally { wrapper.unmount() }
+    }
+  })
+
+  it('keeps the same shell and blocks the Home logo during a box edit before allowing navigation', async () => {
+    const f = fixture()
+    f.signIn()
+    const link = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', link)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      const nav = wrapper.get('nav[aria-label="Main navigation"]').element
+      const logo = wrapper.get('a[aria-label="Home"]')
+      await wrapper.findAll('button').find(button => button.text() === 'Edit details')!.trigger('click')
+      await logo.trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(link + '/edit')
+      expect(wrapper.find('.local-container-form').exists()).toBe(true)
+      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
+      expect(wrapper.get('nav[aria-label="Main navigation"]').element).toBe(nav)
+      await wrapper.get('.local-container-form button.small-action').trigger('click')
+      await flushPromises()
+      await logo.trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/home')
+      expect(wrapper.get('h1').text()).toContain('Find anything in BoxTrack')
+      expect(wrapper.get('nav[aria-label="Main navigation"]').element).toBe(nav)
+      expect(wrapper.findAll('.nav-link[aria-current="page"]').map(button => button.text())).toEqual(['Find'])
+      expect(wrapper.text()).not.toContain('Finish or cancel the current action before navigating.')
+    } finally { wrapper.unmount() }
+  })
+
   it('requires a session before loading inventory; signs in and shows real page metadata', async () => {
     const f = fixture()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
@@ -1280,7 +1339,8 @@ describe('first Mac feedback', () => {
     expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id + '/move')
     await wrapper.get('dialog[open]').trigger('cancel')
     await flushPromises()
-    expect(window.location.hash).toBe('#/find')
+    // The test starts at the empty hash, now canonically Home.
+    expect(window.location.hash).toBe('#/home')
     expect(wrapper.get('[aria-label="Item results"]').text()).toContain('Lantern')
     wrapper.unmount()
   })

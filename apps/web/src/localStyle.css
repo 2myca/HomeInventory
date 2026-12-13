@@ -68,6 +68,8 @@
 .local-shell .sidebar-foot > span:last-child { color: var(--muted); }
 .local-shell .main { padding: 14px clamp(16px, 2vw, 30px) 30px; width: 100%; max-width: 1500px; }
 .local-shell .sidebar .logo { margin-bottom: 10px; color: var(--ink); }
+.local-shell .sidebar a.logo { text-decoration: none; }
+.local-shell .sidebar a.logo:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }
 .local-shell .sidebar .nav-link:last-child { margin-top: 12px; position: relative; }
 .local-shell .sidebar .nav-link:last-child::before { content: ''; position: absolute; top: -7px; left: 10px; right: 10px; border-top: 1px solid var(--line); }
 .local-main-chrome { display: flex; justify-content: flex-end; align-items: center; min-height: 42px; margin-bottom: 10px; }

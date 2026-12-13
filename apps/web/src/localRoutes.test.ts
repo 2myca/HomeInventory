@@ -5,10 +5,16 @@ const groupId = '018f0000-0000-7000-8000-000000000001'
 const id = '018f0000-0000-7000-8000-00000000000a'
 
 describe('local shareable routes', () => {
+  it('opens Home from the empty hash, root fragment and exact Home URL only', () => {
+    const home = { kind: 'workspace', page: 'home' } as const
+    for (const hash of ['', '#/', '#/home']) expect(parseLocalRoute(hash)).toEqual(home)
+    expect(localRouteHash(home)).toBe('#/home')
+    for (const hash of ['#', '#/Home', '#/home/', '#/home?tab=find', '#/home/scan', '#/home\n', '#//']) expect(parseLocalRoute(hash)).toBeNull()
+  })
   it('round trips workspace and exact scoped resource routes', () => {
-    expect(parseLocalRoute('')).toEqual({ kind: 'workspace', page: 'find' })
     for (const page of ['find', 'pack', 'locations', 'items', 'labels', 'settings'] as const) {
       const route = { kind: 'workspace', page } as const
+      expect(localRouteHash(route)).toBe('#/' + page)
       expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
     }
     for (const resource of ['boxes', 'locations', 'items'] as const) {

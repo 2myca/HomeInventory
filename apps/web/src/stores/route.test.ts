@@ -77,6 +77,25 @@ describe('local route store', () => {
     expect(store.isCurrent(current)).toBe(false)
   })
 
+  it('blocks user-initiated Home navigation while a write is active', () => {
+    const lock = { ...emptyLock(), preferencesSaving: true }
+    const render = vi.fn()
+    store.start(render, () => lock)
+    const generation = store.routeGeneration
+    const home = { kind: 'workspace', page: 'home' } as const
+    store.requestNavigation(home)
+    expect(window.location.hash).toBe('#/find')
+    expect(store.routeGeneration).toBe(generation)
+    expect(store.routeNotice).toBe('Finish or cancel the current action before navigating.')
+    expect(render).toHaveBeenCalledTimes(1)
+    lock.preferencesSaving = false
+    store.requestNavigation(home)
+    expect(window.location.hash).toBe('#/home')
+    expect(store.currentRoute).toEqual(home)
+    expect(store.routeNotice).toBe('')
+    expect(render).toHaveBeenCalledTimes(2)
+  })
+
   it('blocks hash and browser history navigation while an existing write lock is active', () => {
     const lock = { ...emptyLock(), preferencesSaving: true }
     const render = vi.fn()

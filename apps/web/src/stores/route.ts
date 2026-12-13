@@ -51,13 +51,25 @@ export const useRouteStore = defineStore('local-route', () => {
     routeNotice.value = ''
   }
 
+  // User-initiated links must use the same lock as browser history, unlike
+  // internal setRoute transitions which may be closing the locked action.
+  function requestNavigation(route: LocalRoute) {
+    if (blockedNavigation()) {
+      routeNotice.value = 'Finish or cancel the current action before navigating.'
+      return
+    }
+    const hash = localRouteHash(route)
+    if (window.location.hash !== hash) window.history.pushState(null, '', hash)
+    void restoreRoute()
+  }
+
   async function restoreRoute(force = false) {
     const hash = window.location.hash
     if (!force && hash === acceptedHash.value) return
     if (!force && blockedNavigation()) {
       // The previous history entry may be another route. Return to the
       // accepted view without discarding an in-memory action or replay key.
-      window.history.pushState(null, '', acceptedHash.value || '#/find')
+      window.history.pushState(null, '', acceptedHash.value || localRouteHash({ kind: 'workspace', page: 'home' }))
       routeNotice.value = 'Finish or cancel the current action before navigating.'
       return
     }
@@ -99,5 +111,5 @@ export const useRouteStore = defineStore('local-route', () => {
   }
 
   return { currentRoute, acceptedHash, routeNotice, routeGeneration, invalidate, isCurrent,
-    blockedNavigation, setRoute, restoreRoute, start, stop }
+    blockedNavigation, setRoute, requestNavigation, restoreRoute, start, stop }
 })
