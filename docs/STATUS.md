@@ -6,6 +6,19 @@ Modern local and measured frontend visible BoxTrack copy renamed to Comb, includ
 
 ## UI/UX workstream checkpoint — 2026-12-13
 
+Phase 0b-2 (#186), branch `phase-0b-search-field`, based on main
+`b3b3e9704c5304589fcbc88dc0250f6154e23e43` after #208 and #209 merged
+and #185 closed. Shared SearchField overlay replaces the implementation
+behind LocalRecordPicker without changing domain callers, API contracts,
+selection logic or production costing safeguards. Desktop flip, phone
+visual-viewport sizing, keyboard/ARIA and persistent toast live-region
+regression coverage added. GitHub Actions only, no local build or tests;
+final-head results in PR. Next #186 slice: 0b-3 after owner squash-merge.
+Find and stock search remain #188; brand/copy and functional costing
+workstreams remain separate.
+
+## Prior UI/UX checkpoint — 2026-12-13
+
 Phase 0a-5 (final #185), branch `phase-0a-split-box-pack`, based on main with #206 and #207 merged. Box and Pack presentation extracted; LocalInventoryView 1375 → 1276 physical lines, BoxView 172, PackView 58. All orchestration, lock inputs, route resolution and child APIs remain in place. Added box edit, pending packing start/add/finish, packing switch and stale box detail navigation regressions without changing existing assertions. #185 is complete on owner squash-merge; orchestration retirement is tracked per redesign phase (#188, #189, #190, #191, #192), each reporting LocalInventoryView line count. No temporary composables. GitHub Actions only, no local build or tests; final-head run links and results in PR. Functional costing, brand and #186 workstreams remain separate.
 
 ## Prior UI/UX checkpoint — 2026-12-13

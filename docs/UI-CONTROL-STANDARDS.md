@@ -44,6 +44,26 @@ and version safeguards. Never offer creation where semantics forbid it
 matches may also permit deliberate creation when duplicates are valid.
 Access checks enforced server-side. Do not turn search into authorization.
 
+### Shared SearchField (phase 0b-2, #186)
+
+Use `components/ui/SearchField.vue` for searchable record fields.
+`LocalRecordPicker` is a compatibility re-export, not a second implementation.
+Results must overlay surrounding content; never expand the form's layout.
+Anchor the desktop popover to the input row, flip above when below is
+insufficient and above has more room, and scroll within the overlay.
+At 700px and below, keep the overlay full input-row width and below the
+input, limited by the visual viewport (including the on-screen keyboard).
+Do not use a bottom sheet or move focus away from the editable input.
+Keep loading, no-match, retry, pagination and contextual creation inside
+the overlay. Use ARIA combobox/listbox/option semantics, a stable list ID,
+aria-expanded, aria-controls and aria-activedescendant; support arrows,
+Home/End while open, Enter and Escape. Escape closes without clearing
+the query, matching the existing picker contract. Preserve domain-level
+request invalidation, debounce, scope validation and selection safeguards.
+Find dashboard and stock search migrate separately in #188.
+Toast announcements use a persistent visually hidden polite live region,
+independent of the conditional visible notification.
+
 ## Scan-aware selector and search
 
 All box/catalogue/item/stock lookup controls should expose a common
