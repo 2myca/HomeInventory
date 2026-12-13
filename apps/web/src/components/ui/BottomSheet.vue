@@ -44,8 +44,9 @@ function nativeClose() {
 }
 
 function backdrop(event: MouseEvent) {
-  if (event.target !== dialog.value) return
-  const bounds = dialog.value.getBoundingClientRect()
+  const node = dialog.value
+  if (!node || event.target !== node) return
+  const bounds = node.getBoundingClientRect()
   if (event.clientX < bounds.left || event.clientX > bounds.right ||
       event.clientY < bounds.top || event.clientY > bounds.bottom) requestClose()
 }
