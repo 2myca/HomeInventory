@@ -800,7 +800,7 @@ describe('modern authenticated Vue entry', () => {
           expect(wrapper.find('[aria-label="Home"]').exists()).toBe(false)
           await wrapper.get('a[aria-label="Comb home"]').trigger('click')
           await flushPromises()
-          expect(wrapper.get('[aria-label="Home"]').exists()).toBe(true)
+          expect(wrapper.find('[aria-label="Home"]').exists()).toBe(true)
           await wrapper.get('.comb-find-action').trigger('click')
           await flushPromises()
           expect(window.location.hash).toBe('#/find')
