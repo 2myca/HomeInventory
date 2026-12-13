@@ -1535,8 +1535,8 @@ describe('first Mac feedback', () => {
     expect(window.location.hash).toBe('#/groups/' + session.groupId + '/items/' + item.id + '/stock/' + placement.id + '/move')
     await wrapper.get('dialog[open]').trigger('cancel')
     await flushPromises()
-    // The test starts at the empty hash, now canonically Home.
-    expect(window.location.hash).toBe('#/home')
+    // Searching from Home enters Find; cancelling movement returns to those results.
+    expect(window.location.hash).toBe('#/find')
     expect(wrapper.get('[aria-label="Item results"]').text()).toContain('Lantern')
     wrapper.unmount()
   })

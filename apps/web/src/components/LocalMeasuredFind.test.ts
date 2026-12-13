@@ -55,9 +55,9 @@ afterEach(() => window.history.replaceState(null, '', '#/find'))
 describe('candidate Universal Find and box workspace', () => {
   it('renders exact measured search results and opens the same box with canonical contents', async () => {
     const f = fixture()
-    const wrapper = open(f)
+    const wrapper = open(f, '#/home')
     await flushPromises()
-    expect(wrapper.get('[aria-label="Find dashboard"]').text()).toContain(item.name)
+    expect(wrapper.get('[aria-label="Home"]').text()).toContain(item.name)
     await wrapper.get('#modern-search').setValue('Flour')
     await wrapper.get('form[role="search"]').trigger('submit')
     await flushPromises()
