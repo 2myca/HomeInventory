@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## UI/UX workstream — Phase 1a-2 (#202), 2026-12-13
+
+Modern local and measured frontend visible BoxTrack copy renamed to Comb, including sign-in, search, scanner and label guidance, print titles, accessibility labels and user-facing errors. Existing technical identifiers, QR payloads, legacy preview, HA add-on and workflows are unchanged. Five visible-string assertions updated. GitHub Actions only, no local build or tests; final-head results recorded in PR. The parallel #186 workstream remains separate.
+
 ## UI/UX workstream checkpoint — 2026-12-13
 
 Phase 0a-5 (final #185), branch `phase-0a-split-box-pack`, based on main with #206 and #207 merged. Box and Pack presentation extracted; LocalInventoryView 1375 → 1276 physical lines, BoxView 172, PackView 58. All orchestration, lock inputs, route resolution and child APIs remain in place. Added box edit, pending packing start/add/finish, packing switch and stale box detail navigation regressions without changing existing assertions. #185 is complete on owner squash-merge; orchestration retirement is tracked per redesign phase (#188, #189, #190, #191, #192), each reporting LocalInventoryView line count. No temporary composables. GitHub Actions only, no local build or tests; final-head run links and results in PR. Functional costing, brand and #186 workstreams remain separate.

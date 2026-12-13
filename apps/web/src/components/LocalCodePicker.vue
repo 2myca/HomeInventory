@@ -16,7 +16,7 @@ function submit(value = input.value) {
   validation.value = ''
   const code = value.trim()
   if (!isLabelCode(code) && (props.boxOnly || props.locationOnly || !isStoredBarcode(code))) {
-    validation.value = props.locationOnly ? 'Enter a BoxTrack location QR code.' : props.boxOnly ? 'Enter a BoxTrack box QR code.' : 'Enter a BoxTrack QR code or numeric product barcode.'
+    validation.value = props.locationOnly ? 'Enter a Comb location QR code.' : props.boxOnly ? 'Enter a Comb box QR code.' : 'Enter a Comb QR code or numeric product barcode.'
     return
   }
   emit('code', code)

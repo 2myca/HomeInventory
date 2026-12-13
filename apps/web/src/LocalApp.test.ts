@@ -725,7 +725,7 @@ describe('modern authenticated Vue entry', () => {
         expect(wrapper.get('a[aria-label="Comb home"]').attributes('href')).toBe('#/home')
         if (!hash || hash === '#/' || hash === '#/home') {
           expect(window.location.hash).toBe('#/home')
-          expect(wrapper.get('h1').text()).toContain('Find anything in BoxTrack')
+          expect(wrapper.get('h1').text()).toContain('Find anything in Comb')
         }
       } finally { wrapper.unmount() }
     }
@@ -753,7 +753,7 @@ describe('modern authenticated Vue entry', () => {
       await logo.trigger('click')
       await flushPromises()
       expect(window.location.hash).toBe('#/home')
-      expect(wrapper.get('h1').text()).toContain('Find anything in BoxTrack')
+      expect(wrapper.get('h1').text()).toContain('Find anything in Comb')
       expect(wrapper.get('nav[aria-label="Main navigation"]').element).toBe(nav)
       expect(wrapper.findAll('.nav-link[aria-current="page"]').map(button => button.text())).toEqual(['Find'])
       expect(wrapper.text()).not.toContain('Finish or cancel the current action before navigating.')
@@ -765,7 +765,7 @@ describe('modern authenticated Vue entry', () => {
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     expect(f.fetcher).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('Welcome to BoxTrack.')
+    expect(wrapper.text()).toContain('Welcome to Comb.')
     await wrapper.get('#local-username').setValue('owner')
     await wrapper.get('#local-password').setValue('fixture password')
     await wrapper.get('form.local-login').trigger('submit')
@@ -3455,7 +3455,7 @@ describe('explicit physical location confirmation', () => {
     expect(request.headers.get('Idempotency-Key')).toBeTruthy()
     expect(await request.json()).toEqual({ locationId: room.id })
     expect(status().get('time').attributes('datetime')).toBe('2026-12-07T12:00:00Z')
-    expect(status().text()).toContain('time recorded by BoxTrack')
+    expect(status().text()).toContain('time recorded by Comb')
     wrapper.unmount()
   })
 

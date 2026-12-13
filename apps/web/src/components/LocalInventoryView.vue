@@ -451,7 +451,7 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
   matches.value = null
   described.value = null
   if (!route) {
-    routeError.value = 'This BoxTrack link is not valid.'
+    routeError.value = 'This Comb link is not valid.'
     return
   }
   if (route.kind === 'workspace') {
@@ -1171,7 +1171,7 @@ onBeforeUnmount(() => {
       <template v-if="movement?.kind !== 'pack'">
       <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner">
         <div class="welcome">
-          <h1>{{ task === 'pack' ? 'Find a box to pack' : 'Find anything in BoxTrack' }}</h1>
+          <h1>{{ task === 'pack' ? 'Find a box to pack' : 'Find anything in Comb' }}</h1>
           <p>{{ task === 'pack' ? 'Search or scan a box label, then choose Add items to box.' : 'Your stuff, food, projects, inventory, and more — all in one place.' }}</p>
         </div>
         <form class="search-form" role="search" @submit.prevent="submitSearch">

@@ -108,7 +108,7 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
     <header v-if="state !== 'authenticated' || busy" class="topbar">
       <div class="logo">
         <div class="logo-icon"><LocalIcon name="brand" /></div>
-        <span>BoxTrack</span>
+        <span>Comb</span>
       </div>
       <span v-if="measuredPreview" class="environment">SYNTHETIC MEASURED PREVIEW</span>
       <span v-else-if="dev" class="environment">LOCAL PREVIEW</span>
@@ -129,16 +129,16 @@ onBeforeUnmount(() => { ++generation; password.value = '' })
       </template>
     </LocalInventoryView>
     <main v-else class="local-auth-main">
-      <section class="detail local-auth-card" aria-label="BoxTrack sign-in">
+      <section class="detail local-auth-card" aria-label="Comb sign-in">
         <div class="eyebrow">YOUR INVENTORY, ONE SEARCH AWAY</div>
         <h1 v-if="busy && state === 'authenticated'">Signing out…</h1>
-        <h1 v-else-if="state === 'anonymous'">Welcome to BoxTrack.</h1>
+        <h1 v-else-if="state === 'anonymous'">Welcome to Comb.</h1>
         <h1 v-else-if="state === 'unavailable'">Connection unavailable</h1>
-        <h1 v-else>Connecting to BoxTrack…</h1>
+        <h1 v-else>Connecting to Comb…</h1>
         <p v-if="message" class="alert" role="alert">{{ message }}</p>
         <p v-if="state === 'checking' || busy" role="status">{{ state === 'authenticated' ? 'Signing out…' : 'Connecting…' }}</p>
         <form v-if="state === 'anonymous'" class="local-login" @submit.prevent="signIn">
-          <p>Sign in with your local BoxTrack account.</p>
+          <p>Sign in with your local Comb account.</p>
           <label for="local-username">Username</label>
           <input id="local-username" v-model="username" autocomplete="username" maxlength="64" required :disabled="busy" />
           <label for="local-password">Password</label>

@@ -72,7 +72,7 @@ const activeNav = computed(() => navForRoute(routeStore.currentRoute))
     <main class="main">
       <div class="local-main-chrome"><slot name="account" /></div>
       <slot />
-      <footer v-if="dev" class="page-foot">BoxTrack · Authenticated local preview</footer>
+      <footer v-if="dev" class="page-foot">Comb · Authenticated local preview</footer>
     </main>
     <ToastHost />
   </div>

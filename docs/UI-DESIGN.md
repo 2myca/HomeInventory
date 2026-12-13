@@ -1,5 +1,7 @@
 # BoxTrack visual and interaction direction — owner feedback 2026-12-07
 
+Phase 1a-2 (#202): the modern visible rename to Comb is complete; technical names and the legacy preview remain unchanged.
+
 ## Architecture — Phase 0a-5 (#185 complete on merge), 2026-12-13
 
 `components/views/BoxView.vue` renders box details, activity, label/gallery/confirmation, movement, container forms and the box editor-only reference manager. `components/views/PackView.vue` renders the Pack toolbar, box list and existing quick-packing child. Separate fragment compositions preserve the shared Find/Pack search and result order, keyed child lifecycle, DOM markup, focus, copy and event payloads. Existing children and API calls are unchanged.

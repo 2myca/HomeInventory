@@ -18,7 +18,7 @@ describe('contextual QR print preview', () => {
     await wrapper.get('button').trigger('click')
     const modal = wrapper.get('dialog[open]')
     expect(modal.text()).toContain('Print QR label')
-    expect(modal.find('svg[aria-label="BoxTrack QR code"]').exists()).toBe(true)
+    expect(modal.find('svg[aria-label="Comb QR code"]').exists()).toBe(true)
     expect(popup).not.toHaveBeenCalled()
     expect(modal.find('select').exists()).toBe(false)
     const size = modal.get('[role="group"][aria-label="Label size"]')
