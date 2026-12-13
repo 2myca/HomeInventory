@@ -1,5 +1,9 @@
 # BoxTrack visual and interaction direction — owner feedback 2026-12-07
 
+## Architecture — Phase 0a-1 (#185), 2026-12-12
+
+Pinia owns accepted route/hash, browser history listeners, route request generation and the existing navigation lock predicate in stores/route.ts. LocalInventoryView supplies live workflow state and renders the accepted route, retaining household checks and existing API calls. localRoutes.ts remains unchanged; no vue-router, new Home route or visual changes in this slice. The following shell/Home work is separate.
+
 The owner's two supplied concept boards, **BoxTrack — Scan. Place. Find.**
 and **BoxTrack Inventory App Showcase**, are the visual target, not the
 disposable proof-of-concept styling. The modern build was exercised on

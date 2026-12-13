@@ -1,5 +1,11 @@
 # BoxTrack — Decisions
 
+## 2026-12-12 — Phase 0a-1: Pinia route state (#185)
+
+Adopt Pinia 3.0.4, exactly pinned and compatible with the existing Vue 3.5 line. Library-first evaluation: MIT licence; official Vue ecosystem store, active upstream maintenance and published security policy (3.0.x remains supported); small, tree-shakable client state library with no new network or persistence requirement. Upstream lists no published advisories at review; this is not a transitive dependency audit. Actual application bundle impact is unmeasured until CI build output is available. The maintained 3.x line avoids the additional explicit devtools peer setup of 4.x for this minimal extraction. References: [package](https://www.npmjs.com/package/pinia/v/3.0.4), [releases](https://github.com/vuejs/pinia/releases), [security policy](https://github.com/vuejs/pinia/security), [installation](https://pinia.vuejs.org/getting-started.html).
+
+Keep localRoutes.ts as the only parser and hash builder; vue-router is deferred because a catch-all wrapper would add risk and dependency overhead without replacing that grammar. Reconsider only if route-level lazy loading is required. Keep household authorization checks, browser history behavior, invalidation, write protection, and all API calls unchanged. The store is in-memory and scoped to the app; listeners and callbacks are removed at authenticated view teardown. No persisted drafts, Home route, shell split, API or visual changes in this slice.
+
 ## 2026-12-07 — Minimized local box activity (review)
 
 Expose existing box lifecycle history only as bounded kind/time projection under live local owner access. No raw details, actor IDs, placement history, scan/view telemetry or hosted route. No synthetic legacy events. Contextual Activity panel; broader history and retention review remain separate.

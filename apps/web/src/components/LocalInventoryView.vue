@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, provide, ref, shallowRef } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useRouteStore } from '../stores/route'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
@@ -27,7 +29,7 @@ import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, parseLocalRoute, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
+import { localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace, type WarrantyPolicyRoute } from '../localRoutes'
 
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
@@ -191,7 +193,7 @@ const searchTrigger = ref<HTMLButtonElement | null>(null)
 function openSearchScanner() {
   if (blockedNavigation() || (task.value !== 'find' && task.value !== 'pack')) return
   searchTrigger.value?.focus()
-  ++routeGeneration
+  routeStore.invalidate()
   setRoute({ kind: 'scanner', groupId: props.groupId, page: task.value })
   scannerAutoStart.value = true
   searchScanner.value = true
@@ -264,23 +266,17 @@ let referenceReturn: LocalRoute | null = null
 const managerInstance = ref(0)
 const routeError = ref('')
 const routeLoading = ref(false)
-const routeNotice = ref('')
-let acceptedHash = ''
-let routeGeneration = 0
+const routeStore = useRouteStore()
+const { routeNotice } = storeToRefs(routeStore)
+const { blockedNavigation, setRoute, restoreRoute } = routeStore
 
-function blockedNavigation() {
-  return !!form.value || !!movement.value || !!scanPlacement.value || !!boxItemEditor.value || managerEditing.value || barcodeCreating.value ||
-    preferencesSaving.value || !!packingSwitch.value || (packingBusy.value && packing.value !== null) ||
-    !!document.querySelector('dialog[open][data-close-blocked="true"]')
-}
-function setRoute(route: LocalRoute, replace = false) {
-  const hash = localRouteHash(route)
-  if (window.location.hash !== hash) {
-    if (replace) window.history.replaceState(null, '', hash)
-    else window.history.pushState(null, '', hash)
+function navigationLock() {
+  return {
+    form: form.value, movement: movement.value, scanPlacement: scanPlacement.value,
+    boxItemEditor: boxItemEditor.value, managerEditing: managerEditing.value,
+    barcodeCreating: barcodeCreating.value, preferencesSaving: preferencesSaving.value,
+    packingSwitch: packingSwitch.value, packingBusy: packingBusy.value, packing: packing.value,
   }
-  acceptedHash = hash
-  routeNotice.value = ''
 }
 function workspace(page: Workspace) {
   productionRoute.value = null
@@ -290,7 +286,7 @@ function workspace(page: Workspace) {
   referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
-  ++routeGeneration
+  routeStore.invalidate()
   routeError.value = ''
   routeLoading.value = false
   setRoute({ kind: 'workspace', page })
@@ -300,7 +296,7 @@ function resource(kind: Resource, id: string) {
   referenceReturn = null
   boxAction.value = null
   packingEntry.value = false
-  ++routeGeneration
+  routeStore.invalidate()
   routeError.value = ''
   routeLoading.value = false
   setRoute({ kind: 'resource', groupId: props.groupId, resource: kind, id })
@@ -311,7 +307,7 @@ function packingLink(id: string) {
 function packingRoute(id: string) {
   activityOpen.value = false
   boxAction.value = null
-  ++routeGeneration
+  routeStore.invalidate()
   routeError.value = ''
   routeLoading.value = false
   packingEntry.value = true
@@ -319,7 +315,7 @@ function packingRoute(id: string) {
   setRoute({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
 }
 function boxActionRoute(id: string, operation: BoxAction) {
-  ++routeGeneration
+  routeStore.invalidate()
   routeError.value = ''
   routeLoading.value = false
   packingEntry.value = false
@@ -338,7 +334,7 @@ function labelOpenChanged(open: boolean) {
 function startPlacement(order: 'box' | 'location', syncRoute = true) {
   if (blockedNavigation()) return
   if (syncRoute) {
-    ++routeGeneration
+    routeStore.invalidate()
     setRoute({ kind: 'task', action: order === 'box' ? 'place-box-first' : 'place-location-first', groupId: props.groupId })
   }
   scanPlacement.value = order
@@ -351,17 +347,17 @@ function referenceActionRoute(kind: 'locations' | 'catalogue', id: string, opera
       ? { kind: 'task', action: 'item-action', groupId: props.groupId, id, operation } : null
   if (!route) return
   if (!referenceReturn) {
-    const previous = parseLocalRoute(acceptedHash)
+    const previous = routeStore.currentRoute
     referenceReturn = previous && localRouteHash(previous) !== localRouteHash(route)
       ? previous : { kind: 'resource', resource: kind === 'locations' ? 'locations' : 'items', groupId: props.groupId, id }
   }
   setRoute(route)
 }
 function creationRoute(resource: Resource) {
-  ++routeGeneration
+  routeStore.invalidate()
   const route: LocalRoute = { kind: 'create', groupId: props.groupId, resource }
   if (!referenceReturn) {
-    const previous = parseLocalRoute(acceptedHash)
+    const previous = routeStore.currentRoute
     referenceReturn = previous && localRouteHash(previous) !== localRouteHash(route)
       ? previous : { kind: 'workspace', page: resource === 'boxes' ? 'pack' : resource }
   }
@@ -381,7 +377,7 @@ function closeReferenceAction() {
 function stockActionRoute(itemId: string, placementId: string, operation: StockAction) {
   const route: LocalRoute = { kind: 'stock', groupId: props.groupId, itemId, placementId, operation }
   if (!referenceReturn) {
-    const previous = parseLocalRoute(acceptedHash)
+    const previous = routeStore.currentRoute
     referenceReturn = previous && localRouteHash(previous) !== localRouteHash(route)
       ? previous : { kind: 'stock', groupId: props.groupId, itemId, placementId }
   }
@@ -395,7 +391,7 @@ function itemSectionRoute(itemId: string, section: ItemSection) {
   else setRoute({ kind: 'section', groupId: props.groupId, resource: 'items', id: itemId, section })
 }
 function boxActivityRoute(id: string) {
-  ++routeGeneration
+  routeStore.invalidate()
   packingEntry.value = false
   boxAction.value = null
   activityOpen.value = true
@@ -408,9 +404,9 @@ function selectBoxSection(open: boolean) {
   else resource('boxes', box.id)
 }
 async function refreshBoxInSection(id: string, activity: boolean) {
-  const hash = acceptedHash
+  const hash = routeStore.acceptedHash
   await openBox(id, 1, !activity)
-  if (activity && active && acceptedHash === hash && selected.value?.id === id && !routeError.value) {
+  if (activity && active && routeStore.acceptedHash === hash && selected.value?.id === id && !routeError.value) {
     activityOpen.value = true
   }
 }
@@ -435,20 +431,8 @@ function managerRoute(id: string) {
     else workspace('locations')
   }
 }
-async function restoreRoute(force = false) {
-  const hash = window.location.hash
-  if (!force && hash === acceptedHash) return
-  if (!force && blockedNavigation()) {
-    // The previous history entry may be another route. Return to the
-    // accepted view without discarding an in-memory action or replay key.
-    window.history.pushState(null, '', acceptedHash || '#/find')
-    routeNotice.value = 'Finish or cancel the current action before navigating.'
-    return
-  }
-  acceptedHash = hash
+async function applyRoute(route: LocalRoute | null, request: number, hash: string) {
   referenceReturn = null
-  const route = parseLocalRoute(hash)
-  const request = ++routeGeneration
   routeError.value = ''
   routeNotice.value = ''
   routeLoading.value = false
@@ -515,7 +499,7 @@ async function restoreRoute(force = false) {
         undefined, '', undefined, false, route.section)
     } else {
       await openBox(route.id, 1, false)
-      if (active && request === routeGeneration && selected.value?.id === route.id && !routeError.value) activityOpen.value = true
+      if (active && routeStore.isCurrent(request) && selected.value?.id === route.id && !routeError.value) activityOpen.value = true
     }
     return
   }
@@ -523,7 +507,7 @@ async function restoreRoute(force = false) {
     if (route.resource === 'boxes') {
       task.value = 'pack'
       await browse()
-      if (active && request === routeGeneration && acceptedHash === hash && !blockedNavigation()) startForm(null)
+      if (active && routeStore.isCurrent(request) && routeStore.acceptedHash === hash && !blockedNavigation()) startForm(null)
     } else {
       openManager(route.resource === 'locations' ? 'locations' : 'catalogue',
         null, null, false, false, '', undefined, '', undefined, true)
@@ -542,7 +526,7 @@ async function restoreRoute(force = false) {
       void openBox(route.id, 1, false)
     } else if (route.action === 'box-action') {
       await openBox(route.id, 1, false)
-      if (!active || request !== routeGeneration || selected.value?.id !== route.id || routeError.value) return
+      if (!active || !routeStore.isCurrent(request) || selected.value?.id !== route.id || routeError.value) return
       const box = selected.value
       boxAction.value = route.operation
       if (route.operation === 'edit') startForm(box)
@@ -556,16 +540,16 @@ async function restoreRoute(force = false) {
       routeLoading.value = true
       try {
         const result = await props.inventory.resolveLabel(labelCode('location', { groupId: props.groupId, id: route.id }))
-        if (!active || request !== routeGeneration) return
+        if (!active || !routeStore.isCurrent(request)) return
         if (result.data.kind !== 'location' || result.data.location.id !== route.id ||
             result.data.location.groupId !== props.groupId) throw new Error('Unexpected location')
         referenceReturn = { kind: 'resource', resource: 'locations', groupId: props.groupId, id: route.id }
         openManager('locations', null, result.data.location, false, false, '', route.operation)
       } catch (cause) {
         if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
-        else if (active && request === routeGeneration) routeError.value = 'Location could not be opened. It may be unavailable or inaccessible.'
+        else if (active && routeStore.isCurrent(request)) routeError.value = 'Location could not be opened. It may be unavailable or inaccessible.'
       } finally {
-        if (active && request === routeGeneration) routeLoading.value = false
+        if (active && routeStore.isCurrent(request)) routeLoading.value = false
       }
     } else {
       openManager('locations', null, null, false, false)
@@ -583,20 +567,16 @@ async function restoreRoute(force = false) {
   routeLoading.value = true
   try {
     const result = await props.inventory.resolveLabel(labelCode('location', { groupId: props.groupId, id: route.id }))
-    if (!active || request !== routeGeneration) return
+    if (!active || !routeStore.isCurrent(request)) return
     if (result.data.kind !== 'location' || result.data.location.id !== route.id ||
         result.data.location.groupId !== props.groupId) throw new Error('Unexpected location')
     openManager('locations', null, result.data.location, false, false)
   } catch (cause) {
     if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
-    else if (active && request === routeGeneration) routeError.value = 'Location could not be opened. It may be unavailable or inaccessible.'
+    else if (active && routeStore.isCurrent(request)) routeError.value = 'Location could not be opened. It may be unavailable or inaccessible.'
   } finally {
-    if (active && request === routeGeneration) routeLoading.value = false
+    if (active && routeStore.isCurrent(request)) routeLoading.value = false
   }
-}
-function historyChanged() { void restoreRoute() }
-function beforeUnload(event: BeforeUnloadEvent) {
-  if (blockedNavigation()) { event.preventDefault(); event.returnValue = '' }
 }
 const returnBoxId = ref<string | null>(null)
 const returnSearch = ref<string | null>(null)
@@ -1055,7 +1035,7 @@ async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, cr
   closeBox()
   task.value = 'find'
   const request = ++viewGeneration
-  ++routeGeneration
+  routeStore.invalidate()
   setRoute({ kind: 'barcode', groupId: props.groupId, code, ...(create ? { create: true as const } : {}) })
   query.value = code
   submitted.value = code
@@ -1158,19 +1138,14 @@ function backToResults() {
   if (task.value === 'pack' && !boxes.value) void browse()
 }
 onMounted(() => {
-  void restoreRoute(true)
+  routeStore.start(applyRoute, navigationLock)
   void loadPacking(); void loadPreferences(); queueRecent(); void loadLookups()
   window.addEventListener('keydown', focusSearch)
-  window.addEventListener('popstate', historyChanged)
-  window.addEventListener('hashchange', historyChanged)
-  window.addEventListener('beforeunload', beforeUnload)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', focusSearch)
-  window.removeEventListener('popstate', historyChanged)
-  window.removeEventListener('hashchange', historyChanged)
-  window.removeEventListener('beforeunload', beforeUnload)
-  active = false; ++viewGeneration; ++detailGeneration; ++routeGeneration
+  active = false; ++viewGeneration; ++detailGeneration
+  routeStore.stop()
 })
 </script>
 
