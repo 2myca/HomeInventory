@@ -85,7 +85,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
           <LocalIcon :name="entry.icon" /> {{ entry.label }}
         </button>
       </nav>
-      <BottomSheet :open="moreOpen" title="More" @close="moreOpen = false">
+      <BottomSheet v-if="moreOpen" :open="moreOpen" title="More" @close="moreOpen = false">
         <nav class="comb-more-nav" aria-label="More destinations">
           <button v-for="entry in moreDestinations" :key="entry.page" type="button" class="comb-more-link"
             :class="{ active: activeNav === entry.page && moreOpen }"

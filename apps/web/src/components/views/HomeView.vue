@@ -10,7 +10,7 @@ import type { InventoryClient, PackingItem } from '../../packingQuantity'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = PackingItem
-const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean; inventory?: InventoryClient }>()
+const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
 const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; find: []; scan: []; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
 const artwork = inject(findArtworkKey, null)
 type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
@@ -74,7 +74,8 @@ onMounted(() => window.addEventListener('resize', resize))
 onBeforeUnmount(() => window.removeEventListener('resize', resize))
 // Round-robin available types: a compact five-row phone preview, without inventing a cross-type timestamp.
 const limited = computed(() => {
-  if (!phone.value || allRecents.value) return { boxes: props.boxes, locations: props.locations, items: props.items }
+  if (allRecents.value) return { boxes: props.boxes, locations: props.locations, items: props.items }
+  if (!phone.value) return { boxes: props.boxes.slice(0, 5), locations: props.locations.slice(0, 5), items: props.items.slice(0, 5) }
   const result = { boxes: [] as Box[], locations: [] as Location[], items: [] as Item[] }
   let count = 0
   for (let i = 0; count < 5 && i < Math.max(props.boxes.length, props.locations.length, props.items.length); ++i) {
@@ -89,13 +90,13 @@ const limited = computed(() => {
 <template>
   <section class="comb-home" aria-label="Home">
     <div class="comb-home-actions" role="group" aria-label="Home actions">
-      <button type="button" class="comb-home-action comb-find-action" @click="emit('find')"><LocalIcon name="search" /><strong>Find</strong><span>Where is it?</span></button>
-      <button type="button" class="comb-home-action comb-scan-action" @click="emit('scan')"><LocalIcon name="qr" /><strong>Scan</strong><span>Box, shelf or barcode</span></button>
-      <button type="button" class="comb-home-action comb-pack-action" @click="emit('pack')"><LocalIcon name="box" /><strong>Pack</strong><span>Fill a box</span></button>
+      <button type="button" :disabled="disabled" class="comb-home-action comb-find-action" @click="emit('find')"><LocalIcon name="search" /><strong>Find</strong><span>Where is it?</span></button>
+      <button type="button" :disabled="disabled" class="comb-home-action comb-scan-action" @click="emit('scan')"><LocalIcon name="qr" /><strong>Scan</strong><span>Box, shelf or barcode</span></button>
+      <button type="button" :disabled="disabled" class="comb-home-action comb-pack-action" @click="emit('pack')"><LocalIcon name="box" /><strong>Pack</strong><span>Fill a box</span></button>
     </div>
     <p v-if="packingBusy" role="status">Loading packing status…</p>
     <p v-else-if="packingError" role="alert">{{ packingError }} <button type="button" @click="emit('retryPacking')">Refresh status</button></p>
-    <button v-else-if="packing?.box" class="comb-resume packing-art" type="button" @click="emit('resumePacking')">
+    <button v-else-if="packing?.box" class="comb-resume packing-art" type="button" :disabled="disabled" @click="emit('resumePacking')">
       <img :src="boxImage(packing.box) || combMark" alt="" />
       <span><strong>Resume packing</strong><span>Box {{ packing.box.number }} · {{ packing.box.label || 'Untitled box' }}</span></span>
       <LocalIcon name="chevron-right" />
@@ -105,16 +106,16 @@ const limited = computed(() => {
     <section v-if="hasRecents && !unavailable" aria-label="Recent activity">
       <div class="find-section-heading"><h2>Continue where you left off</h2><button type="button" class="find-view-all" :aria-expanded="allRecents" @click="viewRecent">{{ allRecents ? 'Show less' : 'View all' }} →</button></div>
       <div ref="recentSection" class="find-recents comb-home-recents" tabindex="-1" role="group" aria-label="Recent records">
-        <section v-if="limited.boxes.length"><h3><LocalIcon name="box" /> Recent boxes</h3><button v-for="row in limited.boxes" :key="row.id" type="button" @click="emit('box', row.id)"><img v-if="boxImage(row)" :src="boxImage(row) || undefined" class="comb-recent-art" alt="" /><LocalIcon v-else class="find-recent-icon" name="box" /><span class="find-recent-label">Box {{ row.number }} · {{ row.label || 'Untitled box' }}</span><LocalIcon name="chevron-right" /></button></section>
-        <section v-if="limited.locations.length"><h3><LocalIcon name="location" /> Recent locations</h3><button v-for="row in limited.locations" :key="row.id" type="button" class="location-art" @click="emit('location', row)"><img v-if="locationImage(row)" :src="locationImage(row) || undefined" class="comb-recent-art" alt="" /><LocalIcon v-else class="find-recent-icon" name="location" /><span class="find-recent-label">{{ row.name }}</span><LocalIcon name="chevron-right" /></button></section>
-        <section v-if="limited.items.length"><h3><LocalIcon name="items" /> Recent items</h3><button v-for="row in limited.items" :key="row.id" type="button" class="item-art" @click="emit('item', row)"><img v-if="itemImage(row)" :class="['comb-recent-art', { 'find-recent-thumbnail': itemThumbnail(row) }]" :src="itemImage(row) || undefined" alt="" /><LocalIcon v-else class="find-recent-icon" name="items" /><span class="find-recent-label">{{ row.name }}</span><LocalIcon name="chevron-right" /></button></section>
+        <section v-if="limited.boxes.length"><h3><LocalIcon name="box" /> Recent boxes</h3><button v-for="row in limited.boxes" :key="row.id" type="button" :disabled="disabled" @click="emit('box', row.id)"><img v-if="boxImage(row)" :src="boxImage(row) || undefined" class="comb-recent-art" alt="" /><LocalIcon v-else class="find-recent-icon" name="box" /><span class="find-recent-label">Box {{ row.number }} · {{ row.label || 'Untitled box' }}</span><LocalIcon name="chevron-right" /></button></section>
+        <section v-if="limited.locations.length"><h3><LocalIcon name="location" /> Recent locations</h3><button v-for="row in limited.locations" :key="row.id" type="button" :disabled="disabled" class="location-art" @click="emit('location', row)"><img v-if="locationImage(row)" :src="locationImage(row) || undefined" class="comb-recent-art" alt="" /><LocalIcon v-else class="find-recent-icon" name="location" /><span class="find-recent-label">{{ row.name }}</span><LocalIcon name="chevron-right" /></button></section>
+        <section v-if="limited.items.length"><h3><LocalIcon name="items" /> Recent items</h3><button v-for="row in limited.items" :key="row.id" type="button" :disabled="disabled" class="item-art" @click="emit('item', row)"><img v-if="itemImage(row)" :class="['comb-recent-art', { 'find-recent-thumbnail': itemThumbnail(row) }]" :src="itemImage(row) || undefined" alt="" /><LocalIcon v-else class="find-recent-icon" name="items" /><span class="find-recent-label">{{ row.name }}</span><LocalIcon name="chevron-right" /></button></section>
       </div>
     </section>
     <section v-if="visible.some(workspace => workspace.id !== 'storage')" aria-label="Workspaces">
       <h2>Workspaces</h2>
       <div class="find-workspaces comb-workspaces">
         <template v-for="workspace in visible" :key="workspace.id">
-          <button v-if="workspace.id === 'pantry' || workspace.id === 'make-sell'" type="button" class="comb-workspace-shortcut" @click="emit('workspace', workspace.id)">
+          <button v-if="workspace.id === 'pantry' || workspace.id === 'make-sell'" type="button" :disabled="disabled" class="comb-workspace-shortcut" :aria-label="workspace.name" @click="emit('workspace', workspace.id)">
             <LocalIcon :name="workspace.id" /><span><strong>{{ workspace.name }}</strong><span>{{ workspace.id === 'pantry' ? 'See what is in your pantry' : 'Manage things you make and sell' }}</span></span><LocalIcon name="chevron-right" />
           </button>
         </template>
@@ -142,6 +143,7 @@ const limited = computed(() => {
 .comb-home-recents { margin-top: 4px; }
 .comb-home-recents button, .find-view-all { min-height: 44px; }
 .comb-recent-art { width: 36px; height: 36px; object-fit: cover; border-radius: var(--radius-sm); flex-shrink: 0; }
+.comb-home button:disabled { opacity: .55; cursor: default; }
 .comb-home button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
 @media (max-width: 700px) {
   .comb-home { margin-top: 6px; gap: 14px; }

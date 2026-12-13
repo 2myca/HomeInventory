@@ -241,8 +241,8 @@ const isHome = computed(() => currentRoute.value?.kind === 'workspace' && curren
 function focusFind() {
   void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') searchInput.value?.focus() })
 }
-watch(currentRoute, route => {
-  if (route?.kind === 'workspace' && route.page === 'find' && window.innerWidth > 700) focusFind()
+watch(currentRoute, (route, previous) => {
+  if (route?.kind === 'workspace' && route.page === 'find' && previous?.kind !== 'scanner' && window.innerWidth > 700) focusFind()
 }, { flush: 'post' })
 function scanFromNavigation() {
   if (!routeStore.allowNavigation()) return
@@ -795,7 +795,7 @@ function openProduction(route: ProductionRoute) {
   task.value = 'find'
   setRoute(route)
 }
-function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings') {
+function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings', tapped = false) {
   if (!routeStore.allowNavigation()) return
   productionRoute.value = null
   stockViewRoute.value = null
@@ -817,7 +817,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
     task.value = 'find'
     closeBox()
     view.value = 'search'
-    focusFind()
+    if (tapped) focusFind()
     // Show the find workspace even before a search is submitted.
     if (query.value.trim()) void search()
     else {
@@ -1120,7 +1120,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell @navigate="navigate" @scan="scanFromNavigation">
+  <AppShell @navigate="navigate($event, true)" @scan="scanFromNavigation">
     <template #account><slot name="account" /></template>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
       <section v-if="routeError" aria-label="Link unavailable" class="detail">
@@ -1173,10 +1173,10 @@ onBeforeUnmount(() => {
       <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
-      <HomeView v-if="isHome && !submitted && !selected && !detailLoading"
+      <HomeView v-if="isHome && !submitted && !selected && !detailLoading" :disabled="routeStore.navigationLocked"
         :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
-        @find="navigate('search')" @scan="scanFromNavigation" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
+        @find="navigate('search', true)" @scan="scanFromNavigation" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" @start-form="startForm" />
       <p v-if="error" role="alert" class="alert">{{ error }} <button v-if="barcodeCode && !loading && !selected && !detailLoading" type="button" class="small-action" @click="searchBarcode(barcodeCode)">Retry exact lookup</button></p>

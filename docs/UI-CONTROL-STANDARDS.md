@@ -476,3 +476,8 @@ WCAG AA normal-text threshold is 4.5:1. `apps/web/src/tokens.test.ts` reads the 
 - **ActionMenu:** Give each row one primary action and place secondary actions in the named ellipsis menu. Use a contextual accessible label, e.g. “More actions for Box 42”. Keep destructive actions explicitly labelled with danger styling only; require confirmation where the operation warrants it. Disabled actions cannot be selected. Desktop uses an anchored menu; phones use the same actions in BottomSheet. Preserve arrow, Home/End and Escape navigation and focus return. Use semantic colour tokens, 44px touch targets and visible focus indicators.
 
 No existing screens or pickers migrate in 0b-1. Browser/device visual and assistive-technology acceptance remains separate from component tests.
+
+
+## Phase 1 — Home actions and phone bottom bar (#188)
+
+Use semantic roles: Find = color-primary with white text; Scan/Place = color-scan with dark ink; Pack = color-pack with dark ink. Three Home actions occupy one row and are at least 88px tall. All navigation and other controls have 44px minimum targets and visible focus. No decorative motion without reduced-motion support. A single responsive navigation landmark exposes five phone actions (Home, Find, Scan, Pack, More) or seven desktop destinations. More uses BottomSheet and identifies the active hidden destination when opened. Disabled state and notice must come from the route-store navigation lock; never introduce a second list of locked states. No Home placeholder cards; only real continuation, recent records and enabled workspace shortcuts.
