@@ -155,7 +155,7 @@
     inset: auto 0 0;
     z-index: 10;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: stretch;
     gap: 2px;
     min-height: var(--mobile-nav-space);
@@ -552,3 +552,16 @@
 .local-quantity-stepper input { width:calc(var(--stepper-digits, 3) * 1ch + 28px); min-width:52px; min-height:44px; max-width:100%; flex-shrink:1; text-align:center; font-variant-numeric:tabular-nums; padding:8px; box-sizing:border-box; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface); color:var(--ink); }
 .local-quantity-stepper input[aria-invalid=true] { border-color:var(--danger); }
 .local-quantity-error { color:var(--danger); overflow-wrap:anywhere; }
+
+/* Phase 1: Home's desktop search and Find share one search form, not a photo hero. */
+.local-shell .local-search-banner.comb-home-search,
+.local-shell .local-search-banner.comb-find-search { background: var(--color-card); color: var(--color-ink); box-shadow: var(--shadow-card); }
+.local-shell .comb-home-search h1, .local-shell .comb-home-search p,
+.local-shell .comb-find-search h1, .local-shell .comb-find-search p { color: var(--color-ink); text-shadow: none; -webkit-text-stroke: 0; }
+.local-shell .comb-home-mark { width: 48px; height: 48px; }
+.local-shell .comb-find-search { padding: 12px 16px; }
+.local-shell .comb-find-search .welcome p { display: none; }
+.local-shell .comb-find-search .search-form { max-width: 100%; border: 1px solid var(--color-border); }
+.local-shell .comb-home-search .search-form { border: 1px solid var(--color-border); }
+.local-shell .comb-home-search .search-form button, .local-shell .comb-find-search .search-form button { min-width: 44px; min-height: 44px; }
+@media (max-width: 700px) { .local-shell .local-search-banner.comb-home-search { display: none; } }
