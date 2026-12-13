@@ -9,14 +9,8 @@ import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, qua
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
 import AppShell from './AppShell.vue'
-import LocalContainerForm from './LocalContainerForm.vue'
-import LocalReferenceManager from './LocalReferenceManager.vue'
-import LocalMovementForm from './LocalMovementForm.vue'
-import LocalQuickPack from './LocalQuickPack.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 import { isStoredBarcode } from '../productBarcode'
-import LocalConfirmationStatus from './LocalConfirmationStatus.vue'
-import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import LocalFindDashboard from './LocalFindDashboard.vue'
 import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
@@ -25,8 +19,8 @@ import SettingsView from './views/SettingsView.vue'
 import LabelsView from './views/LabelsView.vue'
 import LocationsView from './views/LocationsView.vue'
 import ItemsView from './views/ItemsView.vue'
-import LocalBoxActivity from './LocalBoxActivity.vue'
-import LocalMediaGallery from './LocalMediaGallery.vue'
+import BoxView from './views/BoxView.vue'
+import PackView from './views/PackView.vue'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
@@ -1196,97 +1190,19 @@ onBeforeUnmount(() => {
         :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
         @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
-      <div v-if="task === 'pack' && !selected && !detailLoading" class="local-workspace-bar">
-        <span class="local-workspace"><LocalIcon name="box" /> Storage</span>
-        <button class="local-primary" type="button" @click="startForm(null)">+ Add a box</button>
-      </div>
+      <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"
+        :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" @start-form="startForm" />
       <p v-if="error" role="alert" class="alert">{{ error }} <button v-if="barcodeCode && !loading && !selected && !detailLoading" type="button" class="small-action" @click="searchBarcode(barcodeCode)">Retry exact lookup</button></p>
       <p v-if="lookupError || lookupLimited" class="subtle" role="status">{{ lookupError || 'Some names are beyond the current lookup limit.' }}</p>
       <p v-if="detailLoading" class="loading-card" role="status">Opening box…</p>
-      <section v-else-if="selected && placements" class="detail box-information" aria-label="Selected box details">
-        <div class="item-detail-toolbar">
-          <button type="button" class="text-button back" @click="backToResults">← Back to results</button>
-          <div class="item-detail-tools">
-            <button type="button" class="small-action" @click="startForm(selected)">Edit details</button>
-            <a v-if="!packingEntry" class="text-button" :href="packingLink(selected.id)" aria-label="Open packing link">Packing link</a>
-          </div>
-        </div>
-        <section v-if="packingEntry" aria-label="Packing entry" class="local-packing-status">
-          <strong>Pack this box</strong>
-          <p class="subtle">This link selects a box only. Choose Add items to box to start or resume packing with your own account.</p>
-        </section>
-        <section v-if="boxAction === 'confirm-location'" aria-label="Confirmation entry" class="local-packing-status">
-          <strong>Confirm this box's location</strong>
-          <p class="subtle">Only confirm if you can physically see this box at its current expected location. Check the status below before opening confirmation.</p>
-          <button type="button" class="small-action" @click="closeBoxAction">Return to box details</button>
-        </section>
-        <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="loadPacking">Refresh packing status</button></p>
-        <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="finishPacking">Finish packing</button></div>
-        <LocalModal v-if="packingSwitch" title="Switch packing box?" :close-blocked="packingBusy" @close="packingSwitch = null">
-          <p>Your active packing box will change to Box {{ packingSwitch.number }}. Previously saved items remain in their boxes.</p>
-          <button type="button" class="local-primary" :disabled="packingBusy" @click="switchPacking">Switch packing box</button>
-          <button type="button" class="small-action" :disabled="packingBusy" @click="packingSwitch = null">Cancel</button>
-        </LocalModal>
-        <div class="box-overview" :class="{ 'box-overview-activity': activityOpen }">
-          <div class="box-overview-details">
-            <div class="detail-heading">
-              <div class="box-number-large" aria-label="Box number">{{ selected.number }}</div>
-              <div>
-                <div class="item-detail-kicker">Box {{ selected.number }}</div>
-                <h2>{{ selected.label || 'Untitled box' }}</h2>
-                <p>{{ selected.description || 'No summary recorded.' }}</p>
-              </div>
-            </div>
-            <div v-if="!activityOpen" class="detail-meta item-field-grid item-context-fields" aria-label="Recorded box information">
-              <div><span>Expected location</span><strong class="item-location-value"><LocalIcon name="location" />{{ locationName(selected.locationId) }}</strong></div>
-              <div><span>Recorded placements</span><strong class="item-quantity-value">{{ placements.meta.totalCount.toLocaleString() }}</strong></div>
-              <div><span>Physical description</span><strong>{{ physicalDescription(selected) || 'Not recorded' }}</strong></div>
-              <div><span>Stored for</span><strong>{{ selected.storedFor || 'Not recorded' }}</strong></div>
-              <div><span>Label</span><strong>{{ qrDescription(selected) }}</strong></div>
-              <div><span>Contents knowledge</span><strong>{{ contentsDescription(selected) }}</strong></div>
-            </div>
-            <div class="item-stock-actions box-detail-actions" aria-label="Box actions">
-              <button type="button" class="local-scan-action item-action-card box-pack-action" :disabled="packingBusy || !packing" @click="selected && beginPacking(selected)"><LocalIcon name="items" /><span>Add items to box</span></button>
-              <button type="button" class="small-action item-action-card" @click="selected && startMovement({ kind: 'relocate', box: selected })"><LocalIcon name="move" /><span>Move box</span></button>
-              <LocalLabelPreview v-if="!activityOpen" :key="selected.id" kind="container" :record="selected"
-                :route-controlled="true" :route-open="boxAction === 'print-label'" @open-change="labelOpenChanged"
-                :heading="'BOX ' + selected.number" :description="[selected.label, selected.description].filter(Boolean).join(' · ')" />
-            </div>
-          </div>
-          <div v-if="!activityOpen" class="box-detail-media item-detail-media">
-            <LocalMediaGallery :key="selected.id" kind="box" :resource-id="selected.id" :resource-title="selected.label || 'Box ' + selected.number"
-              :inventory="inventory" @changed="boxPhotoChanged" @expired="failed(new LocalApiError(401, undefined, null))" />
-          </div>
-        </div>
-        <div class="local-detail-tabs item-tab-bar" aria-label="Box detail sections">
-          <button type="button" :aria-pressed="!activityOpen" @click="selectBoxSection(false)">Details &amp; contents</button>
-          <button type="button" :aria-pressed="activityOpen" @click="selectBoxSection(true)">Activity</button>
-        </div>
-        <LocalBoxActivity v-if="activityOpen" :key="selected.id + ':' + selected.version" :box-id="selected.id" :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" />
-        <template v-else>
-        <LocalConfirmationStatus :key="selected.id + ':' + selected.version" :box="selected" :locations="locations" :inventory="inventory"
-          @confirm="selected && startMovement({ kind: 'confirm', box: selected })"
-          @refresh="selected && openBox(selected.id)" @expired="failed(new LocalApiError(401, undefined, null))" />
-        <div class="local-contents-heading"><h3>Contents</h3><button type="button" class="text-button" @click="navigate('search')">Find existing items to move</button></div>
-        <p class="subtle">Add items not yet recorded, move items between locations, or edit shared item details.</p>
-        <p v-if="!placements.data.length" class="empty-note">No recorded contents on this page. This does not establish that the box is empty.</p>
-        <ul v-else class="content-list box-content-list">
-          <li v-for="placement in placements.data" :key="placement.id">
-            <div class="box-content-main">
-              <span class="item-mark"><LocalIcon name="items" /></span>
-              <div class="item-info"><button type="button" class="text-button physical-item-link" @click="viewItem(placement.itemId, placement.id)">{{ itemName(placement.itemId) }}</button><span v-if="placement.notes">{{ placement.notes }}</span></div>
-              <span class="quantity">{{ stockQuantityText(placement.quantity) }}</span>
-            </div>
-            <div class="item-stock-row-actions">
-              <button v-if="positivePackingAmount(placement.quantity)" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
-              <button v-if="catalogue.some(item => item.id === placement.itemId)" type="button" class="small-action" @click="editItem(placement.itemId)">Edit shared product details</button>
-              <button type="button" class="small-action" @click="viewItem(placement.itemId, placement.id)">View item</button>
-            </div>
-          </li>
-        </ul>
-        <LocalPageNav :meta="placements.meta" label="Contents" @page="contentsPage" />
-        </template>
-      </section>
+      <BoxView v-else-if="selected && placements" :inventory="inventory" :locations="locations" :catalogue="catalogue" :location-warning="lookupLoading || lookupLimited || !!lookupError"
+        :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
+        :selected="selected" :placements="placements" :packing-entry="packingEntry" :box-action="boxAction" :packing-error="packingError"
+        :packing="packing" :packing-busy="packingBusy" :packing-switch="packingSwitch" :activity-open="activityOpen"
+        @back="backToResults" @start-form="startForm" @close-box-action="closeBoxAction" @load-packing="loadPacking" @finish-packing="finishPacking"
+        @cancel-switch="packingSwitch = null" @switch-packing="switchPacking" @begin-packing="beginPacking" @start-movement="startMovement"
+        @label-open-changed="labelOpenChanged" @box-photo-changed="boxPhotoChanged" @select-box-section="selectBoxSection" @open-box="openBox"
+        @find="navigate('search')" @view-item="viewItem" @edit-item="editItem" @contents-page="contentsPage" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
         <p v-if="loading" class="loading-card" role="status">Loading inventory…</p>
         <template v-else-if="view === 'search' && matches && (described || barcodeDefinitions)">
@@ -1339,37 +1255,22 @@ onBeforeUnmount(() => {
             <LocalPageNav :meta="described.meta" label="Box results" @page="boxResultsPage" />
           </section>
         </template>
-        <section v-else-if="task === 'pack' && boxes" aria-label="Inventory boxes">
-          <div class="section-heading"><h2>{{ boxFilter ? 'Matching boxes' : 'All boxes' }}</h2><span class="subtle">{{ boxes.meta.totalCount }} boxes</span></div>
-          <p v-if="!boxes.data.length" class="empty-note">No boxes on this page.</p>
-          <div v-else class="box-grid">
-            <button v-for="box in boxes.data" :key="box.id" class="box-card" type="button" @click="openBox(box.id)">
-              <span class="box-card-icon"><LocalIcon name="box" /></span><span class="box-card-num">BOX {{ box.number }}</span>
-              <strong>{{ box.label || 'Untitled box' }}</strong>
-              <span class="box-location">{{ locationName(box.locationId) }}</span>
-              <span class="box-location">{{ physicalDescription(box) }}</span>
-              <span class="box-card-open">{{ qrDescription(box) }} · {{ contentsDescription(box) }}</span>
-            </button>
-          </div>
-          <LocalPageNav :meta="boxes.meta" label="All boxes" @page="browse($event)" />
-        </section>
+        <PackView v-else-if="task === 'pack' && boxes" mode="list" :inventory="inventory" :locations="locations" :location-name="locationName"
+        :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
+          :boxes="boxes" :box-filter="boxFilter" @open-box="openBox" @page="browse($event)" />
         <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>
-      <LocalQuickPack v-else-if="movement?.kind === 'pack'" :box="movement.box" :session-id="packing?.sessionId ?? null" :inventory="inventory" :locations="locations"
-        :finishing="packingBusy" :packing-error="packingError" @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking"
+      <PackView v-else-if="movement?.kind === 'pack'" mode="packing" :inventory="inventory" :locations="locations" :location-name="locationName"
+        :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
+        :box="movement.box" :session-id="packing?.sessionId ?? null" :packing-busy="packingBusy" :packing-error="packingError"
+        @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking" @expired="failed(new LocalApiError(401, undefined, null))" />
+      <BoxView :inventory="inventory" :locations="locations" :catalogue="catalogue" :location-warning="lookupLoading || lookupLimited || !!lookupError"
+        :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
+        :movement="movement" :form="form" :box-item-editor="boxItemEditor"
+        @refresh-movement="refreshMovement" @cancel-movement="cancelMovement" @saved="saved" @cancel-form="cancelForm" @review="review"
+        @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @refresh-edited-box-item="refreshEditedBoxItem" @close-box-item-editor="closeBoxItemEditor"
         @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalMovementForm v-if="movement && movement.kind !== 'pack'" :action="movement" :inventory="inventory"
-        :locations="locations" :catalogue="catalogue" :lookup-warning="lookupLoading || lookupLimited || !!lookupError"
-        @saved="refreshMovement" @review="refreshMovement" @cancel="cancelMovement"
-        @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalContainerForm v-if="form" :container="form.container" :inventory="inventory"
-        :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-        @saved="saved" @cancel="cancelForm" @review="review"
-        @expired="failed(new LocalApiError(401, undefined, null))" />
-      <LocalReferenceManager v-if="boxItemEditor" kind="catalogue" editor-only :initial-item="boxItemEditor"
-        :inventory="inventory" :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError"
-        @route-action="referenceActionRoute" @action-closed="closeReferenceAction" @changed="refreshEditedBoxItem" @close="closeBoxItemEditor" @expired="failed(new LocalApiError(401, undefined, null))" />
       </template>
   </AppShell>
 </template>
