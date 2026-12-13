@@ -59,10 +59,12 @@ function menuKey(event: KeyboardEvent) {
   target?.focus()
 }
 
-function select(item: Action) {
+async function select(item: Action) {
   if (item.disabled) return
   close()
-  void item.onSelect()
+  // Restore the trigger before a selected action opens its own dialog.
+  await nextTick()
+  await item.onSelect()
 }
 
 function outside(event: PointerEvent) {
