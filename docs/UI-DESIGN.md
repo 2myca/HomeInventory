@@ -1,5 +1,11 @@
 # BoxTrack visual and interaction direction — owner feedback 2026-12-07
 
+## Architecture — Phase 0a-3 (#185), 2026-12-13
+
+`LocalInventoryView.vue` remains the authenticated route orchestrator and chooses `components/views/SettingsView.vue` and `LabelsView.vue` from the accepted Pinia route, after existing route-error, household and other view guards. Settings composes the existing workspace-preferences and keyed warranty-policy components, using the accepted warranty route rather than a duplicate local route ref. Warranty sub-navigation retains the existing internal setRoute semantics; the Back, editing and expiry events return to the parent. Labels composes the existing QR lookup with unchanged record-opening events. Label preview and printing still belong to the shared record screens.
+
+The preference cache, loading/saving/error state and API calls remain at authenticated scope because Find also consumes preferences and loads them on sign-in. The exact preference-saving and manager-editing flags still feed the route lock. Existing component-local async generation/unmount guards and the route-store invalidation path remain untouched; no new stores, API calls, CSS or UX changes.
+
 ## Architecture — Phase 0a-2 (#185), 2026-12-13
 
 The authenticated `AppShell.vue` owns the persistent sidebar, responsive phone top brand and fixed bottom navigation, account slot and main content slot. The same navigation landmark and buttons serve both layouts; no duplicate mobile navigation. The existing BoxTrack brand is a real Home link on both layouts. The shell derives one active item from the Pinia accepted route: Home, barcode, stock views and production map to Find; box records and box tasks to Pack; location records and placement tasks to Locations; item and stock records to Items; warranty policies to Settings. No Home tab until #188.
