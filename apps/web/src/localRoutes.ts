@@ -1,7 +1,7 @@
 /** Local preview URLs use fragments so static hosting needs no rewrites.
  * A URL addresses a view only; never contains a session or authorizes access.
  */
-export type Workspace = 'find' | 'pack' | 'locations' | 'items' | 'labels' | 'settings'
+export type Workspace = 'home' | 'find' | 'pack' | 'locations' | 'items' | 'labels' | 'settings'
 export type Resource = 'boxes' | 'locations' | 'items'
 export type PlacementTask = 'place-box-first' | 'place-location-first'
 export type BoxAction = 'edit' | 'move' | 'confirm-location' | 'print-label'
@@ -52,9 +52,9 @@ const itemActionPattern = new RegExp('^#/groups/(' + uuid7 + ')/items/(' + uuid7
 const placementPattern = new RegExp('^#/groups/(' + uuid7 + ')/locations/(place-box-first|place-location-first)$')
 
 export function parseLocalRoute(hash: string): LocalRoute | null {
-  if (!hash) return { kind: 'workspace', page: 'find' }
+  if (!hash || hash === '#/') return { kind: 'workspace', page: 'home' }
   if (/\s/.test(hash)) return null
-  const workspace = /^#\/(find|pack|locations|items|labels|settings)$/.exec(hash)
+  const workspace = /^#\/(home|find|pack|locations|items|labels|settings)$/.exec(hash)
   if (workspace) return { kind: 'workspace', page: workspace[1] as Workspace }
   const stockView = new RegExp('^#/groups/(' + uuid7 + ')/stock-view/(all|pantry|make-sell)(?:\\?([^#]+))?$').exec(hash)
   if (stockView) {

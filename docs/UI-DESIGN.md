@@ -1,5 +1,11 @@
 # BoxTrack visual and interaction direction — owner feedback 2026-12-07
 
+## Architecture — Phase 0a-2 (#185), 2026-12-13
+
+The authenticated `AppShell.vue` owns the persistent sidebar, responsive phone top brand and fixed bottom navigation, account slot and main content slot. The same navigation landmark and buttons serve both layouts; no duplicate mobile navigation. The existing BoxTrack brand is a real Home link on both layouts. The shell derives one active item from the Pinia accepted route: Home, barcode, stock views and production map to Find; box records and box tasks to Pack; location records and placement tasks to Locations; item and stock records to Items; warranty policies to Settings. No Home tab until #188.
+
+`localRoutes.ts` is the sole URL grammar and builder. Empty hash, `#/` and `#/home` resolve to Home (canonical `#/home`), temporarily rendering the existing Find dashboard. All prior explicit links retain their grammar and hashes. The logo requests navigation through the route store's existing lock and history restoration path, not the unlocked internal `setRoute()`. A blocked logo click leaves the draft and accepted route intact and displays the existing notice. No API, persistence or authorization changes.
+
 ## Architecture — Phase 0a-1 (#185), 2026-12-12
 
 Pinia owns accepted route/hash, browser history listeners, route request generation and the existing navigation lock predicate in stores/route.ts. LocalInventoryView supplies live workflow state and renders the accepted route, retaining household checks and existing API calls. localRoutes.ts remains unchanged; no vue-router, new Home route or visual changes in this slice. The following shell/Home work is separate.
