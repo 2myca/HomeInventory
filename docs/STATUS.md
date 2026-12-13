@@ -2,7 +2,7 @@
 
 ## UI/UX workstream checkpoint — 2026-12-12
 
-Phase 0a-1 (#185), branch phase-0a-route-store, based on verified main 8c724b92a192b88c6970ee1a671108ec9a83d21c with no open PR at recovery. Pinia route extraction and regression tests authored; GitHub Actions validation pending (Vue frontend, Modern Mac runtime, Measured Mac acceptance). No local build or tests run. Owner squash-merge only after review and green CI. Next UI slice: 0a-2 shell/Home, after this PR is merged. The functional costing checkpoint below remains separate and is not advanced by UI work.
+Phase 0a-1 (#185), branch phase-0a-route-store, based on verified main 8c724b92a192b88c6970ee1a671108ec9a83d21c with no open PR at recovery. Pinia route extraction and regression tests passed on `0d04065`: [Vue frontend](https://github.com/2myca/HomeInventory/actions/runs/49066367429), [Modern Mac runtime](https://github.com/2myca/HomeInventory/actions/runs/49066367462), [Measured Mac acceptance](https://github.com/2myca/HomeInventory/actions/runs/49066367437), all successful. Claude approved the routing extraction and required moving Pinia installation to the local and measured entry points and shared Vitest setup; this review correction is included here. Final-head CI results are recorded in [PR #199](https://github.com/2myca/HomeInventory/pull/199). No local build or tests run. Owner squash-merge only after review and green CI. Next UI slice: 0a-2 shell/Home, after this PR is merged. The functional costing checkpoint below remains separate and is not advanced by UI work.
 
 Updated 2026-12-10. **HA-local delivery first.** Start a new development session with [RESUME.md](RESUME.md).
 

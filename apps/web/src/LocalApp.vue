@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { getCurrentInstance, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { createPinia } from 'pinia'
+import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { createLocalApi, LocalApiError, type LocalSession } from './localApi'
 import type { createCandidateV2Api } from './generated/candidate-local-api'
 import LocalInventoryView from './components/LocalInventoryView.vue'
 import LocalIcon from './components/LocalIcon.vue'
 
 const props = defineProps<{ api?: ReturnType<typeof createLocalApi> | ReturnType<typeof createCandidateV2Api>; measuredPreview?: boolean }>()
-// LocalApp is the root of both local entry points and the direct component tests.
-// Install one store instance per app, including direct mounts without plugins.
-getCurrentInstance()!.appContext.app.use(createPinia())
 const api = props.api ?? createLocalApi()
 const session = shallowRef<LocalSession | null>(null)
 const state = ref<'checking' | 'anonymous' | 'authenticated' | 'unavailable'>('checking')

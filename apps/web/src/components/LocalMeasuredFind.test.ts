@@ -1,5 +1,4 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LocalInventoryView from './LocalInventoryView.vue'
 import { createCandidateV2Api, type LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -49,7 +48,7 @@ function fixture(stock: unknown = match) {
 function open(f: ReturnType<typeof fixture>, hash = '#/find') {
   window.history.replaceState(null, '', hash)
   return mount(LocalInventoryView, { props: { inventory: f.inventory, groupId: session.groupId },
-    global: { plugins: [createPinia()], stubs: { LocalMediaGallery: true, LocalLabelPreview: true } } })
+    global: { stubs: { LocalMediaGallery: true, LocalLabelPreview: true } } })
 }
 afterEach(() => window.history.replaceState(null, '', '#/find'))
 
