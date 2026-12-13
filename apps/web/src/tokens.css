@@ -7,15 +7,6 @@
   font-display: swap;
 }
 
-/* Fredoka: one Latin weight-variable WOFF2 from the pinned Fontsource package. */
-@font-face {
-  font-family: 'Fredoka Variable';
-  src: url('@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2') format('woff2');
-  font-style: normal;
-  font-weight: 300 700;
-  font-display: swap;
-}
-
 /* Comb semantic palette and shared geometry. Legacy preview is separate. */
 .local-shell {
   --color-ink: #1B2A1F;
