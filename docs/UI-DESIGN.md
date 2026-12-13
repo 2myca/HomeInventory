@@ -1,5 +1,11 @@
 # BoxTrack visual and interaction direction — owner feedback 2026-12-07
 
+## Architecture — Phase 0a-5 (#185 complete on merge), 2026-12-13
+
+`components/views/BoxView.vue` renders box details, activity, label/gallery/confirmation, movement, container forms and the box editor-only reference manager. `components/views/PackView.vue` renders the Pack toolbar, box list and existing quick-packing child. Separate fragment compositions preserve the shared Find/Pack search and result order, keyed child lifecycle, DOM markup, focus, copy and event payloads. Existing children and API calls are unchanged.
+
+LocalInventoryView retains orchestration, including route resolution, search/barcode, preferences, packing continuation, movement, return context, and all live lock inputs. Per the revision to #185 after #206, the approximate 400-line target no longer applies to this parent. The redesign phases retire the orchestration they replace in #188 (Home/Find), #189 (scan), #190 (persisted packing), #191 (places), and #192 (items), reporting the parent line count in each phase. No temporary composables.
+
 ## Architecture — Phase 0a-4 (#185), 2026-12-13
 
 `components/views/LocationsView.vue` composes the existing reference manager (location hierarchy, details, gallery, print and edit entry points) and both placement tasks. `components/views/ItemsView.vue` composes the existing catalogue/stock record manager and recorded-stock views. The existing shared reference manager, item-information, stock and placement components retain their form, focus, request-generation and unmount handling; no extra DOM wrapper is introduced. Box's editor-only reference manager and Pack remain in LocalInventoryView; production remains independent.
