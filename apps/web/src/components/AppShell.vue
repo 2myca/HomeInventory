@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import LocalIcon from './LocalIcon.vue'
+import combMark from '../assets/brand/comb-mark.svg'
 import { localRouteHash, type LocalRoute, type Workspace } from '../localRoutes'
 import { useRouteStore } from '../stores/route'
 
@@ -39,7 +40,7 @@ const activeNav = computed(() => navForRoute(routeStore.currentRoute))
 <template>
   <div class="app-layout">
     <aside class="sidebar">
-      <a class="logo" :href="homeHash" aria-label="Home" @click.prevent="routeStore.requestNavigation(homeRoute)"><div class="logo-icon"><LocalIcon name="brand" /></div><span>BoxTrack</span></a>
+      <a class="logo" :href="homeHash" aria-label="Comb home" @click.prevent="routeStore.requestNavigation(homeRoute)"><div class="logo-icon"><img :src="combMark" alt="" width="29" height="29" /></div><span class="comb-wordmark">Comb</span></a>
       <nav aria-label="Main navigation" class="nav">
         <button class="nav-link" :class="{ active: activeNav === 'find' }"
           :aria-current="activeNav === 'find' ? 'page' : undefined"
@@ -74,3 +75,9 @@ const activeNav = computed(() => navForRoute(routeStore.currentRoute))
     </main>
   </div>
 </template>
+
+<style scoped>
+.comb-wordmark {
+  font-family: var(--font-display);
+}
+</style>

@@ -12,11 +12,39 @@ import ssl
 import subprocess
 import urllib.error
 import urllib.request
+from urllib.parse import urljoin, urlsplit
 
 ORIGIN = "https://127.0.0.1:58443"
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local/boxtrack-modern"
 PASSWORD = "CI synthetic preview password 123"
+
+
+def verify_brand_assets(html, fetch):
+    """Check emitted asset references and real HTTPS response bodies."""
+    favicon = re.search(r'<link\b[^>]*\brel="icon"[^>]*\bhref="([^"]+)"', html)
+    assert favicon, "Missing built SVG favicon link"
+    href = favicon.group(1)
+    icon_url = urlsplit(href)
+    assert not icon_url.scheme and not icon_url.netloc and not icon_url.fragment, href
+    assert re.fullmatch(r'(?:\./|/)?assets/comb-favicon-[\w-]+\.svg', icon_url.path), href
+    svg = fetch(urljoin("/", href))
+    assert "<svg" in svg and "#1F4A2E" in svg
+    styles = re.findall(r'href="((?:\./|/)?assets/[^"]+\.css)"', html)
+    assert styles, "Missing emitted CSS"
+    fonts = {}
+    for style in styles:
+        css_path = urljoin("/", style)
+        css = fetch(css_path)
+        for reference in re.findall(r'url\(["\']?([^)"\']*fredoka[^)"\']*\.woff2)["\']?\)', css):
+            path = urljoin(css_path, reference)
+            assert re.fullmatch(r'/assets/fredoka[\w-]*\.woff2', path), path
+            raw = fetch(path)
+            assert raw[:4] == b"wOF2", path
+            fonts[path] = len(raw)
+    assert fonts, "Built CSS does not reference emitted Fredoka WOFF2"
+    assert any("latin-wght" in path for path in fonts), "Latin Fredoka missing"
+    print(f"PASS: emitted favicon href={href}; CSS-referenced Fredoka WOFF2 assets={fonts}")
 
 
 def main():
@@ -52,6 +80,8 @@ def main():
             raw = response.read()
             if response.headers.get_content_type() in ("application/json", "application/problem+json"):
                 value = json.loads(raw)
+            elif path.endswith(".woff2"):
+                value = raw
             else:
                 value = raw.decode("utf-8")
             return value, response.headers
@@ -59,7 +89,8 @@ def main():
     ready, _ = request("/healthz")
     assert ready == {"status": "ready", "mode": "synthetic-mac"}
     html, headers = request("/")
-    assert "BoxTrack" in html and "Content-Security-Policy" in headers
+    assert "<title>Comb" in html and "Content-Security-Policy" in headers
+    verify_brand_assets(html, lambda path: request(path)[0])
     assets = re.findall(r'(?:src|href)="(?:\./|/)?(assets/[^"]+)"', html)
     assert any(asset.endswith(".js") for asset in assets)
     assert any(asset.endswith(".css") for asset in assets)

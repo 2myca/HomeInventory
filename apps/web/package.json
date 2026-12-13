@@ -14,6 +14,7 @@
     "api:generate:candidate": "openapi-typescript ../../spec/boxtrack-local-v2.openapi.json -o src/generated/local-inventory-v2.d.ts && node scripts/generate-candidate-v2.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/fredoka": "5.3.0",
     "openapi-fetch": "0.13.8",
     "pinia": "3.0.4",
     "vue": "3.5.13",
