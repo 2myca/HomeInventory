@@ -15,7 +15,7 @@ describe('ActionMenu', () => {
       ],
     } })
     try {
-      const trigger = wrapper.get('[aria-haspopup="menu"]')
+      const trigger = wrapper.get<HTMLButtonElement>('[aria-haspopup="menu"]')
       trigger.element.focus()
       await trigger.trigger('keydown', { key: 'ArrowDown' })
       await nextTick()
@@ -47,7 +47,7 @@ describe('ActionMenu', () => {
       label: 'More actions', items: [{ label: 'Move', onSelect: select }],
     } })
     try {
-      const trigger = wrapper.get('[aria-haspopup="menu"]')
+      const trigger = wrapper.get<HTMLButtonElement>('[aria-haspopup="menu"]')
       trigger.element.focus()
       await trigger.trigger('click')
       await nextTick()
