@@ -39,6 +39,36 @@ async function checkActionColour(page, button, role) {
   console.log('Verified ' + role + ' palette: ' + await button.innerText())
 }
 
+async function checkSearchFocus(page) {
+  const input = page.getByRole('searchbox', { name: 'Search your inventory' })
+  await input.waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: 'Search inventory', exact: true }).focus()
+  await page.keyboard.press('Tab')
+  const focus = await input.evaluate(node => {
+    const form = node.closest('.search-form')
+    const style = getComputedStyle(node), container = getComputedStyle(form)
+    // Resolve the actual theme token to a browser-computed colour.
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--color-primary)'
+    form.append(probe)
+    const primary = getComputedStyle(probe).color
+    probe.remove()
+    return {
+      keyboard: document.activeElement === node && node.matches(':focus-visible'),
+      within: form.matches(':focus-within'),
+      ring: container.outlineStyle, width: parseFloat(container.outlineWidth),
+      offset: parseFloat(container.outlineOffset), color: container.outlineColor, primary,
+      inputOutline: style.outlineStyle, inputBorder: parseFloat(style.borderTopWidth),
+      inputShadow: style.boxShadow,
+    }
+  })
+  if (!focus.keyboard || !focus.within || focus.ring !== 'solid' || focus.width !== 3 || focus.offset <= 0 ||
+      focus.color !== focus.primary || focus.inputOutline !== 'none' || focus.inputBorder !== 0 || focus.inputShadow !== 'none') {
+    throw new Error('Expected exactly one visible container focus ring: ' + JSON.stringify(focus))
+  }
+  return focus
+}
+
 async function captureBoxDetail(page) {
   const box = page.getByRole('region', { name: 'Selected box details' })
   await box.waitFor({ state: 'visible' })
@@ -165,9 +195,20 @@ try {
         return element.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
       })
       if (!focus) throw new Error('Account keyboard focus indicator is missing')
+      let homeSearchFocus
       if (name === 'desktop') {
         await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
         await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
+        homeSearchFocus = await checkSearchFocus(page)
+        await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
+        const focusAudit = await page.evaluate(async () => {
+          const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
+          return { violations: result.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })),
+            incomplete: result.incomplete.map(({ id }) => id) }
+        })
+        auditResults.push({ viewport: 'home-focus-desktop', width, height, homeSearchFocus, ...focusAudit })
+        await page.screenshot({ path: join(output, 'find-home-desktop-focus.png'), animations: 'disabled', fullPage: false })
+        await page.getByRole('searchbox', { name: 'Search your inventory' }).blur()
       } else if (await page.getByRole('searchbox', { name: 'Search your inventory' }).isVisible()) {
         throw new Error('Phone Home must start with actions, not search')
       }
@@ -186,7 +227,10 @@ try {
         const rect = element.getBoundingClientRect()
         return { top: rect.top, bottom: rect.bottom, right: rect.right, position: getComputedStyle(element).position, viewport: window.innerHeight }
       })
+      let mobileClearance
       if (name === 'mobile') {
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.screenshot({ path: join(output, 'find-home-mobile-viewport.png'), animations: 'disabled', fullPage: false })
         const first = await navGeometry()
         if (first.position !== 'fixed' || Math.abs(first.bottom - first.viewport) > 1 || first.top < first.viewport - 100) {
           throw new Error('Mobile navigation must be fixed at the bottom of the viewport')
@@ -198,7 +242,26 @@ try {
         }
         const contentEnd = await dashboard.evaluate(element => element.getBoundingClientRect().bottom)
         if (contentEnd > scrolled.top - 8) throw new Error('Mobile tab bar obscures the end of the dashboard')
+        mobileClearance = await dashboard.evaluate(element => {
+          const nav = document.querySelector('nav[aria-label="Main navigation"]')
+          const main = element.closest('.main')
+          const lastCard = [...element.querySelectorAll('.comb-home-action, .comb-resume, .comb-home-recents, .comb-workspace-shortcut')].at(-1)
+          const bar = nav.getBoundingClientRect()
+          // The actual bar height already includes the safe-area inset. Also
+          // protect content from the raised centre Scan button.
+          const raisedTop = Math.min(bar.top, ...[...nav.querySelectorAll('button')].map(button => button.getBoundingClientRect().top))
+          const lastBottom = lastCard.getBoundingClientRect().bottom
+          const padding = parseFloat(getComputedStyle(main).paddingBottom)
+          return { lastBottom, barTop: bar.top, raisedTop, barHeight: bar.height, padding,
+            clearance: raisedTop - lastBottom,
+            scrollRemaining: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight - document.scrollingElement.scrollTop }
+        })
+        if (mobileClearance.padding < mobileClearance.barHeight || mobileClearance.clearance < 0 || Math.abs(mobileClearance.scrollRemaining) > 1) {
+          throw new Error('Last Home card must clear fixed bar at the bottom: ' + JSON.stringify(mobileClearance))
+        }
+        console.log('Verified Home phone clearance: ' + JSON.stringify(mobileClearance))
         await page.screenshot({ path: join(output, 'find-mobile-scrolled.png'), animations: 'disabled', fullPage: false })
+        await page.screenshot({ path: join(output, 'find-home-mobile-bottom.png'), animations: 'disabled', fullPage: false })
         await page.evaluate(() => window.scrollTo(0, 0))
       } else {
         const desktop = await navGeometry()
@@ -212,19 +275,26 @@ try {
       // Execute the locally installed audit in Playwright's evaluation world.
       // The application's CSP remains enabled, including during screenshots.
       // Avoid an inline <script> element, which script-src 'self' correctly blocks.
-      await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
+      if (name !== 'desktop') await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
       const audit = await page.evaluate(async () => {
         const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
         const summarize = ({ id, impact, description, nodes }) => ({ id, impact, description, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })
         return { violations: result.violations.map(summarize), incomplete: result.incomplete.map(summarize), passedRules: result.passes.map(rule => rule.id) }
       })
-      auditResults.push({ viewport: name, width, height, heroContrast, ...audit })
+      auditResults.push({ viewport: name, width, height, heroContrast, homeSearchFocus, mobileClearance, ...audit })
       console.log('Captured Home ' + name + ' ' + width + '×' + height + '; axe violations: ' + audit.violations.length + ', manual checks: ' + audit.incomplete.length)
       await navigation.getByRole('button', { name: 'Find', exact: true }).click()
       const search = page.getByRole('searchbox', { name: 'Search your inventory' })
       await search.waitFor({ state: 'visible' })
       await page.waitForFunction(() => document.activeElement?.id === 'modern-search')
       if (await dashboard.isVisible()) throw new Error('Find must not duplicate Home')
+      const searchFocus = await checkSearchFocus(page)
+      const findAudit = await page.evaluate(async () => {
+        const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
+        return { violations: result.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })),
+          incomplete: result.incomplete.map(({ id }) => id) }
+      })
+      auditResults.push({ viewport: 'find-focus-' + name, width, height, searchFocus, ...findAudit })
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await captureCreateBox(page)
       if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {

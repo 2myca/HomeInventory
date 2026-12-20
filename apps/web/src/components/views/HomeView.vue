@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { roomGallery } from '../../roomGallery'
 import { findArtworkKey } from '../../findArtwork'
 import LocalIcon from '../LocalIcon.vue'
@@ -10,7 +10,7 @@ import type { InventoryClient, PackingItem } from '../../packingQuantity'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = PackingItem
-const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
+const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; observedOrder?: readonly string[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
 const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; find: []; scan: []; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
 const artwork = inject(findArtworkKey, null)
 type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
@@ -67,25 +67,57 @@ function itemImage(record: Item) {
   return props.inventory ? thumbnail('item', record) ?? roomFallback('item', record) : artwork?.photo('item', record) ?? selectedRoom(artwork?.itemPlace(record))
 }
 function itemThumbnail(record: Item) { return props.inventory ? thumbnail('item', record) : artwork?.photo('item', record) }
-const hasRecents = computed(() => props.boxes.length + props.locations.length + props.items.length > 0)
-const phone = ref(window.innerWidth <= 700)
-function resize() { phone.value = window.innerWidth <= 700 }
-onMounted(() => window.addEventListener('resize', resize))
-onBeforeUnmount(() => window.removeEventListener('resize', resize))
-// Round-robin available types: a compact five-row phone preview, without inventing a cross-type timestamp.
-const limited = computed(() => {
-  if (allRecents.value) return { boxes: props.boxes, locations: props.locations, items: props.items }
-  if (!phone.value) return { boxes: props.boxes.slice(0, 5), locations: props.locations.slice(0, 5), items: props.items.slice(0, 5) }
-  const result = { boxes: [] as Box[], locations: [] as Location[], items: [] as Item[] }
-  let count = 0
-  for (let i = 0; count < 5 && i < Math.max(props.boxes.length, props.locations.length, props.items.length); ++i) {
-    const box = props.boxes[i], location = props.locations[i], item = props.items[i]
-    if (box && count < 5) { result.boxes.push(box); ++count }
-    if (location && count < 5) { result.locations.push(location); ++count }
-    if (item && count < 5) { result.items.push(item); ++count }
+type RecentRow =
+  | { kind: 'container'; record: Box }
+  | { kind: 'location'; record: Location }
+  | { kind: 'catalogue'; record: Item }
+function recentKey(row: RecentRow) { return row.kind + ':' + row.record.id }
+const recents = computed(() => {
+  // Merge the three already newest-first arrays. Confirmed session visits have
+  // a known relative order; unobserved history has no cross-kind rank in the
+  // API, so interleave its heads without inventing timestamps. Never reverse
+  // the authoritative per-kind ordering.
+  const queues: RecentRow[][] = [
+    props.boxes.map(record => ({ kind: 'container', record })),
+    props.locations.map(record => ({ kind: 'location', record })),
+    props.items.map(record => ({ kind: 'catalogue', record })),
+  ]
+  const rank = new Map((props.observedOrder ?? []).map((key, index) => [key, index]))
+  const result: RecentRow[] = []
+  let next = 0
+  while (queues.some(queue => queue.length)) {
+    let selected = -1
+    let best = Infinity
+    for (let i = 0; i < queues.length; ++i) {
+      const head = queues[i]?.[0]
+      const known = head ? rank.get(recentKey(head)) : undefined
+      if (known !== undefined && known < best) { selected = i; best = known }
+    }
+    if (selected < 0) {
+      for (let i = 0; i < queues.length; ++i) {
+        const index = (next + i) % queues.length
+        if (queues[index]?.length) { selected = index; next = (index + 1) % queues.length; break }
+      }
+    }
+    const row = queues[selected]?.shift()
+    if (row) result.push(row)
+    else break
   }
   return result
 })
+const limited = computed(() => allRecents.value ? recents.value : recents.value.slice(0, 5))
+function recentName(row: RecentRow) {
+  return row.kind === 'container' ? 'Box ' + row.record.number + ' · ' + (row.record.label || 'Untitled box') : row.record.name
+}
+function recentIcon(row: RecentRow) { return row.kind === 'container' ? 'box' : row.kind === 'location' ? 'location' : 'items' }
+function recentImage(row: RecentRow) {
+  return row.kind === 'container' ? boxImage(row.record) : row.kind === 'location' ? locationImage(row.record) : itemImage(row.record)
+}
+function openRecent(row: RecentRow) {
+  if (row.kind === 'container') emit('box', row.record.id)
+  else if (row.kind === 'location') emit('location', row.record)
+  else emit('item', row.record)
+}
 </script>
 <template>
   <section class="comb-home" aria-label="Home">
@@ -103,13 +135,18 @@ const limited = computed(() => {
     </button>
     <p v-if="loading" role="status">Loading recent activity…</p>
     <p v-else-if="unavailable" role="alert">Recent activity could not be updated. <button type="button" @click="emit('retry')">Retry</button></p>
-    <section v-if="hasRecents && !unavailable" aria-label="Recent activity">
+    <section v-if="recents.length && !unavailable" aria-label="Recent activity">
       <div class="find-section-heading"><h2>Continue where you left off</h2><button type="button" class="find-view-all" :aria-expanded="allRecents" @click="viewRecent">{{ allRecents ? 'Show less' : 'View all' }} →</button></div>
-      <div ref="recentSection" class="find-recents comb-home-recents" tabindex="-1" role="group" aria-label="Recent records">
-        <section v-if="limited.boxes.length"><h3><LocalIcon name="box" /> Recent boxes</h3><button v-for="row in limited.boxes" :key="row.id" type="button" :disabled="disabled" @click="emit('box', row.id)"><img v-if="boxImage(row)" :src="boxImage(row) || undefined" class="comb-recent-art" alt="" /><LocalIcon v-else class="find-recent-icon" name="box" /><span class="find-recent-label">Box {{ row.number }} · {{ row.label || 'Untitled box' }}</span><LocalIcon name="chevron-right" /></button></section>
-        <section v-if="limited.locations.length"><h3><LocalIcon name="location" /> Recent locations</h3><button v-for="row in limited.locations" :key="row.id" type="button" :disabled="disabled" class="location-art" @click="emit('location', row)"><img v-if="locationImage(row)" :src="locationImage(row) || undefined" class="comb-recent-art" alt="" /><LocalIcon v-else class="find-recent-icon" name="location" /><span class="find-recent-label">{{ row.name }}</span><LocalIcon name="chevron-right" /></button></section>
-        <section v-if="limited.items.length"><h3><LocalIcon name="items" /> Recent items</h3><button v-for="row in limited.items" :key="row.id" type="button" :disabled="disabled" class="item-art" @click="emit('item', row)"><img v-if="itemImage(row)" :class="['comb-recent-art', { 'find-recent-thumbnail': itemThumbnail(row) }]" :src="itemImage(row) || undefined" alt="" /><LocalIcon v-else class="find-recent-icon" name="items" /><span class="find-recent-label">{{ row.name }}</span><LocalIcon name="chevron-right" /></button></section>
-      </div>
+      <ul ref="recentSection" class="comb-home-recents" tabindex="-1" aria-label="Recent records">
+        <li v-for="row in limited" :key="recentKey(row)">
+          <button type="button" :disabled="disabled" :class="recentIcon(row) === 'items' ? 'item-art' : recentIcon(row) + '-art'" :data-recent-kind="row.kind" @click="openRecent(row)">
+            <LocalIcon :name="recentIcon(row)" class="comb-recent-type" />
+            <span class="comb-recent-name">{{ recentName(row) }}</span>
+            <img v-if="recentImage(row)" :src="recentImage(row) || undefined" :class="['comb-recent-art', { 'find-recent-thumbnail': row.kind === 'catalogue' && itemThumbnail(row.record) }]" alt="" />
+            <LocalIcon name="chevron-right" class="comb-recent-chevron" />
+          </button>
+        </li>
+      </ul>
     </section>
     <section v-if="visible.some(workspace => workspace.id !== 'storage')" aria-label="Workspaces">
       <h2>Workspaces</h2>
@@ -140,9 +177,16 @@ const limited = computed(() => {
 .comb-resume > span, .comb-workspace-shortcut > span { flex: 1; display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .comb-resume > span > span, .comb-workspace-shortcut > span > span { color: var(--color-secondary); font-size: .85rem; }
 .comb-workspaces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.comb-home-recents { margin-top: 4px; }
-.comb-home-recents button, .find-view-all { min-height: 44px; }
-.comb-recent-art { width: 36px; height: 36px; object-fit: cover; border-radius: var(--radius-sm); flex-shrink: 0; }
+.comb-home-recents { list-style: none; margin: 4px 0 0; padding: 0 12px; background: var(--color-card); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+.comb-home-recents li + li { border-top: 1px solid var(--color-border); }
+.comb-home-recents button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: left; }
+.comb-home-recents button:hover:not(:disabled) { color: var(--color-primary); }
+.comb-recent-type { width: 22px; height: 22px; color: var(--color-primary); }
+.comb-recent-name { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.comb-recent-chevron { width: 18px; height: 18px; color: var(--color-secondary); }
+.comb-home-recents:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
+.find-view-all { min-height: 44px; }
+.comb-recent-art { width: 28px; height: 28px; object-fit: cover; border-radius: var(--radius-sm); flex-shrink: 0; }
 .comb-home button:disabled { opacity: .55; cursor: default; }
 .comb-home button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
 @media (max-width: 700px) {
@@ -151,8 +195,7 @@ const limited = computed(() => {
   .comb-home-action { min-height: 88px; padding: 8px; }
   .comb-home-action strong { font-size: 1.1rem; }
   .comb-home-action span { font-size: .75rem; }
-  .comb-home-recents { gap: 4px; }
-  .comb-home-recents section { padding: 7px 10px; }
+  .comb-home-recents { padding: 0 10px; }
   .comb-workspaces { grid-template-columns: 1fr; }
 }
 </style>
