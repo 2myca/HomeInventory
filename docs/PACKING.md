@@ -231,3 +231,50 @@ Both-engine regressions authored; CI pending. Future actual
 production cost output snapshots, complete mutation coverage, separate
 read permissions, old-writer fencing and recovery before release.
 No HA deployment, production migration/activation or GroundCore change.
+
+## Phase 3a-1 packing screen (#190, 2026-12-20)
+
+New packing screen and quick capture on today's one-box continuation.
+No server, API, migration or permission change. Every write reuses an
+existing endpoint, its idempotency key and its uncertainty handling.
+
+**Add vs move is explicit, decided by the tapped row** (owner
+correction, 2026-12-13). There is no hidden default:
+
+| Tapped result row | Save does |
+|---|---|
+| Stock row: `{item} · {key details} · {place path} ({qty})` | Versioned transfer of the chosen quantity from that placement into the active box (partial when less than available), with If-Match and the session token |
+| Type row: `{item} · add another` | Acquisition of a new unit of that type into the active box, with the session token |
+| Always last: `+ New item: {typed}` | Catalogue create, then acquisition, each with its own key (even if similar items exist) |
+
+- Stock rows exclude the active box and zero quantities. A stock row's
+  quantity is capped at that placement's quantity.
+- The packing **area** ("Packing from …", optional) only orders stock
+  rows (area and its descendants first). It never changes what Save
+  writes. It is stored on this device per account + household + session
+  in localStorage (`stores/packing.ts`), not on the server (3b).
+- Packing never changes the **box's own location**.
+- Box contents are grouped per catalogue item; quantities of the same
+  item's placements in the box are summed (×5 + ×1 → ×6). Grouping is
+  display only and never merges records.
+- Photo: camera first (`capture="environment"`), Skip photo is one tap.
+  Resized on the device (longest edge 2048 px, JPEG 0.85, stepping down
+  to fit the existing 1 MiB upload limit). An undecodable photo (e.g.
+  HEIC from the library) is reported and capture continues without it.
+  The photo is linked after the stock save through the existing media
+  upload; a failed upload never loses the item ("Saved without photo ·
+  Retry photo"). After an uncertain upload, Retry first re-reads the
+  gallery and does not upload again if its version changed.
+- A create that succeeded is re-selected as "add another", so a retry
+  after a definite stock failure never creates a second definition.
+- Undo toast after each save uses the existing guarded undo endpoint with
+  its own key. A strict-check refusal (409) shows "Changed by someone
+  else. Can't undo." and refreshes; it does not weaken the check. An
+  uncertain undo keeps the exact same-key retry. The session list keeps
+  Undo with confirmation for older actions.
+- Live refresh: about every 10 s while visible, and on focus or when the
+  page becomes visible; never while a write is in flight; stale box or
+  route responses are discarded. "Updated" marks changes made elsewhere.
+- Navigation lock and "Switch box" confirmation are unchanged (3a-2).
+- Continuation state (active box, session token, switch target) moved
+  from LocalInventoryView to `stores/packing.ts` without semantic change.

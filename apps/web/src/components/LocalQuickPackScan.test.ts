@@ -1,10 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import LocalQuickPack from './LocalQuickPack.vue'
+import LocalPackingCapture from './LocalPackingCapture.vue'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 import { createLocalApi, type LocalInventory, type LocalSession } from '../localApi'
 import { labelCode } from '../labelCode'
 
+// Phase 3a-1: scanning moved from the old quick-pack form into the quick
+// capture sheet. Same safety rules: exact GET-only lookups, never an
+// implicit selection, a scanned box lists only its actual stock.
 const id = (n: number) => '018f0000-0000-7000-8000-' + String(n).padStart(12, '0')
 const session: LocalSession = { accountId: id(1), groupId: id(2), username: 'owner', idleExpiresAt: 100, absoluteExpiresAt: 200 }
 const box: LocalInventory['Container'] = {
@@ -34,72 +37,73 @@ function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatc
       return json({ data: stockPages[number - 1] ?? [], meta: { requestId: 'fixture', page: number, pageSize: 16, totalCount: (stockPages.length - 1) * 16 + (stockPages.at(-1)?.length ?? 0) } })
     }
     if (url.pathname.endsWith('/catalogue-items/' + item.id + '/placements')) return page([match])
-    if (url.pathname.endsWith('/additions')) return page([])
-    if (url.pathname.endsWith('/transfer') && req.method === 'POST') return envelope(placement)
+    if (url.pathname.match(/\/catalogue-items\/[^/]+\/placements$/)) return page([])
+    if (url.pathname.endsWith('/transfer') && req.method === 'POST') return envelope({ remaining: placement, destination: placement })
     throw new Error('Unexpected request: ' + url.pathname)
   })
-  const wrapper = mount(LocalQuickPack, { props: { box, sessionId: id(9), locations: [], finishing: false, packingError: '',
+  const wrapper = mount(LocalPackingCapture, { props: { box, sessionId: id(9), sessionLocked: false, locations: [], areaId: null, start: 'scan', photoFile: null,
     inventory: createLocalApi(fetcher).forSession(session) }, global: { stubs: { LocalCameraScanner: true } } })
   const requests = () => fetcher.mock.calls.map(([request]) => request as Request)
-  const scan = async (code: string) => {
-    await wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
+  const enter = async (code: string) => {
     await wrapper.get('#selector-code').setValue(code)
     await wrapper.get('form:has(#selector-code)').trigger('submit')
     await flushPromises()
   }
-  return { wrapper, requests, scan, fetcher }
+  const scan = async (code: string) => {
+    await wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
+    await enter(code)
+  }
+  const submit = () => wrapper.get('.comb-capture-form button[type=submit]')
+  const stockOptions = () => wrapper.findAll('[role="option"]').filter(option => option.text().includes('Moves it from there'))
+  return { wrapper, requests, scan, enter, submit, stockOptions, fetcher }
 }
 
 describe('packing scan selection', () => {
-  it('uses an exact numeric lookup and selects one match without creating stock', async () => {
+  it('uses an exact numeric lookup, shows its stock and type rows, and selects nothing without a tap', async () => {
     const f = fixture()
     await flushPromises()
-    await f.scan('000123')
-    expect((f.wrapper.get('#movement-item').element as HTMLInputElement).value).toBe('Cable')
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeUndefined()
+    await f.enter('000123')
+    expect(f.wrapper.get('[aria-label="Barcode filter"]').text()).toContain('000123')
+    expect(f.wrapper.findAll('[role="option"]').map(option => option.find('span').text())).toEqual(['Cable · Box 17 · Source · Location not recorded (5)', 'Cable · add another'])
+    expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().some(req => new URL(req.url).pathname.endsWith('/catalogue-items/by-barcode') &&
       new URL(req.url).searchParams.get('q') === '000123')).toBe(true)
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
-  it('keeps duplicate exact matches selectable and prefills an unknown barcode only on explicit creation', async () => {
+  it('keeps duplicate exact matches selectable and offers creation with the barcode only once a name is typed', async () => {
     const f = fixture([item, duplicate])
     await flushPromises()
-    await f.scan('000123')
-    expect(f.wrapper.findAll('[role=option]')).toHaveLength(2)
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeDefined()
-    await f.wrapper.findAll('[role=option]')[1]!.trigger('click')
-    expect((f.wrapper.get('#movement-item').element as HTMLInputElement).value).toBe('Other cable')
+    await f.enter('000123')
+    expect(f.wrapper.findAll('[role=option]').filter(option => option.text().includes('add another'))).toHaveLength(2)
+    expect(f.submit().attributes('disabled')).toBeDefined()
+    await f.wrapper.findAll('[role=option]').find(option => option.text().includes('Other cable · add another'))!.trigger('click')
+    expect(f.wrapper.get('.comb-capture-choice').text()).toContain('Other cable · add another')
     await f.scan('000999')
-    await f.wrapper.findAll('button').find(button => button.text().startsWith('+ New item'))!.trigger('click')
-    expect((f.wrapper.get('#pack-create-upc').element as HTMLInputElement).value).toBe('000999')
-    expect((f.wrapper.get('#pack-create-name').element as HTMLInputElement).value).toBe('')
+    expect(f.wrapper.find('.comb-capture-choice').exists()).toBe(false)
+    expect(f.wrapper.findAll('[role=option]').some(option => option.text().startsWith('+ New item'))).toBe(false)
+    expect(f.wrapper.text()).toContain('Type a name to create a new item with this barcode.')
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
   it('scopes a scanned source box to actual stock, never selects a unit implicitly', async () => {
     const f = fixture()
     await flushPromises()
-    await f.wrapper.findAll('button').find(button => button.text() === 'Move existing stock')!.trigger('click')
-    await f.scan(labelCode('container', box))
-    expect(f.wrapper.text()).toContain('Choose a different box')
-    await f.wrapper.get('#selector-code').setValue(labelCode('container', sourceBox))
-    await f.wrapper.get('form:has(#selector-code)').trigger('submit')
-    await flushPromises()
+    await f.enter(labelCode('container', box))
+    expect(f.wrapper.text()).toContain("That's the box you're packing")
+    await f.enter(labelCode('container', sourceBox))
     expect(f.wrapper.get('[aria-label="Stock box filter"]').text()).toContain('Box 17')
-    expect(f.wrapper.find('#movement-item').exists()).toBe(false)
-    expect(f.wrapper.get('#quick-pack-source').attributes('role')).toBe('combobox')
-    expect(f.wrapper.get('[role="listbox"][aria-label="Choose where to move from"]').findAll('[role="option"]')).toHaveLength(1)
+    expect(f.wrapper.get('#capture-what').attributes('role')).toBe('combobox')
+    expect(f.stockOptions()).toHaveLength(1)
     expect(f.wrapper.text()).toContain('Cable · Box 17')
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeDefined()
+    expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
-    await f.wrapper.get('#quick-pack-source').trigger('focus')
-    await f.wrapper.get('[role="listbox"][aria-label="Choose where to move from"] [role="option"]').trigger('click')
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeUndefined()
+    await f.stockOptions()[0]!.trigger('click')
+    expect(f.submit().attributes('disabled')).toBeUndefined()
     await f.wrapper.findAll('button').find(button => button.text() === 'Clear box filter')!.trigger('click')
     await flushPromises()
-    expect(f.wrapper.find('#movement-item').exists()).toBe(true)
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeDefined()
+    expect(f.wrapper.find('[aria-label="Stock box filter"]').exists()).toBe(false)
+    expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
@@ -108,24 +112,22 @@ describe('packing scan selection', () => {
       placement: { ...placement, id: id(19), version: 11, quantity: 2 } }
     const f = fixture([item], [[match], [match], [match], [match], [target]])
     await flushPromises()
-    await f.wrapper.findAll('button').find(button => button.text() === 'Move existing stock')!.trigger('click')
-    await f.scan(labelCode('container', sourceBox))
-    const picker = () => f.wrapper.get('[role="listbox"][aria-label="Choose where to move from"]')
-    await f.wrapper.get('#quick-pack-source').setValue('Tent peg')
-    await f.wrapper.get('#quick-pack-source').trigger('keydown', { key: 'Enter' })
+    await f.enter(labelCode('container', sourceBox))
+    await f.wrapper.get('#capture-what').setValue('Tent peg')
+    await f.wrapper.get('#capture-what').trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(picker().findAll('[role="option"]')).toHaveLength(0)
-    expect(f.wrapper.text()).toContain('No matching movable stock on these source pages.')
-    expect(f.wrapper.text()).toContain('Source pages 1–4 of 5')
-    await f.wrapper.get('[aria-label="Stock sources pages"]').findAll('button')[1]!.trigger('click')
+    expect(f.stockOptions()).toHaveLength(0)
+    expect(f.wrapper.text()).toContain('No matching stock on these box pages.')
+    expect(f.wrapper.text()).toContain('Box pages 1–4 of 5')
+    await f.wrapper.get('[aria-label="Box stock pages"]').findAll('button')[1]!.trigger('click')
     await flushPromises()
-    expect(picker().text()).toContain('Tent peg')
+    expect(f.stockOptions()[0]!.text()).toContain('Tent peg')
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
-    await f.wrapper.get('#quick-pack-source').trigger('keydown', { key: 'ArrowDown' })
-    await f.wrapper.get('#quick-pack-source').trigger('keydown', { key: 'Enter' })
-    expect((f.wrapper.get('#quick-pack-source').element as HTMLInputElement).value).toContain('Tent peg')
-    await f.wrapper.get('#movement-quantity').setValue('2')
-    await f.wrapper.get('.quick-pack-stock-form').trigger('submit')
+    await f.wrapper.get('#capture-what').trigger('keydown', { key: 'ArrowDown' })
+    await f.wrapper.get('#capture-what').trigger('keydown', { key: 'Enter' })
+    expect(f.wrapper.get('.comb-capture-choice').text()).toContain('Tent peg')
+    await f.wrapper.get('#capture-quantity').setValue('2')
+    await f.wrapper.get('.comb-capture-form').trigger('submit')
     await flushPromises()
     const write = f.requests().find(req => req.method === 'POST')!
     expect(new URL(write.url).pathname.endsWith('/placements/' + target.placement.id + '/transfer')).toBe(true)
@@ -140,13 +142,12 @@ describe('packing scan selection', () => {
       placement: { ...placement, id: id(19) } }
     const f = fixture([item], [[match, target]])
     await flushPromises()
-    await f.wrapper.findAll('button').find(button => button.text() === 'Move existing stock')!.trigger('click')
-    await f.scan(labelCode('container', sourceBox))
+    await f.enter(labelCode('container', sourceBox))
     await f.scan('000987')
     expect(f.wrapper.get('[aria-label="Stock box filter"]').text()).toContain('Box 17')
-    expect(f.wrapper.text()).toContain('Exact barcode in this box: 000987')
-    expect(f.wrapper.get('[role="listbox"][aria-label="Choose where to move from"]').findAll('[role="option"]')).toHaveLength(1)
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeDefined()
+    expect(f.wrapper.get('[aria-label="Barcode filter"]').text()).toContain('000987')
+    expect(f.stockOptions()).toHaveLength(1)
+    expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().some(req => new URL(req.url).pathname.endsWith('/catalogue-items/by-barcode'))).toBe(false)
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
@@ -155,17 +156,16 @@ describe('packing scan selection', () => {
   it('rejects foreign stock and invalidates the selected placement on search edit', async () => {
     const f = fixture()
     await flushPromises()
-    await f.wrapper.findAll('button').find(button => button.text() === 'Move existing stock')!.trigger('click')
-    await f.scan(labelCode('container', sourceBox))
-    await f.wrapper.get('[role="listbox"][aria-label="Choose where to move from"] [role="option"]').trigger('click')
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeUndefined()
+    await f.enter(labelCode('container', sourceBox))
+    await f.stockOptions()[0]!.trigger('click')
+    expect(f.submit().attributes('disabled')).toBeUndefined()
     f.fetcher.mockResolvedValueOnce(json({ data: [{ ...match, placement: { ...placement, groupId: id(99) } }], meta: { requestId: 'fixture', page: 1, pageSize: 16, totalCount: 1 } }))
-    await f.wrapper.get('#quick-pack-source').setValue('Cable')
-    await f.wrapper.get('#quick-pack-source').trigger('keydown', { key: 'Enter' })
+    await f.wrapper.get('#capture-what').setValue('Cable')
+    await f.wrapper.get('#capture-what').trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(f.wrapper.text()).toContain('Recorded stock could not be loaded.')
-    expect(f.wrapper.get('.quick-pack-stock-form button[type=submit]').attributes('disabled')).toBeDefined()
-    await f.wrapper.get('.quick-pack-stock-form').trigger('submit')
+    expect(f.submit().attributes('disabled')).toBeDefined()
+    await f.wrapper.get('.comb-capture-form').trigger('submit')
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
@@ -173,8 +173,6 @@ describe('packing scan selection', () => {
   it('routes decoded QR values through the same authorized selection', async () => {
     const f = fixture()
     await flushPromises()
-    await f.wrapper.findAll('button').find(button => button.text() === 'Move existing stock')!.trigger('click')
-    await f.wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
     f.wrapper.getComponent(LocalCameraScanner).vm.$emit('code', labelCode('container', sourceBox))
     await flushPromises()
     expect(f.wrapper.get('[aria-label="Stock box filter"]').text()).toContain('Box 17')

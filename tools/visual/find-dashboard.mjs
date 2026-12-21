@@ -130,6 +130,52 @@ async function exerciseFixture(page) {
   await page.goto(new URL('/?visual=1#/home', base).href)
 }
 
+// Phase 3a-1: phone captures of the packing screen and quick capture sheet,
+// using the empty packing session the desktop fixture exercise started.
+// Read-only: the sheet is closed and packing paused without saving.
+async function capturePacking(page) {
+  const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
+  const { groupId } = await session.json()
+  const items = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/catalogue-items', base).href)
+  const term = ((await items.json()).data[0]?.name ?? '').split(/\s+/)[0]
+  if (!term) throw new Error('Expected a fixture catalogue item for the capture screenshot')
+  await page.goto(new URL('/#/home', base).href)
+  const dashboard = page.getByRole('region', { name: 'Home', exact: true })
+  await dashboard.waitFor({ state: 'visible' })
+  await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
+  await dashboard.getByRole('button', { name: /Resume packing/ }).click()
+  const screen = page.getByRole('region', { name: 'Quick packing' })
+  await screen.waitFor({ state: 'visible' })
+  await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
+  const add = screen.getByRole('button', { name: 'Add item', exact: true })
+  const honey = await add.evaluate(element => { const style = getComputedStyle(element); return { background: style.backgroundColor, color: style.color } })
+  if (honey.background !== 'rgb(242, 163, 58)' || honey.color !== 'rgb(27, 42, 31)') throw new Error('Add item must be honey with dark text: ' + JSON.stringify(honey))
+  await checkActionColour(page, screen.getByRole('button', { name: 'Scan', exact: true }), 'scan')
+  await checkActionColour(page, screen.getByRole('button', { name: 'Finish', exact: true }), 'primary')
+  if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('Packing screen overflows horizontally')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
+  })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.screenshot({ path: join(output, 'find-pack-screen-mobile.png'), animations: 'disabled', fullPage: false })
+  await add.click()
+  const sheet = page.getByRole('region', { name: 'Quick capture' })
+  await sheet.waitFor({ state: 'visible' })
+  await sheet.getByRole('button', { name: 'Skip photo', exact: true }).click()
+  const what = sheet.getByRole('combobox', { name: 'What is it?' })
+  await what.fill(term)
+  await what.press('Enter')
+  await sheet.getByRole('option').last().waitFor({ state: 'visible' })
+  await page.getByText('Finding matches…', { exact: true }).waitFor({ state: 'hidden' })
+  await page.screenshot({ path: join(output, 'find-pack-capture-mobile.png'), animations: 'disabled', fullPage: false })
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await sheet.waitFor({ state: 'hidden' })
+  await screen.getByRole('button', { name: 'Pause', exact: true }).click()
+  await screen.waitFor({ state: 'hidden' })
+  console.log('Captured packing screen and quick capture (phone)')
+}
+
 // Automated WCAG checks complement rather than replace manual assessment of
 // the photographic background, keyboard order and all other UI states.
 const auditResults = []
@@ -330,6 +376,7 @@ try {
         })
         auditResults.push({ viewport: 'stock-' + name, width, height, ...result })
         await page.screenshot({ path: join(output, 'stock-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
+        if (name === 'mobile') await capturePacking(page)
       }
     } finally {
       await context.close()

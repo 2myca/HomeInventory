@@ -113,6 +113,18 @@ export function stepQuantityEntry(text: string, basis: QuantityBasis, unit: Entr
   }
 }
 
+/** Exact same-basis display total of several placements. Never a stock write. */
+export function addQuantities(a: CanonicalQuantity | TotalQuantity, b: CanonicalQuantity | TotalQuantity): TotalQuantity {
+  if (a.unit !== b.unit) throw new RangeError('Incompatible quantity basis.')
+  const total = wireTicks(a, true) + wireTicks(b, true)
+  if (a.unit === 'count') {
+    if (total > 10n ** 32n - 1n) throw new RangeError('Quantity exceeds supported range.')
+    return { amount: total.toString(), unit: 'count' }
+  }
+  if (total > MAX_TOTAL) throw new RangeError('Quantity exceeds supported range.')
+  return { amount: decimal(total, SCALE, true), unit: a.unit }
+}
+
 /** Exact bounded subtraction for a confirmed same-basis stock debit. */
 export function subtractQuantities(a: CanonicalQuantity, b: CanonicalQuantity): CanonicalQuantity {
   if (a.unit !== b.unit) throw new RangeError('Incompatible quantity basis.')

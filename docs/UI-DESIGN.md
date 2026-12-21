@@ -1330,3 +1330,18 @@ Home has forest Find, lime Scan and honey Pack actions, conditional continuation
 ## Phase 1 polish (#213)
 
 The desktop Home and Find search share one rounded, 3px semantic-primary focus-within ring; the inner input has no competing frame. Home shows one compact, mixed five-record list on both widths, with a type icon, name, optional existing authorized thumbnail, chevron and View all. The current recent-views response has no cross-kind timestamps; confirmed visits in the authenticated session are ordered newest first, with deterministic interleaving of unknown history while preserving each server-ranked queue. The cold-history cross-kind ordering requires a separately approved contract decision; no timestamp or history is fabricated. Keep packing and workspace behaviour, room art, route lock and navigation unchanged. CI captures the existing screenshots plus explicit phone viewport and bottom images and tests focus and physical bottom clearance.
+
+
+## Phase 3a-1 — Packing screen and quick capture (#190)
+
+| Area | Design |
+|---|---|
+| Header | Optional "Packing from {area}" chip (BottomSheet with a location SearchField), Pause |
+| Active box | Number, label and recorded location; packing never changes the location |
+| Contents | One row per item: 48 px photo thumbnail (or icon), name, ×total; honey edge and a pollen "New · add details" chip for items created in this session (opens the item's photos) |
+| Live refresh | Polls about every 10 s while visible and on focus; a pollen "Updated" chip when someone else changed rows |
+| Bottom bar | Thumb zone, sticky above the phone nav: Add item (honey, dark text), Scan (lime), Finish (forest) |
+| Quick capture | BottomSheet: camera first → Skip photo → "What is it?" (stock rows, "add another", "+ New item" last; each row says what Save will do) → quantity → collapsed More details → Save |
+| Feedback | Toast "Wool blanket → Box 43 · Undo"; a new save replaces the previous save toast; "This session" list (collapsed) keeps older Undo |
+
+Phone captures (synthetic data) are in the existing find-dashboard-screenshots artifact: `find-pack-screen-mobile.png`, `find-pack-capture-mobile.png`.

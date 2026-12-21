@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## UI/UX workstream — Phase 3a-1 (#190), 2026-12-20
+
+Branch `phase-3a1-packing-screen`, based on main at `9f87db5` (#214 merged). New packing screen on today's one-box continuation: optional area (device-local, ordering only), contents grouped per item with thumbnails and "New · add details", thumb-zone Add item / Scan / Finish, quick capture sheet (camera first, explicit stock / add another / new item rows, on-device resize), Undo toast on the existing guarded undo, ~10 s live refresh. No server changes. Continuation state moved to `stores/packing.ts`; LocalInventoryView 1263 → 1236 physical lines. Navigation lock and Switch box unchanged (3a-2). GitHub Actions only, no local build or tests; final-head results in the PR.
+
 ## UI/UX workstream — Phase 1a-2 (#202), 2026-12-13
 
 Modern local and measured frontend visible BoxTrack copy renamed to Comb, including sign-in, search, scanner and label guidance, print titles, accessibility labels and user-facing errors. Existing technical identifiers, QR payloads, legacy preview, HA add-on and workflows are unchanged. Five visible-string assertions updated. GitHub Actions only, no local build or tests; final-head results recorded in PR. The parallel #186 workstream remains separate.
