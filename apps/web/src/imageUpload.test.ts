@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { encodePhoto, validPhoto } from './imageUpload'
+import { encodePhoto, validPhoto, PACKING_PHOTO } from './imageUpload'
 
 const MiB = 1024 * 1024
 
@@ -70,5 +70,30 @@ describe('phone photo preparation', () => {
     await expect(encodePhoto(file)).rejects.toThrow()
     expect(b.encode).toHaveBeenCalledTimes(4)
     expect(b.bitmap.close).toHaveBeenCalledOnce()
+  })
+
+  it('packing capture resizes a phone photo to a 2048 px longest edge at JPEG 0.85', async () => {
+    const b = browser(4032, 3024)
+    const file = new File([new Uint8Array(3 * MiB)], 'camera.jpg', { type: 'image/jpeg' })
+    expect(await encodePhoto(file, PACKING_PHOTO)).toBe('/9j/2Q==')
+    expect(b.draw).toHaveBeenCalledWith(b.bitmap, 0, 0, 2048, 1536)
+    expect(b.encode.mock.calls.map(call => call[2])).toEqual([0.85])
+    expect(b.bitmap.close).toHaveBeenCalledOnce()
+  })
+
+  it('packing capture steps down quality, then size, to fit the existing 1 MiB upload limit', async () => {
+    const b = browser(3024, 4032, [...Array(4).fill(MiB + 1), 4])
+    expect(await encodePhoto(new File(['jpeg'], 'tall.jpg', { type: 'image/jpeg' }), PACKING_PHOTO)).toBe('/9j/2Q==')
+    expect(b.encode.mock.calls.map(call => call[2])).toEqual([0.85, 0.75, 0.65, 0.55, 0.85])
+    expect(b.draw).toHaveBeenNthCalledWith(1, b.bitmap, 0, 0, 1536, 2048)
+    expect(b.draw).toHaveBeenNthCalledWith(2, b.bitmap, 0, 0, 1200, 1600)
+  })
+
+  it('packing capture reports an undecodable library photo (HEIC) instead of uploading it', async () => {
+    const b = browser()
+    await expect(encodePhoto(new File(['heic'], 'library.heic', { type: 'image/heic' }), PACKING_PHOTO)).rejects.toThrow()
+    b.decode.mockRejectedValueOnce(new Error('cannot decode'))
+    await expect(encodePhoto(new File(['jpeg'], 'broken.jpg', { type: 'image/jpeg' }), PACKING_PHOTO)).rejects.toThrow()
+    expect(b.encode).not.toHaveBeenCalled()
   })
 })

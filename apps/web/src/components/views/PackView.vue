@@ -16,6 +16,7 @@ defineProps<{
   sessionId?: string | null
   packingBusy?: boolean
   packingError?: string
+  accountId?: string
   locationName: (id: string | null | undefined) => string
   physicalDescription: (box: Container) => string
   qrDescription: (box: Container) => string
@@ -53,6 +54,6 @@ const emit = defineEmits<{
     <LocalPageNav :meta="boxes.meta" label="All boxes" @page="emit('page', $event)" />
   </section>
   <LocalQuickPack v-else-if="mode === 'packing' && box" :box="box" :session-id="sessionId ?? null" :inventory="inventory" :locations="locations"
-    :finishing="!!packingBusy" :packing-error="packingError ?? ''" @catalogue-changed="emit('catalogueChanged')" @cancel="emit('cancel')" @review="emit('review')" @finish="emit('finish')"
+    :finishing="!!packingBusy" :packing-error="packingError ?? ''" :account-id="accountId" @catalogue-changed="emit('catalogueChanged')" @cancel="emit('cancel')" @review="emit('review')" @finish="emit('finish')"
     @expired="emit('expired')" />
 </template>

@@ -4,6 +4,10 @@ const MAX_SOURCE_PIXELS = 60_000_000
 const MAX_UPLOAD_BYTES = MiB
 const MAX_EDGE = 1280
 const JPEG_QUALITIES = [0.85, 0.7, 0.55, 0.4]
+// Packing capture keeps more detail (longest edge 2048, JPEG ~0.85) and steps
+// down quality, then size, only when needed to fit the same 1 MiB upload limit.
+export const PACKING_PHOTO = { edges: [2048, 1600, 1280], qualities: [0.85, 0.75, 0.65, 0.55] } as const
+export const photoDecodeError = "This photo couldn't be read (HEIC from the photo library isn't supported). Continuing without a photo."
 
 export const photoInputError = 'Choose a JPEG or PNG up to 25 MiB. HEIC is not supported; use a JPEG camera setting or export a JPEG.'
 export const photoPreparationError = 'Could not prepare photo. Choose a readable JPEG or PNG, up to 60 megapixels.'
@@ -59,7 +63,8 @@ async function base64(blob: Blob) {
 
 // Never send an original phone photo. The server still validates and
 // normalizes the bounded JPEG; client-side limits are only a UX safeguard.
-export async function encodePhoto(file: File) {
+export async function encodePhoto(file: File,
+  options: { edges?: readonly number[]; qualities?: readonly number[] } = {}) {
   if (!validPhoto(file)) throw new Error(photoInputError)
   const photo = await decodePhoto(file)
   const canvas = document.createElement('canvas')
@@ -67,19 +72,21 @@ export async function encodePhoto(file: File) {
     const { width, height } = photo
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1 ||
         width * height > MAX_SOURCE_PIXELS) throw new Error(photoPreparationError)
-    const scale = Math.min(1, MAX_EDGE / Math.max(width, height))
-    canvas.width = Math.max(1, Math.round(width * scale))
-    canvas.height = Math.max(1, Math.round(height * scale))
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error(photoPreparationError)
-    // JPEG has no transparency. Render onto fresh white pixels without
-    // copying source EXIF, GPS, comments or other original metadata.
-    context.fillStyle = 'white'
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(photo.source, 0, 0, canvas.width, canvas.height)
-    for (const quality of JPEG_QUALITIES) {
-      const blob = await encodeJpeg(canvas, quality)
-      if (blob.size <= MAX_UPLOAD_BYTES) return await base64(blob)
+    for (const edge of options.edges ?? [MAX_EDGE]) {
+      const scale = Math.min(1, edge / Math.max(width, height))
+      canvas.width = Math.max(1, Math.round(width * scale))
+      canvas.height = Math.max(1, Math.round(height * scale))
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error(photoPreparationError)
+      // JPEG has no transparency. Render onto fresh white pixels without
+      // copying source EXIF, GPS, comments or other original metadata.
+      context.fillStyle = 'white'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(photo.source, 0, 0, canvas.width, canvas.height)
+      for (const quality of options.qualities ?? JPEG_QUALITIES) {
+        const blob = await encodeJpeg(canvas, quality)
+        if (blob.size <= MAX_UPLOAD_BYTES) return await base64(blob)
+      }
     }
     throw new Error(photoPreparationError)
   } finally {

@@ -481,3 +481,14 @@ No existing screens or pickers migrate in 0b-1. Browser/device visual and assist
 ## Phase 1 — Home actions and phone bottom bar (#188)
 
 Use semantic roles: Find = color-primary with white text; Scan/Place = color-scan with dark ink; Pack = color-pack with dark ink. Three Home actions occupy one row and are at least 88px tall. All navigation and other controls have 44px minimum targets and visible focus. No decorative motion without reduced-motion support. A single responsive navigation landmark exposes five phone actions (Home, Find, Scan, Pack, More) or seven desktop destinations. More uses BottomSheet and identifies the active hidden destination when opened. Disabled state and notice must come from the route-store navigation lock; never introduce a second list of locked states. No Home placeholder cards; only real continuation, recent records and enabled workspace shortcuts.
+
+
+## Phase 3a-1 — Quick capture rules (#190)
+
+1. **Explicit rows, no hidden defaults.** A search that could add or move offers separate rows; each row's detail line states its effect ("Moves it from there into this box", "Adds a new one to this box", "Creates the item, then adds it to this box"). Nothing is selected until the user taps a row, including after a scan.
+2. **"+ New item: {typed}" is always last** and appears only when text is typed.
+3. **Ordering hints never change writes.** A context such as the packing area may reorder rows; it must not add, remove or re-map a row's write.
+4. **Camera first, skippable in one tap.** Use `accept="image/*" capture="environment"`; open it from the user's tap (touch devices only); resize on the device before any upload; on decode failure say so and continue without a photo.
+5. **One key per logical write.** Create and stock writes are separate keys; an uncertain write freezes inputs and offers only the exact same-key retry or review. The sheet cannot be closed while a write is pending.
+6. **Undo in the toast** uses the guarded endpoint; a refusal says "Changed by someone else. Can't undo." and refreshes.
+7. **Thumb zone.** The primary page actions sit in a sticky bottom bar (52 px targets) above the phone navigation; toasts sit above that bar.

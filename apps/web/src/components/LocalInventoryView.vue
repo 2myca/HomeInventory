@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouteStore } from '../stores/route'
+import { usePackingStore } from '../stores/packing'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
@@ -34,7 +35,7 @@ type CatalogueItem = PackingItem
 type Placement = LocalInventory['Placement'] | V2['Placement']
 const candidate = computed(() => isCandidate(props.inventory))
 
-const props = defineProps<{ inventory: InventoryClient; groupId: string }>()
+const props = defineProps<{ inventory: InventoryClient; groupId: string; accountId?: string }>()
 const emit = defineEmits<{ expired: [] }>()
 const findArtwork = createFindArtwork()
 provide(findArtworkKey, findArtwork)
@@ -66,40 +67,11 @@ async function savePreferences(body: LocalInventory['WorkspacePreferences']) {
     else if (active) preferencesError.value = 'Save could not be confirmed. Retry or reload preferences.'
   } finally { if (active) preferencesSaving.value = false }
 }
-const packing = shallowRef<LocalInventory['PackingContinuation'] | null>(null)
-const packingBusy = ref(false)
-const packingError = ref('')
-async function loadPacking() {
-  if (packingBusy.value) return
-  packingBusy.value = true
-  packingError.value = ''
-  try {
-    const result = await props.inventory.packingContinuation()
-    if (active) packing.value = result.data
-  } catch (cause) {
-    if (active && cause instanceof LocalApiError && cause.status === 401) failed(cause)
-    else if (active) packingError.value = 'Packing continuation unavailable. Refresh to retry.'
-  } finally { if (active) packingBusy.value = false }
-}
-async function changePacking(target: string | null) {
-  if (!packing.value || packingBusy.value) return false
-  packingBusy.value = true
-  packingError.value = ''
-  try {
-    const result = await props.inventory.setPackingContinuation({ containerId: target, expectedSessionId: packing.value.sessionId })
-    if (!active) return false
-    packing.value = result.data
-    return true
-  } catch (cause) {
-    if (!active) return false
-    if (cause instanceof LocalApiError && cause.status === 401) failed(cause)
-    else {
-      packing.value = null
-      packingError.value = 'Packing change could not be confirmed. Refresh before continuing.'
-    }
-    return false
-  } finally { if (active) packingBusy.value = false }
-}
+// Packing continuation state lives in stores/packing.ts (Phase 3a-1).
+const packingStore = usePackingStore()
+const { continuation: packing, busy: packingBusy, error: packingError, switchTarget: packingSwitch } = storeToRefs(packingStore)
+const loadPacking = () => packingStore.load(props.inventory, failed)
+const changePacking = (target: string | null) => packingStore.change(props.inventory, target, failed)
 async function beginPacking(box: Container) {
   if (packingBusy.value || !packing.value || selected.value?.id !== box.id) return
   packingRoute(box.id)
@@ -111,7 +83,6 @@ async function beginPacking(box: Container) {
   if (packing.value.box?.id !== box.id && !await changePacking(box.id)) return
   if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box })
 }
-const packingSwitch = shallowRef<Container | null>(null)
 async function switchPacking() {
   const target = packingSwitch.value
   packingSwitch.value = null
@@ -1109,12 +1080,14 @@ function backToResults() {
 }
 onMounted(() => {
   routeStore.start(applyRoute, navigationLock)
+  packingStore.reset()
   void loadPacking(); void loadPreferences(); queueRecent(); void loadLookups()
   window.addEventListener('keydown', focusSearch)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', focusSearch)
   active = false; ++viewGeneration; ++detailGeneration
+  packingStore.reset()
   routeStore.stop()
 })
 </script>
@@ -1250,7 +1223,7 @@ onBeforeUnmount(() => {
       </template>
       <PackView v-else-if="movement?.kind === 'pack'" mode="packing" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
-        :box="movement.box" :session-id="packing?.sessionId ?? null" :packing-busy="packingBusy" :packing-error="packingError"
+        :box="movement.box" :session-id="packing?.sessionId ?? null" :packing-busy="packingBusy" :packing-error="packingError" :account-id="accountId"
         @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking" @expired="failed(new LocalApiError(401, undefined, null))" />
       <BoxView :inventory="inventory" :locations="locations" :catalogue="catalogue" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
