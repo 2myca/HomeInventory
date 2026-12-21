@@ -373,3 +373,9 @@ Branch `phase-0b-ui-primitives`, based on main `7db8d16ca261057f6c9db6501811723a
 ### Phase 1 polish (#213), based on #212 squash merge `8cc97af`
 
 Search focus ring, compact mixed Home recents, explicit phone viewport and bottom screenshot evidence; no navigation, Find result, API or workflow changes. Cross-kind history limitation recorded in UI-DESIGN and DECISIONS; final CI validation in PR. Functional roadmap remains paused at individual asset acquisition, movement and packing compatibility.
+
+### UI/UX Phase 3a-2 (#190)
+Client-only row actions, completion sheet, persisted pending request recovery,
+and Now packing bar. Outbound transfers use the existing ordinary transfer
+contract because packingSessionId only permits transfers into the active box.
+No server, schema, or workflow changes. CI validation is recorded in the PR.

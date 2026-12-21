@@ -132,7 +132,7 @@ async function exerciseFixture(page) {
 
 // Phase 3a-1: phone captures of the packing screen and quick capture sheet,
 // using the empty packing session the desktop fixture exercise started.
-// Read-only: the sheet is closed and packing paused without saving.
+// Only the disposable CI fixture is written to when a grouped row is needed.
 async function capturePacking(page) {
   const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
   const { groupId } = await session.json()
@@ -143,7 +143,13 @@ async function capturePacking(page) {
   const dashboard = page.getByRole('region', { name: 'Home', exact: true })
   await dashboard.waitFor({ state: 'visible' })
   await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
-  await dashboard.getByRole('button', { name: /Resume packing/ }).click()
+  const resumeBar = page.getByLabel('Now packing', { exact: true })
+  await resumeBar.waitFor({ state: 'visible' })
+  const bar = await resumeBar.boundingBox()
+  const nav = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox()
+  if (!bar || !nav || bar.y + bar.height > nav.y - 8) throw new Error('Now packing bar overlaps phone navigation')
+  await page.screenshot({ path: join(output, 'find-now-packing-home-mobile.png'), animations: 'disabled', fullPage: false })
+  await resumeBar.getByRole('button', { name: 'Resume' }).click()
   const screen = page.getByRole('region', { name: 'Quick packing' })
   await screen.waitFor({ state: 'visible' })
   await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
@@ -151,7 +157,7 @@ async function capturePacking(page) {
   const honey = await add.evaluate(element => { const style = getComputedStyle(element); return { background: style.backgroundColor, color: style.color } })
   if (honey.background !== 'rgb(242, 163, 58)' || honey.color !== 'rgb(27, 42, 31)') throw new Error('Add item must be honey with dark text: ' + JSON.stringify(honey))
   await checkActionColour(page, screen.getByRole('button', { name: 'Scan', exact: true }), 'scan')
-  await checkActionColour(page, screen.getByRole('button', { name: 'Finish', exact: true }), 'primary')
+  await checkActionColour(page, screen.getByRole('button', { name: 'Done with this box', exact: true }), 'primary')
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('Packing screen overflows horizontally')
   await page.evaluate(async () => {
     await document.fonts.ready
@@ -169,11 +175,24 @@ async function capturePacking(page) {
   await sheet.getByRole('option').last().waitFor({ state: 'visible' })
   await page.getByText('Finding matches…', { exact: true }).waitFor({ state: 'hidden' })
   await page.screenshot({ path: join(output, 'find-pack-capture-mobile.png'), animations: 'disabled', fullPage: false })
-  await page.getByRole('button', { name: 'Close dialog' }).click()
+  const rowMenu = screen.getByRole('button', { name: /^More actions for / }).first()
+  if (await rowMenu.count() === 0) {
+    await sheet.getByRole('option').filter({ hasText: 'add another' }).first().click()
+    const saved = page.waitForResponse(response => response.url().endsWith('/placements') && response.request().method() === 'POST' && response.ok())
+    await Promise.all([saved, sheet.getByRole('button', { name: 'Save', exact: true }).click()])
+  } else await page.getByRole('button', { name: 'Close dialog' }).click()
   await sheet.waitFor({ state: 'hidden' })
-  await screen.getByRole('button', { name: 'Pause', exact: true }).click()
+  await rowMenu.click()
+  await page.getByRole('menu', { name: /^More actions for / }).waitFor({ state: 'visible' })
+  await page.screenshot({ path: join(output, 'find-pack-row-actions-mobile.png'), animations: 'disabled', fullPage: false })
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await screen.getByRole('button', { name: 'Done with this box', exact: true }).click()
+  const summary = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Pack another box' }) })
+  await summary.waitFor({ state: 'visible' })
+  await page.screenshot({ path: join(output, 'find-pack-done-mobile.png'), animations: 'disabled', fullPage: false })
+  await summary.getByRole('button', { name: 'Done', exact: true }).click()
   await screen.waitFor({ state: 'hidden' })
-  console.log('Captured packing screen and quick capture (phone)')
+  console.log('Captured packing flow and resume bar (phone)')
 }
 
 // Automated WCAG checks complement rather than replace manual assessment of

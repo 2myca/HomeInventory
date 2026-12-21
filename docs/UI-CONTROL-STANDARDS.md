@@ -492,3 +492,13 @@ Use semantic roles: Find = color-primary with white text; Scan/Place = color-sca
 5. **One key per logical write.** Create and stock writes are separate keys; an uncertain write freezes inputs and offers only the exact same-key retry or review. The sheet cannot be closed while a write is pending.
 6. **Undo in the toast** uses the guarded endpoint; a refusal says "Changed by someone else. Can't undo." and refreshes.
 7. **Thumb zone.** The primary page actions sit in a sticky bottom bar (52 px targets) above the phone navigation; toasts sit above that bar.
+
+### Packing row actions and continuation (#190, 3a-2)
+Use the shared ActionMenu with "More actions for {item}" and BottomSheet for
+single-placement selection and destination SearchField. A quantity stepper
+must be bounded by the selected placement. Outbound ordinary transfers show
+confirmation without a misleading Undo. The Done-with-box sheet displays the
+recorded location and confirmed counts, then routes to existing print, place,
+or next-box flows. The Now packing bar is visible outside the packing screen;
+on phones reserve space above the navigation and for the content below it.
+Allow packing navigation without abandoning the exact saved retry request.

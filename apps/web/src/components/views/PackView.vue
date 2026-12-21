@@ -30,6 +30,8 @@ const emit = defineEmits<{
   cancel: []
   review: []
   finish: []
+  summaryAction: [action: 'print' | 'place' | 'another' | 'done', box: Container]
+  details: [itemId: string, placementId?: string]
   expired: []
 }>()
 </script>
@@ -54,6 +56,6 @@ const emit = defineEmits<{
     <LocalPageNav :meta="boxes.meta" label="All boxes" @page="emit('page', $event)" />
   </section>
   <LocalQuickPack v-else-if="mode === 'packing' && box" :box="box" :session-id="sessionId ?? null" :inventory="inventory" :locations="locations"
-    :finishing="!!packingBusy" :packing-error="packingError ?? ''" :account-id="accountId" @catalogue-changed="emit('catalogueChanged')" @cancel="emit('cancel')" @review="emit('review')" @finish="emit('finish')"
+    :finishing="!!packingBusy" :packing-error="packingError ?? ''" :account-id="accountId" @catalogue-changed="emit('catalogueChanged')" @cancel="emit('cancel')" @review="emit('review')" @finish="emit('finish')" @summary-action="(action, target) => emit('summaryAction', action, target)" @details="(itemId, stockId) => emit('details', itemId, stockId)"
     @expired="emit('expired')" />
 </template>

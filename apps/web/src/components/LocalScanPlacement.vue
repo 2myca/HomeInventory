@@ -15,12 +15,13 @@ type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 const props = defineProps<{
   order: 'box' | 'location'
+  initialBox?: Box | null
   inventory: InventoryClient
   locations: Location[]
   lookupWarning: boolean
 }>()
 const emit = defineEmits<{ done: []; expired: [] }>()
-const box = shallowRef<Box | null>(null)
+const box = shallowRef<Box | null>(props.order === 'box' && props.initialBox?.groupId === props.inventory.groupId ? props.initialBox : null)
 const destination = shallowRef<Location | null>(null)
 const expected = computed(() => props.order === 'box'
   ? box.value ? 'location' : 'container'

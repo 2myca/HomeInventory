@@ -5,11 +5,22 @@ import LocalIcon from './LocalIcon.vue'
 import ToastHost from './ui/ToastHost.vue'
 import combMark from '../assets/brand/comb-mark.svg'
 import { localRouteHash, type LocalRoute, type Workspace } from '../localRoutes'
+import { usePackingStore } from '../stores/packing'
 import { useRouteStore } from '../stores/route'
 
 const emit = defineEmits<{ navigate: [destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings']; scan: [] }>()
 const dev = import.meta.env.DEV
 const routeStore = useRouteStore()
+const packingStore = usePackingStore()
+const nowPacking = computed(() => !packingStore.screenOpen ? packingStore.continuation?.box : null)
+function resume() {
+  const box = nowPacking.value
+  if (!box || packingStore.busy || !routeStore.allowNavigation()) return
+  packingStore.resumeRequested = true
+  const route = { kind: 'task', action: 'pack-box', groupId: box.groupId, id: box.id } as const
+  if (routeStore.acceptedHash === localRouteHash(route)) void routeStore.restoreRoute(true)
+  else routeStore.requestNavigation(route)
+}
 const homeRoute = { kind: 'workspace', page: 'home' } as const
 const homeHash = localRouteHash(homeRoute)
 
@@ -72,7 +83,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
 </script>
 
 <template>
-  <div class="app-layout">
+  <div class="app-layout" :class="{ 'comb-has-now-packing': nowPacking }">
     <aside class="sidebar">
       <a class="logo" :href="homeHash" aria-label="Comb home" @click.prevent="routeStore.requestNavigation(homeRoute)"><div class="logo-icon"><img :src="combMark" alt="" width="29" height="29" /></div><span class="comb-wordmark">Comb</span></a>
       <nav aria-label="Main navigation" class="nav">
@@ -102,6 +113,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
     </aside>
     <main class="main">
       <div class="local-main-chrome"><slot name="account" /></div>
+      <div v-if="nowPacking" class="comb-now-packing" aria-label="Now packing">
+        <span>Now packing · <strong>Box {{ nowPacking.number }} · {{ nowPacking.label || 'Untitled box' }}</strong></span>
+        <button type="button" class="small-action" :disabled="routeStore.navigationLocked || packingStore.busy" @click="resume">Resume</button>
+      </div>
       <slot />
       <footer v-if="dev" class="page-foot">Comb · Authenticated local preview</footer>
     </main>

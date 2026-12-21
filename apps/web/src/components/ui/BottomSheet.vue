@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
-const props = defineProps<{ open: boolean; title?: string; labelledby?: string; closeBlocked?: boolean }>()
+const props = defineProps<{ open: boolean; title?: string; labelledby?: string; closeBlocked?: boolean; packingNavigation?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const titleId = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -81,6 +81,7 @@ onBeforeUnmount(() => {
     :aria-labelledby="labelledby || (title ? titleId : undefined)"
     :aria-label="!labelledby && !title ? 'Options' : undefined"
     :data-close-blocked="closeBlocked ? 'true' : undefined"
+    :data-packing-navigation="packingNavigation ? 'true' : undefined"
     @cancel.prevent="requestClose" @close="nativeClose" @click="backdrop">
     <div class="comb-sheet-handle" aria-hidden="true" @pointerdown="startDrag"
       @pointerup="endDrag" @pointercancel="dragStart = null"><span /></div>

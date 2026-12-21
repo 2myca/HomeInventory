@@ -71,6 +71,15 @@ describe('packing scan selection', () => {
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
+  it('preselects exactly one matching type only when it has no stock, without saving', async () => {
+    const f = fixture([item], [[]])
+    await flushPromises()
+    await f.enter('000123')
+    expect(f.wrapper.get('.comb-capture-choice').text()).toContain('Cable · add another')
+    expect(f.submit().attributes('disabled')).toBeUndefined()
+    expect(f.requests().every(req => req.method === 'GET')).toBe(true)
+    f.wrapper.unmount()
+  })
   it('keeps duplicate exact matches selectable and offers creation with the barcode only once a name is typed', async () => {
     const f = fixture([item, duplicate])
     await flushPromises()

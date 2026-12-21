@@ -10,7 +10,7 @@ type Legacy = LegacyInventoryClient
 type Candidate = CandidateInventoryClient
 type PackingMethods = 'groupId' | 'catalogue' | 'catalogueByBarcode' | 'containerStock' |
   'itemPlacements' | 'resolveLabel' | 'packingAdditions' | 'undoPackingAddition' |
-  'createCatalogueItem' | 'pack' | 'transfer' | 'mediaImage' | 'mediaGallery' | 'changeMedia' | 'mediaLibrary' | 'search'
+  'createCatalogueItem' | 'pack' | 'transfer' | 'mediaImage' | 'mediaGallery' | 'changeMedia' | 'mediaLibrary' | 'search' | 'containers'
 export type PackingClient = Pick<Legacy, PackingMethods> | Pick<Candidate, PackingMethods | 'quantityContract'>
 export type CatalogueCreateClient = Pick<Legacy, 'groupId' | 'createCatalogueItem'> |
   Pick<Candidate, 'groupId' | 'createCatalogueItem' | 'quantityContract'>

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouteStore } from '../stores/route'
+import { usePackingFlow } from '../composables/usePackingFlow'
 import { usePackingStore } from '../stores/packing'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -70,39 +71,6 @@ async function savePreferences(body: LocalInventory['WorkspacePreferences']) {
 // Packing continuation state lives in stores/packing.ts (Phase 3a-1).
 const packingStore = usePackingStore()
 const { continuation: packing, busy: packingBusy, error: packingError, switchTarget: packingSwitch } = storeToRefs(packingStore)
-const loadPacking = () => packingStore.load(props.inventory, failed)
-const changePacking = (target: string | null) => packingStore.change(props.inventory, target, failed)
-async function beginPacking(box: Container) {
-  if (packingBusy.value || !packing.value || selected.value?.id !== box.id) return
-  packingRoute(box.id)
-  if (packing.value.box && packing.value.box.id !== box.id) {
-    // A different active target requires an explicit switch, not a silent replacement.
-    packingSwitch.value = box
-    return
-  }
-  if (packing.value.box?.id !== box.id && !await changePacking(box.id)) return
-  if (active && selected.value?.id === box.id) startMovement({ kind: 'pack', box })
-}
-async function switchPacking() {
-  const target = packingSwitch.value
-  packingSwitch.value = null
-  if (target && await changePacking(target.id) && active && selected.value?.id === target.id) startMovement({ kind: 'pack', box: target })
-}
-async function resumePacking() {
-  if (!routeStore.allowNavigation() || packingBusy.value) return
-  await loadPacking()
-  const box = packing.value?.box
-  if (!box || packingError.value || !active || !isHome.value) return
-  task.value = 'pack'
-  await openBox(box.id)
-  if (active && selected.value?.id === box.id) {
-    packingRoute(box.id)
-    startMovement({ kind: 'pack', box: selected.value })
-  }
-}
-async function finishPacking() {
-  if (await changePacking(null) && movement.value?.kind === 'pack') await refreshMovement()
-}
 const activityOpen = ref(false)
 const { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents, observedRecentOrder } = useHomeRecents(props.inventory, props.groupId, failed)
 function rememberLocation(record: Location) {
@@ -208,6 +176,13 @@ const routeLoading = ref(false)
 const routeStore = useRouteStore()
 const { routeNotice, currentRoute } = storeToRefs(routeStore)
 const { blockedNavigation, setRoute, restoreRoute } = routeStore
+const packingFlow = usePackingFlow({
+  inventory: props.inventory, groupId: props.groupId, accountId: props.accountId || 'local',
+  expired: failed, active: () => active, selected: () => selected.value, route: routeStore,
+  packingRoute, start: box => startMovement({ kind: 'pack', box }), refresh: refreshMovement, openBox,
+})
+const { loadPacking, beginPacking, switchPacking, resumePacking, finishPacking, placementBox, anotherBox,
+  summaryAction, packingDetails, pickPackingBox, continueAnother, routeChanged } = packingFlow
 const isHome = computed(() => currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'home')
 function focusFind() {
   void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') searchInput.value?.focus() })
@@ -226,7 +201,6 @@ function navigationLock() {
     form: form.value, movement: movement.value, scanPlacement: scanPlacement.value,
     boxItemEditor: boxItemEditor.value, managerEditing: managerEditing.value,
     barcodeCreating: barcodeCreating.value, preferencesSaving: preferencesSaving.value,
-    packingSwitch: packingSwitch.value, packingBusy: packingBusy.value, packing: packing.value,
   }
 }
 function workspace(page: Workspace) {
@@ -382,6 +356,8 @@ function managerRoute(id: string) {
   }
 }
 async function applyRoute(route: LocalRoute | null, request: number, hash: string) {
+  const resume = routeChanged(route)
+  if (movement.value?.kind === 'pack') movement.value = null
   referenceReturn = null
   routeError.value = ''
   routeNotice.value = ''
@@ -471,7 +447,9 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
     if (route.action === 'pack-box') {
       task.value = 'pack'
       packingEntry.value = true
-      void openBox(route.id, 1, false)
+      await openBox(route.id, 1, false)
+      if (resume && active && routeStore.isCurrent(request) && selected.value?.id === route.id && packing.value?.box?.id === route.id)
+        startMovement({ kind: 'pack', box: selected.value })
     } else if (route.action === 'box-action') {
       await openBox(route.id, 1, false)
       if (!active || !routeStore.isCurrent(request) || selected.value?.id !== route.id || routeError.value) return
@@ -654,7 +632,7 @@ function boxResultsPage(page: number) {
 }
 
 function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null = null, location: Location | null = null, details = false, syncRoute = true, detailId = '', action?: ReferenceAction, stockId = '', stockAction?: StockAction, create = false, itemSection: ItemSection = 'stock') {
-  if (form.value || movement.value || scanPlacement.value || managerEditing.value || packingBusy.value && packing.value !== null) return
+  if (form.value || movement.value || scanPlacement.value || managerEditing.value) return
   ++viewGeneration
   returnBoxId.value = item || detailId ? selected.value?.id ?? null : null
   returnSearch.value = (item || detailId) && view.value === 'search' ? submitted.value : null
@@ -768,6 +746,8 @@ function openProduction(route: ProductionRoute) {
 }
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings', tapped = false) {
   if (!routeStore.allowNavigation()) return
+  if (movement.value?.kind === 'pack') movement.value = null
+  anotherBox.value = false
   productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
@@ -806,6 +786,7 @@ function openLocationBox(id: string) { closeManager(false); openLabelBox(id) }
 function openLabelBox(id: string) { task.value = 'find'; void openBox(id) }
 function finishPlacement() {
   scanPlacement.value = null
+  placementBox.value = null
   closeManager(false, false)
   openManager('locations')
   void loadLookups()
@@ -878,7 +859,10 @@ async function saved(box: Container) {
   const request = viewGeneration
   const detail = detailGeneration
   await refreshing
-  if (active && !form.value && request === viewGeneration && detail === detailGeneration) await refreshBoxInSection(box.id, wasActivity)
+  if (active && !form.value && request === viewGeneration && detail === detailGeneration) {
+    await refreshBoxInSection(box.id, wasActivity)
+    await continueAnother(box.id)
+  }
 }
 function cancelForm() {
   if (form.value && !form.value.container) closeReferenceAction()
@@ -1079,8 +1063,8 @@ function backToResults() {
   if (task.value === 'pack' && !boxes.value) void browse()
 }
 onMounted(() => {
-  routeStore.start(applyRoute, navigationLock)
   packingStore.reset()
+  routeStore.start(applyRoute, navigationLock)
   void loadPacking(); void loadPreferences(); queueRecent(); void loadLookups()
   window.addEventListener('keydown', focusSearch)
 })
@@ -1104,7 +1088,7 @@ onBeforeUnmount(() => {
       <p v-else-if="routeLoading" role="status">Opening shared link…</p>
       <LocationsView v-else-if="scanPlacement || manager === 'locations'" :inventory="inventory" :group-id="groupId"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError" :manager-instance="managerInstance"
-        :scan-placement="scanPlacement" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate"
+        :scan-placement="scanPlacement" :initial-box="placementBox" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate"
         @start-placement="startPlacement" @done="finishPlacement" @route-create="referenceCreate" @route-action="referenceActionRoute"
         @action-closed="closeReferenceAction" @route-selection="managerRoute" @location-viewed="rememberLocation" @box="openLocationBox"
         @editing="managerEditing = $event" @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))" />
@@ -1159,7 +1143,7 @@ onBeforeUnmount(() => {
         :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
         :selected="selected" :placements="placements" :packing-entry="packingEntry" :box-action="boxAction" :packing-error="packingError"
         :packing="packing" :packing-busy="packingBusy" :packing-switch="packingSwitch" :activity-open="activityOpen"
-        @back="backToResults" @start-form="startForm" @close-box-action="closeBoxAction" @load-packing="loadPacking" @finish-packing="finishPacking"
+        @back="backToResults" @start-form="startForm" @close-box-action="closeBoxAction" @load-packing="loadPacking" @finish-packing="finishPacking()"
         @cancel-switch="packingSwitch = null" @switch-packing="switchPacking" @begin-packing="beginPacking" @start-movement="startMovement"
         @label-open-changed="labelOpenChanged" @box-photo-changed="boxPhotoChanged" @select-box-section="selectBoxSection" @open-box="openBox"
         @find="navigate('search')" @view-item="viewItem" @edit-item="editItem" @contents-page="contentsPage" @expired="failed(new LocalApiError(401, undefined, null))" />
@@ -1217,14 +1201,14 @@ onBeforeUnmount(() => {
         </template>
         <PackView v-else-if="task === 'pack' && boxes" mode="list" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
-          :boxes="boxes" :box-filter="boxFilter" @open-box="openBox" @page="browse($event)" />
+          :boxes="boxes" :box-filter="boxFilter" @open-box="pickPackingBox" @page="browse($event)" />
         <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>
       <PackView v-else-if="movement?.kind === 'pack'" mode="packing" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
         :box="movement.box" :session-id="packing?.sessionId ?? null" :packing-busy="packingBusy" :packing-error="packingError" :account-id="accountId"
-        @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking" @expired="failed(new LocalApiError(401, undefined, null))" />
+        @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking(true)" @summary-action="summaryAction" @details="packingDetails" @expired="failed(new LocalApiError(401, undefined, null))" />
       <BoxView :inventory="inventory" :locations="locations" :catalogue="catalogue" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
         :movement="movement" :form="form" :box-item-editor="boxItemEditor"

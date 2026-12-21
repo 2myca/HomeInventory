@@ -9,6 +9,7 @@ import { buildCaptureRows, rowEffect, type CaptureRow, type CaptureSaved, type C
 import { encodePhoto, PACKING_PHOTO, photoDecodeError } from '../imageUpload'
 import { isLabelCode } from '../labelCode'
 import { isStoredBarcode } from '../productBarcode'
+import { usePackingStore } from '../stores/packing'
 import { usePackingWrite, conflictMessage, type PackingOperation } from '../composables/usePackingWrite'
 import BottomSheet from './ui/BottomSheet.vue'
 import SearchField from './ui/SearchField.vue'
@@ -33,7 +34,7 @@ const props = defineProps<{
   start: CaptureStart
   photoFile: File | null
 }>()
-const emit = defineEmits<{ close: []; saved: [CaptureSaved]; created: [PackingItem]; writing: [boolean]; review: []; expired: [] }>()
+const emit = defineEmits<{ close: []; pause: []; saved: [CaptureSaved]; created: [PackingItem]; writing: [boolean]; review: []; expired: [] }>()
 
 let active = true
 const candidate = computed(() => isCandidate(props.inventory))
@@ -74,6 +75,7 @@ let stockMeta: StockMeta | null = null
 
 const write = usePackingWrite({
   isActive: () => active,
+  inventory: () => props.inventory,
   conflict: () => stage.value === 'create'
     ? 'Creation could not be confirmed. Review existing items before creating another.' : conflictMessage,
 })
@@ -192,6 +194,7 @@ async function search(page = 1) {
   loading.value = true
   searchError.value = ''
   try {
+    let barcodeHasStock = false
     let nextTypes: PackingItem[] = []
     let nextStock: PackingMatch[] = []
     let meta: LocalInventory['PageMeta'] | null = null
@@ -226,6 +229,7 @@ async function search(page = 1) {
         const placements = await props.inventory.itemPlacements(item.id, { page: 1, pageSize: 50 })
         if (!active || request !== searchGeneration) return
         for (const row of placements.data) validateMatch(row, null, item.id)
+        if (placements.meta.totalCount > 0) barcodeHasStock = true
         nextStock.push(...placements.data)
       }
     } else {
@@ -246,6 +250,13 @@ async function search(page = 1) {
     stock.value = nextStock
     typeMeta.value = meta
     scopePages.value = nextPages
+    if (code && !term && !scope && meta?.totalCount === 1 && nextTypes.length === 1 && nextStock.length === 0 && !barcodeHasStock) {
+      const item = nextTypes[0]!
+      selected.value = { kind: 'type', id: 'type:' + item.id, item, label: item.name + ' · add another' }
+      quantity.value = '1'
+      notes.value = ''
+      entryUnit.value = quantityBasis.value
+    }
   } catch (cause) {
     if (!active || request !== searchGeneration || expired(cause)) return
     types.value = []
@@ -315,10 +326,10 @@ function createOperation(row: Extract<CaptureRow, { kind: 'new' }>): PackingOper
   if (isCandidate(inventory)) {
     const quantityUnit = basis.value
     createBasis = quantityUnit
-    return { send: () => inventory.createCatalogueItem({ ...body, quantityUnit }, key), label: 'Created ' + name }
+    return { kind: 'create', pathIds: [], body: { ...body, quantityUnit }, ifMatch: null, idempotencyKey: key, label: 'Created ' + name }
   }
   createBasis = undefined
-  return { send: () => inventory.createCatalogueItem(body, key), label: 'Created ' + name }
+  return { kind: 'create', pathIds: [], body, ifMatch: null, idempotencyKey: key, label: 'Created ' + name }
 }
 // Mirrors the existing quick-pack validation: exact source version, never the
 // active box, positive amount within what that placement holds.
@@ -341,11 +352,11 @@ function stockOperation(row: CaptureRow, item: PackingItem): PackingOperation {
     if (source) {
       const body: V2['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
       stockMeta = { kind: 'transfer', item, amount }
-      return { send: () => inventory.transfer(source.id, body, source.version, key), label: 'Moved' }
+      return { kind: 'transfer', pathIds: [source.id], body, ifMatch: source.version, idempotencyKey: key, label: 'Moved ' + item.name }
     }
     const body: V2['CreatePackedPlacement'] = { itemId: item.id, quantity: amount, notes: notesText, packingSessionId }
     stockMeta = { kind: 'acquire', item, amount }
-    return { send: () => inventory.pack(destination, body, key), label: 'Added' }
+    return { kind: 'acquire', pathIds: [destination], body, ifMatch: null, idempotencyKey: key, label: 'Added ' + item.name }
   }
   const amount = Number(quantity.value)
   const maximum = source ? (typeof source.quantity === 'number' ? source.quantity : 0) : 2147483647
@@ -354,11 +365,11 @@ function stockOperation(row: CaptureRow, item: PackingItem): PackingOperation {
   if (source) {
     const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
     stockMeta = { kind: 'transfer', item, amount }
-    return { send: () => inventory.transfer(source.id, body, source.version, key), label: 'Moved' }
+    return { kind: 'transfer', pathIds: [source.id], body, ifMatch: source.version, idempotencyKey: key, label: 'Moved ' + item.name }
   }
   const body: LocalInventory['CreatePackedPlacement'] = { itemId: item.id, quantity: amount, notes: notesText, packingSessionId }
   stockMeta = { kind: 'acquire', item, amount }
-  return { send: () => inventory.pack(destination, body, key), label: 'Added' }
+  return { kind: 'acquire', pathIds: [destination], body, ifMatch: null, idempotencyKey: key, label: 'Added ' + item.name }
 }
 
 async function save() {
@@ -383,6 +394,7 @@ async function settle(outcome: Awaited<ReturnType<typeof write.run>>) {
         created.upc !== body.upc || created.category !== body.category ||
         (createBasis !== undefined && catalogueBasis(created) !== createBasis)) {
       blocked.value = true
+      usePackingStore().setPending(null, true)
       error.value = 'Creation response did not match the requested item. Review existing items.'
       return
     }
@@ -472,7 +484,7 @@ defineExpose({ processFile })
 </script>
 
 <template>
-  <BottomSheet :open="true" title="Add item" :close-blocked="closeBlocked" @close="close">
+  <BottomSheet :open="true" title="Add item" :close-blocked="closeBlocked" packing-navigation @close="close">
     <section class="comb-capture" aria-label="Quick capture">
       <div v-if="step === 'photo'" class="comb-capture-photo">
         <p class="subtle">Take a photo first, or skip it.</p>
@@ -547,10 +559,11 @@ defineExpose({ processFile })
               {{ writing ? 'Saving…' : pending ? 'Retry same request' : 'Save' }}</button>
             <button v-if="pending || blocked" type="button" class="small-action" :disabled="writing" @click="emit('review')">Review current inventory</button>
           </div>
-          <p v-if="pending || blocked" class="subtle">Reviewing discards the in-memory retry key. Check the box before repeating an uncertain save.</p>
+          <p v-if="pending || blocked" class="subtle">Review current inventory before repeating an uncertain save.</p>
         </form>
       </template>
     </section>
+    <button type="button" class="small-action" @click="emit('pause')">Pause packing</button>
     <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" @code="scan" @close="closeScanner" />
   </BottomSheet>
 </template>

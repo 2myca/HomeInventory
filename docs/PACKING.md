@@ -278,3 +278,35 @@ correction, 2026-12-13). There is no hidden default:
 - Navigation lock and "Switch box" confirmation are unchanged (3a-2).
 - Continuation state (active box, session token, switch target) moved
   from LocalInventoryView to `stores/packing.ts` without semantic change.
+
+## Phase 3a-2 packing flow (#190)
+
+- Grouped contents retain the actual source placements; Move to another box
+  and Set aside require a single exact placement/version and positive quantity
+  capped by that placement. Set aside uses the selected area or an explicitly
+  chosen location; remembering that location is opt-in. Neither changes the
+  box location. The existing server only accepts packingSessionId for
+  **inbound transfers to the active box**, not outbound or loose-location
+  transfers. Therefore these two actions use the ordinary versioned transfer
+  with a fresh receipt key; the descriptor is session-scoped on the device,
+  but no personal history entry or guarded Undo is available for them.
+- Done with this box reads current contents and all pages of session history
+  before finishing the continuation. Summary counts distinguish current item
+  types, confirmed non-undone addition actions, and new acquisition actions
+  (not mixed-unit stock totals). Print, Place and Pack another reuse existing
+  routes and operations; Done returns to Pack. No "closed" server state.
+- Pending create, acquisition, transfer and undo requests are stored before
+  dispatch (kind, path ids, exact body, key, version, label, start time);
+  no closures. A late response from an unmounted screen does not clear the
+  descriptor. Resume offers Retry only within the existing 23-hour safe
+  window, or Review after authoritative contents/history refresh. Conflicts
+  require review; no fresh key or updated version is generated on retry.
+  A recovered catalogue create is not followed by an implicit acquisition:
+  choose add another explicitly after reconciliation. The original photo
+  draft is not persisted. Other forms' navigation locks remain.
+- Session preferences and pending descriptors use account + household +
+  session keys; finish/switch removes the former session and load prunes
+  other sessions in the same account and household. The Now packing bar
+  resumes the current continuation on other screens. A unique exact barcode
+  type is preselected only when its stock query returned no stock, and
+  still requires Save. No implicit transfer or acquisition is sent.

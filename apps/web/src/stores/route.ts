@@ -4,15 +4,12 @@ import { localRouteHash, parseLocalRoute, type LocalRoute } from '../localRoutes
 
 type NavigationLock = {
   form: unknown
-  movement: unknown
+  movement: { kind: string } | null
   scanPlacement: unknown
   boxItemEditor: unknown
   managerEditing: boolean
   barcodeCreating: boolean
   preferencesSaving: boolean
-  packingSwitch: unknown
-  packingBusy: boolean
-  packing: unknown
 }
 
 type ApplyRoute = (route: LocalRoute | null, request: number, hash: string) => void | Promise<void>
@@ -37,9 +34,9 @@ export const useRouteStore = defineStore('local-route', () => {
     void dialogRevision.value
     const lock = readLock.value?.()
     if (!lock) return false
-    return !!lock.form || !!lock.movement || !!lock.scanPlacement || !!lock.boxItemEditor || lock.managerEditing || lock.barcodeCreating ||
-      lock.preferencesSaving || !!lock.packingSwitch || (lock.packingBusy && lock.packing !== null) ||
-      !!document.querySelector('dialog[open][data-close-blocked="true"]')
+    return !!lock.form || (!!lock.movement && lock.movement.kind !== 'pack') || !!lock.scanPlacement || !!lock.boxItemEditor || lock.managerEditing || lock.barcodeCreating ||
+      lock.preferencesSaving ||
+      !!document.querySelector('dialog[open][data-close-blocked="true"]:not([data-packing-navigation="true"])')
   }
 
   const navigationLocked = computed(blockedNavigation)

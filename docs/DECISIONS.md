@@ -2523,3 +2523,10 @@ Library-first font choice: exactly pinned [@fontsource-variable/fredoka 5.3.0](h
 ### Phase 1 polish (#213) — recent-view ordering constraint
 
 The existing v1/v2 RecentViews response exposes three per-kind newest-first arrays, not viewed_at_ms or global ordering. Do not infer a view time from record IDs, creation/update dates, or artwork order. The UI-only projection may use confirmed recordRecentView writes already made in the current authenticated session; cold records are interleaved in per-kind order. No API additions, additional calls, storage, or changed write/scoping/invalidation semantics. Exact cross-kind ordering across reloads or other sessions is not recoverable without an approved API contract change; flag for Claude/owner review rather than declaring it solved.
+
+### Packing 3a-2 — outbound transfer compatibility (#190)
+Keep current server contract. A packing token is valid only for an inbound
+transfer into the continuation target, not another box or loose location.
+Outbound row actions therefore use versioned ordinary transfers and are not
+session additions; do not offer guarded Undo for them. Device replay is still
+scoped to the active account, household and session.
