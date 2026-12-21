@@ -23,7 +23,7 @@ const placement: LocalInventory['Placement'] = { id: id(8), groupId: session.gro
   containerId: sourceBox.id, locationId: null, locationNote: null, quantity: 5, notes: null }
 const match: LocalInventory['SearchMatch'] = { item, placement, container: sourceBox, effectiveLocationId: null }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatch'][][] = [[match]]) {
+function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatch'][][] = [[match]], exactStock: LocalInventory['SearchMatch'][] = [match]) {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
     const req = request as Request
     const url = new URL(req.url)
@@ -36,7 +36,7 @@ function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatc
       const number = Number(url.searchParams.get('page') || 1)
       return json({ data: stockPages[number - 1] ?? [], meta: { requestId: 'fixture', page: number, pageSize: 16, totalCount: (stockPages.length - 1) * 16 + (stockPages.at(-1)?.length ?? 0) } })
     }
-    if (url.pathname.endsWith('/catalogue-items/' + item.id + '/placements')) return page([match])
+    if (url.pathname.endsWith('/catalogue-items/' + item.id + '/placements')) return page(exactStock)
     if (url.pathname.match(/\/catalogue-items\/[^/]+\/placements$/)) return page([])
     if (url.pathname.endsWith('/transfer') && req.method === 'POST') return envelope({ remaining: placement, destination: placement })
     throw new Error('Unexpected request: ' + url.pathname)
@@ -68,6 +68,15 @@ describe('packing scan selection', () => {
     expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().some(req => new URL(req.url).pathname.endsWith('/catalogue-items/by-barcode') &&
       new URL(req.url).searchParams.get('q') === '000123')).toBe(true)
+    expect(f.requests().every(req => req.method === 'GET')).toBe(true)
+    f.wrapper.unmount()
+  })
+  it('preselects exactly one matching type only when it has no stock, without saving', async () => {
+    const f = fixture([item], [[]], [])
+    await flushPromises()
+    await f.enter('000123')
+    expect(f.wrapper.get('.comb-capture-choice').text()).toContain('Cable · add another')
+    expect(f.submit().attributes('disabled')).toBeUndefined()
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })

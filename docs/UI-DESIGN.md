@@ -1345,3 +1345,13 @@ The desktop Home and Find search share one rounded, 3px semantic-primary focus-w
 | Feedback | Toast "Wool blanket → Box 43 · Undo"; a new save replaces the previous save toast; "This session" list (collapsed) keeps older Undo |
 
 Phone captures (synthetic data) are in the existing find-dashboard-screenshots artifact: `find-pack-screen-mobile.png`, `find-pack-capture-mobile.png`.
+
+### Phase 3a-2 packing flow (#190)
+
+Grouped box contents have an accessible per-item action menu: Move to another
+box, Set aside, and Details. Moves select one source placement and a destination
+in a sheet. Done with this box opens a summary after finishing the continuation,
+with Print label, Place it, Pack another box, and Done. While paused, a compact
+Now packing bar sits above the phone navigation (with extra content clearance)
+or at the top of desktop content. An unconfirmed save is recoverable on resume
+using the original descriptor and safe retry window; other form locks remain.

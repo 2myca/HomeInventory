@@ -8,7 +8,7 @@ import { packingAmountText, positivePackingAmount, type PackingAmount, type Pack
 
 type Location = LocalInventory['Location']
 export type GroupedAmount = number | V2['TotalQuantity']
-export type ContentGroup = { itemId: string; item: PackingItem; quantity: GroupedAmount; placements: number }
+export type ContentGroup = { itemId: string; item: PackingItem; quantity: GroupedAmount; placements: number; sources: PackingMatch[] }
 
 function total(amount: CanonicalQuantity): V2['TotalQuantity'] {
   return addQuantities(amount, amount.unit === 'count' ? { amount: '0', unit: 'count' } : { amount: '0.000000', unit: amount.unit })
@@ -26,7 +26,7 @@ export function groupBoxContents(rows: readonly PackingMatch[], boxId: string): 
     seen.add(row.placement.id)
     const existing = groups.get(row.item.id)
     if (!existing) {
-      groups.set(row.item.id, { itemId: row.item.id, item: row.item, placements: 1,
+      groups.set(row.item.id, { itemId: row.item.id, item: row.item, placements: 1, sources: [row],
         quantity: typeof amount === 'number' ? amount : total(amount) })
       continue
     }
@@ -35,6 +35,7 @@ export function groupBoxContents(rows: readonly PackingMatch[], boxId: string): 
     else if (typeof current !== 'number' && typeof amount !== 'number') existing.quantity = addQuantities(current, amount)
     else throw new Error('Mixed quantity contracts in one box.')
     existing.placements += 1
+    existing.sources.push(row)
   }
   return [...groups.values()].sort((a, b) => a.item.name.localeCompare(b.item.name) || a.itemId.localeCompare(b.itemId))
 }

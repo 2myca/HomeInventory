@@ -138,7 +138,7 @@ function fixture() {
         if (packingChangeGate) await packingChangeGate
         const body = await request.clone().json() as LocalInventory['PackingContinuationInput']
         if (body.expectedSessionId !== packing.sessionId) return json({ code: 'CONFLICT' }, 409)
-        packing = body.containerId === null ? { box: null, sessionId: null } : { box: currentBox, sessionId: packing.box?.id === body.containerId && packing.sessionId ? packing.sessionId : '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0') }
+        packing = body.containerId === null ? { box: null, sessionId: null } : { box: created?.id === body.containerId ? created : currentBox, sessionId: packing.box?.id === body.containerId && packing.sessionId ? packing.sessionId : '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0') }
       }
       return json({ data: packing, meta: { requestId: 'fixture' } })
     }
@@ -564,6 +564,7 @@ function fixture() {
       return json({ data: currentBox, meta: { requestId: 'fixture' } })
     }
     if (created && path === base + '/containers/' + created.id) return json({ data: created, meta: { requestId: 'fixture' } })
+    if (created && path === base + '/containers/' + created.id + '/stock') return json(page([], url))
     if (created && path === base + '/containers/' + created.id + '/placements') return json(page([], url))
     if (path === base + '/containers/' + box.id + '/placements') {
       if (request.method === 'POST') {
@@ -1963,7 +1964,7 @@ describe('first Mac feedback', () => {
     await reopened.findAll('button').find(button => button.text() === 'Confirm undo')!.trigger('click')
     await flushPromises()
     expect(reopened.text()).toContain('outcome could not be confirmed')
-    await reopened.findAll('button').find(button => button.text() === 'Retry same request')!.trigger('click')
+    await reopened.findAll('button').find(button => button.text() === 'Retry')!.trigger('click')
     await flushPromises()
     expect(reopened.text()).toContain('Undid 2 × Lantern.')
     expect(additions().text()).toContain('Undone')
@@ -1974,12 +1975,53 @@ describe('first Mac feedback', () => {
     expect(undos[0].headers.get('Idempotency-Key')).toBeTruthy()
     expect(undos[1].headers.get('Idempotency-Key')).toBe(undos[0].headers.get('Idempotency-Key'))
     expect(await undos[1].json()).toEqual(await undos[0].json())
-    await reopened.findAll('button').find(button => button.text() === 'Finish')!.trigger('click')
+    await reopened.findAll('button').find(button => button.text() === 'Done with this box')!.trigger('click')
+    await flushPromises()
+    const summary = reopened.get('dialog[open]')
+    expect(summary.text()).toContain('Box 42')
+    expect(summary.text()).toContain('1 items packed · 0 new-item additions')
+    await summary.findAll('button').find(button => button.text() === 'Done')!.trigger('click')
     await flushPromises()
     expect(reopened.find('[aria-label="Quick packing"]').exists()).toBe(false)
-    expect(reopened.get('[aria-label="Selected box details"]').text()).not.toContain('Packing in progress')
-    expect(reopened.get('.content-list').text()).toContain('Lantern')
+    expect(window.location.hash).toBe('#/pack')
     reopened.unmount()
+  })
+
+  it.each(['Print label', 'Place it', 'Pack another box'])('routes Done with this box → %s', async action => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Done with this box')!.trigger('click')
+      await flushPromises()
+      const summary = wrapper.get('dialog[open]')
+      expect(summary.text()).toContain('Box 42')
+      expect(summary.text()).toContain('0 new-item additions')
+      await summary.findAll('button').find(button => button.text() === action)!.trigger('click')
+      await flushPromises()
+      if (action === 'Print label') expect(window.location.hash).toBe(parent + '/print-label')
+      else if (action === 'Place it') {
+        expect(window.location.hash).toBe('#/groups/' + session.groupId + '/locations/place-box-first')
+        const placement = wrapper.get('[aria-label="Scan placement"]')
+        expect(placement.text()).toContain('Box 42')
+        expect(placement.text()).toContain('Select a location')
+      } else {
+        expect(window.location.hash).toBe('#/pack')
+        expect(wrapper.get('[aria-label="Inventory boxes"]').text()).toContain('Choose another box')
+        expect(wrapper.find('.box-card').exists()).toBe(false)
+        await wrapper.findAll('button').find(button => button.text() === '+ Add a box')!.trigger('click')
+        await flushPromises()
+        await wrapper.get('#box-label').setValue('Next box')
+        await wrapper.get('.local-container-form form').trigger('submit')
+        await flushPromises()
+        expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 43')
+      }
+    } finally { wrapper.unmount() }
   })
 
   it('resumes explicit packing after reopening the app and finishes without changing stock', async () => {
@@ -2796,8 +2838,9 @@ describe('first Mac feedback', () => {
     window.history.replaceState(null, '', '#/find')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
-    expect(window.location.hash).toBe(parent + '/pack')
-    expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(true)
+    expect(window.location.hash).toBe('#/find')
+    expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="Now packing"]').text()).toContain('Box 42')
     wrapper.unmount()
   })
 
@@ -2935,42 +2978,23 @@ describe('first Mac feedback', () => {
     } finally { wrapper.unmount() }
   })
 
-  it('locks navigation during a pending packing start, active addition and session finish', async () => {
+  it('allows navigation during a pending addition and resumes with identical request and key', async () => {
     const f = fixture()
     f.signIn()
-    let releaseStart!: () => void
+    localStorage.clear()
     let releaseAdd!: () => void
-    let releaseFinish!: () => void
-    f.delayPackingChange(new Promise<void>(resolve => { releaseStart = resolve }))
     f.delayPackingAdd(new Promise<void>(resolve => { releaseAdd = resolve }))
     const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
-    const link = parent + '/pack'
     window.history.replaceState(null, '', parent)
     const wrapper = mount(LocalApp, { props: { api: f.api } })
-    const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
-    const assertLocked = async () => {
-      await nav('Items').trigger('click')
-      expect(window.location.hash).toBe(link)
-      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
-      expect(window.location.hash).toBe(link)
-      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
-      window.history.replaceState(null, '', '#/items')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-      await flushPromises()
-      expect(window.location.hash).toBe(link)
-    }
+    const requests = () => f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
+      request.method === 'POST' && new URL(request.url).pathname === base + '/containers/' + box.id + '/placements')
     try {
       await flushPromises()
       await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
       await flushPromises()
-      expect(wrapper.get('.box-pack-action').attributes('disabled')).toBeDefined()
-      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
-      await assertLocked()
-      releaseStart()
-      await flushPromises()
       const panel = () => wrapper.get('[aria-label="Quick packing"]')
-      expect(panel().text()).toContain('Packing Box 42')
-      expect(nav('Items').attributes('disabled')).toBeDefined()
+      expect(wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.attributes('disabled')).toBeUndefined()
       await panel().findAll('button').find(button => button.text() === 'Add item')!.trigger('click')
       await flushPromises()
       const sheet = () => panel().get('[aria-label="Quick capture"]')
@@ -2981,70 +3005,47 @@ describe('first Mac feedback', () => {
       await sheet().findAll('[role="option"]').find(option => option.text().includes('Lantern · add another'))!.trigger('click')
       await sheet().get('.comb-capture-form').trigger('submit')
       await flushPromises()
+      expect(requests()).toHaveLength(1)
       expect(sheet().get('fieldset').attributes('disabled')).toBeDefined()
-      expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' &&
-        new URL((request as Request).url).pathname === base + '/containers/' + box.id + '/placements')).toBe(true)
-      await assertLocked()
-      releaseAdd()
-      await flushPromises()
-      expect(wrapper.text()).toContain('Lantern → Box 42')
-      f.delayPackingChange(new Promise<void>(resolve => { releaseFinish = resolve }))
-      await panel().findAll('button').find(button => button.text() === 'Finish')!.trigger('click')
-      await flushPromises()
-      expect(panel().text()).toContain('Finishing…')
-      await assertLocked()
-      releaseFinish()
-      await flushPromises()
-      expect(window.location.hash).toBe(parent)
-      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
       await wrapper.get('a[aria-label="Comb home"]').trigger('click')
       await flushPromises()
       expect(window.location.hash).toBe('#/home')
-    } finally { releaseStart(); releaseAdd(); releaseFinish?.(); wrapper.unmount() }
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+      releaseAdd()
+      await flushPromises()
+      const bar = wrapper.get('[aria-label="Now packing"]')
+      expect(bar.text()).toContain('Box 42')
+      await bar.get('button').trigger('click')
+      await flushPromises()
+      expect(panel().text()).toContain("An earlier save couldn't be confirmed")
+      await panel().findAll('button').find(button => button.text() === 'Retry')!.trigger('click')
+      await flushPromises()
+      expect(requests()).toHaveLength(2)
+      expect(requests()[0].headers.get('Idempotency-Key')).toBeTruthy()
+      expect(requests()[1].headers.get('Idempotency-Key')).toBe(requests()[0].headers.get('Idempotency-Key'))
+      expect(await requests()[1].clone().json()).toEqual(await requests()[0].clone().json())
+    } finally { releaseAdd(); wrapper.unmount(); localStorage.clear() }
   })
 
-  it('keeps the packing switch and its pending session change locked against navigation', async () => {
+  it('retains explicit packing switch confirmation without a navigation lock', async () => {
     const f = fixture()
     f.signIn()
     f.packingElsewhere()
-    let release!: () => void
-    f.delayPackingChange(new Promise<void>(resolve => { release = resolve }))
     const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
-    const link = parent + '/pack'
     window.history.replaceState(null, '', parent)
     const wrapper = mount(LocalApp, { props: { api: f.api } })
-    const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
-    const assertLocked = async () => {
-      await nav('Items').trigger('click')
-      expect(window.location.hash).toBe(link)
-      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
-      expect(window.location.hash).toBe(link)
-      expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
-      window.history.replaceState(null, '', '#/items')
-      window.dispatchEvent(new PopStateEvent('popstate'))
-      await flushPromises()
-      expect(window.location.hash).toBe(link)
-    }
     try {
       await flushPromises()
       await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
       expect(wrapper.get('dialog[open]').text()).toContain('Switch packing box?')
-      await assertLocked()
+      expect(wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.attributes('disabled')).toBeUndefined()
       await wrapper.get('dialog[open]').findAll('button').find(button => button.text() === 'Switch packing box')!.trigger('click')
-      await flushPromises()
-      expect(wrapper.find('dialog[open]').exists()).toBe(false)
-      expect(wrapper.get('.box-pack-action').attributes('disabled')).toBeDefined()
-      await assertLocked()
-      release()
       await flushPromises()
       expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 42')
       await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Pause')!.trigger('click')
       await flushPromises()
       expect(window.location.hash).toBe(parent)
-      await wrapper.get('a[aria-label="Comb home"]').trigger('click')
-      await flushPromises()
-      expect(window.location.hash).toBe('#/home')
-    } finally { release(); wrapper.unmount() }
+    } finally { wrapper.unmount() }
   })
 
   it('ignores a stale box detail response after navigating away from its scoped link', async () => {

@@ -15,6 +15,7 @@ defineProps<{
   managerInstance: number
   scanPlacement: PlacementOrder | null
   initialLocation: Location | null
+  initialBox?: LocalInventory['Container'] | null
   initialAction?: ReferenceAction
   initialCreate: boolean
 }>()
@@ -35,7 +36,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <LocalScanPlacement v-if="scanPlacement" :order="scanPlacement" :inventory="inventory" :locations="locations"
+  <LocalScanPlacement v-if="scanPlacement" :order="scanPlacement" :initial-box="initialBox" :inventory="inventory" :locations="locations"
     :lookup-warning="locationWarning" @done="emit('done')" @expired="emit('expired')" />
   <LocalReferenceManager v-else :key="managerInstance" kind="locations" :inventory="inventory"
     :locations="locations" :location-warning="locationWarning" :initial-location="initialLocation" :initial-action="initialAction"

@@ -1,61 +1,69 @@
 import { ref, shallowRef } from 'vue'
 import { LocalApiError } from '../localApi'
+import { canRetry, sendPackingRequest, type PackingRequest } from '../packingRequest'
+import type { PackingClient } from '../packingQuantity'
+import { useRouteStore } from '../stores/route'
+import { usePackingStore } from '../stores/packing'
 
-/** One logical packing write: its own idempotency key is captured inside
- * `send`, so a retry repeats the exact same request (docs/PACKING.md). */
-export type PackingOperation<T = unknown> = { send: () => Promise<T>; label: string }
-type Pending = PackingOperation & { started: number; attempted: boolean }
-export type WriteOutcome<T> =
+export type PackingOperation = Omit<Extract<PackingRequest, { kind: 'create' }>, 'startedAt'> |
+  Omit<Extract<PackingRequest, { kind: 'acquire' }>, 'startedAt'> |
+  Omit<Extract<PackingRequest, { kind: 'transfer' }>, 'startedAt'> |
+  Omit<Extract<PackingRequest, { kind: 'undo' }>, 'startedAt'>
+export type WriteOutcome<T = unknown> =
   | { status: 'done'; result: T; label: string }
   | { status: 'uncertain' | 'conflict' | 'rejected' | 'invalid' | 'blocked' | 'busy' | 'expired' | 'inactive'; httpStatus?: number }
 
-const SAFE_RETRY_MS = 23 * 60 * 60 * 1000
 export const uncertainMessage = 'The outcome could not be confirmed. Retry the exact same request or review current inventory.'
 export const conflictMessage = 'The inventory changed or the request conflicts. Review current inventory before repeating it.'
+export const expiredMessage = 'The safe retry window ended. Review current inventory before repeating this action.'
 
-/** Shared write runner for the packing screen and quick capture. It keeps
- * the existing safeguards: one key per logical write, exact same-key retry
- * only within the safe window after an uncertain outcome, conflicts stop
- * for review, and a definite rejection clears the retry key. */
-export function usePackingWrite(options: { isActive: () => boolean; conflict?: (status: number) => string }) {
-  const pending = shallowRef<Pending | null>(null)
+/** Persist before dispatch, and never clear the descriptor from a stale view. */
+export function usePackingWrite(options: { isActive: () => boolean; inventory: () => PackingClient; conflict?: (status: number) => string }) {
+  const store = usePackingStore()
+  const route = useRouteStore()
+  const routeRequest = route.routeGeneration
+  const isActive = () => options.isActive() && route.isCurrent(routeRequest)
+  const pending = shallowRef<PackingRequest | null>(null)
   const busy = ref(false)
   const blocked = ref(false)
   const error = ref('')
 
-  async function run<T>(make?: () => PackingOperation<T>): Promise<WriteOutcome<T>> {
+  async function run(make?: () => PackingOperation, replay?: PackingRequest): Promise<WriteOutcome> {
+    if (!isActive()) return { status: 'inactive' }
     if (busy.value || blocked.value) return { status: 'busy' }
     error.value = ''
-    const priorUncertain = !!pending.value?.attempted
+    const priorUncertain = !!pending.value || !!replay
+    if (replay) pending.value = replay
     if (pending.value) {
-      const elapsed = Date.now() - pending.value.started
-      if (elapsed < 0 || elapsed >= SAFE_RETRY_MS) {
+      if (!canRetry(pending.value)) {
         blocked.value = true
-        error.value = 'The safe retry window ended. Review current inventory before repeating this action.'
+        error.value = expiredMessage
         return { status: 'blocked' }
       }
     } else {
-      if (!make) return { status: 'invalid' }
-      try { pending.value = { ...make(), started: Date.now(), attempted: false } }
+      if (!make || store.pending || store.reviewRequired) return { status: 'invalid' }
+      try { pending.value = { ...make(), startedAt: Date.now() } }
       catch (cause) {
         error.value = cause instanceof Error ? cause.message : 'Check item and quantity.'
         return { status: 'invalid' }
       }
     }
-    const operation = pending.value as Pending
+    const operation = pending.value
+    store.setPending(operation)
     busy.value = true
     try {
-      operation.attempted = true
-      const result = await operation.send() as T
-      if (!options.isActive()) return { status: 'inactive' }
+      const result = await sendPackingRequest(options.inventory(), operation)
+      if (!isActive()) return { status: 'inactive' }
       pending.value = null
+      store.setPending(null)
       return { status: 'done', result, label: operation.label }
     } catch (cause) {
-      if (!options.isActive()) return { status: 'inactive' }
+      if (!isActive()) return { status: 'inactive' }
       const status = cause instanceof LocalApiError ? cause.status : undefined
       if (status === 401) return { status: 'expired', httpStatus: 401 }
       if (status === 409 || status === 412 || status === 428) {
         blocked.value = true
+        store.setPending(operation, true)
         error.value = options.conflict?.(status) ?? conflictMessage
         return { status: 'conflict', httpStatus: status }
       }
@@ -64,18 +72,16 @@ export function usePackingWrite(options: { isActive: () => boolean; conflict?: (
         return { status: 'uncertain', httpStatus: status }
       }
       pending.value = null
+      store.setPending(null)
       error.value = cause instanceof LocalApiError ? cause.message : 'Unable to save.'
       return { status: 'rejected', httpStatus: status }
-    } finally { if (options.isActive()) busy.value = false }
+    } finally { if (isActive()) busy.value = false }
   }
-
-  /** Forget the retry key, e.g. after a definite conflict the caller handles
-   * itself or when the user chooses to review current inventory. */
   function discard() {
     pending.value = null
     blocked.value = false
     error.value = ''
+    store.setPending(null)
   }
-
   return { pending, busy, blocked, error, run, discard }
 }

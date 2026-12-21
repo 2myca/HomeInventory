@@ -1,8 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LocalQuickPack from './LocalQuickPack.vue'
 import LocalPackingCapture from './LocalPackingCapture.vue'
 import { createLocalApi, type LocalInventory, type LocalSession } from '../localApi'
+import { usePackingStore } from '../stores/packing'
 import { useToastStore } from '../stores/toasts'
 
 const id = (n: number) => '018f0000-0000-7000-8000-' + String(n).padStart(12, '0')
@@ -35,6 +36,8 @@ function fixture() {
     const req = request as Request
     const url = new URL(req.url)
     if (url.pathname.endsWith('/containers/' + box.id + '/stock')) return json({ data: state.contents, meta: { requestId: 'fixture', page: 1, pageSize: 200, totalCount: state.contents.length } })
+    if (url.pathname.endsWith('/containers')) return page([box, { ...box, id: id(4), number: 44, label: 'Other' }])
+    if (url.pathname.endsWith('/transfer')) return envelope({ remaining: null, destination: state.contents[0]!.placement })
     if (url.pathname.endsWith('/additions')) return page(state.additions)
     if (url.pathname.endsWith('/undo')) {
       if (state.undoStatus !== 200) return json({ code: 'CONFLICT', message: 'Changed' }, state.undoStatus)
@@ -68,6 +71,85 @@ function fixture() {
 }
 
 describe('packing screen', () => {
+  beforeEach(() => localStorage.clear())
+  it('disables Retry for an expired persisted request until a successful review', async () => {
+    const key = 'comb.packing.session.v1:' + [session.accountId, session.groupId, id(9)].join(':')
+    localStorage.setItem(key, JSON.stringify({ pending: { kind: 'undo', pathIds: [id(70)],
+      body: { packingSessionId: id(9) }, ifMatch: null, idempotencyKey: id(80), label: 'Undid item',
+      startedAt: Date.now() - 24 * 60 * 60 * 1000 } }))
+    const f = fixture()
+    await flushPromises()
+    expect(f.wrapper.text()).toContain("An earlier save couldn't be confirmed")
+    expect(f.wrapper.text()).toContain('The safe retry window ended')
+    const retry = f.wrapper.get('[aria-label="Packing actions"]').findAll('button').find(button => button.text() === 'Retry')!
+    expect(retry.attributes('disabled')).toBeDefined()
+    expect(f.requests().every(request => request.method === 'GET')).toBe(true)
+    await f.wrapper.get('[aria-label="Packing actions"]').findAll('button').find(button => button.text() === 'Review')!.trigger('click')
+    await flushPromises()
+    expect(usePackingStore().pending).toBeNull()
+    expect(f.wrapper.get('[aria-label="Packing actions"]').text()).toContain('Add item')
+    f.wrapper.unmount()
+  })
+
+  it('moves one selected source to another box with its own version and receipt key', async () => {
+    const f = fixture()
+    await flushPromises()
+    await f.wrapper.get('[aria-label="More actions for Lantern"]').trigger('click')
+    await f.wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Move to another box')!.trigger('click')
+    await flushPromises()
+    await f.wrapper.get('input[name="pack-source"]').setValue(true)
+    await f.wrapper.get('#pack-row-destination').trigger('focus')
+    const options = f.wrapper.findAll('[role="option"]')
+    expect(options.map(row => row.text())).toEqual(['Box 44 · Other'])
+    await options[0]!.trigger('click')
+    await f.wrapper.findAll('button').find(button => button.text() === 'Move')!.trigger('click')
+    await flushPromises()
+    const request = f.requests().find(row => row.method === 'POST')!
+    expect(request.url).toContain('/placements/' + id(40) + '/transfer')
+    expect(request.headers.get('If-Match')).toBe('"1"')
+    expect(request.headers.get('Idempotency-Key')).toBeTruthy()
+    expect(await request.json()).toEqual({ quantity: 1, containerId: id(4) })
+    expect(f.toast.current?.message).toContain('Box 44')
+    expect(f.toast.current?.action).toBeUndefined()
+    f.wrapper.unmount()
+  })
+
+  it.each([true, false])('sets stock aside with packing area already set = %s', async hasArea => {
+    const f = fixture()
+    await flushPromises()
+    const store = usePackingStore()
+    if (hasArea) store.setArea(garage.id)
+    await flushPromises()
+    await f.wrapper.get('[aria-label="More actions for Lantern"]').trigger('click')
+    await f.wrapper.findAll('[role="menuitem"]').find(button => button.text().startsWith('Set aside'))!.trigger('click')
+    await flushPromises()
+    await f.wrapper.get('input[name="pack-source"]').setValue(true)
+    if (!hasArea) {
+      await f.wrapper.get('#pack-row-destination').trigger('focus')
+      await f.wrapper.get('[role="option"]').trigger('click')
+      await f.wrapper.get('input[type="checkbox"]').setValue(true)
+    }
+    await f.wrapper.findAll('button').find(button => button.text() === 'Set aside')!.trigger('click')
+    await flushPromises()
+    const request = f.requests().find(row => row.method === 'POST')!
+    expect(request.headers.get('Idempotency-Key')).toBeTruthy()
+    expect(request.headers.get('If-Match')).toBe('"1"')
+    expect(await request.json()).toEqual({ quantity: 1, locationId: garage.id })
+    expect(store.areaId).toBe(garage.id)
+    expect(f.toast.current?.action).toBeUndefined()
+    f.wrapper.unmount()
+  })
+
+  it('opens the existing item details route through the parent', async () => {
+    const f = fixture()
+    await flushPromises()
+    await f.wrapper.get('[aria-label="More actions for Lantern"]').trigger('click')
+    await f.wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Details')!.trigger('click')
+    await flushPromises()
+    expect(f.wrapper.emitted('details')).toEqual([[lantern.id, undefined]])
+    f.wrapper.unmount()
+  })
+
   it('shows the active box with contents grouped per item and the thumb-zone actions', async () => {
     const f = fixture()
     await flushPromises()
@@ -78,7 +160,7 @@ describe('packing screen', () => {
     expect(rows[0]!.text()).toContain('Lantern')
     expect(rows[0]!.get('.comb-pack-row-qty').text()).toBe('×6')
     const bar = f.wrapper.get('[aria-label="Packing actions"]').findAll('button')
-    expect(bar.map(button => button.text())).toEqual(['Add item', 'Scan', 'Finish'])
+    expect(bar.map(button => button.text())).toEqual(['Add item', 'Scan', 'Done with this box'])
     expect(bar.map(button => button.classes()[0])).toEqual(['comb-pack-action', 'local-scan-action', 'local-primary'])
     f.wrapper.unmount()
   })
