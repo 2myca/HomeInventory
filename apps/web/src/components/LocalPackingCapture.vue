@@ -543,7 +543,7 @@ defineExpose({ processFile })
           </fieldset>
           <p v-if="error" class="alert" role="alert">{{ error }}</p>
           <div class="comb-capture-actions">
-            <button v-if="!blocked" type="submit" class="comb-pack-action" :disabled="writing || (!pending && (!selected || locked))">
+            <button v-if="!blocked" type="submit" class="comb-pack-action" :disabled="writing || (!pending && (!selected || locked))" @click.prevent="save">
               {{ writing ? 'Saving…' : pending ? 'Retry same request' : 'Save' }}</button>
             <button v-if="pending || blocked" type="button" class="small-action" :disabled="writing" @click="emit('review')">Review current inventory</button>
           </div>
