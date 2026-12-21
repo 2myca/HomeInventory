@@ -747,7 +747,7 @@ function openProduction(route: ProductionRoute) {
 function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings', tapped = false) {
   if (!routeStore.allowNavigation()) return
   if (movement.value?.kind === 'pack') movement.value = null
-  anotherBox.value = false
+  anotherBox.value = null
   productionRoute.value = null
   stockViewRoute.value = null
   returnStockView.value = null
@@ -1201,7 +1201,7 @@ onBeforeUnmount(() => {
         </template>
         <PackView v-else-if="task === 'pack' && boxes" mode="list" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
-          :boxes="boxes" :box-filter="boxFilter" @open-box="pickPackingBox" @page="browse($event)" />
+          :boxes="boxes" :box-filter="boxFilter" :exclude-box-id="anotherBox" @open-box="pickPackingBox" @page="browse($event)" />
         <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
       </template>
       </template>

@@ -2,6 +2,7 @@ import { ref, shallowRef } from 'vue'
 import { LocalApiError } from '../localApi'
 import { canRetry, sendPackingRequest, type PackingRequest } from '../packingRequest'
 import type { PackingClient } from '../packingQuantity'
+import { useRouteStore } from '../stores/route'
 import { usePackingStore } from '../stores/packing'
 
 export type PackingOperation = Omit<Extract<PackingRequest, { kind: 'create' }>, 'startedAt'> |
@@ -19,12 +20,16 @@ export const expiredMessage = 'The safe retry window ended. Review current inven
 /** Persist before dispatch, and never clear the descriptor from a stale view. */
 export function usePackingWrite(options: { isActive: () => boolean; inventory: () => PackingClient; conflict?: (status: number) => string }) {
   const store = usePackingStore()
+  const route = useRouteStore()
+  const routeRequest = route.routeGeneration
+  const isActive = () => options.isActive() && route.isCurrent(routeRequest)
   const pending = shallowRef<PackingRequest | null>(null)
   const busy = ref(false)
   const blocked = ref(false)
   const error = ref('')
 
   async function run(make?: () => PackingOperation, replay?: PackingRequest): Promise<WriteOutcome> {
+    if (!isActive()) return { status: 'inactive' }
     if (busy.value || blocked.value) return { status: 'busy' }
     error.value = ''
     const priorUncertain = !!pending.value || !!replay
@@ -48,12 +53,12 @@ export function usePackingWrite(options: { isActive: () => boolean; inventory: (
     busy.value = true
     try {
       const result = await sendPackingRequest(options.inventory(), operation)
-      if (!options.isActive()) return { status: 'inactive' }
+      if (!isActive()) return { status: 'inactive' }
       pending.value = null
       store.setPending(null)
       return { status: 'done', result, label: operation.label }
     } catch (cause) {
-      if (!options.isActive()) return { status: 'inactive' }
+      if (!isActive()) return { status: 'inactive' }
       const status = cause instanceof LocalApiError ? cause.status : undefined
       if (status === 401) return { status: 'expired', httpStatus: 401 }
       if (status === 409 || status === 412 || status === 428) {
@@ -70,7 +75,7 @@ export function usePackingWrite(options: { isActive: () => boolean; inventory: (
       store.setPending(null)
       error.value = cause instanceof LocalApiError ? cause.message : 'Unable to save.'
       return { status: 'rejected', httpStatus: status }
-    } finally { if (options.isActive()) busy.value = false }
+    } finally { if (isActive()) busy.value = false }
   }
   function discard() {
     pending.value = null

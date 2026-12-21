@@ -72,6 +72,25 @@ function fixture() {
 
 describe('packing screen', () => {
   beforeEach(() => localStorage.clear())
+  it('disables Retry for an expired persisted request until a successful review', async () => {
+    const key = 'comb.packing.session.v1:' + [session.accountId, session.groupId, id(9)].join(':')
+    localStorage.setItem(key, JSON.stringify({ pending: { kind: 'undo', pathIds: [id(70)],
+      body: { packingSessionId: id(9) }, ifMatch: null, idempotencyKey: id(80), label: 'Undid item',
+      startedAt: Date.now() - 24 * 60 * 60 * 1000 } }))
+    const f = fixture()
+    await flushPromises()
+    expect(f.wrapper.text()).toContain("An earlier save couldn't be confirmed")
+    expect(f.wrapper.text()).toContain('The safe retry window ended')
+    const retry = f.wrapper.get('[aria-label="Packing actions"]').findAll('button').find(button => button.text() === 'Retry')!
+    expect(retry.attributes('disabled')).toBeDefined()
+    expect(f.requests().every(request => request.method === 'GET')).toBe(true)
+    await f.wrapper.get('[aria-label="Packing actions"]').findAll('button').find(button => button.text() === 'Review')!.trigger('click')
+    await flushPromises()
+    expect(usePackingStore().pending).toBeNull()
+    expect(f.wrapper.get('[aria-label="Packing actions"]').text()).toContain('Add item')
+    f.wrapper.unmount()
+  })
+
   it('moves one selected source to another box with its own version and receipt key', async () => {
     const f = fixture()
     await flushPromises()

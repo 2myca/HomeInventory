@@ -12,6 +12,7 @@ defineProps<{
   locations: LocalInventory['Location'][]
   boxes?: LocalInventory['ContainerPage'] | null
   boxFilter?: string
+  excludeBoxId?: string | null
   box?: Container
   sessionId?: string | null
   packingBusy?: boolean
@@ -42,10 +43,10 @@ const emit = defineEmits<{
     <button class="local-primary" type="button" @click="emit('startForm', null)">+ Add a box</button>
   </div>
   <section v-else-if="mode === 'list' && boxes" aria-label="Inventory boxes">
-    <div class="section-heading"><h2>{{ boxFilter ? 'Matching boxes' : 'All boxes' }}</h2><span class="subtle">{{ boxes.meta.totalCount }} boxes</span></div>
-    <p v-if="!boxes.data.length" class="empty-note">No boxes on this page.</p>
+    <div class="section-heading"><h2>{{ excludeBoxId ? 'Choose another box' : boxFilter ? 'Matching boxes' : 'All boxes' }}</h2><span class="subtle">{{ boxes.meta.totalCount }} boxes</span></div>
+    <p v-if="!boxes.data.some(box => box.id !== excludeBoxId)" class="empty-note">{{ excludeBoxId ? 'No other boxes on this page. Add a box or search.' : 'No boxes on this page.' }}</p>
     <div v-else class="box-grid">
-      <button v-for="box in boxes.data" :key="box.id" class="box-card" type="button" @click="emit('openBox', box.id)">
+      <button v-for="box in boxes.data.filter(row => row.id !== excludeBoxId)" :key="box.id" class="box-card" type="button" @click="emit('openBox', box.id)">
         <span class="box-card-icon"><LocalIcon name="box" /></span><span class="box-card-num">BOX {{ box.number }}</span>
         <strong>{{ box.label || 'Untitled box' }}</strong>
         <span class="box-location">{{ locationName(box.locationId) }}</span>

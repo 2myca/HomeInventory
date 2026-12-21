@@ -15,6 +15,18 @@ export function canRetry(request: PackingRequest, now = Date.now()) {
   return age >= 0 && age < SAFE_RETRY_MS
 }
 
+/** The session key is the storage boundary; incoming requests must also
+ * still target the same session and active box before a replay is offered. */
+export function inPackingSession(request: PackingRequest, sessionId: string | null, boxId: string) {
+  if (!sessionId) return false
+  if (request.kind === 'create') return true
+  if (request.kind === 'undo') return request.body.packingSessionId === sessionId
+  if (request.kind === 'acquire') return request.pathIds[0] === boxId && request.body.packingSessionId === sessionId
+  const token = 'packingSessionId' in request.body ? request.body.packingSessionId : undefined
+  if (token !== undefined) return token === sessionId && 'containerId' in request.body && request.body.containerId === boxId
+  return 'locationId' in request.body || 'containerId' in request.body && request.body.containerId !== boxId
+}
+
 /** Only known API operations, never a persisted arbitrary URL or closure.
  * The exact body, path ids, receipt key and version are replayed. */
 export function sendPackingRequest(inventory: PackingClient, request: PackingRequest): Promise<unknown> {

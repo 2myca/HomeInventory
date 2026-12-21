@@ -138,7 +138,7 @@ function fixture() {
         if (packingChangeGate) await packingChangeGate
         const body = await request.clone().json() as LocalInventory['PackingContinuationInput']
         if (body.expectedSessionId !== packing.sessionId) return json({ code: 'CONFLICT' }, 409)
-        packing = body.containerId === null ? { box: null, sessionId: null } : { box: currentBox, sessionId: packing.box?.id === body.containerId && packing.sessionId ? packing.sessionId : '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0') }
+        packing = body.containerId === null ? { box: null, sessionId: null } : { box: created?.id === body.containerId ? created : currentBox, sessionId: packing.box?.id === body.containerId && packing.sessionId ? packing.sessionId : '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0') }
       }
       return json({ data: packing, meta: { requestId: 'fixture' } })
     }
@@ -564,6 +564,7 @@ function fixture() {
       return json({ data: currentBox, meta: { requestId: 'fixture' } })
     }
     if (created && path === base + '/containers/' + created.id) return json({ data: created, meta: { requestId: 'fixture' } })
+    if (created && path === base + '/containers/' + created.id + '/stock') return json(page([], url))
     if (created && path === base + '/containers/' + created.id + '/placements') return json(page([], url))
     if (path === base + '/containers/' + box.id + '/placements') {
       if (request.method === 'POST') {
@@ -1984,6 +1985,43 @@ describe('first Mac feedback', () => {
     expect(reopened.find('[aria-label="Quick packing"]').exists()).toBe(false)
     expect(window.location.hash).toBe('#/pack')
     reopened.unmount()
+  })
+
+  it.each(['Print label', 'Place it', 'Pack another box'])('routes Done with this box → %s', async action => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
+    window.history.replaceState(null, '', parent)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Done with this box')!.trigger('click')
+      await flushPromises()
+      const summary = wrapper.get('dialog[open]')
+      expect(summary.text()).toContain('Box 42')
+      expect(summary.text()).toContain('0 new-item additions')
+      await summary.findAll('button').find(button => button.text() === action)!.trigger('click')
+      await flushPromises()
+      if (action === 'Print label') expect(window.location.hash).toBe(parent + '/print-label')
+      else if (action === 'Place it') {
+        expect(window.location.hash).toBe('#/groups/' + session.groupId + '/locations/place-box-first')
+        const placement = wrapper.get('[aria-label="Scan placement"]')
+        expect(placement.text()).toContain('Box 42')
+        expect(placement.text()).toContain('Select a location')
+      } else {
+        expect(window.location.hash).toBe('#/pack')
+        expect(wrapper.get('[aria-label="Inventory boxes"]').text()).toContain('Choose another box')
+        expect(wrapper.find('.box-card').exists()).toBe(false)
+        await wrapper.findAll('button').find(button => button.text() === '+ Add a box')!.trigger('click')
+        await flushPromises()
+        await wrapper.get('#box-label').setValue('Next box')
+        await wrapper.get('.local-container-form form').trigger('submit')
+        await flushPromises()
+        expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 43')
+      }
+    } finally { wrapper.unmount() }
   })
 
   it('resumes explicit packing after reopening the app and finishes without changing stock', async () => {

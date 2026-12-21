@@ -564,6 +564,6 @@ defineExpose({ processFile })
       </template>
     </section>
     <button type="button" class="small-action" @click="emit('pause')">Pause packing</button>
-    <LocalCodePicker v-if="scanning" :busy="scanBusy" :error="scanError" @code="scan" @close="closeScanner" />
+    <LocalCodePicker v-if="scanning" packing-navigation @pause="emit('pause')" :busy="scanBusy" :error="scanError" @code="scan" @close="closeScanner" />
   </BottomSheet>
 </template>

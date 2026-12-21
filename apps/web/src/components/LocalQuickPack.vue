@@ -10,7 +10,7 @@ import { mediaPreview } from '../mediaPreview'
 import { usePackingStore } from '../stores/packing'
 import { useToastStore } from '../stores/toasts'
 import { usePackingRefresh } from '../composables/usePackingRefresh'
-import { canRetry } from '../packingRequest'
+import { canRetry, inPackingSession } from '../packingRequest'
 import { usePackingWrite, expiredMessage } from '../composables/usePackingWrite'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
@@ -188,12 +188,14 @@ function historyText(row: PackingHistory) {
 const write = usePackingWrite({
   isActive: () => active,
   inventory: () => props.inventory,
-  conflict: () => 'Undo could not be applied: the inventory or session changed, or the action was already undone. Review current inventory.',
+  conflict: () => store.pending?.kind === 'undo'
+    ? 'Undo could not be applied: the inventory or session changed, or the action was already undone. Review current inventory.'
+    : 'The inventory changed or the request conflicts. Review current inventory before repeating it.',
 })
 const { busy, pending, blocked, error } = write
 const rowAction = shallowRef<{ mode: 'move' | 'aside'; group: ContentGroup } | null>(null)
 const rowWriting = ref(false)
-const summary = shallowRef<{ items: number; packedItems: number; newItems: number; truncated: boolean } | null>(null)
+const summary = shallowRef<{ box: Box; items: number; packedItems: number; newItems: number; truncated: boolean } | null>(null)
 const summarizing = ref(false)
 const summaryError = ref('')
 const summaryOpen = computed(() => !!summary.value && !props.sessionId && !props.finishing && !props.packingError)
@@ -201,7 +203,10 @@ const now = ref(Date.now())
 let retryTimer: ReturnType<typeof setInterval> | undefined
 const earlier = computed(() => !captureOpen.value && !rowAction.value ? store.pending : null)
 const requiresReview = computed(() => !captureOpen.value && !rowAction.value && store.reviewRequired)
-const retryAvailable = computed(() => !!earlier.value && !requiresReview.value && canRetry(earlier.value, now.value))
+const retryAvailable = computed(() => {
+  void now.value // Re-evaluate on the timer as well as each new descriptor.
+  return !!earlier.value && !requiresReview.value && inPackingSession(earlier.value, props.sessionId, props.box.id) && canRetry(earlier.value)
+})
 const captureOpen = ref(false)
 const captureStart = ref<CaptureStart>('add')
 const captureFile = shallowRef<File | null>(null)
@@ -335,7 +340,7 @@ async function afterUndo(outcome: Awaited<ReturnType<typeof write.run>>) {
 }
 async function retry() {
   const request = earlier.value
-  if (!request || !retryAvailable.value || !canRetry(request)) return
+  if (!request || !retryAvailable.value || !canRetry(request) || !inPackingSession(request, props.sessionId, props.box.id)) return
   const result = await write.run(undefined, request)
   if (request.kind === 'undo') { await afterUndo(result); return }
   if (result.status === 'expired') { active = false; emit('expired'); return }
@@ -372,6 +377,9 @@ async function doneWithBox() {
   const token = props.sessionId
   try {
     if (!await loadContents(true) || !active || token !== props.sessionId) return
+    const currentBox = (await props.inventory.container(props.box.id)).data
+    if (!active || token !== props.sessionId) return
+    if (currentBox.id !== props.box.id || currentBox.groupId !== props.box.groupId) throw new Error('Unexpected box')
     let newItems = 0
     let packedItems = 0
     // Count confirmed, non-undone acquisition actions across all pages.
@@ -383,14 +391,14 @@ async function doneWithBox() {
       newItems += response.data.filter(row => row.kind === 'acquire' && !row.undoneAt).length
       if (page * response.meta.pageSize >= response.meta.totalCount) break
     }
-    summary.value = { items: contents.value?.length ?? 0, packedItems, newItems, truncated: contentsTruncated.value }
+    summary.value = { box: currentBox, items: contents.value?.length ?? 0, packedItems, newItems, truncated: contentsTruncated.value }
     emit('finish')
   } catch (cause) {
     if (active && !expired(cause)) summaryError.value = 'Could not load the box summary. Retry before finishing.'
   } finally { if (active) summarizing.value = false }
 }
 function summaryAction(action: 'print' | 'place' | 'another' | 'done') {
-  emit('summaryAction', action, props.box)
+  if (summary.value) emit('summaryAction', action, summary.value.box)
 }
 function confirmUndo(row: PackingHistory) {
   if (locked.value || row.undoneAt || historyLoading.value) return
@@ -489,7 +497,7 @@ onBeforeUnmount(() => {
 
     <div class="comb-pack-bar" role="group" aria-label="Packing actions">
       <template v-if="earlier || requiresReview">
-        <p class="comb-pack-recovery" role="alert">An earlier save couldn't be confirmed. <span v-if="requiresReview">Review current inventory before repeating this action.</span><span v-else-if="earlier && !retryAvailable">{{ expiredMessage }}</span></p>
+        <p class="comb-pack-recovery" role="alert">An earlier save couldn't be confirmed. <span v-if="requiresReview">Review current inventory before repeating this action.</span><span v-else-if="earlier && !retryAvailable">{{ inPackingSession(earlier, sessionId, box.id) ? expiredMessage : 'The packing session changed. Review current inventory.' }}</span></p>
         <button type="button" class="local-primary" :disabled="busy || !retryAvailable" @click="retry">Retry</button>
         <button type="button" class="small-action" :disabled="busy" @click="reviewPending">Review</button>
       </template>
@@ -507,10 +515,10 @@ onBeforeUnmount(() => {
     <LocalPackingRowAction v-if="rowAction && sessionId" :mode="rowAction.mode" :group="rowAction.group"
       :box="box" :inventory="inventory" :locations="locations" :session-id="sessionId"
       @close="rowAction = null" @pause="emit('cancel')" @saved="rowSaved" @review="reviewPending" @expired="emit('expired')" @writing="rowWriting = $event" />
-    <BottomSheet v-if="summaryOpen && summary" :open="true" :title="'Box ' + box.number + ' · ' + (box.label || 'Untitled box')" @close="summaryAction('done')">
+    <BottomSheet v-if="summaryOpen && summary" :open="true" :title="'Box ' + summary.box.number + ' · ' + (summary.box.label || 'Untitled box')" @close="summaryAction('done')">
       <p>{{ summary.truncated ? 'At least ' : '' }}{{ summary.items }} item types in this box</p>
       <p>{{ summary.packedItems }} items packed · {{ summary.newItems }} new-item additions this session</p>
-      <p>{{ box.locationId ? locationPath(box.locationId, locations) : 'Location not assigned' }}</p>
+      <p>{{ summary.box.locationId ? locationPath(summary.box.locationId, locations) : 'Location not assigned' }}</p>
       <div class="comb-pack-summary-actions">
         <button type="button" class="local-primary" @click="summaryAction('print')">Print label</button>
         <button type="button" class="small-action" @click="summaryAction('place')">Place it</button>

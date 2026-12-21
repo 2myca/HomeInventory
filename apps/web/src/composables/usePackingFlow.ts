@@ -17,7 +17,7 @@ type Options = {
 export function usePackingFlow(options: Options) {
   const store = usePackingStore()
   const placementBox = shallowRef<Box | null>(null)
-  const anotherBox = ref(false)
+  const anotherBox = ref<string | null>(null)
   function summaryAction(action: 'print' | 'place' | 'another' | 'done', box: Box) {
     const groupId = options.groupId
     if (action === 'print') options.route.requestNavigation({ kind: 'task', action: 'box-action', operation: 'print-label', groupId, id: box.id })
@@ -25,7 +25,7 @@ export function usePackingFlow(options: Options) {
       placementBox.value = box
       options.route.requestNavigation({ kind: 'task', action: 'place-box-first', groupId })
     } else {
-      anotherBox.value = action === 'another'
+      anotherBox.value = action === 'another' ? box.id : null
       options.route.requestNavigation({ kind: 'workspace', page: 'pack' })
     }
   }
@@ -36,8 +36,8 @@ export function usePackingFlow(options: Options) {
   }
   async function continueAnother(id: string) {
     const box = options.selected()
-    if (anotherBox.value && box?.id === id && options.active()) {
-      anotherBox.value = false
+    if (anotherBox.value && anotherBox.value !== id && box?.id === id && options.active()) {
+      anotherBox.value = null
       await beginPacking(box)
     }
   }
@@ -49,7 +49,7 @@ export function usePackingFlow(options: Options) {
     const resume = store.resumeRequested
     store.resumeRequested = false
     if (!(route?.kind === 'task' && route.action === 'place-box-first')) placementBox.value = null
-    if (!(route?.kind === 'workspace' && route.page === 'pack') && !(route?.kind === 'create' && route.resource === 'boxes')) anotherBox.value = false
+    if (!(route?.kind === 'workspace' && route.page === 'pack') && !(route?.kind === 'create' && route.resource === 'boxes')) anotherBox.value = null
     return resume
   }
   async function loadPacking() {

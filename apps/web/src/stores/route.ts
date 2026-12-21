@@ -36,7 +36,7 @@ export const useRouteStore = defineStore('local-route', () => {
     if (!lock) return false
     return !!lock.form || (!!lock.movement && lock.movement.kind !== 'pack') || !!lock.scanPlacement || !!lock.boxItemEditor || lock.managerEditing || lock.barcodeCreating ||
       lock.preferencesSaving ||
-      !!document.querySelector('dialog[open][data-close-blocked="true"]:not([data-packing-navigation="true"])')
+      typeof document !== 'undefined' && !!document.querySelector('dialog[open][data-close-blocked="true"]:not([data-packing-navigation="true"])')
   }
 
   const navigationLocked = computed(blockedNavigation)

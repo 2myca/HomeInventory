@@ -93,7 +93,7 @@ const emit = defineEmits<{
     </section>
     <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="emit('loadPacking')">Refresh packing status</button></p>
     <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="emit('finishPacking')">Finish packing</button></div>
-    <LocalModal v-if="packingSwitch" title="Switch packing box?" :close-blocked="packingBusy" @close="emit('cancelSwitch')">
+    <LocalModal v-if="packingSwitch" title="Switch packing box?" packing-navigation :close-blocked="packingBusy" @close="emit('cancelSwitch')">
       <p>Your active packing box will change to Box {{ packingSwitch.number }}. Previously saved items remain in their boxes.</p>
       <button type="button" class="local-primary" :disabled="packingBusy" @click="emit('switchPacking')">Switch packing box</button>
       <button type="button" class="small-action" :disabled="packingBusy" @click="emit('cancelSwitch')">Cancel</button>
