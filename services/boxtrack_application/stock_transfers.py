@@ -19,7 +19,9 @@ from .write_validation import (PermissionCheck, authorize_write, normalize_text,
                                normalize_idempotency_key, parse_body_uuid)
 
 from .activity import append_activity, optional_id
-from .packing_history import lock_active_packing, record_addition, scope_history, timestamp
+from .packing_history import record_addition, scope_history, timestamp
+from .packing_states import (BOX_NOT_OPEN, PackingSessionConflict, lock_session, require_session,
+                             stock_added, stock_removed)
 
 from .quantities import MAX_COUNT as MAX_QUANTITY, require_count
 
@@ -31,20 +33,30 @@ from .stock_quantities import (
 )
 
 
-def _packing_session(payload, key, container_id):
+def _packing_session(payload, key):
     if "packingSessionId" not in payload:
         return None
-    if key is None or container_id is None:
-        raise ValueError("Packing session requires a box destination and receipt key")
+    if key is None:
+        raise ValueError("Packing session requires a receipt key")
     return parse_body_uuid(payload["packingSessionId"], "packingSessionId")
 
 
-def _check_packing(session, group_id, account_id, session_id, container_id):
+def _lock_packing(session, group_id, account_id, session_id):
+    """Lock the session first (shared lock order); None without a token."""
     if session_id is None:
-        return
-    row = lock_active_packing(session, group_id, account_id)
-    if row is None or row.session_id != session_id or row.container_id != container_id:
-        raise StockConflict("Packing continuation changed")
+        return None
+    locked = lock_session(session, group_id, account_id)
+    require_session(locked, session_id)
+    return locked
+
+
+def _packing_kind(locked, destination, source):
+    """INTO an open box -> transfer; else OUT of an open box -> transfer_out."""
+    if locked.is_open(destination):
+        return "transfer", destination
+    if locked.is_open(source):
+        return "transfer_out", source
+    raise PackingSessionConflict(BOX_NOT_OPEN, "Box is not open in this session")
 
 
 def _quantity(value):
@@ -92,7 +104,7 @@ class StockTransferService:
         key = normalize_idempotency_key(idempotency_key)
         if self._canonical_quantities and key is None:
             raise ValueError("Receipt key required")
-        packing_id = _packing_session(payload, key, container_id)
+        packing_id = _packing_session(payload, key)
         normalized = {"containerId": str(container_id), "itemId": str(item_id),
                       "quantity": recorded_quantity, "notes": notes}
         if packing_id is not None:
@@ -100,7 +112,9 @@ class StockTransferService:
         with inventory_session(self._engine, authorized_group_id=group_id,
                                    quantity_contract=2 if self._canonical_quantities else 1) as session:
             def create():
-                _check_packing(session, group_id, account_id, packing_id, container_id)
+                locked = _lock_packing(session, group_id, account_id, packing_id)
+                if locked is not None and not locked.is_open(container_id):
+                    raise PackingSessionConflict(BOX_NOT_OPEN, "Box is not open in this session")
                 _require_record(session, Container, group_id, container_id)
                 unit = catalogue_basis(session, group_id, item_id)
                 require_basis(unit, requested.unit)
@@ -113,6 +127,7 @@ class StockTransferService:
                                 details={"operation": "acquire", "itemId": str(item_id),
                                          "containerId": str(container_id), "quantity": recorded_quantity,
                                          "version": placement.version})
+                stock_added(session, group_id, account_id, container_id)
                 result = placement_snapshot(placement, unit)
                 if packing_id is not None:
                     record_addition(session, group_id=group_id, account_id=account_id, session_id=packing_id,
@@ -130,7 +145,8 @@ class StockTransferService:
         _require_uuidv7(placement_id, "placement ID")
         require_expected_version(expected_version)
         if not isinstance(payload, Mapping) or set(payload) not in (
-            {"quantity", "containerId"}, {"quantity", "locationId"}, {"quantity", "containerId", "packingSessionId"}
+            {"quantity", "containerId"}, {"quantity", "locationId"},
+            {"quantity", "containerId", "packingSessionId"}, {"quantity", "locationId", "packingSessionId"},
         ):
             raise ValueError("Specify quantity and exactly one destination")
         requested = requested_quantity(payload["quantity"], canonical=self._canonical_quantities)
@@ -141,7 +157,7 @@ class StockTransferService:
         key = normalize_idempotency_key(idempotency_key)
         if self._canonical_quantities and key is None:
             raise ValueError("Receipt key required")
-        packing_id = _packing_session(payload, key, container)
+        packing_id = _packing_session(payload, key)
         normalized = {"placementId": str(placement_id), "expectedVersion": expected_version,
                       "quantity": recorded_quantity, "containerId": str(container) if container else None,
                       "locationId": str(location) if location else None}
@@ -151,7 +167,7 @@ class StockTransferService:
             with inventory_session(self._engine, authorized_group_id=group_id,
                                    quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def transfer():
-                    _check_packing(session, group_id, account_id, packing_id, container)
+                    locked = _lock_packing(session, group_id, account_id, packing_id)
                     source = session.scalar(select(Placement).where(
                         Placement.group_id == group_id, Placement.id == placement_id,
                     ))
@@ -166,6 +182,9 @@ class StockTransferService:
                             or (location is not None and source.container_id is None
                                 and source.location_id == location)):
                         raise StockConflict("Stock is already at the destination")
+                    source_box = source.container_id
+                    packing_kind, packing_box = (_packing_kind(locked, container, source_box)
+                                                 if locked is not None else (None, None))
                     unit = catalogue_basis(session, group_id, source.item_id)
                     change = debit_stock(source, requested, unit, allow_full_asset=True)
                     if container is not None:
@@ -177,10 +196,14 @@ class StockTransferService:
                     target = {"containerId": optional_id(container), "locationId": optional_id(location)}
                     before = placement_snapshot(source, unit) if packing_id is not None else None
                     def recorded(result):
+                        # Closed-state rules after the stock change (decision 2).
+                        stock_added(session, group_id, account_id, container)
+                        if source_box is not None and source_box != container:
+                            stock_removed(session, group_id, account_id, source_box)
                         if packing_id is not None:
                             record_addition(session, group_id=group_id, account_id=account_id, session_id=packing_id,
-                                container_id=container, item_id=source.item_id, quantity=quantity, quantity_unit=unit,
-                                kind="transfer", result=result, source_before=before)
+                                container_id=packing_box, item_id=source.item_id, quantity=quantity, quantity_unit=unit,
+                                kind=packing_kind, result=result, source_before=before)
                         return result
                     source.version += 1
                     if change.full:
@@ -264,6 +287,7 @@ class StockTransferService:
                                              "locationId": optional_id(source.location_id) if source.container_id is None else None,
                                              "lotId": optional_id(source.lot_id),
                                              "purpose": source.purpose, "version": source.version})
+                    stock_removed(session, group_id, account_id, source.container_id)
                     return {"placementId": str(source.id), "itemId": str(source.item_id),
                             "quantity": receipt_amount(change.remaining), "version": source.version}
                 return create_once(session, account_id=account_id, operation="consumePlacement",
@@ -289,7 +313,7 @@ class StockTransferService:
             with inventory_session(self._engine, authorized_group_id=group_id,
                                    quantity_contract=2 if self._canonical_quantities else 1) as session:
                 def undo():
-                    active = lock_active_packing(session, group_id, account_id)
+                    locked = lock_session(session, group_id, account_id)
                     scope_history(session, account_id)
                     row = session.scalar(select(PackingAddition).where(
                         PackingAddition.group_id == group_id, PackingAddition.id == addition_id,
@@ -297,8 +321,10 @@ class StockTransferService:
                         PackingAddition.session_id == session_id).with_for_update())
                     if row is None:
                         raise InventoryNotFound("Inventory not found")
-                    if (active is None or active.session_id != session_id
-                            or active.container_id != row.container_id or row.undone_at_ms is not None):
+                    # Allowed while the addition's box is open in the current
+                    # session (one-box sessions: the active box, as before).
+                    if (locked.session_id != session_id or not locked.is_open(row.container_id)
+                            or row.undone_at_ms is not None):
                         raise StockConflict("Packing action cannot be reversed")
                     unit = catalogue_basis(session, group_id, row.item_id)
                     require_basis(unit, row.quantity_unit)
@@ -318,8 +344,12 @@ class StockTransferService:
                             raise StockConflict("Stock changed since packing")
                         current[snapshot["id"]] = placement
                     target = current[destination["id"]]
-                    if target.container_id != row.container_id or target.item_id != row.item_id or stored_quantity(target.quantity, unit) != stored_quantity(row.quantity, unit):
+                    # transfer_out records the source box; the destination is
+                    # compared through the complete snapshot above.
+                    recorded_box = (row.source_before or {}).get("containerId") if row.kind == "transfer_out" else optional_id(target.container_id)
+                    if recorded_box != str(row.container_id) or target.item_id != row.item_id or stored_quantity(target.quantity, unit) != stored_quantity(row.quantity, unit):
                         raise StockConflict("Packing receipt does not match stock")
+                    lost_box = target.container_id
                     subject_id = target.id
                     if row.kind == "acquire":
                         if target.asset_id is not None or target.lot_id is not None or target.purpose is not None:
@@ -354,10 +384,17 @@ class StockTransferService:
                         subject_id = source.id
                     row.undone_at_ms = time_ns() // 1_000_000
                     session.flush()
+                    details = {"operation": "undo_" + row.kind, "itemId": str(row.item_id),
+                               "containerId": str(row.container_id), "quantity": receipt_amount(stored_quantity(row.quantity, unit))}
+                    if row.kind == "transfer_out":
+                        # Projected in item history as an undone stock move.
+                        details["operation"], details["packingKind"] = "undo_transfer", "transfer_out"
                     append_activity(session, account_id=account_id, kind="contents_changed",
-                                    subject_type="placement", subject_id=subject_id,
-                                    details={"operation": "undo_" + row.kind, "itemId": str(row.item_id),
-                                             "containerId": str(row.container_id), "quantity": receipt_amount(stored_quantity(row.quantity, unit))})
+                                    subject_type="placement", subject_id=subject_id, details=details)
+                    if row.kind != "acquire" and row.source_before["containerId"] is not None:
+                        stock_added(session, group_id, account_id, UUID(row.source_before["containerId"]))
+                    if lost_box is not None and (row.kind == "acquire" or optional_id(lost_box) != row.source_before["containerId"]):
+                        stock_removed(session, group_id, account_id, lost_box)
                     return {"additionId": str(addition_id), "undoneAt": timestamp(row.undone_at_ms)}
                 return create_once(session, account_id=account_id, operation="undoPackingAddition",
                                    key=key, payload=normalized, create=undo)

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory v2 — candidate",
-    "version": "2.0.0-draft.2",
+    "version": "2.0.0-draft.3",
     "description": "Candidate contract for explicitly opted-in isolated local composition only. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Default composition serves v1 only. Measured activation forbidden until coordinated rollout. No deployed endpoint."
   },
   "servers": [
@@ -2084,7 +2084,7 @@
     "/groups/{groupId}/placements/{placementId}/transfer": {
       "post": {
         "operationId": "transferPlacement",
-        "description": "Move existing positive counted quantity to exactly one authorized box or physical location. Live update permission. Full transfer retains ID; partial transfer splits a new placement. Total quantity conserved. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh box-directed write to the current personal active session, requires a receipt key and records exactly one personal history event atomically. Omission retains the ordinary stock operation. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
+        "description": "Move existing positive counted quantity to exactly one authorized box or physical location. Live update permission. Full transfer retains ID; partial transfer splits a new placement. Total quantity conserved. No query parameters. Optional online Idempotency-Key; required for offline queued actions. Same normalized scoped key returns original snapshot within 24 hours after live authorization, including before version comparison; changed request conflicts. Reconcile uncertain expired requests. JSON capped at 4096 bytes. A packingSessionId binds a fresh write to the current personal packing session, requires a receipt key and records exactly one personal history event atomically: into an open box of the session (transfer), otherwise out of an open box to another box or a loose location (transfer_out); otherwise 409 with reason box_not_open. Omission retains the ordinary stock operation. v2 requires the original stable receipt key; counted compatibility reuses the v1 operation namespace and normalized payload. Do not retry an uncertain cross-version request with a new key. Candidate only; available in the explicitly opted-in isolated local composition, not deployed.",
         "parameters": [
           {
             "name": "groupId",
@@ -7518,6 +7518,15 @@
               "maximum": 200,
               "default": 50
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "ETag from a previous response; 304 when unchanged"
           }
         ],
         "responses": {
@@ -7528,6 +7537,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/SearchMatchPage"
                 }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Strong ETag of this exact page representation"
               }
             }
           },
@@ -7598,9 +7615,19 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Not modified since the supplied ETag; no body",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
-        "description": "Positive placements in the exact authorized box, with catalogue and location context. No global search, unplaced definitions or zero quantity. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
+        "description": "Positive placements in the exact authorized box, with catalogue and location context. No global search, unplaced definitions or zero quantity. Candidate only; available in the explicitly opted-in isolated local composition, not deployed. Strong ETag; If-None-Match returns 304 so frequent polling is cheap."
       }
     },
     "/groups/{groupId}/stock/by-barcode": {
@@ -10147,6 +10174,1021 @@
         },
         "description": "Get immediate producing event for an authorized existing lot, or null for a lot without recorded production. Missing/inaccessible lot returns 404. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
+    },
+    "/groups/{groupId}/packing-session": {
+      "get": {
+        "operationId": "getPackingSession",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "description": "This account's multi-box packing session: area, active box and open boxes with derived household box state (#215). Empty session: nulls and []. Personal navigation, not a stock snapshot."
+      }
+    },
+    "/groups/{groupId}/packing-session/boxes": {
+      "post": {
+        "operationId": "openPackingSessionBox",
+        "description": "Open a box (starting a session if none) and make it active. Keeps the session ID. Opening does not clear a Closed state; the first save into the box does. Defensive bound of 200 open boxes. Compare-and-set on expectedSessionId (null when no session). Exact Origin/CSRF; no query, If-Match or Idempotency-Key. Live update permission. No stock change.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackingSessionOpenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale expectedSessionId (reason session_changed), box not open in this session (box_not_open) or the defensive open-box bound (open_box_bound)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{groupId}/packing-session/active": {
+      "post": {
+        "operationId": "setPackingSessionActiveBox",
+        "description": "Switch the active box among open boxes. No new session ID. Compare-and-set on expectedSessionId (null when no session). Exact Origin/CSRF; no query, If-Match or Idempotency-Key. Live update permission. No stock change.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackingSessionActiveInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale expectedSessionId (reason session_changed), box not open in this session (box_not_open) or the defensive open-box bound (open_box_bound)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{groupId}/packing-session/area": {
+      "post": {
+        "operationId": "setPackingSessionArea",
+        "description": "Set or clear the session area (Packing from). Same-household location; a deleted location reads as null. Compare-and-set on expectedSessionId (null when no session). Exact Origin/CSRF; no query, If-Match or Idempotency-Key. Live update permission. No stock change.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackingSessionAreaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale expectedSessionId (reason session_changed), box not open in this session (box_not_open) or the defensive open-box bound (open_box_bound)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{groupId}/packing-session/boxes/{containerId}/close": {
+      "post": {
+        "operationId": "closePackingSessionBox",
+        "description": "Write the household Closed state (any household box; already closed is a no-op), remove the box from this session's open set and pick the next open box as active. Closing the last open box ends the session. Compare-and-set on expectedSessionId (null when no session). Exact Origin/CSRF; no query, If-Match or Idempotency-Key. Live update permission. No stock change.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "containerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackingSessionCloseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale expectedSessionId (reason session_changed), box not open in this session (box_not_open) or the defensive open-box bound (open_box_bound)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{groupId}/packing-session/boxes/{containerId}/reopen": {
+      "post": {
+        "operationId": "reopenPackingSessionBox",
+        "description": "Clear the household Closed state. Does not add the box to a session. Compare-and-set on expectedSessionId (null when no session). Exact Origin/CSRF; no query, If-Match or Idempotency-Key. Live update permission. No stock change.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "containerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackingSessionReopenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale expectedSessionId (reason session_changed), box not open in this session (box_not_open) or the defensive open-box bound (open_box_bound)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{groupId}/packing-session/finish": {
+      "post": {
+        "operationId": "finishPackingSession",
+        "description": "End the session (clears the continuation). closeBoxes writes the Closed state for every open box. Compare-and-set on expectedSessionId (null when no session). Exact Origin/CSRF; no query, If-Match or Idempotency-Key. Live update permission. No stock change.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackingSessionFinishInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackingSessionEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale expectedSessionId (reason session_changed), box not open in this session (box_not_open) or the defensive open-box bound (open_box_bound)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10499,6 +11541,15 @@
           },
           "requestId": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "session_changed",
+              "box_not_open",
+              "open_box_bound"
+            ],
+            "description": "Additive machine-readable reason on packing-session conflicts (#215). Absent on every other problem, including the legacy continuation endpoint."
           }
         },
         "required": [
@@ -10660,7 +11711,7 @@
               "packingSessionId": {
                 "type": "string",
                 "format": "uuid",
-                "description": "Optional active packing session UUIDv7. Requires Idempotency-Key. Fresh writes must match the current account's active target; replay returns original receipt."
+                "description": "Optional active packing session UUIDv7. Requires Idempotency-Key. Into an open box of the session records transfer; out of an open box (to another box or a loose location) records transfer_out. Replay returns the original receipt."
               }
             }
           },
@@ -10678,6 +11729,11 @@
               "locationId": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "packingSessionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Optional active packing session UUIDv7. Requires Idempotency-Key. Into an open box of the session records transfer; out of an open box (to another box or a loose location) records transfer_out. Replay returns the original receipt."
               }
             }
           }
@@ -11729,8 +12785,10 @@
             "type": "string",
             "enum": [
               "acquire",
-              "transfer"
-            ]
+              "transfer",
+              "transfer_out"
+            ],
+            "description": "acquire/transfer: into an open box of the session; transfer_out: out of an open box to another box or a loose location"
           },
           "itemId": {
             "type": "string",
@@ -13866,6 +14924,272 @@
             }
           }
         ]
+      },
+      "BoxPackingName": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "displayName"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Household-visible name; null when unknown"
+          }
+        }
+      },
+      "BoxStateName": {
+        "type": "string",
+        "enum": [
+          "empty",
+          "packing",
+          "open",
+          "closed"
+        ],
+        "description": "Derived box state. Precedence closed > packing > empty > open."
+      },
+      "BoxClosed": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "byName"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "byName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "PackingSessionBox": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "box",
+          "openedAt",
+          "state",
+          "packingBy",
+          "closed"
+        ],
+        "properties": {
+          "box": {
+            "$ref": "#/components/schemas/Container"
+          },
+          "openedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null for an active box opened by the legacy one-box endpoint"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BoxStateName"
+          },
+          "packingBy": {
+            "type": "array",
+            "description": "Separate pill: who has the box open in a session, shown even when the box is closed",
+            "items": {
+              "$ref": "#/components/schemas/BoxPackingName"
+            }
+          },
+          "closed": {
+            "$ref": "#/components/schemas/BoxClosed"
+          }
+        }
+      },
+      "PackingSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "area",
+          "activeBoxId",
+          "boxes"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "area": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Location"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "activeBoxId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "boxes": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/PackingSessionBox"
+            }
+          }
+        }
+      },
+      "PackingSessionEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PackingSession"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "PackingSessionOpenInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "containerId",
+          "expectedSessionId"
+        ],
+        "properties": {
+          "containerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PackingSessionActiveInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "containerId",
+          "expectedSessionId"
+        ],
+        "properties": {
+          "containerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedSessionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PackingSessionAreaInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "locationId",
+          "expectedSessionId"
+        ],
+        "properties": {
+          "locationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "expectedSessionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PackingSessionCloseInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedSessionId"
+        ],
+        "properties": {
+          "expectedSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PackingSessionReopenInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedSessionId"
+        ],
+        "properties": {
+          "expectedSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PackingSessionFinishInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedSessionId",
+          "closeBoxes"
+        ],
+        "properties": {
+          "expectedSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "closeBoxes": {
+            "type": "boolean"
+          }
+        }
       }
     }
   }

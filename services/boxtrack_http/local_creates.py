@@ -86,7 +86,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
@@ -215,6 +215,71 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             expected = _path_id(body["expectedSessionId"], "expectedSessionId", protocol) if body["expectedSessionId"] is not None else None
             result = packing_continuation.set(target, expected, account_id=g.boxtrack_account_id, group_id=group)
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+    if packing_session is not None:
+        # Multi-box packing session (#215). Same request protection as the
+        # legacy continuation POST: exact Origin/CSRF (before_request), no
+        # query, If-Match or Idempotency-Key, and an exact body. Writes are
+        # compare-and-set on expectedSessionId.
+        def session_body(group_id, fields):
+            if request.args or "If-Match" in request.headers or "Idempotency-Key" in request.headers:
+                raise LocalValidation("request", "Unsupported query or header.")
+            group = _path_id(group_id, "groupId", protocol)
+            body = _body()
+            if set(body) != set(fields):
+                raise LocalValidation("body", "Expected " + " and ".join(sorted(fields)) + ".")
+            values = {}
+            for field, kind in fields.items():
+                value = body[field]
+                if kind == "bool":
+                    if type(value) is not bool:
+                        raise LocalValidation(field, "Expected boolean.")
+                    values[field] = value
+                    continue
+                if value is None:
+                    if kind == "uuid":
+                        raise LocalValidation(field, "Expected UUID.")
+                    values[field] = None
+                    continue
+                if not isinstance(value, str):
+                    raise LocalValidation(field, "Expected UUID or null." if kind == "uuid?" else "Expected UUID.")
+                values[field] = _path_id(value, field, protocol)
+            return {"account_id": g.boxtrack_account_id, "group_id": group}, values
+
+        def session_result(result):
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
+        @blueprint.post("/groups/<group_id>/packing-session/boxes", provide_automatic_options=False)
+        def open_packing_box(group_id):
+            scope, body = session_body(group_id, {"containerId": "uuid", "expectedSessionId": "uuid?"})
+            return session_result(packing_session.open(body["containerId"], body["expectedSessionId"], **scope))
+
+        @blueprint.post("/groups/<group_id>/packing-session/active", provide_automatic_options=False)
+        def set_active_packing_box(group_id):
+            scope, body = session_body(group_id, {"containerId": "uuid", "expectedSessionId": "uuid"})
+            return session_result(packing_session.set_active(body["containerId"], body["expectedSessionId"], **scope))
+
+        @blueprint.post("/groups/<group_id>/packing-session/area", provide_automatic_options=False)
+        def set_packing_area(group_id):
+            scope, body = session_body(group_id, {"locationId": "uuid?", "expectedSessionId": "uuid"})
+            return session_result(packing_session.set_area(body["locationId"], body["expectedSessionId"], **scope))
+
+        @blueprint.post("/groups/<group_id>/packing-session/boxes/<container_id>/close", provide_automatic_options=False)
+        def close_packing_box(group_id, container_id):
+            box = _path_id(container_id, "containerId", protocol)
+            scope, body = session_body(group_id, {"expectedSessionId": "uuid?"})
+            return session_result(packing_session.close(box, body["expectedSessionId"], **scope))
+
+        @blueprint.post("/groups/<group_id>/packing-session/boxes/<container_id>/reopen", provide_automatic_options=False)
+        def reopen_packing_box(group_id, container_id):
+            box = _path_id(container_id, "containerId", protocol)
+            scope, body = session_body(group_id, {"expectedSessionId": "uuid?"})
+            return session_result(packing_session.reopen(box, body["expectedSessionId"], **scope))
+
+        @blueprint.post("/groups/<group_id>/packing-session/finish", provide_automatic_options=False)
+        def finish_packing_session(group_id):
+            scope, body = session_body(group_id, {"expectedSessionId": "uuid?", "closeBoxes": "bool"})
+            return session_result(packing_session.finish(body["expectedSessionId"], body["closeBoxes"], **scope))
 
     if workspace_preferences is not None:
         @blueprint.post("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)

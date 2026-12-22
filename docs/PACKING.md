@@ -310,3 +310,80 @@ correction, 2026-12-13). There is no hidden default:
   resumes the current continuation on other screens. A unique exact barcode
   type is preselected only when its stock query returned no stock, and
   still requires Save. No implicit transfer or acquisition is sent.
+
+## Phase 3b-1 server: multi-box packing sessions (#215, 2026-12-22)
+
+Server only; the UI follows in 3b-2. Implements "Proposal v1: API and
+migration" as amended by "Owner decisions on Proposal v1 (2026-12-21)".
+Additive: the legacy `GET`/`POST /packing-continuation` responses are
+byte-for-byte unchanged, and the cost candidate (`cost_packing.py`) is not
+extended.
+
+**Session model.** A personal session is still the account's
+`packing_continuations` row; `container_id` stays the **active** box. Its
+open boxes are its `packing_session_boxes` rows without `closed_at_ms`,
+plus the active box (a legacy-started active box has no row and is
+implicitly open, so one-box sessions behave exactly as before). Rows of a
+session that is no longer current (finished, or switched by the legacy
+endpoint, which still mints a new session ID) are history and never count
+as open. Lock order for every write: continuation → session boxes by
+container ID → placements by ID → box Closed state.
+
+**Box states** (derived; additive fields `state`, `packingBy`, `closed`):
+
+| State | Rule | Precedence |
+|---|---|---|
+| `closed` | Row in `container_packing_states` | 1 |
+| `packing` | Open in at least one current session; `packingBy` lists who | 2 |
+| `empty` | No positive placements | 3 |
+| `open` | Has contents, not closed, nobody packing | 4 |
+
+`packingBy` is a separate list (decision 3) and is filled even when the box
+is closed. `closed` is `{at, byName}` or null. Names come from a
+deployment display-name adapter (HA-local: the local owner's username;
+unknown accounts read as null).
+
+| Closed-state rule (decision 2) | Where |
+|---|---|
+| Anyone with update permission can close any household box; already closed is a no-op | `POST …/boxes/{c}/close` |
+| A write that **adds** stock to a closed box clears Closed in the same transaction, with a `packing_state` activity (`reopen`, `stock_added`, actor = writer) | acquire, transfer destination, undo restoring into a box (session or ordinary) |
+| A box whose positive placements reach zero clears Closed (`reopen`, `emptied`) | transfer source, consume, undo removing stock |
+| Opening a closed box into a session does **not** clear Closed; the first save does | `POST …/boxes` |
+
+Other stock paths (placement corrections, production, the unmounted cost
+candidate) do not apply the Closed rules yet.
+
+**Endpoints** (local v1 and v2 specs, identical operations):
+
+| Endpoint | Body | Result / rules |
+|---|---|---|
+| `GET /groups/{g}/packing-session` | — | `{sessionId, area, activeBoxId, boxes: [{box, openedAt, state, packingBy, closed}]}`; empty session = nulls and `[]` |
+| `POST …/packing-session/boxes` | `{containerId, expectedSessionId\|null}` | Opens a box (starts a session if none) and makes it active; same session ID. Defensive bound 200 open boxes (`open_box_bound`) |
+| `POST …/packing-session/active` | `{containerId, expectedSessionId}` | Switch active among open boxes (`box_not_open` otherwise); no new session ID |
+| `POST …/packing-session/area` | `{locationId\|null, expectedSessionId}` | Set/clear area; same-household location (404 otherwise); deleted location reads as null |
+| `POST …/packing-session/boxes/{c}/close` | `{expectedSessionId\|null}` | Writes Closed (household), removes the box from this session, next open box becomes active; closing the last open box ends the session |
+| `POST …/packing-session/boxes/{c}/reopen` | `{expectedSessionId\|null}` | Clears Closed; does not add the box to a session |
+| `POST …/packing-session/finish` | `{expectedSessionId\|null, closeBoxes}` | Ends the session; `closeBoxes: true` closes every open box |
+| Acquire/transfer with `packingSessionId` | existing | **Into** any open box → `acquire`/`transfer`; else **out of** an open box (to a box or a loose location) → `transfer_out` with before/after snapshots; else 409 `box_not_open`; stale token 409 `session_changed` |
+| Undo | existing | Allowed while the addition's box is open in the current session; all strict snapshot checks unchanged; `transfer_out` undo restores the source exactly (recorded in item history as an undone stock move) |
+| `GET /containers/{c}/stock` | — | Strong `ETag` over the exact page; `If-None-Match` → 304 (no body). `Cache-Control: no-store` stays, so clients send `If-None-Match` explicitly |
+
+Session POSTs: exact Origin/CSRF, no query, `If-Match` or
+`Idempotency-Key`, exact body, compare-and-set on `expectedSessionId`
+(null when there is no session), live update permission. GET: live area
+access. Session conflicts keep status 409, code `CONFLICT` and the same
+detail, plus an additive `reason`; every other problem body is unchanged.
+
+**Box detail and list reads.** The state fields are implemented as an
+opt-in on `InventoryReadService` but **not switched on** in this PR: two
+accepted HTTP tests require box reads to equal the create/update receipt.
+Owner decision pending (see the PR). Box state is available per open box
+from `GET /packing-session`.
+
+**HA-local scope.** HA-local has one account (the local owner), so two
+partners there share one session. The two-account partner scenario is
+covered at the service level on both engines.
+
+**Export.** See [INVENTORY-EXPORT.md](INVENTORY-EXPORT.md): the new
+household export of the inventory database includes
+`container_packing_states` and excludes the session tables (decision 5).

@@ -1,10 +1,12 @@
 """Deployment-neutral inventory routes; response protocol is explicit."""
 from collections.abc import Callable
+import hashlib
+import json
 from datetime import date
 import re
 from uuid import RFC_4122, UUID, uuid4
 
-from flask import Blueprint, Request, g, jsonify, request
+from flask import Blueprint, Request, current_app, g, jsonify, request
 from werkzeug.exceptions import MethodNotAllowed
 
 from services.boxtrack_application.inventory_reads import (
@@ -57,7 +59,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -265,8 +267,19 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
 
         @blueprint.get("/groups/<group_id>/containers/<container_id>/stock", provide_automatic_options=False)
         def container_stock(group_id, container_id):
-            return list_response(service.container_stock(
-                _path_id(container_id, "containerId", protocol), **list_args(group_id)))
+            result = service.container_stock(_path_id(container_id, "containerId", protocol), **list_args(group_id))
+            # Strong ETag over the exact page representation (not the request
+            # ID), so frequent polling can be answered with 304 (#215).
+            representation = json.dumps({"data": list(result.items), "page": result.page,
+                                         "pageSize": result.page_size, "totalCount": result.total_count},
+                                        sort_keys=True, separators=(",", ":"), default=str)
+            etag = hashlib.sha256(representation.encode("utf-8")).hexdigest()
+            if request.if_none_match.contains_weak(etag):
+                response = blueprint_not_modified()
+            else:
+                response = list_response(result)
+            response.set_etag(etag)
+            return response
 
     @blueprint.get("/groups/<group_id>/search", provide_automatic_options=False)
     def search(group_id):
@@ -389,6 +402,16 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def location_containers(group_id, location_id):
             return list_response(service.location_containers(
                 _path_id(location_id, "locationId", protocol), **list_args(group_id)))
+
+    def blueprint_not_modified():
+        response = current_app.response_class(status=304)
+        return response
+
+    if packing_session is not None:
+        @blueprint.get("/groups/<group_id>/packing-session", provide_automatic_options=False)
+        def get_packing_session(group_id):
+            _query(protocol, paging=False)
+            return jsonify(protocol.detail_body(packing_session.get(**scope(group_id)), g.boxtrack_request_id))
 
     if packing_continuation is not None:
         @blueprint.get('/groups/<group_id>/packing-continuation/<session_id>/additions', provide_automatic_options=False)

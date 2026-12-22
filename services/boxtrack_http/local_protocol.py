@@ -12,6 +12,7 @@ from services.boxtrack_application.inventory_updates import (
     InventoryPreconditionRequired, InventoryVersionMismatch, ContainerRelocationConflict,
 )
 from services.boxtrack_application.stock_transfers import StockConflict
+from services.boxtrack_application.packing_states import PackingSessionConflict
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.database import QuantityAdmissionUnavailable, QuantityContractRequired
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
@@ -108,6 +109,17 @@ class LocalReadProtocol:
         @blueprint.errorhandler(ContainerRelocationConflict)
         def movement_conflict(_error):
             return problem(409, "CONFLICT", "Movement conflicts with current inventory state.")
+
+        @blueprint.errorhandler(PackingSessionConflict)
+        def packing_session_conflict(error):
+            # Same status, code and detail as other movement conflicts, plus
+            # an additive machine-readable reason (#215). The legacy one-box
+            # continuation endpoint never raises this subclass.
+            body = problem(409, "CONFLICT", "Movement conflicts with current inventory state.").get_json()
+            response = jsonify({**body, "reason": error.reason})
+            response.status_code = 409
+            response.content_type = "application/problem+json"
+            return response
 
         @blueprint.errorhandler(InventoryNotFound)
         def not_found(_error):

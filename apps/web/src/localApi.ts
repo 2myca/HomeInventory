@@ -55,6 +55,29 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async setPackingContinuation(body: LocalInventory['PackingContinuationInput']) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/packing-continuation', { params: { path: { groupId }, header: csrf }, body }))
         },
+        // Multi-box packing session (#215, Phase 3b-1). Transport only; no
+        // screen uses these yet (3b-2).
+        async packingSession() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/packing-session', { params: { path: { groupId } } }))
+        },
+        async openPackingSessionBox(body: LocalInventory['PackingSessionOpenInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/boxes', { params: { path: { groupId }, header: csrf }, body }))
+        },
+        async setPackingSessionActiveBox(body: LocalInventory['PackingSessionActiveInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/active', { params: { path: { groupId }, header: csrf }, body }))
+        },
+        async setPackingSessionArea(body: LocalInventory['PackingSessionAreaInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/area', { params: { path: { groupId }, header: csrf }, body }))
+        },
+        async closePackingSessionBox(containerId: string, body: LocalInventory['PackingSessionCloseInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/boxes/{containerId}/close', { params: { path: { groupId, containerId }, header: csrf }, body }))
+        },
+        async reopenPackingSessionBox(containerId: string, body: LocalInventory['PackingSessionReopenInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/boxes/{containerId}/reopen', { params: { path: { groupId, containerId }, header: csrf }, body }))
+        },
+        async finishPackingSession(body: LocalInventory['PackingSessionFinishInput']) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/finish', { params: { path: { groupId }, header: csrf }, body }))
+        },
         async workspacePreferences() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/workspace-preferences', { params: { path: { groupId } } }))
         },

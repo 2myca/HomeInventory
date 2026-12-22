@@ -45,6 +45,7 @@ class InventoryReadService:
     """Run each read in its own freshly authorized household transaction."""
 
     _quantity_contract = 1
+    _display_names = None  # opt-in box state fields; see __init__
     _catalogue_record = staticmethod(catalogue_record)
     _placement_record = staticmethod(placement_record)
     _search_record = staticmethod(search_record)
@@ -56,11 +57,24 @@ class InventoryReadService:
         from .stock_details import stock_details_record
         return stock_details_record(placement, lot)
 
-    def __init__(self, engine: Engine, *, check_access: ReadAccessCheck):
+    def __init__(self, engine: Engine, *, check_access: ReadAccessCheck, display_names=None):
         if not callable(check_access):
             raise TypeError("A trusted inventory access check is required")
+        if display_names is not None and not callable(display_names):
+            raise TypeError("A trusted display-name adapter is required")
         self._engine = engine
         self._check_access = check_access
+        # Opt-in (HA-local): additive box state fields on box detail and list
+        # reads (#215). Other compositions keep the existing box records.
+        self._display_names = display_names
+
+    def _with_box_states(self, session, group_id, records):
+        names = getattr(self, "_display_names", None)  # cost read boundary borrows these methods
+        if names is None or not records:
+            return records
+        from .packing_states import box_states
+        states = box_states(session, group_id, [UUID(record["id"]) for record in records], names)
+        return [{**record, **states[UUID(record["id"])]} for record in records]
 
     def _read_transaction(self, group_id):
         return inventory_session(self._engine, authorized_group_id=group_id,
@@ -103,7 +117,11 @@ class InventoryReadService:
     def containers(self, *, account_id: UUID, group_id: UUID,
                    page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
-            return _mapped_page(reader.containers(page=page, page_size=page_size, query=query), container_record)
+            page = _mapped_page(reader.containers(page=page, page_size=page_size, query=query), container_record)
+            if getattr(self, "_display_names", None) is None:
+                return page
+            return Page(tuple(self._with_box_states(reader._session, group_id, list(page.items))),
+                        page.total_count, page.page, page.page_size)
 
     def location_gallery(self, location_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
@@ -265,7 +283,7 @@ class InventoryReadService:
             record = reader.container(container_id)
             if record is None:
                 raise InventoryNotFound("Inventory not found")
-            return container_record(record)
+            return self._with_box_states(reader._session, group_id, [container_record(record)])[0]
 
     def resolve_label(self, code: str, *, account_id: UUID, group_id: UUID) -> dict:
         """Resolve a typed pointer only within the freshly authorized household."""

@@ -133,6 +133,21 @@ class LocalIdentityStore:
         except SQLAlchemyError:
             raise InventoryAccessUnavailable("Local identity store unavailable") from None
 
+    def display_names(self, account_ids) -> dict:
+        """Household-visible names for packing state (#215): the local owner's username.
+
+        Unknown or disabled accounts are omitted (the read shows null).
+        """
+        try:
+            with Session(self._engine) as session:
+                owner = session.scalar(select(LocalOwner).where(
+                    LocalOwner.singleton == 1, LocalOwner.enabled.is_(True)))
+        except SQLAlchemyError:
+            raise InventoryAccessUnavailable("Local identity store unavailable") from None
+        if owner is None or owner.account_id not in account_ids:
+            return {}
+        return {owner.account_id: owner.username}
+
     def check_permission(self, account_id: UUID, group_id: UUID, permission: str) -> bool:
         # No default grants for future capabilities or private inventory.
         return permission in OWNER_PERMISSIONS and self.check_access(account_id, group_id)
