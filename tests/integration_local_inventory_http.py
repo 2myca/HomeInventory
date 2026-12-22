@@ -2312,3 +2312,187 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 InventoryActivity.group_id == GROUP)), before)
         manage_owner_sessions(self.auth, enabled=False, environ=MODE)
         lookup(box_code, 401)
+
+    def test_packing_session_http_contract_etag_and_transfer_out(self):
+        """Phase 3b-1 (#215): session endpoints, conflict reason, ETag/304, transfer_out."""
+        from sqlalchemy import delete, or_
+        from services.boxtrack_persistence.models import (ContainerPackingState, PackingAddition,
+                                                          PackingContinuation, PackingSessionBox)
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        browser = self.app.test_client()
+        item, first, second, aside = identifier(9301), identifier(9302), identifier(9303), identifier(9304)
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=item, name="Session fixture"),
+                             Location(group_id=GROUP, id=aside, name="Sort pile"),
+                             Container(group_id=GROUP, id=first, number=9302),
+                             Container(group_id=GROUP, id=second, number=9303)])
+        def get(status=200, group=GROUP):
+            return self.validate(browser.get(f"{PREFIX}/groups/{group}/packing-session", base_url=ORIGIN),
+                                 "/packing-session", status)
+        def post(suffix, template, body, status=200, headers=HEADERS, group=GROUP, query=""):
+            response = browser.post(f"{PREFIX}/groups/{group}/packing-session{suffix}{query}", base_url=ORIGIN,
+                                    headers=headers, json=body)
+            if response.status_code == 403 and headers is not HEADERS:
+                return response
+            return self.validate(response, "/packing-session" + template, status, method="post")
+        state_template = "/containers/{containerId}/packing-state"
+        def box_state(box, etag=None, status=200):
+            response = browser.get(f"{BASE}/containers/{box}/packing-state", base_url=ORIGIN,
+                                   headers={"If-None-Match": etag} if etag else {})
+            if status == 304:
+                self.assertEqual((response.status_code, response.get_data()), (304, b""))
+                self.assertEqual(response.headers["ETag"], etag)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                return None, etag
+            body = self.validate(response, state_template, status)
+            return body["data"] if status == 200 else body, response.headers.get("ETag")
+        try:
+            get(401)
+            self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                json={"username": "owner", "password": PASSWORD}).status_code, 200)
+            self.assertEqual(get()["data"], {"sessionId": None, "area": None, "activeBoxId": None, "boxes": []})
+            open_body = {"containerId": str(first), "expectedSessionId": None}
+            # Same protection as the legacy continuation POST.
+            self.assertEqual(post("/boxes", "/boxes", open_body, headers={"Origin": ORIGIN}).status_code, 403)
+            post("/boxes", "/boxes", open_body, 400, headers={**HEADERS, "Idempotency-Key": "no"})
+            post("/boxes", "/boxes", open_body, 400, query="?x=1")
+            post("/boxes", "/boxes", {"containerId": str(first)}, 400)
+            post("/boxes", "/boxes", {**open_body, "containerId": str(identifier(9399))}, 404)
+            before_open, empty_tag = box_state(first)
+            self.assertEqual(before_open, {"containerId": str(first), "state": "empty", "packingBy": [], "closed": None})
+            box_state(first, empty_tag, 304)  # no change -> 304
+            box_state(identifier(9399), status=404)
+            started = post("/boxes", "/boxes", open_body)["data"]
+            opened, open_tag = box_state(first, empty_tag)  # open -> new ETag
+            self.assertNotEqual(open_tag, empty_tag)
+            self.assertEqual({"containerId": str(first), **{k: started["boxes"][0][k] for k in ("state", "packingBy", "closed")}},
+                             opened)  # same projection as the session read
+            token = started["sessionId"]
+            self.assertEqual([b["state"] for b in started["boxes"]], ["packing"])
+            self.assertEqual(started["boxes"][0]["packingBy"][0]["displayName"], "owner")
+            stale = post("/boxes", "/boxes", {"containerId": str(second), "expectedSessionId": None}, 409)
+            self.assertEqual(stale["reason"], "session_changed")
+            # The legacy continuation endpoint keeps its exact conflict body (no reason).
+            legacy = browser.post(BASE + "/packing-continuation", base_url=ORIGIN, headers=HEADERS,
+                                  json={"containerId": None, "expectedSessionId": None})
+            self.assertEqual(legacy.status_code, 409)
+            self.assertEqual(set(legacy.json), {"type", "title", "status", "detail", "code", "errors", "requestId"})
+            both = post("/boxes", "/boxes", {"containerId": str(second), "expectedSessionId": token})["data"]
+            self.assertEqual((both["sessionId"], both["activeBoxId"]), (token, str(second)))
+            self.assertEqual(post("/active", "/active", {"containerId": str(first), "expectedSessionId": token})
+                             ["data"]["activeBoxId"], str(first))
+            post("/area", "/area", {"locationId": str(identifier(9398)), "expectedSessionId": token}, 404)
+            self.assertEqual(post("/area", "/area", {"locationId": str(aside), "expectedSessionId": token})
+                             ["data"]["area"]["name"], "Sort pile")
+            # Legacy GET still shows the active box with its original shape.
+            legacy_view = self.validate(browser.get(BASE + "/packing-continuation", base_url=ORIGIN),
+                                        "/packing-continuation")["data"]
+            self.assertEqual((set(legacy_view), legacy_view["sessionId"]), ({"box", "sessionId"}, token))
+            self.assertNotIn("state", legacy_view["box"])
+            # Acquire into a non-active open box, then poll its contents with ETag/304.
+            added = browser.post(f"{BASE}/containers/{second}/placements", base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "session-acquire"},
+                json={"itemId": str(item), "quantity": 3, "packingSessionId": token})
+            self.assertEqual(added.status_code, 201, added.get_data(as_text=True))
+            placement = added.json["data"]
+            stock_path = f"{BASE}/containers/{second}/stock"
+            stock_template = "/containers/{containerId}/stock"
+            initial = browser.get(stock_path, base_url=ORIGIN)
+            self.validate(initial, stock_template)
+            etag = initial.headers["ETag"]
+            self.assertTrue(etag.startswith('"') and etag.endswith('"'))
+            again = browser.get(stock_path, base_url=ORIGIN)
+            self.assertEqual(again.headers["ETag"], etag)  # stable despite a new request ID
+            unchanged = browser.get(stock_path, base_url=ORIGIN, headers={"If-None-Match": etag})
+            self.assertEqual((unchanged.status_code, unchanged.get_data(), unchanged.headers["ETag"]), (304, b"", etag))
+            self.assertEqual(unchanged.headers["Cache-Control"], "no-store")
+            # Set aside part of it with the session token: transfer_out (loose location).
+            moved = browser.post(f"{BASE}/placements/{placement['id']}/transfer", base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "session-aside", "If-Match": f'"{placement["version"]}"'},
+                json={"quantity": 1, "locationId": str(aside), "packingSessionId": token})
+            self.assertEqual(moved.status_code, 200, moved.get_data(as_text=True))
+            changed = browser.get(stock_path, base_url=ORIGIN, headers={"If-None-Match": etag})
+            self.validate(changed, stock_template)
+            self.assertNotEqual(changed.headers["ETag"], etag)
+            self.assertEqual(changed.json["data"][0]["placement"]["quantity"], 2)
+            history = self.validate(browser.get(f"{BASE}/packing-continuation/{token}/additions", base_url=ORIGIN),
+                                    "/packing-continuation/{sessionId}/additions")["data"]
+            self.assertEqual([entry["kind"] for entry in history], ["transfer_out", "acquire"])
+            undone = browser.post(f"{BASE}/packing-additions/{history[0]['id']}/undo", base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "undo-aside"}, json={"packingSessionId": token})
+            self.assertEqual(undone.status_code, 200, undone.get_data(as_text=True))
+            self.assertEqual(browser.get(stock_path, base_url=ORIGIN).json["data"][0]["placement"]["quantity"], 3)
+            # Packing state ETag across close, add and empty (box version unchanged by state).
+            packing, packing_tag = box_state(second)
+            self.assertEqual(packing["state"], "packing")
+            box_state(second, packing_tag, 304)
+            post(f"/boxes/{second}/close", "/boxes/{containerId}/close", {"expectedSessionId": token})
+            closed_state, closed_tag = box_state(second, packing_tag)  # close -> new ETag
+            self.assertEqual((closed_state["state"], closed_state["closed"]["byName"]), ("closed", "owner"))
+            self.assertNotEqual(closed_tag, packing_tag)
+            box_state(second, closed_tag, 304)
+            plain_add = browser.post(f"{BASE}/containers/{second}/placements", base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "plain-add"}, json={"itemId": str(item), "quantity": 1})
+            self.assertEqual(plain_add.status_code, 201, plain_add.get_data(as_text=True))
+            reopened, reopened_tag = box_state(second, closed_tag)  # add into a closed box -> reopened, new ETag
+            self.assertEqual((reopened["state"], reopened["closed"]), ("open", None))
+            for row in browser.get(stock_path, base_url=ORIGIN).json["data"]:
+                emptied = browser.post(f"{BASE}/placements/{row['placement']['id']}/transfer", base_url=ORIGIN,
+                    headers={**HEADERS, "Idempotency-Key": "empty-" + row["placement"]["id"],
+                             "If-Match": f'"{row["placement"]["version"]}"'},
+                    json={"quantity": row["placement"]["quantity"], "locationId": str(aside)})
+                self.assertEqual(emptied.status_code, 200, emptied.get_data(as_text=True))
+            empty_state, emptied_tag = box_state(second, reopened_tag)  # empty -> new ETag
+            self.assertEqual(empty_state["state"], "empty")
+            self.assertNotEqual(emptied_tag, reopened_tag)
+            # Batch read for list badges: order kept, duplicates once, unknown IDs omitted.
+            states_path = f"{BASE}/packing-states"
+            batch = browser.get(states_path, base_url=ORIGIN, query_string=[
+                ("containerId", str(second)), ("containerId", str(identifier(9397))),
+                ("containerId", str(first)), ("containerId", str(second))])
+            listed = self.validate(batch, "/packing-states")["data"]
+            self.assertEqual(listed, [box_state(second)[0], box_state(first)[0]])
+            for query in ([], [("containerId", str(first))] * 101, [("containerId", "not-a-uuid")],
+                          [("containerId", str(first)), ("page", "1")]):
+                self.validate(browser.get(states_path, base_url=ORIGIN, query_string=query), "/packing-states", 400)
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/packing-states", base_url=ORIGIN,
+                query_string=[("containerId", str(first))]), "/packing-states", 404)
+            self.assertEqual(len(self.validate(browser.get(states_path, base_url=ORIGIN,
+                query_string=[("containerId", str(first))] * 100), "/packing-states")["data"]), 1)
+            # Box records themselves stay unchanged (no state fields).
+            detail = self.validate(browser.get(f"{BASE}/containers/{second}", base_url=ORIGIN), "/containers/{containerId}")
+            self.assertNotIn("state", detail["data"])
+            # Close (household state), reopen manually, then finish closing the rest.
+            closed = post(f"/boxes/{second}/close", "/boxes/{containerId}/close", {"expectedSessionId": token})["data"]
+            self.assertEqual([b["box"]["id"] for b in closed["boxes"]], [str(first)])
+            post(f"/boxes/{second}/reopen", "/boxes/{containerId}/reopen", {"expectedSessionId": token})
+            post("/finish", "/finish", {"expectedSessionId": token, "closeBoxes": "yes"}, 400)
+            finished = post("/finish", "/finish", {"expectedSessionId": token, "closeBoxes": True})["data"]
+            self.assertEqual(finished, {"sessionId": None, "area": None, "activeBoxId": None, "boxes": []})
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                self.assertIsNotNone(session.get(ContainerPackingState, (GROUP, first)))
+                self.assertIsNone(session.get(ContainerPackingState, (GROUP, second)))
+            self.assertEqual(self.validate(browser.get(BASE + "/packing-continuation", base_url=ORIGIN),
+                                           "/packing-continuation")["data"], {"box": None, "sessionId": None})
+            get(404, OTHER)
+            post("/boxes", "/boxes", open_body, 404, group=OTHER)
+            self.validate(browser.get(f"{PREFIX}/groups/{OTHER}/containers/{first}/packing-state", base_url=ORIGIN),
+                          state_template, 404)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                ids = (first, second)
+                session.execute(delete(PackingAddition).where(PackingAddition.group_id == GROUP,
+                                                              PackingAddition.item_id == item))
+                session.execute(delete(PackingContinuation).where(PackingContinuation.group_id == GROUP,
+                                                                  PackingContinuation.container_id.in_(ids)))
+                session.execute(delete(PackingSessionBox).where(PackingSessionBox.group_id == GROUP,
+                                                                PackingSessionBox.container_id.in_(ids)))
+                session.execute(delete(ContainerPackingState).where(ContainerPackingState.group_id == GROUP,
+                                                                    ContainerPackingState.container_id.in_(ids)))
+                session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.item_id == item))
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, or_(
+                    InventoryActivity.subject_id.in_(ids), InventoryActivity.details["itemId"].as_string() == str(item))))
+                session.execute(delete(Container).where(Container.group_id == GROUP, Container.id.in_(ids)))
+                session.execute(delete(Location).where(Location.group_id == GROUP, Location.id == aside))
+                session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == GROUP, CatalogueItem.id == item))
+            manage_owner_sessions(self.auth, enabled=False, environ=MODE)

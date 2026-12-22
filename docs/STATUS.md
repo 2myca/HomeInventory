@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## Server workstream — Phase 3b-1 (#215), 2026-12-22
+
+Branch `phase-3b1-packing-sessions-server`, based on main at `1dc459c` (#220 merged, no open PR). Multi-box packing sessions (server only): migration 0037 (session area, `packing_session_boxes`, `container_packing_states`, `transfer_out`), session endpoints, outgoing undoable moves, implicit reopen and emptied-clears-Closed, box packing state as its own reads (`packing-state`, `packing-states`; Amendment 2), strong ETag/304 on box contents and packing state, new household inventory export. Box records, legacy continuation and cost candidate unchanged. Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (71 tests each), local HTTP on MariaDB 10.11 (35), local identity, unit (182), spec, web typecheck/tests/builds; CI uses PostgreSQL 17 and MariaDB 11.4. `integration_inventory_http.py` runs in CI only (private GroundCore package). Next: 3b-2 UI.
+
 ## UI/UX workstream — Phase 3a-1 (#190), 2026-12-20
 
 Branch `phase-3a1-packing-screen`, based on main at `9f87db5` (#214 merged). New packing screen on today's one-box continuation: optional area (device-local, ordering only), contents grouped per item with thumbnails and "New · add details", thumb-zone Add item / Scan / Finish, quick capture sheet (camera first, explicit stock / add another / new item rows, on-device resize), Undo toast on the existing guarded undo, ~10 s live refresh. No server changes. Continuation state moved to `stores/packing.ts`; LocalInventoryView 1263 → 1236 physical lines. Navigation lock and Switch box unchanged (3a-2). GitHub Actions only, no local build or tests; final-head results in the PR.

@@ -4,6 +4,8 @@ The current **Export** button downloads JSON with rooms, categories, items, boxe
 
 **Do not rename or wrap the JSON as a ZIP.** The migration verifier correctly requires the complete archive.
 
+For the **new** inventory database (`boxtrack_inventory`), see [INVENTORY-EXPORT.md](INVENTORY-EXPORT.md). This page covers only the legacy HA app.
+
 ## What's new
 
 The add-on now includes `/app/full_migration_export.py`, an **operator-only command** which creates a private ZIP containing:

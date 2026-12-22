@@ -2530,3 +2530,60 @@ transfer into the continuation target, not another box or loose location.
 Outbound row actions therefore use versioned ordinary transfers and are not
 session additions; do not offer guarded Undo for them. Device replay is still
 scoped to the active account, household and session.
+
+## 2026-12-22 — Phase 3b-1 multi-box packing sessions, server (#215)
+
+Implements Proposal v1 as amended by the owner decisions of 2026-12-21.
+
+| # | Owner decision | Implementation |
+|---|---|---|
+| 1 | Keep the **Open** state | Derived `open`: contents, not closed, nobody packing. Finish takes `closeBoxes` so the UI can ask "Close these boxes?" |
+| 2 | Anyone with edit permission can close; a save into a closed box implicitly reopens it, no prompt; emptied boxes clear Closed | No `box_closed` 409 and no `reopen` flag. Acquire, transfer and undo that add stock delete the Closed row in the same transaction and record `packing_state` activity (`reopen`/`stock_added`, actor = writer). Reaching zero positive placements records `reopen`/`emptied`. Explicit `/reopen` kept |
+| 3 | `packingBy` shown as a separate pill | `packingBy: [{accountId, displayName}]` is its own field, filled even when the state is `closed` |
+| 4 | No product limit on open boxes | No 12-box cap. Defensive `OPEN_BOX_BOUND = 200` (409, `reason: open_box_bound`), never a product rule |
+| 5 | Export includes `container_packing_states`, excludes session tables | The legacy HA export only covers the old app's 12 tables, so the owner chose a new household export of the inventory database (INVENTORY-EXPORT.md) with explicit, fail-closed table classification |
+
+Implementation choices for review:
+
+- **Spec parity.** Local v1 and v2 specs must list identical operations and
+  `apps/web/src/localApi.ts` must map every v2 operation (tests and the web
+  build enforce this), so the endpoints go into both specs and seven
+  transport-only wrapper methods were added. No Vue change.
+- **Legacy compatibility.** The legacy continuation is untouched; a
+  legacy-started active box is implicitly open, and session rows only count
+  while their session is current. Box state fields are not added to
+  `container_record`, which the legacy GET returns.
+- **Conflict reason.** New `PackingSessionConflict(StockConflict)` adds an
+  additive top-level `reason` (`session_changed`, `box_not_open`,
+  `open_box_bound`); status, code and detail unchanged. The legacy endpoint
+  never raises it. Token writes into a box that is not open now carry
+  `reason: box_not_open` (previously the same 409 without a reason).
+- **Transfer classification.** Destination open in the session → `transfer`
+  (into); otherwise source open → `transfer_out`; otherwise 409. A token is
+  now accepted with `locationId` (previously 400). `transfer_out` undo is
+  recorded as operation `undo_transfer` (with `packingKind`) so item history
+  shows it as an undone stock move without changing read queries.
+- **Opening a closed box** does not clear Closed; the first save does
+  (decision 2 names saves only). Flagged for owner confirmation.
+- **Closing a box that is already closed** leaves the state untouched but
+  still removes it from the caller's open set.
+- **Display names.** No name source existed; services take a display-name
+  adapter. HA-local uses the local owner's username.
+- **HA-local is single-account**, so the two-account partner scenario is
+  tested at the service level on both engines.
+- **ETag.** SHA-256 of the exact page representation (excluding request ID);
+  `Cache-Control: no-store` unchanged, clients send `If-None-Match`.
+- **Box state is its own read (Amendment 2, owner decision 2026-12-22,
+  option C).** Packing state changes without the box version changing, so
+  it must not live inside the versioned box representation. New
+  `GET /containers/{c}/packing-state` (strong ETag, 304) and
+  `GET /packing-states?containerId=…` (1–100 IDs, unknown or foreign IDs
+  omitted); `GET /packing-session` embeds the same projection per open box.
+  Box detail, list, create/update and the legacy continuation are unchanged,
+  and the two accepted equality tests are untouched. Replaces "additive box
+  read fields" in Proposal v1.
+- Supersedes the 3a-2 note that a token is valid only for inbound transfers
+  into the active box (server side); the 3a-2 UI keeps working unchanged.
+
+Existing test changed: the PostgreSQL RLS inventory count 37 → 39, with the
+two new tables asserted by name. No other existing assertion changed.

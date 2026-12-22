@@ -466,6 +466,48 @@ class PackingContinuation(Base):
     account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     session_id: Mapped[UUID] = mapped_column(UUID_TYPE)
     container_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    # Optional session area (0037). No FK: validated same-household on write;
+    # a deleted or inaccessible location reads as null.
+    source_location_id: Mapped[UUID | None] = mapped_column(UUID_TYPE, nullable=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "container_id"],
+                             [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"],
+                             ondelete="CASCADE"),
+    )
+
+
+class PackingSessionBox(Base):
+    """An open (or since closed) box of one personal packing session (0037).
+
+    Household RLS so the household can see who is packing a box. A row only
+    counts as open while its session is the account's current continuation.
+    """
+    __tablename__ = "packing_session_boxes"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    container_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    opened_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    closed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "container_id"],
+                             [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"],
+                             ondelete="CASCADE"),
+        CheckConstraint("position >= 0", name="ck_packing_session_box_position"),
+        CheckConstraint("closed_at_ms IS NULL OR closed_at_ms >= opened_at_ms",
+                        name="ck_packing_session_box_closed"),
+        Index("ix_packing_session_boxes_container", "group_id", "container_id", "closed_at_ms"),
+    )
+
+
+class ContainerPackingState(Base):
+    """A box's household-visible Closed state (0037); absent means not closed."""
+    __tablename__ = "container_packing_states"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    container_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    closed_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    closed_by_account_id: Mapped[UUID] = mapped_column(UUID_TYPE, nullable=False)
     __table_args__ = (
         ForeignKeyConstraint(["group_id", "container_id"],
                              [f"{SCHEMA}.containers.group_id", f"{SCHEMA}.containers.id"],
@@ -569,7 +611,7 @@ class PackingAddition(HouseholdRecord, Base):
             [f"{SCHEMA}.quantity_household_modes.group_id", f"{SCHEMA}.quantity_household_modes.minimum_contract"],
             name="fk_packing_measured_contract"),
         CheckConstraint("(quantity_unit <> 'count' OR (quantity = FLOOR(quantity) AND quantity <= 2147483647))", name="ck_packing_additions_count_range"),
-        CheckConstraint("kind IN ('acquire', 'transfer')", name="ck_packing_addition_kind"),
+        CheckConstraint("kind IN ('acquire', 'transfer', 'transfer_out')", name="ck_packing_addition_kind"),
         CheckConstraint("quantity > 0", name="ck_packing_addition_quantity"),
         Index("packing_addition_session_idx", "group_id", "account_id", "session_id", "occurred_at_ms", "id"),
     )
