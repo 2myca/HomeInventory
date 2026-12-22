@@ -329,7 +329,12 @@ endpoint, which still mints a new session ID) are history and never count
 as open. Lock order for every write: continuation → session boxes by
 container ID → placements by ID → box Closed state.
 
-**Box states** (derived; additive fields `state`, `packingBy`, `closed`):
+**Box states** (derived; one projection, `box_states()` in
+`packing_states.py`, shared by the two packing-state reads and the per-box
+entries of `GET /packing-session`). Packing state is its own read, never
+part of the versioned box record, because it changes without the box
+version changing (#215 Amendment 2). Box detail, list, create/update and
+the legacy continuation responses are unchanged.
 
 | State | Rule | Precedence |
 |---|---|---|
@@ -366,19 +371,16 @@ candidate) do not apply the Closed rules yet.
 | `POST …/packing-session/finish` | `{expectedSessionId\|null, closeBoxes}` | Ends the session; `closeBoxes: true` closes every open box |
 | Acquire/transfer with `packingSessionId` | existing | **Into** any open box → `acquire`/`transfer`; else **out of** an open box (to a box or a loose location) → `transfer_out` with before/after snapshots; else 409 `box_not_open`; stale token 409 `session_changed` |
 | Undo | existing | Allowed while the addition's box is open in the current session; all strict snapshot checks unchanged; `transfer_out` undo restores the source exactly (recorded in item history as an undone stock move) |
+| `GET /groups/{g}/containers/{c}/packing-state` | — | `{containerId, state, packingBy, closed}`; strong `ETag`, `If-None-Match` → 304; 404 when missing or not in the household |
+| `GET /groups/{g}/packing-states?containerId=…` | 1–100 IDs (400 otherwise) | `{data: [...]}` in request order, duplicates once; unknown or other-household IDs omitted without revealing existence |
 | `GET /containers/{c}/stock` | — | Strong `ETag` over the exact page; `If-None-Match` → 304 (no body). `Cache-Control: no-store` stays, so clients send `If-None-Match` explicitly |
 
 Session POSTs: exact Origin/CSRF, no query, `If-Match` or
 `Idempotency-Key`, exact body, compare-and-set on `expectedSessionId`
 (null when there is no session), live update permission. GET: live area
-access. Session conflicts keep status 409, code `CONFLICT` and the same
-detail, plus an additive `reason`; every other problem body is unchanged.
-
-**Box detail and list reads.** The state fields are implemented as an
-opt-in on `InventoryReadService` but **not switched on** in this PR: two
-accepted HTTP tests require box reads to equal the create/update receipt.
-Owner decision pending (see the PR). Box state is available per open box
-from `GET /packing-session`.
+access (all three reads). Session conflicts keep status 409, code
+`CONFLICT` and the same detail, plus an additive `reason`; every other
+problem body is unchanged.
 
 **HA-local scope.** HA-local has one account (the local owner), so two
 partners there share one session. The two-account partner scenario is

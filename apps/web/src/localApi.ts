@@ -78,6 +78,13 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async finishPackingSession(body: LocalInventory['PackingSessionFinishInput']) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/packing-session/finish', { params: { path: { groupId }, header: csrf }, body }))
         },
+        // Box packing state is its own read, not part of the box record.
+        async containerPackingState(containerId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/packing-state', { params: { path: { groupId, containerId } } }))
+        },
+        async containerPackingStates(containerId: string[]) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/packing-states', { params: { path: { groupId }, query: { containerId } } }))
+        },
         async workspacePreferences() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/workspace-preferences', { params: { path: { groupId } } }))
         },

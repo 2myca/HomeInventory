@@ -2573,9 +2573,15 @@ Implementation choices for review:
   tested at the service level on both engines.
 - **ETag.** SHA-256 of the exact page representation (excluding request ID);
   `Cache-Control: no-store` unchanged, clients send `If-None-Match`.
-- **Box detail/list state fields** are built as an opt-in but not enabled,
-  pending an owner decision (two accepted tests require box reads to equal
-  write receipts).
+- **Box state is its own read (Amendment 2, owner decision 2026-12-22,
+  option C).** Packing state changes without the box version changing, so
+  it must not live inside the versioned box representation. New
+  `GET /containers/{c}/packing-state` (strong ETag, 304) and
+  `GET /packing-states?containerId=…` (1–100 IDs, unknown or foreign IDs
+  omitted); `GET /packing-session` embeds the same projection per open box.
+  Box detail, list, create/update and the legacy continuation are unchanged,
+  and the two accepted equality tests are untouched. Replaces "additive box
+  read fields" in Proposal v1.
 - Supersedes the 3a-2 note that a token is valid only for inbound transfers
   into the active box (server side); the 3a-2 UI keeps working unchanged.
 

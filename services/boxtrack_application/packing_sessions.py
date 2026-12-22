@@ -10,6 +10,7 @@ Close and Reopen change household-visible box state.
 """
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from uuid6 import uuid7
 
@@ -22,6 +23,9 @@ from .packing_states import (DisplayNames, LockedSession, box_states, close_box,
                              require_session, timestamp, BOX_NOT_OPEN, PackingSessionConflict)
 from .records import container_record, location_record
 from .write_validation import PermissionCheck, authorize_write
+
+
+MAX_STATE_BATCH = 100
 
 
 def _require_optional_uuidv7(value, field):
@@ -92,9 +96,9 @@ class PackingSessionService:
             if box is None:
                 continue
             row = locked.rows.get(container_id)
+            state = {key: value for key, value in states[container_id].items() if key != "containerId"}
             boxes.append({"box": container_record(box),
-                          "openedAt": timestamp(row.opened_at_ms) if row is not None else None,
-                          **states[container_id]})
+                          "openedAt": timestamp(row.opened_at_ms) if row is not None else None, **state})
         return {"sessionId": str(continuation.session_id), "area": area,
                 "activeBoxId": str(continuation.container_id), "boxes": boxes}
 
@@ -102,6 +106,41 @@ class PackingSessionService:
 
     def get(self, *, account_id: UUID, group_id: UUID) -> dict:
         return self._read(account_id, group_id)
+
+    def _household_read(self, account_id, group_id, read):
+        _require_uuidv7(account_id, "authenticated account ID")
+        _require_uuidv7(group_id, "household ID")
+        if self._check_access(account_id, group_id) is not True:
+            raise InventoryNotFound("Inventory not found")
+        with self._transaction(group_id) as session:
+            return read(session)
+
+    def packing_state(self, container_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        """One box's packing state; 404 when missing or not in this household."""
+        _require_uuidv7(container_id, "container ID")
+        def read(session):
+            if session.get(Container, (group_id, container_id)) is None:
+                raise InventoryNotFound("Inventory not found")
+            return box_states(session, group_id, [container_id], self._display_names)[container_id]
+        return self._household_read(account_id, group_id, read)
+
+    def packing_states(self, container_ids, *, account_id: UUID, group_id: UUID) -> list[dict]:
+        """Batch for list badges: 1..MAX_STATE_BATCH IDs, request order, duplicates once.
+
+        Unknown or other-household IDs are omitted without revealing existence.
+        """
+        ids = list(dict.fromkeys(container_ids))
+        if not 1 <= len(container_ids) <= MAX_STATE_BATCH:
+            raise ValueError("Between 1 and 100 container IDs are required")
+        for container_id in ids:
+            _require_uuidv7(container_id, "container ID")
+        def read(session):
+            visible = set(session.scalars(select(Container.id).where(
+                Container.group_id == group_id, Container.id.in_(ids))))
+            known = [container_id for container_id in ids if container_id in visible]
+            states = box_states(session, group_id, known, self._display_names)
+            return [states[container_id] for container_id in known]
+        return self._household_read(account_id, group_id, read)
 
     def open(self, container_id: UUID, expected: UUID | None, *, account_id: UUID, group_id: UUID) -> dict:
         """Open a box (starting a session if none) and make it active.

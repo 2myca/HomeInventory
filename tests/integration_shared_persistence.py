@@ -4192,23 +4192,22 @@ class PersistenceTests(unittest.TestCase):
         # Ordinary (no session) writes reopen too.
         sessions.close(b43, UUID(b_session), **b)  # last open box: ends B's session
         self.assertIsNone(sessions.get(**b)["sessionId"])
-        reads = InventoryReadService(self.engine, check_access=lambda *_: True, display_names=lambda ids: {})
-        self.assertEqual(reads.container(b43, **a)["state"], "closed")
+        self.assertEqual(sessions.packing_state(b43, **a)["state"], "closed")
         stock.create_packed_placement(b43, {"itemId": str(item), "quantity": 1}, **a)
-        self.assertEqual(reads.container(b43, **a)["state"], "open")
+        self.assertEqual(sessions.packing_state(b43, **a)["state"], "open")
         # A box whose positive placements reach zero is Empty, not Closed.
         sessions.close(b43, None, **a)
         for row_id, (box, _, quantity, version) in self._placements(group, item).items():
             if box == b43:
                 stock.transfer_placement(row_id, {"quantity": quantity, "locationId": str(room)}, **a,
                                          expected_version=version)
-        self.assertEqual((reads.container(b43, **a)["state"], reads.container(b43, **a)["closed"]), ("empty", None))
+        self.assertEqual((sessions.packing_state(b43, **a)["state"], sessions.packing_state(b43, **a)["closed"]), ("empty", None))
         # Consuming the last stock clears Closed as well.
         placed = stock.create_packed_placement(b44, {"itemId": str(item), "quantity": 1}, **a)
         sessions.close(b44, None, **a)
         stock.consume_placement(UUID(placed["id"]), {"quantity": 1}, **a, expected_version=placed["version"],
                                 idempotency_key="consume")
-        self.assertEqual(reads.container(b44, **a)["state"], "empty")
+        self.assertEqual(sessions.packing_state(b44, **a)["state"], "empty")
         self.assertEqual(first["containerId"] if "containerId" in first else str(b43), str(b43))
 
     def test_packing_session_switch_undo_scope_and_bound(self):
@@ -4257,8 +4256,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(bound.exception.reason, "open_box_bound")
         finished = sessions.finish(UUID(token), True, **a)
         self.assertEqual(finished, {"sessionId": None, "area": None, "activeBoxId": None, "boxes": []})
-        reads = InventoryReadService(self.engine, check_access=lambda *_: True, display_names=lambda ids: {})
-        self.assertEqual(reads.container(boxes[5], **a)["state"], "closed")
+        self.assertEqual(sessions.packing_state(boxes[5], **a)["state"], "closed")
         self.assertEqual(into44["quantity"], 1)
 
     def test_packing_session_legacy_one_box_compatibility(self):
@@ -4287,12 +4285,12 @@ class PersistenceTests(unittest.TestCase):
         with inventory_session(self.engine, authorized_group_id=group) as session:
             self.assertEqual(session.scalar(select(func.count()).select_from(PackingSessionBox).where(
                 PackingSessionBox.group_id == group, PackingSessionBox.session_id == token)), 2)
-        reads = InventoryReadService(self.engine, check_access=lambda *_: True, display_names=lambda ids: {})
-        self.assertEqual(reads.container(b43, **a)["state"], "open")  # has stock, no longer packing
-        self.assertEqual(reads.container(b44, **a)["state"], "packing")
-        # Without the opt-in adapter, box reads are exactly the existing records.
+        self.assertEqual(sessions.packing_state(b43, **a)["state"], "open")  # has stock, no longer packing
+        self.assertEqual(sessions.packing_state(b44, **a)["state"], "packing")
+        # Box reads stay exactly the existing versioned records (Amendment 2).
         plain = InventoryReadService(self.engine, check_access=lambda *_: True)
         self.assertNotIn("state", plain.container(b43, **a))
+        self.assertTrue(all("state" not in box for box in plain.containers(**a).items))
 
     def test_packing_session_household_isolation_and_rls(self):
         """Acceptance 5: session boxes and box states are household-scoped."""
@@ -4312,9 +4310,9 @@ class PersistenceTests(unittest.TestCase):
                     ContainerPackingState.group_id == group)).all(), [])
                 self.assertEqual(session.scalars(select(PackingSessionBox).where(
                     PackingSessionBox.group_id == group)).all(), [])
-        other_reads = InventoryReadService(self.engine, check_access=lambda *_: True, display_names=lambda ids: {})
         with self.assertRaises(InventoryNotFound):
-            other_reads.container(b43, group_id=other, account_id=alex)
+            sessions.packing_state(b43, group_id=other, account_id=alex)
+        self.assertEqual(sessions.packing_states([b43, _b44], group_id=other, account_id=alex), [])
         self.assertEqual(sessions.get(group_id=other, account_id=alex)["boxes"], [])
         with self.assertRaises(InventoryNotFound):
             sessions.close(b43, None, group_id=other, account_id=alex)
@@ -4343,8 +4341,13 @@ class PersistenceTests(unittest.TestCase):
                 call()
         hidden = PackingSessionService(self.engine, check_access=lambda *_: False,
                                        check_permission=lambda *_: True, display_names=lambda ids: {})
-        with self.assertRaises(InventoryNotFound):
-            hidden.get(group_id=group, account_id=alex)
+        for call in (lambda: hidden.get(group_id=group, account_id=alex),
+                     lambda: hidden.packing_state(b43, group_id=group, account_id=alex),
+                     lambda: hidden.packing_states([b43], group_id=group, account_id=alex)):
+            with self.assertRaises(InventoryNotFound):
+                call()
+        # Reads need only area access, not write permission.
+        self.assertEqual(denied.packing_state(b43, group_id=group, account_id=alex)["state"], "empty")
 
     def test_inventory_export_household_scope_and_classification(self):
         """Acceptance 8 (decision 5): export includes container_packing_states, excludes session tables."""
@@ -4415,8 +4418,40 @@ class PersistenceTests(unittest.TestCase):
                     future.result(timeout=30)  # neither may fail or deadlock
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 state = session.get(ContainerPackingState, (group, b43))
-            reads = InventoryReadService(self.engine, check_access=lambda *_: True, display_names=lambda ids: {})
-            self.assertIn(reads.container(b43, **a)["state"], ("closed", "packing"))
-            self.assertEqual(reads.container(b43, **a)["state"] == "closed", state is not None)
+            self.assertIn(sessions.packing_state(b43, **a)["state"], ("closed", "packing"))
+            self.assertEqual(sessions.packing_state(b43, **a)["state"] == "closed", state is not None)
             sessions.reopen(b43, None, **a)
         self.assertEqual(sum(q for _, _, q, _ in self._placements(group, item).values()), 6)
+
+    def test_packing_state_reads_share_the_session_projection(self):
+        """Amendment 2: per-box and batch reads use the same projection as GET packing-session."""
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_sessions import MAX_STATE_BATCH
+        group, alex, brian, item, room, (b43, b44), sessions, stock = self._packing_fixture()
+        a = {"group_id": group, "account_id": alex}
+        b = {"group_id": group, "account_id": brian}
+        token = UUID(sessions.open(b43, None, **a)["sessionId"])
+        sessions.open(b44, token, **a)
+        b_token = UUID(sessions.open(b43, None, **b)["sessionId"])
+        stock.create_packed_placement(b43, {"itemId": str(item), "quantity": 1}, **a)
+        sessions.close(b44, b_token, **b)  # Brian closes 44; it stays open in Alex's session
+        for entry in sessions.get(**a)["boxes"]:
+            per_box = sessions.packing_state(UUID(entry["box"]["id"]), **a)
+            self.assertEqual(per_box, {"containerId": entry["box"]["id"],
+                                       **{k: entry[k] for k in ("state", "packingBy", "closed")}})
+        # Batch: request order, duplicates once, unknown and foreign IDs omitted.
+        foreign_box = self._packing_fixture()[5][0]  # a box in another household
+        batch = sessions.packing_states([b44, uuid7(), b43, b44, foreign_box], **a)
+        self.assertEqual([state["containerId"] for state in batch], [str(b44), str(b43)])
+        self.assertEqual(batch, [sessions.packing_state(b44, **a), sessions.packing_state(b43, **a)])
+        self.assertEqual(batch[1]["state"], "packing")
+        self.assertEqual({p["displayName"] for p in batch[1]["packingBy"]}, {"Alex", "Brian"})
+        self.assertEqual((batch[0]["state"], batch[0]["closed"]["byName"]), ("closed", "Brian"))
+        for size in (0, MAX_STATE_BATCH + 1):
+            with self.assertRaises(ValueError):
+                sessions.packing_states([b43] * size, **a)
+        self.assertEqual(len(sessions.packing_states([b43] * MAX_STATE_BATCH, **a)), 1)
+        with self.assertRaises(InventoryNotFound):
+            sessions.packing_state(uuid7(), **a)
+        with self.assertRaises(InventoryNotFound):
+            sessions.packing_state(foreign_box, **a)

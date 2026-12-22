@@ -251,7 +251,12 @@ def _packing_accounts(session, group_id, ids) -> dict[UUID, set[UUID]]:
 
 def box_states(session, group_id, container_ids: Iterable[UUID],
                display_names: DisplayNames) -> dict[UUID, dict]:
-    """Additive box read fields: state, packingBy and closed.
+    """The one packing-state projection (#215 Amendment 2).
+
+    Used by GET packing-state, GET packing-states and the per-box entries of
+    GET packing-session, so all three always agree. Packing state changes
+    without the box version changing, so it is never part of the versioned
+    box record. Callers pass IDs already known to exist in the household.
 
     Precedence: closed > packing > empty > open. ``packingBy`` is a separate
     list (decision 3), shown even when the box is also closed.
@@ -279,6 +284,7 @@ def box_states(session, group_id, container_ids: Iterable[UUID],
         else:
             state = "open"
         result[container_id] = {
+            "containerId": str(container_id),
             "state": state,
             "packingBy": [{"accountId": str(account), "displayName": names.get(account)}
                           for account in packers],
