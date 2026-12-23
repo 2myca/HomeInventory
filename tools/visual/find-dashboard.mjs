@@ -162,7 +162,12 @@ async function capturePacking(page) {
     packingSession = await post('/packing-session/boxes', { containerId: created.id, expectedSessionId: packingSession.sessionId })
   }
   await post('/packing-session/active', { containerId: original, expectedSessionId: packingSession.sessionId })
+  const verified = await readSession()
+  if (verified.boxes.length < 3 || !verified.boxes.some(entry => entry.state === 'closed' && entry.packingBy.length)) throw new Error('Fixture must include three open boxes and Closed presence')
   await page.goto(new URL('/#/home', base).href)
+  // Hash navigation alone does not reload the session store after the API
+  // fixture writes. Start a fresh app instance with authoritative session data.
+  await page.reload()
   const dashboard = page.getByRole('region', { name: 'Home', exact: true })
   await dashboard.waitFor({ state: 'visible' })
   await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })

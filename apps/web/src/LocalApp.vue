@@ -80,12 +80,13 @@ async function signIn() {
 
 async function signOut() {
   if (busy.value || !session.value) return
-  clearPackingAccount(session.value.accountId)
+  const accountId = session.value.accountId
   const request = ++generation
   busy.value = true
   message.value = ''
   try {
     await api.logout()
+    clearPackingAccount(accountId)
     if (request !== generation) return
     session.value = null
     state.value = 'anonymous'

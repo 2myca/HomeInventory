@@ -1008,10 +1008,13 @@ describe('modern authenticated Vue entry', () => {
     f.failLogout()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
+    const key = 'comb.packing.session.v1:' + session.accountId + ':other-group:old'
+    localStorage.setItem(key, '{}')
     await wrapper.get('[aria-label="Account options"]').trigger('click')
     await wrapper.get('.local-signout').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Sign-out could not be confirmed')
+    expect(localStorage.getItem(key)).toBe('{}')
     expect(wrapper.text()).not.toContain('Camping tote')
     expect(wrapper.find('#local-password').exists()).toBe(false)
     await wrapper.get('button.local-primary').trigger('click')
@@ -1019,6 +1022,7 @@ describe('modern authenticated Vue entry', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Camping tote')
+    localStorage.removeItem(key)
     wrapper.unmount()
   })
 
