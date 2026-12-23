@@ -12,7 +12,7 @@ const emit = defineEmits<{ navigate: [destination: 'search' | 'boxes' | 'locatio
 const dev = import.meta.env.DEV
 const routeStore = useRouteStore()
 const packingStore = usePackingStore()
-const nowPacking = computed(() => !packingStore.screenOpen ? packingStore.continuation?.box : null)
+const nowPacking = computed(() => !packingStore.screenOpen ? packingStore.activeBox : null)
 function resume() {
   const box = nowPacking.value
   if (!box || packingStore.busy || !routeStore.allowNavigation()) return

@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## UI/UX workstream — Phase 3b-2 (#190, #215 Amendment 3), 2026-12-23
+
+Branch `phase-3b2-multi-box-screens` on verified main `c3807b6` (#222 merged, no open PR). Multi-box screen, server area migration, separate box state/name chips, category suggestion, close/reopen/finish, outbound guarded Undo, conditional stock/per-box reads and batch polling. Session writes reconcile CAS, not receipt-backed; stock safety remains unchanged. UI only plus docs and synthetic screenshots. GitHub Actions only, no local build or tests; final results in PR. No production change or workflow edits.
+
 ## Server workstream — Phase 3b-1b (#215 Amendment 3), 2026-12-23
 
 Branch `phase-3b1b-packing-read-fields` on main at `f4a0e71` (#221 merged, no open PR). Additive read fields, no migration, no write-path change: `itemKinds` and `countedUnits` (count units only, measured never summed) in the shared box-state projection; `containerId` and `itemCategory` (current) in the account-private additions history. Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (74 tests each), local HTTP on MariaDB 10.11 (35), unit (182), spec, web generation/typecheck/tests/builds; CI uses PostgreSQL 17 and MariaDB 11.4. Next: 3b-2 UI.

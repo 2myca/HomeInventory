@@ -14,6 +14,9 @@ const box: LocalInventory['Container'] = {
   locationId: garage.id, moveStatus: null, containerType: null, size: null, bodyColor: null, lidColor: null,
   storedFor: null, qrStatus: null, contentsStatus: null,
 }
+const otherBox = { ...box, id: id(4), number: 44, label: 'Other' }
+const thirdBox = { ...box, id: id(7), number: 45, label: 'Third' }
+function sessionBox(record = box, closed = false): LocalInventory['PackingSessionBox'] { return { box: record, openedAt: null, state: closed ? 'closed' : 'packing', packingBy: [{ accountId: session.accountId, displayName: 'Alex' }], closed: closed ? { at: '2026-12-23T00:00:00Z', byName: 'Alex' } : null, itemKinds: 1, countedUnits: 6 } }
 const lantern: LocalInventory['CatalogueItem'] = { id: id(5), groupId: session.groupId, version: 1, name: 'Lantern', upc: null, category: null }
 const blanket: LocalInventory['CatalogueItem'] = { id: id(6), groupId: session.groupId, version: 1, name: 'Wool blanket', upc: null, category: null }
 const packed = (n: number, item: LocalInventory['CatalogueItem'], quantity: number): LocalInventory['SearchMatch'] => ({
@@ -26,6 +29,7 @@ const page = (data: unknown[]) => json({ data, meta: { requestId: 'fixture', pag
 
 function fixture() {
   const state = {
+    session: { sessionId: id(9), activeBoxId: box.id, area: null, boxes: [sessionBox()] } as LocalInventory['PackingSession'],
     contents: [packed(40, lantern, 5), packed(41, lantern, 1)],
     additions: [] as LocalInventory['PackingAddition'][],
     undoStatus: 200,
@@ -35,9 +39,47 @@ function fixture() {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
     const req = request as Request
     const url = new URL(req.url)
-    if (url.pathname.endsWith('/containers/' + box.id + '/stock')) return json({ data: state.contents, meta: { requestId: 'fixture', page: 1, pageSize: 200, totalCount: state.contents.length } })
-    if (url.pathname.endsWith('/containers')) return page([box, { ...box, id: id(4), number: 44, label: 'Other' }])
-    if (url.pathname.endsWith('/transfer')) return envelope({ remaining: null, destination: state.contents[0]!.placement })
+    if (url.pathname.endsWith('/packing-session')) return envelope(state.session)
+    if (url.pathname.endsWith('/packing-session/area')) {
+      const body = await req.clone().json()
+      state.session = { ...state.session, area: body.locationId ? garage : null }
+      return envelope(state.session)
+    }
+    if (url.pathname.endsWith('/packing-session/active') || url.pathname.endsWith('/packing-session/boxes')) {
+      const body = await req.clone().json()
+      if (!state.session.boxes.some(entry => entry.box.id === body.containerId)) {
+        const record = [box, otherBox, thirdBox].find(entry => entry.id === body.containerId)!
+        state.session = { ...state.session, boxes: [...state.session.boxes, sessionBox(record)] }
+      }
+      state.session = { ...state.session, activeBoxId: body.containerId }
+      return envelope(state.session)
+    }
+    if (url.pathname.endsWith('/packing-session/finish')) {
+      state.session = { sessionId: null, area: null, activeBoxId: null, boxes: [] }
+      return envelope(state.session)
+    }
+    if (url.pathname.endsWith('/close')) {
+      const target = url.pathname.split('/').at(-2)
+      const boxes = state.session.boxes.filter(entry => entry.box.id !== target)
+      state.session = { ...state.session, boxes, activeBoxId: boxes[0]?.box.id ?? null, sessionId: boxes.length ? id(9) : null }
+      return envelope(state.session)
+    }
+    if (url.pathname.endsWith('/packing-states')) return envelope(state.session.boxes.map(({ box: record, openedAt: _, ...entry }) => ({ ...entry, containerId: record.id })))
+    if (url.pathname.endsWith('/packing-state')) return envelope({ ...sessionBox(otherBox), containerId: otherBox.id })
+    if (url.pathname.endsWith('/containers/' + box.id)) return envelope(box)
+    if (url.pathname.endsWith('/containers/' + box.id + '/stock')) {
+      const etag = '"' + state.contents.map(row => row.placement.id + ':' + row.placement.quantity).join(',') + '"'
+      if (req.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag } })
+      return new Response(JSON.stringify({ data: state.contents, meta: { requestId: 'fixture', page: 1, pageSize: 200, totalCount: state.contents.length } }), { headers: { 'Content-Type': 'application/json', ETag: etag } })
+    }
+    if (url.pathname.endsWith('/stock')) return page([])
+    if (url.pathname.endsWith('/containers')) return page([box, otherBox, thirdBox])
+    if (url.pathname.endsWith('/transfer')) {
+      const body = await req.clone().json()
+      state.additions.unshift({ id: id(71), kind: 'transfer_out', containerId: box.id, itemCategory: null, itemId: lantern.id,
+        itemName: lantern.name, quantity: body.quantity, occurredAt: '2026-12-23T00:00:00Z', undoneAt: null })
+      return envelope({ remaining: null, destination: state.contents[0]!.placement })
+    }
     if (url.pathname.endsWith('/additions')) return page(state.additions)
     if (url.pathname.endsWith('/undo')) {
       if (state.undoStatus !== 200) return json({ code: 'CONFLICT', message: 'Changed' }, state.undoStatus)
@@ -56,15 +98,16 @@ function fixture() {
   })
   const wrapper = mount(LocalQuickPack, { props: { box, sessionId: id(9), locations: [garage], finishing: false, packingError: '',
     accountId: session.accountId, inventory: createLocalApi(fetcher).forSession(session) }, global: { stubs: { LocalCameraScanner: true } } })
+  usePackingStore().session = state.session
   const requests = () => fetcher.mock.calls.map(([request]) => request as Request)
   const stockReads = () => requests().filter(request => new URL(request.url).pathname.endsWith('/stock')).length
   // Simulate a confirmed save from the quick capture sheet; its own tests cover the writes.
-  const save = async (saved: { item: LocalInventory['CatalogueItem']; amount: number; kind?: 'acquire' | 'transfer'; photo?: string | null; created?: boolean }) => {
+  const save = async (saved: { item: LocalInventory['CatalogueItem']; amount: number; kind?: 'acquire' | 'transfer'; photo?: string | null; created?: boolean; wasClosed?: boolean }) => {
     await wrapper.findAll('button').find(button => button.text().includes('Add item'))!.trigger('click')
     await flushPromises()
     state.contents = [...state.contents, packed(42, saved.item, saved.amount)]
     state.additions = [{ id: id(70), kind: saved.kind ?? 'acquire', itemId: saved.item.id, itemName: saved.item.name, quantity: saved.amount, occurredAt: '2026-12-20T00:00:00Z', undoneAt: null }, ...state.additions]
-    wrapper.getComponent(LocalPackingCapture).vm.$emit('saved', { kind: saved.kind ?? 'acquire', item: saved.item, amount: saved.amount, photo: saved.photo ?? null, created: !!saved.created })
+    wrapper.getComponent(LocalPackingCapture).vm.$emit('saved', { kind: saved.kind ?? 'acquire', item: saved.item, amount: saved.amount, photo: saved.photo ?? null, created: !!saved.created, boxId: box.id, wasClosed: !!saved.wasClosed })
     await flushPromises()
   }
   return { wrapper, state, requests, stockReads, save, toast: useToastStore() }
@@ -100,17 +143,17 @@ describe('packing screen', () => {
     await f.wrapper.get('input[name="pack-source"]').setValue(true)
     await f.wrapper.get('#pack-row-destination').trigger('focus')
     const options = f.wrapper.findAll('[role="option"]')
-    expect(options.map(row => row.text())).toEqual(['Box 44 · Other'])
+    expect(options.map(row => row.text())).toEqual(['Box 44 · Other', 'Box 45 · Third'])
     await options[0]!.trigger('click')
     await f.wrapper.findAll('button').find(button => button.text() === 'Move')!.trigger('click')
     await flushPromises()
-    const request = f.requests().find(row => row.method === 'POST')!
+    const request = f.requests().find(row => row.method === 'POST' && new URL(row.url).pathname.endsWith('/transfer'))!
     expect(request.url).toContain('/placements/' + id(40) + '/transfer')
     expect(request.headers.get('If-Match')).toBe('"1"')
     expect(request.headers.get('Idempotency-Key')).toBeTruthy()
-    expect(await request.json()).toEqual({ quantity: 1, containerId: id(4) })
+    expect(await request.json()).toEqual({ quantity: 1, containerId: id(4), packingSessionId: id(9) })
     expect(f.toast.current?.message).toContain('Box 44')
-    expect(f.toast.current?.action).toBeUndefined()
+    expect(f.toast.current?.action?.label).toBe('Undo')
     f.wrapper.unmount()
   })
 
@@ -118,7 +161,7 @@ describe('packing screen', () => {
     const f = fixture()
     await flushPromises()
     const store = usePackingStore()
-    if (hasArea) store.setArea(garage.id)
+    if (hasArea) { f.state.session = { ...f.state.session, area: garage }; store.session = f.state.session }
     await flushPromises()
     await f.wrapper.get('[aria-label="More actions for Lantern"]').trigger('click')
     await f.wrapper.findAll('[role="menuitem"]').find(button => button.text().startsWith('Set aside'))!.trigger('click')
@@ -131,12 +174,12 @@ describe('packing screen', () => {
     }
     await f.wrapper.findAll('button').find(button => button.text() === 'Set aside')!.trigger('click')
     await flushPromises()
-    const request = f.requests().find(row => row.method === 'POST')!
+    const request = f.requests().find(row => row.method === 'POST' && new URL(row.url).pathname.endsWith('/transfer'))!
     expect(request.headers.get('Idempotency-Key')).toBeTruthy()
     expect(request.headers.get('If-Match')).toBe('"1"')
-    expect(await request.json()).toEqual({ quantity: 1, locationId: garage.id })
+    expect(await request.json()).toEqual({ quantity: 1, locationId: garage.id, packingSessionId: id(9) })
     expect(store.areaId).toBe(garage.id)
-    expect(f.toast.current?.action).toBeUndefined()
+    expect(f.toast.current?.action?.label).toBe('Undo')
     f.wrapper.unmount()
   })
 
@@ -218,6 +261,32 @@ describe('packing screen', () => {
     f.wrapper.unmount()
   })
 
+  it.each([true, false])('only informs that a prior Closed box reopened (Closed=%s)', async wasClosed => {
+    const f = fixture()
+    await flushPromises()
+    await f.save({ item: blanket, amount: 1, wasClosed })
+    expect(f.toast.current?.action?.label).toBe('Undo')
+    f.toast.dismiss(f.toast.current!.id)
+    if (wasClosed) expect(f.toast.current?.message).toBe('Box 43 reopened')
+    else expect(f.toast.current).toBeUndefined()
+    f.wrapper.unmount()
+  })
+
+  it('keeps displayed stock on 304 and sends ETag only on the stock poll', async () => {
+    const f = fixture()
+    await flushPromises()
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    const reads = f.requests().filter(request => request.url.endsWith('/stock?page=1&pageSize=200') || new URL(request.url).pathname.endsWith('/stock'))
+    expect(reads.length).toBeGreaterThan(1)
+    expect(reads.at(-1)?.headers.get('If-None-Match')).toBeTruthy()
+    expect(f.requests().filter(request => new URL(request.url).pathname.endsWith('/packing-states')).at(-1)?.headers.get('If-None-Match')).toBeNull()
+    expect(f.wrapper.get('.comb-pack-row-qty').text()).toBe('×6')
+    expect(f.wrapper.find('.comb-pack-updated').exists()).toBe(false)
+    expect(f.wrapper.find('[role="alert"]').exists()).toBe(false)
+    f.wrapper.unmount()
+  })
+
   it('marks rows changed by someone else as Updated on refresh', async () => {
     const f = fixture()
     await flushPromises()
@@ -236,8 +305,46 @@ describe('packing screen', () => {
     await f.wrapper.get('.comb-pack-area').trigger('click')
     await f.wrapper.get('#pack-area').trigger('focus')
     await f.wrapper.get('[role="listbox"][aria-label="Area"] [role="option"]').trigger('click')
+    await flushPromises()
     expect(f.wrapper.get('.comb-pack-area').text()).toContain('Packing from Garage')
-    expect(f.requests().every(request => request.method === 'GET')).toBe(true)
+    const write = f.requests().find(request => request.method === 'POST')!
+    expect(new URL(write.url).pathname).toContain('/packing-session/area')
+    expect(await write.json()).toEqual({ expectedSessionId: id(9), locationId: garage.id })
+    expect(write.headers.get('Idempotency-Key')).toBeNull()
+    f.wrapper.unmount()
+  })
+
+  it('opens another box from +, shows all chips, and switches active in-place', async () => {
+    const f = fixture()
+    await flushPromises()
+    await f.wrapper.get('[aria-label="Add open box"]').trigger('click')
+    await flushPromises()
+    await f.wrapper.get('#open-packing-box').trigger('focus')
+    await f.wrapper.findAll('[role="option"]').find(row => row.text().includes('Other'))!.trigger('click')
+    await flushPromises()
+    expect(f.wrapper.get('h2').text()).toBe('Packing Box 44')
+    await f.wrapper.get('[aria-label="Add open box"]').trigger('click')
+    await flushPromises()
+    await f.wrapper.get('#open-packing-box').trigger('focus')
+    await f.wrapper.findAll('[role="option"]').find(row => row.text().includes('Third'))!.trigger('click')
+    await flushPromises()
+    expect(f.wrapper.get('[aria-label="Open boxes"]').findAll('.comb-box-chip')).toHaveLength(3)
+    await f.wrapper.findAll('button').find(button => button.text() === 'All open boxes')!.trigger('click')
+    await f.wrapper.get('dialog[open]').findAll('.comb-box-chip')[0]!.trigger('click')
+    await flushPromises()
+    expect(f.wrapper.get('h2').text()).toBe('Packing Box 43')
+    expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
+    f.wrapper.unmount()
+  })
+  it('renders Closed and the packing person independently and offers manual Reopen', async () => {
+    const f = fixture()
+    f.state.session = { ...f.state.session, boxes: [sessionBox(box, true)] }
+    usePackingStore().session = f.state.session
+    await flushPromises()
+    const chip = f.wrapper.get('.comb-box-chip')
+    expect(chip.get('.comb-box-state').text()).toBe('Closed')
+    expect(chip.get('.comb-box-person').text()).toBe('Alex')
+    expect(f.wrapper.find('[aria-label="More box actions"]').exists()).toBe(true)
     f.wrapper.unmount()
   })
 })

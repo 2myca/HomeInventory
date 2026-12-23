@@ -124,7 +124,7 @@ async function exerciseFixture(page) {
     }
   }
   await captureBoxDetail(page)
-  const packing = page.waitForResponse(response => response.url().endsWith('/packing-continuation') && response.request().method() === 'POST' && response.ok())
+  const packing = page.waitForResponse(response => response.url().endsWith('/packing-session/boxes') && response.request().method() === 'POST' && response.ok())
   await Promise.all([packing, page.getByRole('button', { name: 'Add items to box', exact: true }).click()])
   // Reload Home, keeping the persisted packing session and actual recent views.
   await page.goto(new URL('/?visual=1#/home', base).href)
@@ -139,7 +139,35 @@ async function capturePacking(page) {
   const items = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/catalogue-items', base).href)
   const term = ((await items.json()).data[0]?.name ?? '').split(/\s+/)[0]
   if (!term) throw new Error('Expected a fixture catalogue item for the capture screenshot')
+  // Populate only the disposable CI fixture with three open boxes, one
+  // Closed-but-open in the current personal session. No fake UI data.
+  const prefix = '/api/boxtrack/v1/groups/' + groupId
+  const readSession = async () => {
+    const response = await page.request.get(new URL(prefix + '/packing-session', base).href)
+    if (!response.ok()) throw new Error('Could not read fixture packing session: ' + response.status())
+    return (await response.json()).data
+  }
+  const post = async (path, data, receipt) => {
+    const response = await page.request.post(new URL(prefix + path, base).href, {
+      data, headers: { Origin: base.origin, 'X-CSRF': '1', ...(receipt ? { 'Idempotency-Key': receipt } : {}) },
+    })
+    if (!response.ok()) throw new Error('Fixture POST ' + path + ': ' + response.status() + ' ' + await response.text())
+    return (await response.json()).data
+  }
+  let packingSession = await readSession()
+  const original = packingSession.activeBoxId
+  for (const [number, label] of [[1, 'Sorting supplies'], [2, 'Winter linens']]) {
+    const created = await post('/containers', { label, locationId: null }, 'visual-packing-' + number)
+    if (number === 2) await post('/packing-session/boxes/' + created.id + '/close', { expectedSessionId: packingSession.sessionId })
+    packingSession = await post('/packing-session/boxes', { containerId: created.id, expectedSessionId: packingSession.sessionId })
+  }
+  await post('/packing-session/active', { containerId: original, expectedSessionId: packingSession.sessionId })
+  const verified = await readSession()
+  if (verified.boxes.length < 3 || !verified.boxes.some(entry => entry.state === 'closed' && entry.packingBy.length)) throw new Error('Fixture must include three open boxes and Closed presence')
   await page.goto(new URL('/#/home', base).href)
+  // Hash navigation alone does not reload the session store after the API
+  // fixture writes. Start a fresh app instance with authoritative session data.
+  await page.reload()
   const dashboard = page.getByRole('region', { name: 'Home', exact: true })
   await dashboard.waitFor({ state: 'visible' })
   await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
@@ -165,6 +193,32 @@ async function capturePacking(page) {
   })
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: join(output, 'find-pack-screen-mobile.png'), animations: 'disabled', fullPage: false })
+  const strip = screen.locator('.comb-box-chip-row')
+  await strip.waitFor({ state: 'visible' })
+  const chipMetrics = await strip.evaluate(el => ({ count: el.children.length, client: el.clientWidth, scroll: el.scrollWidth }))
+  console.log('Packing chip strip:', JSON.stringify(chipMetrics))
+  if (chipMetrics.count < 3 || chipMetrics.scroll <= chipMetrics.client) throw new Error('Expected overflowing phone chip strip: ' + JSON.stringify(chipMetrics))
+  await screen.getByRole('button', { name: 'All open boxes', exact: true }).click()
+  const all = page.getByRole('dialog', { name: 'All open boxes' })
+  await all.waitFor({ state: 'visible' })
+  if (await all.locator('.comb-box-chip').count() < 3) throw new Error('Expected three fixture boxes')
+  await page.screenshot({ path: join(output, 'find-pack-all-open-mobile.png'), animations: 'disabled', fullPage: false })
+  const closed = all.locator('.comb-box-chip').filter({ has: page.locator('.comb-box-state[data-state="closed"]') })
+  await closed.locator('.comb-box-person').waitFor({ state: 'visible' })
+  await closed.click()
+  await all.waitFor({ state: 'hidden' })
+  await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
+  await screen.locator('.comb-box-chip[aria-pressed="true"]').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: join(output, 'find-pack-closed-presence-mobile.png'), animations: 'disabled', fullPage: false })
+  await screen.getByRole('button', { name: 'All open boxes', exact: true }).click()
+  await all.locator('.comb-box-chip').first().click()
+  await all.waitFor({ state: 'hidden' })
+  await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
+  const finish = page.getByRole('dialog', { name: 'Finish packing' })
+  await finish.waitFor({ state: 'visible' })
+  if (!await finish.getByRole('checkbox').isChecked()) throw new Error('Close boxes must default to checked')
+  await page.screenshot({ path: join(output, 'find-pack-finish-mobile.png'), animations: 'disabled', fullPage: false })
+  await finish.getByRole('button', { name: 'Close dialog' }).click()
   await add.click()
   const sheet = page.getByRole('region', { name: 'Quick capture' })
   await sheet.waitFor({ state: 'visible' })
@@ -191,6 +245,8 @@ async function capturePacking(page) {
   await summary.waitFor({ state: 'visible' })
   await page.screenshot({ path: join(output, 'find-pack-done-mobile.png'), animations: 'disabled', fullPage: false })
   await summary.getByRole('button', { name: 'Done', exact: true }).click()
+  await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
+  await page.getByRole('button', { name: 'Finish session', exact: true }).click()
   await screen.waitFor({ state: 'hidden' })
   console.log('Captured packing flow and resume bar (phone)')
 }

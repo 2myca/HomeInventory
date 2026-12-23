@@ -4,9 +4,11 @@ import type { InventoryClient } from '../../packingQuantity'
 import LocalIcon from '../LocalIcon.vue'
 import LocalPageNav from '../LocalPageNav.vue'
 import LocalQuickPack from '../LocalQuickPack.vue'
+import BoxPackingBadges from '../BoxPackingBadges.vue'
+import { useBoxPackingStates } from '../../composables/useBoxPackingStates'
 
 type Container = LocalInventory['Container']
-defineProps<{
+const props = defineProps<{
   mode: 'toolbar' | 'list' | 'packing'
   inventory: InventoryClient
   locations: LocalInventory['Location'][]
@@ -30,11 +32,11 @@ const emit = defineEmits<{
   catalogueChanged: []
   cancel: []
   review: []
-  finish: []
   summaryAction: [action: 'print' | 'place' | 'another' | 'done', box: Container]
   details: [itemId: string, placementId?: string]
   expired: []
 }>()
+const states = useBoxPackingStates(() => props.inventory, () => props.mode === 'list' ? (props.boxes?.data ?? []).filter(row => row.id !== props.excludeBoxId).map(row => row.id) : [], () => emit('expired'))
 </script>
 
 <template>
@@ -49,6 +51,7 @@ const emit = defineEmits<{
       <button v-for="box in boxes.data.filter(row => row.id !== excludeBoxId)" :key="box.id" class="box-card" type="button" @click="emit('openBox', box.id)">
         <span class="box-card-icon"><LocalIcon name="box" /></span><span class="box-card-num">BOX {{ box.number }}</span>
         <strong>{{ box.label || 'Untitled box' }}</strong>
+        <BoxPackingBadges :state="states[box.id]" />
         <span class="box-location">{{ locationName(box.locationId) }}</span>
         <span class="box-location">{{ physicalDescription(box) }}</span>
         <span class="box-card-open">{{ qrDescription(box) }} · {{ contentsDescription(box) }}</span>
@@ -57,6 +60,6 @@ const emit = defineEmits<{
     <LocalPageNav :meta="boxes.meta" label="All boxes" @page="emit('page', $event)" />
   </section>
   <LocalQuickPack v-else-if="mode === 'packing' && box" :box="box" :session-id="sessionId ?? null" :inventory="inventory" :locations="locations"
-    :finishing="!!packingBusy" :packing-error="packingError ?? ''" :account-id="accountId" @catalogue-changed="emit('catalogueChanged')" @cancel="emit('cancel')" @review="emit('review')" @finish="emit('finish')" @summary-action="(action, target) => emit('summaryAction', action, target)" @details="(itemId, stockId) => emit('details', itemId, stockId)"
+    :finishing="!!packingBusy" :packing-error="packingError ?? ''" :account-id="accountId" @catalogue-changed="emit('catalogueChanged')" @cancel="emit('cancel')" @review="emit('review')" @summary-action="(action, target) => emit('summaryAction', action, target)" @details="(itemId, stockId) => emit('details', itemId, stockId)"
     @expired="emit('expired')" />
 </template>

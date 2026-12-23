@@ -414,3 +414,45 @@ Server only; no migration and no write-path change. Additive read fields.
 - Unchanged by design: session POSTs still reject `Idempotency-Key` and
   `If-Match` (compare-and-set only; clients reconcile by re-reading), and
   the batch `packing-states` read has no ETag.
+
+## Phase 3b-2 screens (#190, #215 Amendment 3)
+
+The client uses GET /packing-session and the six session POSTs. Session
+mutations serialize in the packing store, use exact CAS bodies and CSRF,
+and deliberately **never** send receipt or version headers. After an
+ambiguous response, re-read session state (and per-box state for close /
+reopen); confirm only the intended observed result. Otherwise show a
+plain retry message. The stock descriptor/replay path, safe window,
+versions, quantities and strict Undo remain unchanged. The existing
+legacy continuation wrappers remain for compatibility; history still uses
+the legacy additions read.
+
+Open boxes appear in horizontally scrolling chips, showing box number,
+label, itemKinds (distinct positive item types), state and separate
+packingBy name pills. All open boxes opens a BottomSheet. The plus action
+offers next-number creation through the existing authorized box form or
+the paged existing-box picker. No UI cap. States are independent of
+versioned container records (including Closed with an active name pill).
+Lists use page-local batches; a batch has 1–100 IDs, chunked only for
+larger open sessions. Active stock and per-box reads retain the last
+ETag for their exact resource/page; 304 retains data. The batch remains
+unconditional per Amendment 3. Poll about every 10 seconds while visible,
+paused during writes; changes to counts/state or contents show Updated.
+
+Legacy device-local area is migrated once when the current server session
+has no area; server area wins otherwise. After migration the device stores
+only stock recovery descriptors and created-item markers. Sign-out
+removes every packing session storage key scoped to that account.
+
+Capture explicitly selects the stock/type/new row as before. Into offers
+open boxes; newest non-undone inbound acquire/transfer of the same
+current category suggests its destination if still open; otherwise the
+active box. The chosen target and session token are used on Save; the
+source cannot also be the target. A previously Closed box reopens when
+stock is added, without a confirmation prompt; an informational toast
+reports the observed prior Closed state. Move and Set aside include the
+session token and offer guarded Undo when the confirmed history entry is
+available. Done with this box closes only that box and shows the existing
+summary; remaining boxes stay in session, next active. Finish packing
+asks whether to close all open boxes (checked by default). Manual Reopen
+clears Closed without opening the box into a session.

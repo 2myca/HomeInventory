@@ -25,7 +25,7 @@ function fixture(stock: unknown = match) {
     const page = (data: unknown[]) => json({ data, meta: { requestId: 'fixture', page: Number(url.searchParams.get('page') ?? 1),
       pageSize: Number(url.searchParams.get('pageSize') ?? 24), totalCount: data.length } })
     if (!path.startsWith(base)) throw new Error('Unexpected contract: ' + path)
-    if (path === base + '/packing-continuation') return envelope({ box: null, sessionId: null })
+    if (path === base + '/packing-session') return envelope({ activeBoxId: null, area: null, boxes: [], sessionId: null })
     if (path === base + '/workspace-preferences') return envelope({ showUpcoming: true, disabledWorkspaces: [] })
     if (path === base + '/recent-views') return envelope({ boxes: [box], locations: [room], items: [item] })
     if (path === base + '/find-artwork') return envelope([])
