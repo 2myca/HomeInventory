@@ -23,7 +23,7 @@ from sqlalchemy import and_, func, select
 from services.boxtrack_persistence.models import (ContainerPackingState, PackingContinuation,
                                                   PackingSessionBox, Placement)
 from .activity import append_activity
-from .stock_quantities import StockConflict
+from .stock_quantities import StockConflict, stored_quantity
 
 # Defensive bound against runaway clients (owner decision 4, 2026-12-21).
 # Not a product rule; the UI must handle many open boxes.
@@ -234,6 +234,25 @@ def _positive_counts(session, group_id, ids) -> dict[UUID, int]:
     return {container_id: count for container_id, count in rows}
 
 
+def _contents(session, group_id, ids) -> dict[UUID, tuple[int, int]]:
+    """Per box: (distinct items with positive stock, sum of positive count units).
+
+    Measured quantities (g, mL, mm) count toward item kinds but are never
+    summed. Count amounts go through the shared storage decoder so the
+    compat and canonical quantity contracts agree.
+    """
+    kinds: dict[UUID, set[UUID]] = {}
+    units: dict[UUID, int] = {}
+    rows = session.execute(select(Placement.container_id, Placement.item_id, Placement.quantity,
+                                  Placement.quantity_unit).where(
+        Placement.group_id == group_id, Placement.container_id.in_(ids), Placement.quantity > 0))
+    for container_id, item_id, quantity, unit in rows:
+        kinds.setdefault(container_id, set()).add(item_id)
+        if (unit or "count") == "count":
+            units[container_id] = units.get(container_id, 0) + int(stored_quantity(quantity, "count").amount)
+    return {container_id: (len(items), units.get(container_id, 0)) for container_id, items in kinds.items()}
+
+
 def _packing_accounts(session, group_id, ids) -> dict[UUID, set[UUID]]:
     found: dict[UUID, set[UUID]] = {}
     rows = session.execute(select(PackingSessionBox.container_id, PackingSessionBox.account_id).join(
@@ -259,12 +278,13 @@ def box_states(session, group_id, container_ids: Iterable[UUID],
     box record. Callers pass IDs already known to exist in the household.
 
     Precedence: closed > packing > empty > open. ``packingBy`` is a separate
-    list (decision 3), shown even when the box is also closed.
+    list (decision 3), shown even when the box is also closed. ``itemKinds``
+    and ``countedUnits`` summarize positive stock (Amendment 3).
     """
     ids = list(dict.fromkeys(container_ids))
     if not ids:
         return {}
-    counts = _positive_counts(session, group_id, ids)
+    contents = _contents(session, group_id, ids)
     packing = _packing_accounts(session, group_id, ids)
     closed = {row.container_id: row for row in session.scalars(select(ContainerPackingState).where(
         ContainerPackingState.group_id == group_id, ContainerPackingState.container_id.in_(ids)))}
@@ -279,7 +299,7 @@ def box_states(session, group_id, container_ids: Iterable[UUID],
             state = "closed"
         elif packers:
             state = "packing"
-        elif counts.get(container_id, 0) == 0:
+        elif contents.get(container_id, (0, 0))[0] == 0:
             state = "empty"
         else:
             state = "open"
@@ -291,5 +311,7 @@ def box_states(session, group_id, container_ids: Iterable[UUID],
             "closed": None if state_row is None else {
                 "at": timestamp(state_row.closed_at_ms),
                 "byName": names.get(state_row.closed_by_account_id)},
+            "itemKinds": contents.get(container_id, (0, 0))[0],
+            "countedUnits": contents.get(container_id, (0, 0))[1],
         }
     return result

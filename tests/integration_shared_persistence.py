@@ -4438,7 +4438,7 @@ class PersistenceTests(unittest.TestCase):
         for entry in sessions.get(**a)["boxes"]:
             per_box = sessions.packing_state(UUID(entry["box"]["id"]), **a)
             self.assertEqual(per_box, {"containerId": entry["box"]["id"],
-                                       **{k: entry[k] for k in ("state", "packingBy", "closed")}})
+                                       **{k: v for k, v in entry.items() if k not in ("box", "openedAt")}})
         # Batch: request order, duplicates once, unknown and foreign IDs omitted.
         foreign_box = self._packing_fixture()[5][0]  # a box in another household
         batch = sessions.packing_states([b44, uuid7(), b43, b44, foreign_box], **a)
@@ -4455,3 +4455,123 @@ class PersistenceTests(unittest.TestCase):
             sessions.packing_state(uuid7(), **a)
         with self.assertRaises(InventoryNotFound):
             sessions.packing_state(foreign_box, **a)
+
+    # --- Phase 3b-1b: box counts and history box/category (#215 Amendment 3) ----
+
+    def _three_reads(self, sessions, box, **scope):
+        """Per-box, batch and session entry for one box; all three must agree."""
+        per_box = sessions.packing_state(box, **scope)
+        self.assertEqual(sessions.packing_states([box], **scope), [per_box])
+        entry = next((e for e in sessions.get(**scope)["boxes"] if e["box"]["id"] == str(box)), None)
+        if entry is not None:
+            self.assertEqual({"containerId": str(box), **{k: v for k, v in entry.items() if k not in ("box", "openedAt")}},
+                             per_box)
+        return per_box
+
+    def test_packing_counts_mixed_count_and_measured_stock(self):
+        """itemKinds counts distinct items; countedUnits sums count units only, never measured."""
+        from decimal import Decimal
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_sessions import PackingSessionService
+        from services.boxtrack_persistence.models import QuantityContractGate, QuantityHouseholdMode
+        group, alex, towel, sheet, flour, full, empty = (uuid7() for _ in range(7))
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(QuantityHouseholdMode(group_id=group, minimum_contract=2))
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            session.add_all([CatalogueItem(group_id=group, id=towel, name="Towel"),
+                             CatalogueItem(group_id=group, id=sheet, name="Sheet"),
+                             CatalogueItem(group_id=group, id=flour, name="Flour", quantity_unit="g", measured_contract=2),
+                             Container(group_id=group, id=full, number=1), Container(group_id=group, id=empty, number=2)])
+            session.flush()
+            session.add_all([Placement(group_id=group, id=uuid7(), item_id=towel, container_id=full, quantity=3),
+                             Placement(group_id=group, id=uuid7(), item_id=towel, container_id=full, quantity=2),
+                             Placement(group_id=group, id=uuid7(), item_id=sheet, container_id=full, quantity=4),
+                             Placement(group_id=group, id=uuid7(), item_id=flour, container_id=full,
+                                       quantity=Decimal("250.5"), quantity_unit="g")])
+        sessions = PackingSessionService(self.engine, check_access=lambda *_: True, check_permission=lambda *_: True,
+                                         display_names=lambda ids: {}, canonical_quantities=True)
+        a = {"group_id": group, "account_id": alex}
+        token = UUID(sessions.open(full, None, **a)["sessionId"])
+        sessions.open(empty, token, **a)
+        state = self._three_reads(sessions, full, **a)
+        self.assertEqual((state["itemKinds"], state["countedUnits"]), (3, 9))  # 250.5 g is never summed
+        self.assertEqual(type(state["countedUnits"]), int)
+        nothing = self._three_reads(sessions, empty, **a)
+        self.assertEqual((nothing["state"], nothing["itemKinds"], nothing["countedUnits"]), ("packing", 0, 0))
+        # Measured-only box: kinds counted, units stay 0.
+        with inventory_session(self.engine, authorized_group_id=group, quantity_contract=2) as session:
+            session.execute(delete(Placement).where(Placement.group_id == group, Placement.item_id != flour))
+        measured_only = self._three_reads(sessions, full, **a)
+        self.assertEqual((measured_only["itemKinds"], measured_only["countedUnits"]), (1, 0))
+
+    def test_packing_counts_follow_transfer_out_and_all_reads_agree(self):
+        from uuid6 import uuid7
+        group, alex, _, item, room, (b43, b44), sessions, stock = self._packing_fixture()
+        a = {"group_id": group, "account_id": alex}
+        second = uuid7()
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.add(CatalogueItem(group_id=group, id=second, name="Pillow"))
+        self.assertEqual(self._three_reads(sessions, b43, **a)["itemKinds"], 0)  # no session yet
+        token = sessions.open(b43, None, **a)["sessionId"]
+        blankets = stock.create_packed_placement(b43, {"itemId": str(item), "quantity": 3,
+            "packingSessionId": token}, **a, idempotency_key="count-a")
+        pillows = stock.create_packed_placement(b43, {"itemId": str(second), "quantity": 2,
+            "packingSessionId": token}, **a, idempotency_key="count-b")
+        counts = lambda: (lambda s: (s["state"], s["itemKinds"], s["countedUnits"]))(self._three_reads(sessions, b43, **a))
+        self.assertEqual(counts(), ("packing", 2, 5))
+        stock.transfer_placement(UUID(blankets["id"]), {"quantity": 1, "locationId": str(room),
+            "packingSessionId": token}, **a, expected_version=blankets["version"], idempotency_key="out-1")
+        self.assertEqual(counts(), ("packing", 2, 4))
+        stock.transfer_placement(UUID(pillows["id"]), {"quantity": 2, "containerId": str(b44)},
+                                 **a, expected_version=pillows["version"])
+        self.assertEqual(counts(), ("packing", 1, 2))
+        self.assertEqual(self._three_reads(sessions, b44, **a)["countedUnits"], 2)
+        # Batch read returns the same records for several boxes.
+        self.assertEqual(sessions.packing_states([b43, b44], **a),
+                         [sessions.packing_state(b43, **a), sessions.packing_state(b44, **a)])
+
+    def test_packing_history_box_and_category(self):
+        """History containerId: destination for acquire/transfer, source for transfer_out; current category."""
+        from services.boxtrack_persistence.models import PackingAddition
+        group, alex, brian, item, room, (b43, b44), sessions, stock = self._packing_fixture()
+        a = {"group_id": group, "account_id": alex}
+        token = sessions.open(b43, None, **a)["sessionId"]
+        sessions.open(b44, UUID(token), **a)
+        placed = stock.create_packed_placement(b43, {"itemId": str(item), "quantity": 2,
+            "packingSessionId": token}, **a, idempotency_key="h-acquire")
+        sessions.close(b44, UUID(token), **a)  # 44 leaves the session: moving 43 -> 44 is transfer_out of 43
+        stock.transfer_placement(UUID(placed["id"]), {"quantity": 1, "containerId": str(b44),
+            "packingSessionId": token}, **a, expected_version=placed["version"], idempotency_key="h-out")
+        sessions.open(b44, UUID(token), **a)
+        moved = next(p for p, (box, _, _, _) in self._placements(group, item).items() if box == b44)
+        version = self._placements(group, item)[moved][3]
+        stock.transfer_placement(moved, {"quantity": 1, "containerId": str(b43), "packingSessionId": token},
+                                 **a, expected_version=version, idempotency_key="h-in")
+        history = self._additions(group, alex, UUID(token))
+        self.assertEqual([(h["kind"], h["containerId"], h["itemCategory"]) for h in history],
+                         [("transfer", str(b43), None), ("transfer_out", str(b43), None), ("acquire", str(b43), None)])
+        # Receipts and snapshots stay internal.
+        self.assertEqual(set(history[0]), {"id", "kind", "itemId", "itemName", "quantity", "occurredAt", "undoneAt",
+                                           "containerId", "itemCategory"})
+        # Destination of an ordinary transfer into 44 while 44 is open.
+        again = stock.create_packed_placement(b44, {"itemId": str(item), "quantity": 1,
+            "packingSessionId": token}, **a, idempotency_key="h-acquire-44")
+        self.assertEqual(self._additions(group, alex, UUID(token))[0]["containerId"], str(b44))
+        # The category is the item's current one.
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.get(CatalogueItem, (group, item)).category = "Linens"
+        self.assertEqual({h["itemCategory"] for h in self._additions(group, alex, UUID(token))}, {"Linens"})
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.get(CatalogueItem, (group, item)).category = "Bedding"
+        self.assertEqual({h["itemCategory"] for h in self._additions(group, alex, UUID(token))}, {"Bedding"})
+        # Account privacy unchanged: another account sees none of Alex's history.
+        self.assertEqual(self._additions(group, brian, UUID(token)), ())
+        if self.postgres:
+            from services.boxtrack_application.packing_history import scope_history
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                scope_history(session, brian)
+                self.assertEqual(session.scalars(select(PackingAddition).where(
+                    PackingAddition.account_id == alex)).all(), [])
+        self.assertEqual(again["quantity"], 1)
