@@ -193,7 +193,7 @@ async function capturePacking(page) {
   await all.waitFor({ state: 'visible' })
   if (await all.locator('.comb-box-chip').count() < 3) throw new Error('Expected three fixture boxes')
   await page.screenshot({ path: join(output, 'find-pack-all-open-mobile.png'), animations: 'disabled', fullPage: false })
-  const closed = all.locator('.comb-box-chip').filter({ has: all.locator('.comb-box-state[data-state="closed"]') })
+  const closed = all.locator('.comb-box-chip').filter({ has: page.locator('.comb-box-state[data-state="closed"]') })
   await closed.locator('.comb-box-person').waitFor({ state: 'visible' })
   await closed.click()
   await all.waitFor({ state: 'hidden' })

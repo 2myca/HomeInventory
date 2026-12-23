@@ -81,9 +81,11 @@ function changeQuery(value: string) {
   void findBoxes()
 }
 let savedMeta: Omit<RowSaved, 'label'> | null = null
-const locked = computed(() => busy.value || !!pending.value || blocked.value)
+const preparing = ref(false)
+const locked = computed(() => preparing.value || busy.value || !!pending.value || blocked.value)
 async function save() {
-  if (!active || busy.value || blocked.value) return
+  if (!active || preparing.value || busy.value || blocked.value) return
+  preparing.value = true
   emit('writing', true)
   try {
     let reopenedBoxNumber: number | undefined
@@ -95,6 +97,7 @@ async function save() {
         if (cause instanceof LocalApiError && cause.status === 401) { emit('expired'); return }
       }
     }
+    if (!active) return
     const result = await write.run(() => {
       const placement = source.value
       if (!placement || placement.containerId !== props.box.id || placement.groupId !== props.box.groupId ||
@@ -120,7 +123,7 @@ async function save() {
     if (result.status === 'done') {
       if (savedMeta) emit('saved', { ...savedMeta, label: result.label })
     }
-  } finally { if (active) emit('writing', false) }
+  } finally { preparing.value = false; if (active) emit('writing', false) }
 }
 onMounted(() => { void findBoxes() })
 onBeforeUnmount(() => { active = false; ++generation; emit('writing', false) })
@@ -156,9 +159,9 @@ onBeforeUnmount(() => { active = false; ++generation; emit('writing', false) })
     <LocalQuantityInput v-else-if="max" id="pack-row-quantity" v-model="quantity" label="Quantity" :basis="basis" :unit="basis" :max="max" :disabled="locked" />
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="local-form-actions">
-      <button type="button" class="local-primary" :disabled="busy || blocked || (!!pending && !canRetry(pending)) || !source || !destination" @click="save">
-        {{ busy ? 'Saving…' : pending ? 'Retry same request' : mode === 'move' ? 'Move' : 'Set aside' }}</button>
-      <button v-if="pending || blocked" type="button" class="small-action" :disabled="busy" @click="emit('review')">Review current inventory</button>
+      <button type="button" class="local-primary" :disabled="preparing || busy || blocked || (!!pending && !canRetry(pending)) || !source || !destination" @click="save">
+        {{ preparing || busy ? 'Saving…' : pending ? 'Retry same request' : mode === 'move' ? 'Move' : 'Set aside' }}</button>
+      <button v-if="pending || blocked" type="button" class="small-action" :disabled="preparing || busy" @click="emit('review')">Review current inventory</button>
     </div>
     <button type="button" class="small-action" @click="emit('pause')">Pause packing</button>
     <p v-if="pending && !canRetry(pending)" role="alert">The safe retry window ended. Review current inventory before repeating this action.</p>

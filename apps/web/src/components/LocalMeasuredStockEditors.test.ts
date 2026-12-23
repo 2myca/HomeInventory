@@ -63,7 +63,8 @@ describe('measured stock movement and allocation', () => {
   })
 
   it('requires explicit measured acquisition, using the selected definition basis', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(envelope({ ...placement,
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(envelope({ containerId: box.id, state: 'open', packingBy: [], closed: null, itemKinds: 1, countedUnits: 0 }))
+      .mockResolvedValueOnce(envelope({ ...placement,
       quantity: { amount: '0.000001', unit: 'g' } }))
     const wrapper = movement(fetcher, { kind: 'pack', box })
     await wrapper.get('#movement-item').trigger('focus')
@@ -72,7 +73,8 @@ describe('measured stock movement and allocation', () => {
     expect(fetcher).not.toHaveBeenCalled()
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(await (fetcher.mock.calls[0]![0] as Request).json()).toEqual({
+    expect(new URL((fetcher.mock.calls[0]![0] as Request).url).pathname.endsWith('/packing-state')).toBe(true)
+    expect(await (fetcher.mock.calls[1]![0] as Request).json()).toEqual({
       itemId: item.id, quantity: { amount: '0.000001', unit: 'g' }, notes: null,
     })
     expect(wrapper.emitted('saved')).toHaveLength(1)

@@ -41,12 +41,12 @@ function fixture() {
     const url = new URL(req.url)
     if (url.pathname.endsWith('/packing-session')) return envelope(state.session)
     if (url.pathname.endsWith('/packing-session/area')) {
-      const body = await req.json()
+      const body = await req.clone().json()
       state.session = { ...state.session, area: body.locationId ? garage : null }
       return envelope(state.session)
     }
     if (url.pathname.endsWith('/packing-session/active') || url.pathname.endsWith('/packing-session/boxes')) {
-      const body = await req.json()
+      const body = await req.clone().json()
       if (!state.session.boxes.some(entry => entry.box.id === body.containerId)) {
         const record = [box, otherBox, thirdBox].find(entry => entry.id === body.containerId)!
         state.session = { ...state.session, boxes: [...state.session.boxes, sessionBox(record)] }
@@ -75,7 +75,7 @@ function fixture() {
     if (url.pathname.endsWith('/stock')) return page([])
     if (url.pathname.endsWith('/containers')) return page([box, otherBox, thirdBox])
     if (url.pathname.endsWith('/transfer')) {
-      const body = await req.json()
+      const body = await req.clone().json()
       state.additions.unshift({ id: id(71), kind: 'transfer_out', containerId: box.id, itemCategory: null, itemId: lantern.id,
         itemName: lantern.name, quantity: body.quantity, occurredAt: '2026-12-23T00:00:00Z', undoneAt: null })
       return envelope({ remaining: null, destination: state.contents[0]!.placement })
