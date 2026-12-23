@@ -119,13 +119,18 @@ export const usePackingStore = defineStore('packing', () => {
     } catch (cause) {
       if (request !== generation) return false
       if (cause instanceof LocalApiError && cause.status === 401) { expired(cause); return false }
+      const status = cause instanceof LocalApiError ? cause.status : undefined
+      if (status !== undefined && status < 500 && status !== 409) {
+        error.value = "Couldn't confirm. Try again"
+        return false
+      }
       // No receipt or automatic POST replay. Refresh on uncertainty and
       // conflicts; only the intended observed state can confirm success.
       try {
         const next = (await inventory.packingSession()).data
         if (request !== generation) return false
         apply(next)
-        const present = await sessionChangePresent(inventory, next, operation, expected)
+        const present = status !== 409 && await sessionChangePresent(inventory, next, operation, expected)
         if (request !== generation) return false
         if (present) {
           if (operation.kind === 'area') { legacyArea = null; persist() }

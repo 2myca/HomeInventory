@@ -647,7 +647,7 @@ function fixture() {
       dashboardPreviews = rows
       recents.items = [item]
       recents.locations = [room]
-      packing = { box, sessionId: 'fixture-session' }
+      packing = { boxes: [sessionBox(box)], activeBoxId: box.id, area: null, sessionId: 'fixture-session' }
     },
     showContents: () => { showContents = true },
     barcodeItems: () => { items = [{ ...item, upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000994', name: 'Second matching product', upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000993', name: 'Substring only', upc: '1000123' }] },
@@ -1027,9 +1027,17 @@ describe('modern authenticated Vue entry', () => {
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
+    const firstKey = 'comb.packing.session.v1:' + session.accountId + ':' + session.groupId + ':old'
+    const secondKey = 'comb.packing.session.v1:' + session.accountId + ':another-group:old'
+    const otherKey = 'comb.packing.session.v1:other-account:other-group:old'
+    for (const key of [firstKey, secondKey, otherKey]) localStorage.setItem(key, '{}')
     await wrapper.get('[aria-label="Account options"]').trigger('click')
     await wrapper.get('.local-signout').trigger('click')
     await flushPromises()
+    expect(localStorage.getItem(firstKey)).toBeNull()
+    expect(localStorage.getItem(secondKey)).toBeNull()
+    expect(localStorage.getItem(otherKey)).toBe('{}')
+    localStorage.removeItem(otherKey)
     expect(wrapper.text()).not.toContain('Camping tote')
     expect(wrapper.find('#local-password').exists()).toBe(true)
     wrapper.unmount()

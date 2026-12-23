@@ -307,7 +307,7 @@ usePackingRefresh({
 
 async function refreshContents(own = false) {
   const changed = await store.refreshStates(props.inventory, expired, own)
-  if (!active) return
+  if (!active || (!own && (busy.value || captureWriting.value || rowWriting.value || store.busy || !!store.pending))) return
   if (changed && !own) flashUpdated()
   return loadContents(own)
 }
@@ -342,7 +342,18 @@ async function reviewPending() {
   if (busy.value || captureWriting.value || rowWriting.value) return
   closeCapture()
   rowAction.value = null
-  const refreshed = await loadContents(true)
+  const request = store.pending
+  const target = request?.kind === 'acquire' ? request.pathIds[0] : request?.kind === 'transfer' && 'containerId' in request.body ? request.body.containerId : null
+  if (target && target !== box.value.id) {
+    try {
+      const result = await props.inventory.containerStock(target, { page: 1, pageSize: 200 })
+      for (const row of result.data) validateMatch(row, target)
+    } catch (cause) {
+      if (!expired(cause)) error.value = 'Destination contents unavailable. Retry review.'
+      return
+    }
+  }
+  const refreshed = await refreshContents(true)
   await loadHistory()
   if (active && refreshed && !historyError.value) write.discard()
 }

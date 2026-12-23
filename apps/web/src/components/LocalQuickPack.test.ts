@@ -67,7 +67,11 @@ function fixture() {
     if (url.pathname.endsWith('/packing-states')) return envelope(state.session.boxes.map(({ box: record, openedAt: _, ...entry }) => ({ ...entry, containerId: record.id })))
     if (url.pathname.endsWith('/packing-state')) return envelope({ ...sessionBox(otherBox), containerId: otherBox.id })
     if (url.pathname.endsWith('/containers/' + box.id)) return envelope(box)
-    if (url.pathname.endsWith('/containers/' + box.id + '/stock')) return json({ data: state.contents, meta: { requestId: 'fixture', page: 1, pageSize: 200, totalCount: state.contents.length } })
+    if (url.pathname.endsWith('/containers/' + box.id + '/stock')) {
+      const etag = '"' + state.contents.map(row => row.placement.id + ':' + row.placement.quantity).join(',') + '"'
+      if (req.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag } })
+      return new Response(JSON.stringify({ data: state.contents, meta: { requestId: 'fixture', page: 1, pageSize: 200, totalCount: state.contents.length } }), { headers: { 'Content-Type': 'application/json', ETag: etag } })
+    }
     if (url.pathname.endsWith('/stock')) return page([])
     if (url.pathname.endsWith('/containers')) return page([box, otherBox, thirdBox])
     if (url.pathname.endsWith('/transfer')) {
@@ -98,12 +102,12 @@ function fixture() {
   const requests = () => fetcher.mock.calls.map(([request]) => request as Request)
   const stockReads = () => requests().filter(request => new URL(request.url).pathname.endsWith('/stock')).length
   // Simulate a confirmed save from the quick capture sheet; its own tests cover the writes.
-  const save = async (saved: { item: LocalInventory['CatalogueItem']; amount: number; kind?: 'acquire' | 'transfer'; photo?: string | null; created?: boolean }) => {
+  const save = async (saved: { item: LocalInventory['CatalogueItem']; amount: number; kind?: 'acquire' | 'transfer'; photo?: string | null; created?: boolean; wasClosed?: boolean }) => {
     await wrapper.findAll('button').find(button => button.text().includes('Add item'))!.trigger('click')
     await flushPromises()
     state.contents = [...state.contents, packed(42, saved.item, saved.amount)]
     state.additions = [{ id: id(70), kind: saved.kind ?? 'acquire', itemId: saved.item.id, itemName: saved.item.name, quantity: saved.amount, occurredAt: '2026-12-20T00:00:00Z', undoneAt: null }, ...state.additions]
-    wrapper.getComponent(LocalPackingCapture).vm.$emit('saved', { kind: saved.kind ?? 'acquire', item: saved.item, amount: saved.amount, photo: saved.photo ?? null, created: !!saved.created, boxId: box.id, wasClosed: false })
+    wrapper.getComponent(LocalPackingCapture).vm.$emit('saved', { kind: saved.kind ?? 'acquire', item: saved.item, amount: saved.amount, photo: saved.photo ?? null, created: !!saved.created, boxId: box.id, wasClosed: !!saved.wasClosed })
     await flushPromises()
   }
   return { wrapper, state, requests, stockReads, save, toast: useToastStore() }
@@ -254,6 +258,32 @@ describe('packing screen', () => {
     expect(uploads).toHaveLength(2)
     expect(uploads[1]!.headers.get('If-Match')).toBe('"1"')
     expect(await uploads[1]!.json()).toEqual({ action: 'upload', title: 'Wool blanket', image: '/9j/2Q==', visibility: 'household' })
+    f.wrapper.unmount()
+  })
+
+  it.each([true, false])('only informs that a prior Closed box reopened (Closed=%s)', async wasClosed => {
+    const f = fixture()
+    await flushPromises()
+    await f.save({ item: blanket, amount: 1, wasClosed })
+    expect(f.toast.current?.action?.label).toBe('Undo')
+    f.toast.dismiss(f.toast.current!.id)
+    if (wasClosed) expect(f.toast.current?.message).toBe('Box 43 reopened')
+    else expect(f.toast.current).toBeUndefined()
+    f.wrapper.unmount()
+  })
+
+  it('keeps displayed stock on 304 and sends ETag only on the stock poll', async () => {
+    const f = fixture()
+    await flushPromises()
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    const reads = f.requests().filter(request => request.url.endsWith('/stock?page=1&pageSize=200') || new URL(request.url).pathname.endsWith('/stock'))
+    expect(reads.length).toBeGreaterThan(1)
+    expect(reads.at(-1)?.headers.get('If-None-Match')).toBeTruthy()
+    expect(f.requests().filter(request => new URL(request.url).pathname.endsWith('/packing-states')).at(-1)?.headers.get('If-None-Match')).toBeNull()
+    expect(f.wrapper.get('.comb-pack-row-qty').text()).toBe('×6')
+    expect(f.wrapper.find('.comb-pack-updated').exists()).toBe(false)
+    expect(f.wrapper.find('[role="alert"]').exists()).toBe(false)
     f.wrapper.unmount()
   })
 
