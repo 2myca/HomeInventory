@@ -38,6 +38,7 @@ These phases suggest dependency order, not committed release dates. Presents nee
 
 - Check current docs/STATUS.md, docs/DESIGN.md, docs/DECISIONS.md, relevant contracts and GroundCore compatibility.
 - Define acceptance tests, edge cases, rollback and any new API permissions.
+- Migration checklist: classify every new table in `services/boxtrack_persistence/inventory_export.py` (fail-closed household export).
 - Checkpoint A: agree on behavior/tests. Checkpoint B: review implementation/architecture. Checkpoint C: show CI, security tests, production-style build and running UI/device evidence.
 - Capture outstanding issues in GitHub; keep docs up to date, then request merge.
 

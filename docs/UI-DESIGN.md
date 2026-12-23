@@ -1355,3 +1355,15 @@ with Print label, Place it, Pack another box, and Done. While paused, a compact
 Now packing bar sits above the phone navigation (with extra content clearance)
 or at the top of desktop content. An unconfirmed save is recoverable on resume
 using the original descriptor and safe retry window; other form locks remain.
+
+### Phase 3b-2 multi-box packing (#190, #215 Amendment 3)
+
+The packing header has a horizontal row of chips (number, short label,
+item-kind count; active honey with dark text), plus an existing/new box
+picker and an All open boxes sheet for overflow. State and presence are
+separate: Empty, Packing, Open or Closed, then one name pill per person.
+A Closed box may still have a packing pill. Save into it implicitly reopens
+it. The capture Into row suggests the most recent open destination for the
+selected category without changing the explicit add-vs-move decision.
+Done closes the active box and retains the four-action summary; Finish
+packing is separate and offers a checked Close these boxes? choice.

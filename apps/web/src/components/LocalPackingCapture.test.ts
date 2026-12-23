@@ -142,7 +142,7 @@ describe('quick capture: the tapped row decides the write', () => {
     expect(write.headers.get('If-Match')).toBe('"7"')
     expect(write.headers.get('Idempotency-Key')).toBeTruthy()
     expect(await write.json()).toEqual({ quantity: 2, containerId: box.id, packingSessionId: id(9) })
-    expect(f.wrapper.emitted('saved')).toEqual([[{ kind: 'transfer', item: blanket, amount: 2, photo: null, created: false }]])
+    expect(f.wrapper.emitted('saved')).toEqual([[{ kind: 'transfer', item: blanket, amount: 2, photo: null, created: false, boxId: box.id, wasClosed: false }]])
     f.wrapper.unmount()
   })
 

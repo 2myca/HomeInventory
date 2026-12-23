@@ -3,10 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { LocalApiError, newActionKey } from '../localApi'
-import { isCandidate, catalogueBasis, packingAmountText, type PackingClient } from '../packingQuantity'
+import { isCandidate, catalogueBasis, packingAmountText, type PackingClient, type PackingAmount } from '../packingQuantity'
 import { compareQuantities, parseQuantityEntry } from '../quantity'
 import { locationPath } from '../locationPath'
-import type { ContentGroup } from '../packingRows'
+import type { ContentGroup, RowSaved } from '../packingRows'
 import { usePackingStore } from '../stores/packing'
 import { usePackingWrite } from '../composables/usePackingWrite'
 import { canRetry } from '../packingRequest'
@@ -20,7 +20,7 @@ const props = defineProps<{
   mode: 'move' | 'aside'; group: ContentGroup; box: LocalInventory['Container']
   locations: LocalInventory['Location'][]; inventory: PackingClient; sessionId: string
 }>()
-const emit = defineEmits<{ close: []; pause: []; saved: [string]; expired: []; review: []; writing: [boolean] }>()
+const emit = defineEmits<{ close: []; pause: []; saved: [RowSaved]; expired: []; review: []; writing: [boolean] }>()
 const store = usePackingStore()
 let active = true
 let generation = 0
@@ -80,11 +80,21 @@ function changeQuery(value: string) {
   selectedLabel.value = ''
   void findBoxes()
 }
+let savedMeta: Omit<RowSaved, 'label'> | null = null
 const locked = computed(() => busy.value || !!pending.value || blocked.value)
 async function save() {
   if (!active || busy.value || blocked.value) return
   emit('writing', true)
   try {
+    let reopenedBoxNumber: number | undefined
+    if (!pending.value && props.mode === 'move' && destination.value) {
+      const selectedBox = boxes.value?.data.find(row => row.id === destination.value)
+      try {
+        if ((await props.inventory.containerPackingState(destination.value)).data.state === 'closed') reopenedBoxNumber = selectedBox?.number
+      } catch (cause) {
+        if (cause instanceof LocalApiError && cause.status === 401) { emit('expired'); return }
+      }
+    }
     const result = await write.run(() => {
       const placement = source.value
       if (!placement || placement.containerId !== props.box.id || placement.groupId !== props.box.groupId ||
@@ -93,20 +103,22 @@ async function save() {
       const amount = typeof limit === 'number' ? Number(quantity.value) : parseQuantityEntry(quantity.value, basis.value, basis.value, { max: limit })
       if (typeof limit === 'number' && (!/^[0-9]+$/.test(quantity.value) || typeof amount !== 'number' ||
           !Number.isSafeInteger(amount) || amount < 1 || amount > limit)) throw new Error('Enter a positive quantity within the available amount.')
-      // The existing server accepts a packing token only for transfers INTO
-      // the active box. Outbound transfers are ordinary versioned writes;
-      // they are scoped on device, not recorded as session additions.
       const destinationBody = props.mode === 'move' ? { containerId: destination.value } : { locationId: destination.value }
       const body: LocalInventory['TransferPlacement'] | V2['TransferPlacement'] = typeof amount === 'number'
-        ? { quantity: amount, ...destinationBody } : { quantity: amount, ...destinationBody }
+        ? { quantity: amount, ...destinationBody, packingSessionId: props.sessionId }
+        : { quantity: amount, ...destinationBody, packingSessionId: props.sessionId }
+      const inbound = props.mode === 'move' && store.session?.boxes.some(row => row.box.id === destination.value)
+      savedMeta = { kind: inbound ? 'transfer' : 'transfer_out', itemId: props.group.itemId, amount: amount as PackingAmount,
+        historyBoxId: inbound ? destination.value : props.box.id,
+        ...(props.mode === 'aside' && remember.value ? { rememberArea: destination.value } : {}),
+        ...(reopenedBoxNumber === undefined ? {} : { reopenedBoxNumber }) }
       const label = props.mode === 'move' ? props.group.item.name + ' → ' + selectedLabel.value : 'Set aside ' + props.group.item.name + ' in ' + selectedLabel.value
       return { kind: 'transfer', pathIds: [placement.id], body, ifMatch: placement.version, idempotencyKey: newActionKey(), label }
     })
     if (!active) return
     if (result.status === 'expired') emit('expired')
     if (result.status === 'done') {
-      if (props.mode === 'aside' && remember.value) store.setArea(destination.value)
-      emit('saved', result.label)
+      if (savedMeta) emit('saved', { ...savedMeta, label: result.label })
     }
   } finally { if (active) emit('writing', false) }
 }

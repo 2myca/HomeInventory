@@ -4,6 +4,7 @@ import { createLocalApi, LocalApiError, type LocalSession } from './localApi'
 import type { createCandidateV2Api } from './generated/candidate-local-api'
 import LocalInventoryView from './components/LocalInventoryView.vue'
 import LocalIcon from './components/LocalIcon.vue'
+import { clearPackingAccount } from './stores/packing'
 
 const props = defineProps<{ api?: ReturnType<typeof createLocalApi> | ReturnType<typeof createCandidateV2Api>; measuredPreview?: boolean }>()
 const api = props.api ?? createLocalApi()
@@ -79,6 +80,7 @@ async function signIn() {
 
 async function signOut() {
   if (busy.value || !session.value) return
+  clearPackingAccount(session.value.accountId)
   const request = ++generation
   busy.value = true
   message.value = ''

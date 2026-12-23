@@ -108,7 +108,8 @@ export function buildCaptureRows(input: {
 }
 
 export type CaptureStart = 'add' | 'scan'
-export type CaptureSaved = { kind: 'acquire' | 'transfer'; item: PackingItem; amount: PackingAmount; photo: string | null; created: boolean }
+export type CaptureSaved = { kind: 'acquire' | 'transfer'; item: PackingItem; amount: PackingAmount; photo: string | null; created: boolean; boxId: string; wasClosed: boolean }
+export type RowSaved = { label: string; kind: 'transfer' | 'transfer_out'; itemId: string; amount: PackingAmount; historyBoxId: string; rememberArea?: string; reopenedBoxNumber?: number }
 
 export type CaptureWrite = 'transfer' | 'acquire' | 'create-acquire'
 export function rowWrite(row: CaptureRow): CaptureWrite {

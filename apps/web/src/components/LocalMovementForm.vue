@@ -19,6 +19,7 @@ import { entryUnits, parseQuantityEntry, convertQuantityEntry, subtractQuantitie
 import LocalQuantityInput from './LocalQuantityInput.vue'
 import { locationPath } from '../locationPath'
 import LocalPageNav from './LocalPageNav.vue'
+import { useToastStore } from '../stores/toasts'
 
 type Container = LocalInventory['Container']
 type Placement = LocalInventory['Placement'] | V2['Placement']
@@ -34,6 +35,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 const action = props.action
+const toasts = useToastStore()
+let wasClosedBoxNumber: number | undefined
 const itemId = ref('')
 const selectedItem = shallowRef<PackingItem | null>(null)
 const itemPicker = ref<InstanceType<typeof LocalCataloguePicker> | null>(null)
@@ -396,8 +399,22 @@ async function save() {
   busy.value = true
   try {
     if (!pending.value) throw new Error('Missing movement action')
+    if (!priorUncertain) {
+      wasClosedBoxNumber = undefined
+      const target = action.kind === 'pack' ? action.box : action.kind === 'transfer' && targetKind.value === 'container' ? selectedBox.value : null
+      if (target) {
+        try {
+          const state = await props.inventory.containerPackingState(target.id)
+          if (state.data.state === 'closed') wasClosedBoxNumber = target.number
+        } catch (cause) { if (unauthorized(cause)) return }
+        if (!active) return
+      }
+    }
     await pending.value.send()
-    if (active) emit('saved')
+    if (active) {
+      if (wasClosedBoxNumber !== undefined) toasts.show({ message: 'Box ' + wasClosedBoxNumber + ' reopened' })
+      emit('saved')
+    }
   } catch (cause) {
     if (!active || unauthorized(cause)) return
     const status = cause instanceof LocalApiError ? cause.status : undefined

@@ -3,6 +3,8 @@ import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { roomGallery } from '../../roomGallery'
 import { findArtworkKey } from '../../findArtwork'
 import LocalIcon from '../LocalIcon.vue'
+import BoxPackingBadges from '../BoxPackingBadges.vue'
+import { useBoxPackingStates } from '../../composables/useBoxPackingStates'
 import combMark from '../../assets/brand/comb-mark.svg'
 import { workspaces } from '../../workspaces'
 import { LocalApiError, type LocalInventory } from '../../localApi'
@@ -10,7 +12,7 @@ import type { InventoryClient, PackingItem } from '../../packingQuantity'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = PackingItem
-const props = defineProps<{ packing: LocalInventory['PackingContinuation'] | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; observedOrder?: readonly string[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
+const props = defineProps<{ packingBox: Box | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; observedOrder?: readonly string[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
 const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; find: []; scan: []; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
 const artwork = inject(findArtworkKey, null)
 type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
@@ -31,11 +33,11 @@ function selectedRoom(id?: string | null) {
 const previews = shallowRef<LocalInventory['FindArtworkPreview'][]>([])
 let generation = 0
 watch(() => [props.loading, props.packingBusy, props.unavailable, props.packingError,
-  props.packing?.box, props.locations, props.items, props.boxes] as const, async () => {
+  props.packingBox, props.locations, props.items, props.boxes] as const, async () => {
   const request = ++generation
   previews.value = []
   if (!props.inventory || props.loading || props.packingBusy ||
-      (!props.packing?.box && !props.locations.length && !props.items.length && !props.boxes.length)) return
+      (!props.packingBox && !props.locations.length && !props.items.length && !props.boxes.length)) return
   try {
     const { data } = await props.inventory.findArtwork()
     if (request === generation) previews.value = data
@@ -106,6 +108,7 @@ const recents = computed(() => {
   return result
 })
 const limited = computed(() => allRecents.value ? recents.value : recents.value.slice(0, 5))
+const states = useBoxPackingStates(() => props.inventory!, () => props.inventory ? limited.value.filter(row => row.kind === 'container').map(row => row.record.id) : [], () => emit('expired'))
 function recentName(row: RecentRow) {
   return row.kind === 'container' ? 'Box ' + row.record.number + ' · ' + (row.record.label || 'Untitled box') : row.record.name
 }
@@ -128,9 +131,9 @@ function openRecent(row: RecentRow) {
     </div>
     <p v-if="packingBusy" role="status">Loading packing status…</p>
     <p v-else-if="packingError" role="alert">{{ packingError }} <button type="button" @click="emit('retryPacking')">Refresh status</button></p>
-    <button v-else-if="packing?.box" class="comb-resume packing-art" type="button" :disabled="disabled" @click="emit('resumePacking')">
-      <img :src="boxImage(packing.box) || combMark" alt="" />
-      <span><strong>Resume packing</strong><span>Box {{ packing.box.number }} · {{ packing.box.label || 'Untitled box' }}</span></span>
+    <button v-else-if="packingBox" class="comb-resume packing-art" type="button" :disabled="disabled" @click="emit('resumePacking')">
+      <img :src="boxImage(packingBox) || combMark" alt="" />
+      <span><strong>Resume packing</strong><span>Box {{ packingBox.number }} · {{ packingBox.label || 'Untitled box' }}</span></span>
       <LocalIcon name="chevron-right" />
     </button>
     <p v-if="loading" role="status">Loading recent activity…</p>
@@ -141,7 +144,7 @@ function openRecent(row: RecentRow) {
         <li v-for="row in limited" :key="recentKey(row)">
           <button type="button" :disabled="disabled" :class="recentIcon(row) === 'items' ? 'item-art' : recentIcon(row) + '-art'" :data-recent-kind="row.kind" @click="openRecent(row)">
             <LocalIcon :name="recentIcon(row)" class="comb-recent-type" />
-            <span class="comb-recent-name">{{ recentName(row) }}</span>
+            <span class="comb-recent-name">{{ recentName(row) }}<BoxPackingBadges v-if="row.kind === 'container'" :state="states[row.record.id]" /></span>
             <img v-if="recentImage(row)" :src="recentImage(row) || undefined" :class="['comb-recent-art', { 'find-recent-thumbnail': row.kind === 'catalogue' && itemThumbnail(row.record) }]" alt="" />
             <LocalIcon name="chevron-right" class="comb-recent-chevron" />
           </button>
