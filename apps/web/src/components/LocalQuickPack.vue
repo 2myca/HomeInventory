@@ -62,6 +62,14 @@ function measureChips() {
   overflow.value = !!chipRow.value && chipRow.value.scrollWidth > chipRow.value.clientWidth + 1
 }
 watch(openBoxes, async () => { await nextTick(); measureChips() })
+watch(chipRow, row => {
+  observer?.disconnect()
+  if (row && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(measureChips)
+    observer.observe(row)
+  }
+  measureChips()
+}, { flush: 'post' })
 const boxQuery = ref('')
 const boxPage = shallowRef<LocalInventory['ContainerPage'] | null>(null)
 const boxSearchError = ref('')
@@ -542,7 +550,7 @@ function closeDetails() {
   if (item) { forgetThumb(item.id); void loadThumbnails(contents.value ?? []) }
 }
 
-onMounted(() => { store.screenOpen = true; measureChips(); if (typeof ResizeObserver !== 'undefined' && chipRow.value) { observer = new ResizeObserver(measureChips); observer.observe(chipRow.value) }; retryTimer = setInterval(() => { now.value = Date.now() }, 1000); void loadContents(); void loadHistory() })
+onMounted(() => { store.screenOpen = true; measureChips(); retryTimer = setInterval(() => { now.value = Date.now() }, 1000); void loadContents(); void loadHistory() })
 onBeforeUnmount(() => {
   active = false
   observer?.disconnect()
