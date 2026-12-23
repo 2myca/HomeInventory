@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from time import time_ns
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 from uuid6 import uuid7
 
 from services.boxtrack_persistence.inventory import Page
@@ -61,9 +61,14 @@ def list_additions(session, *, group_id, account_id, session_id, page, page_size
     if offset >= count:
         return Page((), count, page, page_size)
     # Select only the minimized projection, not the internal receipt snapshots.
+    # containerId is the addition's box: destination for acquire/transfer,
+    # source for transfer_out. itemCategory is the item's current category.
     rows = session.execute(select(PackingAddition.id, PackingAddition.kind,
         PackingAddition.item_id, PackingAddition.item_name, PackingAddition.quantity, PackingAddition.quantity_unit,
-        PackingAddition.occurred_at_ms, PackingAddition.undone_at_ms).where(*predicate)
+        PackingAddition.occurred_at_ms, PackingAddition.undone_at_ms, PackingAddition.container_id,
+        CatalogueItem.category).outerjoin(CatalogueItem, and_(
+            CatalogueItem.group_id == PackingAddition.group_id, CatalogueItem.id == PackingAddition.item_id))
+        .where(*predicate)
         .order_by(PackingAddition.occurred_at_ms.desc(), PackingAddition.id.desc())
         .offset(offset).limit(page_size))
     def project(row):
@@ -71,5 +76,6 @@ def list_additions(session, *, group_id, account_id, session_id, page, page_size
         return {"id": str(row.id), "kind": row.kind, "itemId": str(row.item_id),
                 "itemName": row.item_name, "quantity": quantity.to_wire() if canonical_quantities else receipt_amount(quantity),
                 "occurredAt": timestamp(row.occurred_at_ms),
-                "undoneAt": timestamp(row.undone_at_ms) if row.undone_at_ms is not None else None}
+                "undoneAt": timestamp(row.undone_at_ms) if row.undone_at_ms is not None else None,
+                "containerId": str(row.container_id), "itemCategory": row.category}
     return Page(tuple(project(row) for row in rows), count, page, page_size)

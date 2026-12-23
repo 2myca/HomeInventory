@@ -13056,6 +13056,18 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "containerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The addition's box: destination for acquire and transfer, source for transfer_out. Always sent by servers from Phase 3b-1b; optional in the schema so older responses and existing typed fixtures stay valid"
+          },
+          "itemCategory": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The catalogue item's current category, or null. Always sent by servers from Phase 3b-1b; optional in the schema so older responses and existing typed fixtures stay valid"
           }
         }
       },
@@ -15237,7 +15249,9 @@
           "openedAt",
           "state",
           "packingBy",
-          "closed"
+          "closed",
+          "itemKinds",
+          "countedUnits"
         ],
         "properties": {
           "box": {
@@ -15263,6 +15277,16 @@
           },
           "closed": {
             "$ref": "#/components/schemas/BoxClosed"
+          },
+          "itemKinds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Distinct catalogue items with positive stock in the box"
+          },
+          "countedUnits": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sum of positive count-unit quantities in the box; measured quantities are never summed"
           }
         }
       },
@@ -15444,7 +15468,9 @@
           "containerId",
           "state",
           "packingBy",
-          "closed"
+          "closed",
+          "itemKinds",
+          "countedUnits"
         ],
         "description": "Volatile household packing state of one box. Not part of the versioned box record: it changes without the box version changing (#215 Amendment 2).",
         "properties": {
@@ -15464,6 +15490,16 @@
           },
           "closed": {
             "$ref": "#/components/schemas/BoxClosed"
+          },
+          "itemKinds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Distinct catalogue items with positive stock in the box"
+          },
+          "countedUnits": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Sum of positive count-unit quantities in the box; measured quantities are never summed"
           }
         }
       },

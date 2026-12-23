@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## Server workstream — Phase 3b-1b (#215 Amendment 3), 2026-12-23
+
+Branch `phase-3b1b-packing-read-fields` on main at `f4a0e71` (#221 merged, no open PR). Additive read fields, no migration, no write-path change: `itemKinds` and `countedUnits` (count units only, measured never summed) in the shared box-state projection; `containerId` and `itemCategory` (current) in the account-private additions history. Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (74 tests each), local HTTP on MariaDB 10.11 (35), unit (182), spec, web generation/typecheck/tests/builds; CI uses PostgreSQL 17 and MariaDB 11.4. Next: 3b-2 UI.
+
 ## Server workstream — Phase 3b-1 (#215), 2026-12-22
 
 Branch `phase-3b1-packing-sessions-server`, based on main at `1dc459c` (#220 merged, no open PR). Multi-box packing sessions (server only): migration 0037 (session area, `packing_session_boxes`, `container_packing_states`, `transfer_out`), session endpoints, outgoing undoable moves, implicit reopen and emptied-clears-Closed, box packing state as its own reads (`packing-state`, `packing-states`; Amendment 2), strong ETag/304 on box contents and packing state, new household inventory export. Box records, legacy continuation and cost candidate unchanged. Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (71 tests each), local HTTP on MariaDB 10.11 (35), local identity, unit (182), spec, web typecheck/tests/builds; CI uses PostgreSQL 17 and MariaDB 11.4. `integration_inventory_http.py` runs in CI only (private GroundCore package). Next: 3b-2 UI.

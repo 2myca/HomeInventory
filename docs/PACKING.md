@@ -389,3 +389,28 @@ covered at the service level on both engines.
 **Export.** See [INVENTORY-EXPORT.md](INVENTORY-EXPORT.md): the new
 household export of the inventory database includes
 `container_packing_states` and excludes the session tables (decision 5).
+
+## Phase 3b-1b: box counts and history box/category (#215 Amendment 3, 2026-12-23)
+
+Server only; no migration and no write-path change. Additive read fields.
+
+| Read | Field | Meaning |
+|---|---|---|
+| `box_states()` → `GET /packing-session` (per open box), `GET /containers/{c}/packing-state`, `GET /packing-states` | `itemKinds` | Distinct catalogue items with positive stock in the box (count and measured) |
+| same | `countedUnits` | Sum of positive **count-unit** quantities in the box, decoded with the shared storage decoder (`stored_quantity`), so compat and canonical contracts agree. Measured quantities (g, mL, mm) are never summed |
+| `GET /packing-continuation/{s}/additions` (account-private) | `containerId` | The addition's box: destination for `acquire`/`transfer`, source for `transfer_out` |
+| same | `itemCategory` | The catalogue item's **current** category, or null |
+
+- The three box-state reads share the one projection, so they always agree.
+  The per-box ETag covers the whole record, so it changes when either count
+  changes, even when `state` does not.
+- History still selects only the minimized projection; receipts and
+  snapshots stay internal, and account privacy (RLS on PostgreSQL, explicit
+  account predicate on both engines) is unchanged.
+- In both local specs, `itemKinds`/`countedUnits` are required on
+  `PackingState` and `PackingSessionBox`. `containerId`/`itemCategory` are
+  listed on `PackingAddition` but not required, so older responses and the
+  existing typed web fixtures stay valid; servers from 3b-1b always send them.
+- Unchanged by design: session POSTs still reject `Idempotency-Key` and
+  `If-Match` (compare-and-set only; clients reconcile by re-reading), and
+  the batch `packing-states` read has no ETag.

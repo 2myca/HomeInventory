@@ -2359,13 +2359,14 @@ class LocalInventoryHttpTests(unittest.TestCase):
             post("/boxes", "/boxes", {"containerId": str(first)}, 400)
             post("/boxes", "/boxes", {**open_body, "containerId": str(identifier(9399))}, 404)
             before_open, empty_tag = box_state(first)
-            self.assertEqual(before_open, {"containerId": str(first), "state": "empty", "packingBy": [], "closed": None})
+            self.assertEqual(before_open, {"containerId": str(first), "state": "empty", "packingBy": [], "closed": None,
+                                           "itemKinds": 0, "countedUnits": 0})
             box_state(first, empty_tag, 304)  # no change -> 304
             box_state(identifier(9399), status=404)
             started = post("/boxes", "/boxes", open_body)["data"]
             opened, open_tag = box_state(first, empty_tag)  # open -> new ETag
             self.assertNotEqual(open_tag, empty_tag)
-            self.assertEqual({"containerId": str(first), **{k: started["boxes"][0][k] for k in ("state", "packingBy", "closed")}},
+            self.assertEqual({"containerId": str(first), **{k: v for k, v in started["boxes"][0].items() if k not in ("box", "openedAt")}},
                              opened)  # same projection as the session read
             token = started["sessionId"]
             self.assertEqual([b["state"] for b in started["boxes"]], ["packing"])
@@ -2418,14 +2419,28 @@ class LocalInventoryHttpTests(unittest.TestCase):
             history = self.validate(browser.get(f"{BASE}/packing-continuation/{token}/additions", base_url=ORIGIN),
                                     "/packing-continuation/{sessionId}/additions")["data"]
             self.assertEqual([entry["kind"] for entry in history], ["transfer_out", "acquire"])
+            # Amendment 3: the addition's box (source for transfer_out) and the current category.
+            self.assertEqual([(entry["containerId"], entry["itemCategory"]) for entry in history],
+                             [(str(second), None), (str(second), None)])
             undone = browser.post(f"{BASE}/packing-additions/{history[0]['id']}/undo", base_url=ORIGIN,
                 headers={**HEADERS, "Idempotency-Key": "undo-aside"}, json={"packingSessionId": token})
             self.assertEqual(undone.status_code, 200, undone.get_data(as_text=True))
             self.assertEqual(browser.get(stock_path, base_url=ORIGIN).json["data"][0]["placement"]["quantity"], 3)
             # Packing state ETag across close, add and empty (box version unchanged by state).
             packing, packing_tag = box_state(second)
-            self.assertEqual(packing["state"], "packing")
+            self.assertEqual((packing["state"], packing["itemKinds"], packing["countedUnits"]), ("packing", 1, 3))
             box_state(second, packing_tag, 304)
+            # Counts change while the state stays "packing": the ETag must change too.
+            more = browser.post(f"{BASE}/containers/{second}/placements", base_url=ORIGIN,
+                headers={**HEADERS, "Idempotency-Key": "count-change"},
+                json={"itemId": str(item), "quantity": 2, "packingSessionId": token})
+            self.assertEqual(more.status_code, 201, more.get_data(as_text=True))
+            recounted, recount_tag = box_state(second, packing_tag)
+            self.assertEqual((recounted["state"], recounted["itemKinds"], recounted["countedUnits"]), ("packing", 1, 5))
+            self.assertNotEqual(recount_tag, packing_tag)
+            session_entry = next(b for b in get()["data"]["boxes"] if b["box"]["id"] == str(second))
+            self.assertEqual((session_entry["itemKinds"], session_entry["countedUnits"]), (1, 5))
+            packing_tag = recount_tag
             post(f"/boxes/{second}/close", "/boxes/{containerId}/close", {"expectedSessionId": token})
             closed_state, closed_tag = box_state(second, packing_tag)  # close -> new ETag
             self.assertEqual((closed_state["state"], closed_state["closed"]["byName"]), ("closed", "owner"))
