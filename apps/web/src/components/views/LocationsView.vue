@@ -36,6 +36,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
+  <h1 v-if="scanPlacement" class="comb-visually-hidden">Locations</h1>
   <LocalScanPlacement v-if="scanPlacement" :order="scanPlacement" :initial-box="initialBox" :inventory="inventory" :locations="locations"
     :lookup-warning="locationWarning" @done="emit('done')" @expired="emit('expired')" />
   <LocalReferenceManager v-else :key="managerInstance" kind="locations" :inventory="inventory"

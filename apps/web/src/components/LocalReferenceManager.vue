@@ -305,6 +305,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       @stock-list="emit('stockList', $event)" @back="returnLabel ? emit('close') : (selectedItemId = '', load())" @edit="begin" @box="emit('box', $event)" @viewed="emit('itemViewed', $event)"
       @expired="emit('expired')" @changed="emit('changed')" @editing="emit('editing', $event)" @text-open="itemTextChanged" @section-selection="emit('itemSection', selectedItemId, $event)" @stock-selection="emit('stockSelection', selectedItemId, $event)" @stock-action="(id, operation) => emit('stockAction', selectedItemId, id, operation)" @stock-action-closed="emit('actionClosed')" />
     <template v-else-if="!editorOnly">
+      <h1 class="comb-visually-hidden">{{ title }}</h1>
       <div class="local-form-actions">
         <button type="button" class="text-button" :disabled="busy" @click="emit('close')">← Back to inventory</button>
         <button type="button" class="local-primary" :disabled="busy || loading" @click="begin(null)">

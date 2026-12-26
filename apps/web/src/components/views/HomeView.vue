@@ -5,15 +5,14 @@ import { findArtworkKey } from '../../findArtwork'
 import LocalIcon from '../LocalIcon.vue'
 import BoxPackingBadges from '../BoxPackingBadges.vue'
 import { useBoxPackingStates } from '../../composables/useBoxPackingStates'
-import combMark from '../../assets/brand/comb-mark.svg'
 import { workspaces } from '../../workspaces'
 import { LocalApiError, type LocalInventory } from '../../localApi'
 import type { InventoryClient, PackingItem } from '../../packingQuantity'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = PackingItem
-const props = defineProps<{ packingBox: Box | null; packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; observedOrder?: readonly string[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
-const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; find: []; scan: []; pack: []; locations: []; items: []; retry: []; settings: []; resumePacking: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
+const props = defineProps<{ packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; observedOrder?: readonly string[]; loading: boolean; unavailable: boolean; disabled?: boolean; inventory?: InventoryClient }>()
+const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; find: []; scan: []; pack: []; locations: []; items: []; retry: []; settings: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
 const artwork = inject(findArtworkKey, null)
 type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
 function isVisible(workspace: Workspace) {
@@ -33,11 +32,11 @@ function selectedRoom(id?: string | null) {
 const previews = shallowRef<LocalInventory['FindArtworkPreview'][]>([])
 let generation = 0
 watch(() => [props.loading, props.packingBusy, props.unavailable, props.packingError,
-  props.packingBox, props.locations, props.items, props.boxes] as const, async () => {
+  props.locations, props.items, props.boxes] as const, async () => {
   const request = ++generation
   previews.value = []
   if (!props.inventory || props.loading || props.packingBusy ||
-      (!props.packingBox && !props.locations.length && !props.items.length && !props.boxes.length)) return
+      (!props.locations.length && !props.items.length && !props.boxes.length)) return
   try {
     const { data } = await props.inventory.findArtwork()
     if (request === generation) previews.value = data
@@ -131,11 +130,6 @@ function openRecent(row: RecentRow) {
     </div>
     <p v-if="packingBusy" role="status">Loading packing status…</p>
     <p v-else-if="packingError" role="alert">{{ packingError }} <button type="button" @click="emit('retryPacking')">Refresh status</button></p>
-    <button v-else-if="packingBox" class="comb-resume packing-art" type="button" :disabled="disabled" @click="emit('resumePacking')">
-      <img :src="boxImage(packingBox) || combMark" alt="" />
-      <span><strong>Resume packing</strong><span>Box {{ packingBox.number }} · {{ packingBox.label || 'Untitled box' }}</span></span>
-      <LocalIcon name="chevron-right" />
-    </button>
     <p v-if="loading" role="status">Loading recent activity…</p>
     <p v-else-if="unavailable" role="alert">Recent activity could not be updated. <button type="button" @click="emit('retry')">Retry</button></p>
     <section v-if="recents.length && !unavailable" aria-label="Recent activity">
@@ -175,10 +169,9 @@ function openRecent(row: RecentRow) {
 .comb-scan-action { background: var(--color-scan); color: var(--color-ink); }
 .comb-scan-action:hover { background: var(--color-scan-hover); }
 .comb-pack-action { background: var(--color-pack); color: var(--color-ink); }
-.comb-resume, .comb-workspace-shortcut { display: flex; gap: 12px; align-items: center; min-height: 64px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-ink); background: var(--color-card); box-shadow: var(--shadow-card); font: inherit; text-align: left; }
-.comb-resume img { width: 54px; height: 54px; object-fit: contain; border-radius: var(--radius-sm); }
-.comb-resume > span, .comb-workspace-shortcut > span { flex: 1; display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.comb-resume > span > span, .comb-workspace-shortcut > span > span { color: var(--color-secondary); font-size: .85rem; }
+.comb-workspace-shortcut { display: flex; gap: 12px; align-items: center; min-height: 64px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-ink); background: var(--color-card); box-shadow: var(--shadow-card); font: inherit; text-align: left; }
+.comb-workspace-shortcut > span { flex: 1; display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.comb-workspace-shortcut > span > span { color: var(--color-secondary); font-size: .85rem; }
 .comb-workspaces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .comb-home-recents { list-style: none; margin: 4px 0 0; padding: 0 12px; background: var(--color-card); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
 .comb-home-recents li + li { border-top: 1px solid var(--color-border); }
