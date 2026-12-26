@@ -9,8 +9,7 @@ const emit = defineEmits<{ box: [string]; location: [LocalInventory['Location']]
 
 <template>
   <section aria-label="Labels">
-    <h1 class="comb-visually-hidden">Labels</h1>
-    <h2>Labels</h2>
+    <h1>Labels</h1>
     <p>Find an existing QR label to open its box or location. Preview and print labels from the corresponding record.</p>
     <LocalLabelLookup :inventory="inventory" :locations="locations" open-locations @box="emit('box', $event)"
       @location="emit('location', $event)" @expired="emit('expired')" />

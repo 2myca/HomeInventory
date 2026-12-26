@@ -12,7 +12,11 @@ const emit = defineEmits<{ navigate: [destination: 'search' | 'boxes' | 'locatio
 const dev = import.meta.env.DEV
 const routeStore = useRouteStore()
 const packingStore = usePackingStore()
-const openBoxes = computed(() => packingStore.session?.boxes ?? [])
+const openBoxes = computed(() => {
+  const boxes = packingStore.session?.boxes ?? []
+  const active = boxes.find(entry => entry.box.id === packingStore.session?.activeBoxId)
+  return active ? [active, ...boxes.filter(entry => entry !== active)] : boxes
+})
 const boxCount = computed(() => openBoxes.value.length)
 function resume() {
   const box = packingStore.activeBox

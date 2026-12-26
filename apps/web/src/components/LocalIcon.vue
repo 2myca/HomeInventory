@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'brand' | 'box' | 'search' | 'location' | 'items' | 'qr' | 'settings' | 'move' | 'tag' | 'receipt' | 'edit' | 'chevron-left' | 'chevron-right' | 'pantry' | 'belongings' | 'crafts' | 'make-sell' | 'garden' | 'digital' | 'camping' | 'plus' }>()
+defineProps<{ name: 'brand' | 'box' | 'search' | 'location' | 'items' | 'qr' | 'settings' | 'move' | 'tag' | 'receipt' | 'edit' | 'chevron-left' | 'chevron-right' | 'pantry' | 'belongings' | 'crafts' | 'make-sell' | 'garden' | 'digital' | 'camping' | 'plus' | 'lock' }>()
 </script>
 <template>
   <svg class="local-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -12,6 +12,7 @@ defineProps<{ name: 'brand' | 'box' | 'search' | 'location' | 'items' | 'qr' | '
     <template v-else-if="name === 'garden'"><path d="M4 20 17 7M7 17C1 8 12 3 21 3c0 9-4 19-14 14Z"/></template>
     <template v-else-if="name === 'digital'"><rect x="5" y="3" width="14" height="13" rx="1"/><path d="m5 16-3 5h20l-3-5M10 19h4"/></template>
     <template v-else-if="name === 'camping'"><path d="m2 21 10-18 10 18H2Zm6 0 4-8 4 8"/></template>
+    <template v-else-if="name === 'lock'"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></template>
     <template v-else-if="name === 'plus'"><path d="M12 5v14M5 12h14"/></template>
     <template v-else-if="name === 'search'"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 5 5"/></template>
     <template v-else-if="name === 'location'"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></template>
