@@ -10,6 +10,9 @@ import { encodePhoto, PACKING_PHOTO, photoDecodeError } from '../imageUpload'
 import { isLabelCode } from '../labelCode'
 import { isStoredBarcode } from '../productBarcode'
 import { usePackingStore } from '../stores/packing'
+import { suggestedBox, type SessionBox } from '../packingSession'
+import type { PackingHistory } from '../packingQuantity'
+import BoxPackingBadges from './BoxPackingBadges.vue'
 import { usePackingWrite, conflictMessage, type PackingOperation } from '../composables/usePackingWrite'
 import BottomSheet from './ui/BottomSheet.vue'
 import SearchField from './ui/SearchField.vue'
@@ -22,7 +25,7 @@ import LocalCodePicker from './LocalCodePicker.vue'
 
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
-type StockMeta = { kind: 'acquire' | 'transfer'; item: PackingItem; amount: PackingAmount }
+type StockMeta = { kind: 'acquire' | 'transfer'; item: PackingItem; amount: PackingAmount; boxId: string; wasClosed: boolean }
 
 const props = defineProps<{
   box: Box
@@ -31,6 +34,8 @@ const props = defineProps<{
   inventory: PackingClient
   locations: Location[]
   areaId: string | null
+  openBoxes?: readonly SessionBox[]
+  history?: readonly PackingHistory[]
   start: CaptureStart
   photoFile: File | null
 }>()
@@ -64,6 +69,14 @@ const rows = computed(() => buildCaptureRows({ stock: stock.value, types: types.
 // The tapped row is the decision; nothing is selected implicitly.
 const selected = shallowRef<CaptureRow | null>(null)
 const createdItem = shallowRef<PackingItem | null>(null)
+const chosenBox = ref<string | null>(null)
+const sourceBoxId = computed(() => selected.value?.kind === 'stock' ? selected.value.match.placement.containerId : null)
+const intoBoxId = computed(() => {
+  const available = (props.openBoxes ?? []).filter(entry => entry.box.id !== sourceBoxId.value)
+  if (chosenBox.value && available.some(entry => entry.box.id === chosenBox.value)) return chosenBox.value
+  return suggestedBox(props.history ?? [], selectedItem.value?.category ?? null, available, props.box.id)
+})
+watch(selected, () => { chosenBox.value = null }, { flush: 'sync' })
 const quantity = ref('1')
 const notes = ref('')
 const basis = ref<QuantityBasis>('count')
@@ -335,7 +348,10 @@ function createOperation(row: Extract<CaptureRow, { kind: 'new' }>): PackingOper
 // active box, positive amount within what that placement holds.
 function stockOperation(row: CaptureRow, item: PackingItem): PackingOperation {
   const packingSessionId = sessionToken()
-  const destination = props.box.id
+  const destination = intoBoxId.value
+  if (props.openBoxes?.length && !props.openBoxes.some(entry => entry.box.id === destination))
+    throw new Error('Choose an open box.')
+  const wasClosed = props.openBoxes?.find(entry => entry.box.id === destination)?.state === 'closed'
   const key = newActionKey()
   const notesText = row.kind === 'stock' ? null : notes.value.trim() || null
   if (notesText && notesText.length > 2000) throw new Error('Notes can be up to 2000 characters.')
@@ -351,11 +367,11 @@ function stockOperation(row: CaptureRow, item: PackingItem): PackingOperation {
       { max: typeof max === 'number' ? undefined : max })
     if (source) {
       const body: V2['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
-      stockMeta = { kind: 'transfer', item, amount }
+      stockMeta = { kind: 'transfer', item, amount, boxId: destination, wasClosed }
       return { kind: 'transfer', pathIds: [source.id], body, ifMatch: source.version, idempotencyKey: key, label: 'Moved ' + item.name }
     }
     const body: V2['CreatePackedPlacement'] = { itemId: item.id, quantity: amount, notes: notesText, packingSessionId }
-    stockMeta = { kind: 'acquire', item, amount }
+    stockMeta = { kind: 'acquire', item, amount, boxId: destination, wasClosed }
     return { kind: 'acquire', pathIds: [destination], body, ifMatch: null, idempotencyKey: key, label: 'Added ' + item.name }
   }
   const amount = Number(quantity.value)
@@ -364,11 +380,11 @@ function stockOperation(row: CaptureRow, item: PackingItem): PackingOperation {
     throw new Error('Enter a positive whole quantity within the available amount.')
   if (source) {
     const body: LocalInventory['TransferPlacement'] = { quantity: amount, containerId: destination, packingSessionId }
-    stockMeta = { kind: 'transfer', item, amount }
+    stockMeta = { kind: 'transfer', item, amount, boxId: destination, wasClosed }
     return { kind: 'transfer', pathIds: [source.id], body, ifMatch: source.version, idempotencyKey: key, label: 'Moved ' + item.name }
   }
   const body: LocalInventory['CreatePackedPlacement'] = { itemId: item.id, quantity: amount, notes: notesText, packingSessionId }
-  stockMeta = { kind: 'acquire', item, amount }
+  stockMeta = { kind: 'acquire', item, amount, boxId: destination, wasClosed }
   return { kind: 'acquire', pathIds: [destination], body, ifMatch: null, idempotencyKey: key, label: 'Added ' + item.name }
 }
 
@@ -377,6 +393,7 @@ async function save() {
   if (pending.value) return void await settle(await write.run())
   const row = selected.value
   if (!row) return
+  chosenBox.value = intoBoxId.value
   if (row.kind === 'new') {
     stage.value = 'create'
     return void await settle(await write.run(() => createOperation(row)))
@@ -403,7 +420,9 @@ async function settle(outcome: Awaited<ReturnType<typeof write.run>>) {
     // The item now exists. Select it explicitly as "add another" so a
     // retry after a definite failure never creates a second definition.
     const row: CaptureRow = { kind: 'type', id: 'type:' + created.id, item: created, label: created.name + ' · add another' }
+    const into = intoBoxId.value
     selected.value = row
+    chosenBox.value = into
     stage.value = 'stock'
     await settle(await write.run(() => stockOperation(row, created)))
     return
@@ -528,6 +547,15 @@ defineExpose({ processFile })
             <p v-if="barcode && !query.trim() && !scopedBox" class="subtle">Type a name to create a new item with this barcode.</p>
           </template>
         </SearchField>
+        <div v-if="selected && openBoxes?.length" class="comb-open-boxes" aria-label="Into box">
+          <strong>Into</strong>
+          <div class="comb-box-chip-row">
+            <button v-for="entry in openBoxes" :key="entry.box.id" class="comb-box-chip" type="button" :aria-pressed="intoBoxId === entry.box.id" :disabled="locked || entry.box.id === sourceBoxId" @click="chosenBox = entry.box.id">
+              <span>Box {{ entry.box.number }} · {{ entry.box.label || 'Untitled box' }} · {{ entry.itemKinds }}</span>
+              <BoxPackingBadges :state="entry" />
+            </button>
+          </div>
+        </div>
         <div v-if="selected" class="comb-capture-choice" :class="'comb-capture-' + selected.kind">
           <strong>{{ selected.label }}</strong>
           <span class="subtle">{{ rowEffect(selected) }}</span>

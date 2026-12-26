@@ -6,7 +6,7 @@ import createClient from 'openapi-fetch'
 import type { components as Auth, paths as AuthPaths } from './generated/local-auth'
 import type { components as Inventory, paths as InventoryPaths } from './generated/local-inventory'
 
-import { requireSuccess, requireLogout, versionHeader, actionKey } from './localTransport'
+import { requireSuccess, requireLogout, versionHeader, actionKey, type LocalProblem } from './localTransport'
 export type LocalSession = Auth['schemas']['Session']
 export { LocalApiError, newActionKey, type LocalProblem } from './localTransport'
 export type LocalInventory = Inventory['schemas']
@@ -41,6 +41,20 @@ export function createLocalApi(fetcher?: typeof fetch) {
     // rechecks membership; the group selector is never authorization itself.
     forSession(session: LocalSession) {
       const groupId = session.groupId
+      // Explicit conditional reads despite Cache-Control: no-store. Cache is
+      // confined to this authenticated client, keyed by exact resource/page.
+      const tags = new Map<string, { etag: string; data: unknown }>()
+      async function conditional<T>(key: string, read: (etag?: string) => Promise<{ data?: T; error?: LocalProblem; response: Response }>): Promise<T> {
+        const previous = tags.get(key)
+        const result = await read(previous?.etag)
+        if (result.response.status === 304 && previous) return previous.data as T
+        const data = requireSuccess(result)
+        const etag = result.response.headers.get('ETag')
+        tags.delete(key)
+        if (etag) tags.set(key, { etag, data })
+        if (tags.size > 128) tags.delete(tags.keys().next().value!)
+        return data
+      }
       return {
         groupId,
         async undoPackingAddition(additionId: string, body: LocalInventory['PackingUndoInput'], key: string) {
@@ -55,8 +69,7 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async setPackingContinuation(body: LocalInventory['PackingContinuationInput']) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/packing-continuation', { params: { path: { groupId }, header: csrf }, body }))
         },
-        // Multi-box packing session (#215, Phase 3b-1). Transport only; no
-        // screen uses these yet (3b-2).
+        // Session POSTs use expectedSessionId CAS, not stock receipt headers.
         async packingSession() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/packing-session', { params: { path: { groupId } } }))
         },
@@ -80,7 +93,7 @@ export function createLocalApi(fetcher?: typeof fetch) {
         },
         // Box packing state is its own read, not part of the box record.
         async containerPackingState(containerId: string) {
-          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/packing-state', { params: { path: { groupId, containerId } } }))
+          return conditional('state:' + containerId, etag => inventory.GET('/groups/{groupId}/containers/{containerId}/packing-state', { params: { path: { groupId, containerId }, header: etag ? { 'If-None-Match': etag } : undefined } }))
         },
         async containerPackingStates(containerId: string[]) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/packing-states', { params: { path: { groupId }, query: { containerId } } }))
@@ -230,7 +243,7 @@ export function createLocalApi(fetcher?: typeof fetch) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/stock/by-barcode', { params: { path: { groupId }, query } }))
         },
         async containerStock(containerId: string, query?: InventoryPaths['/groups/{groupId}/containers/{containerId}/stock']['get']['parameters']['query']) {
-          return requireSuccess(await inventory.GET('/groups/{groupId}/containers/{containerId}/stock', { params: { path: { groupId, containerId }, query } }))
+          return conditional('stock:' + containerId + ':' + JSON.stringify(query ?? {}), etag => inventory.GET('/groups/{groupId}/containers/{containerId}/stock', { params: { path: { groupId, containerId }, query, header: etag ? { 'If-None-Match': etag } : undefined } }))
         },
         async catalogue(query?: InventoryPaths['/groups/{groupId}/catalogue-items']['get']['parameters']['query']) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items', { params: { path: { groupId }, query } }))

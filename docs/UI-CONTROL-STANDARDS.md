@@ -502,3 +502,15 @@ recorded location and confirmed counts, then routes to existing print, place,
 or next-box flows. The Now packing bar is visible outside the packing screen;
 on phones reserve space above the navigation and for the content below it.
 Allow packing navigation without abandoning the exact saved retry request.
+
+### Multi-box packing chips (Phase 3b-2)
+
+Use a button per open box with aria-pressed for the selected destination
+and a readable number, label and itemKinds count. Keep the selected chip
+honey with dark ink; allow horizontal overflow inside the row (not the
+page), and a shared BottomSheet listing all open boxes. The state chip
+(Empty / Packing / Open / Closed) and individual person-name pills are
+read-only text, not controls; do not concatenate names into the state.
+Show Closed and presence simultaneously when applicable. Batch-read
+visible rows, not one request per row; never infer presence from the
+versioned box record.

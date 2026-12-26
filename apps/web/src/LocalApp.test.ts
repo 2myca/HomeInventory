@@ -53,7 +53,20 @@ function fixture() {
   let warrantySnapshot: LocalInventory['PurchaseWarrantyPolicy'] | null = null
   let assetState: LocalInventory['PlacementAssetState'] = { placementId: placement.id, version: 1, quantity: 1, asset: null }
   let currentBox = { ...box }
-  let packing: LocalInventory['PackingContinuation'] = { box: null, sessionId: null }
+  let packing: LocalInventory['PackingSession'] = { activeBoxId: null, area: null, boxes: [], sessionId: null }
+  const closedBoxes = new Set<string>()
+  function boxState(containerId: string): LocalInventory['PackingState'] {
+    const isPacking = packing.boxes.some(row => row.box.id === containerId)
+    const closed = closedBoxes.has(containerId)
+    return { containerId, state: closed ? 'closed' : isPacking ? 'packing' : 'empty',
+      packingBy: isPacking ? [{ accountId: session.accountId, displayName: 'owner' }] : [],
+      closed: closed ? { at: '2026-12-23T00:00:00Z', byName: 'owner' } : null,
+      itemKinds: 0, countedUnits: 0 }
+  }
+  function sessionBox(record: LocalInventory['Container']): LocalInventory['PackingSessionBox'] {
+    const { containerId: _, ...state } = boxState(record.id)
+    return { box: record, openedAt: null, ...state }
+  }
   let policy: LocalInventory['WarrantyPolicy'] | null = null
   let losePolicyCreate = false
   let stalePolicyEdit = false
@@ -82,7 +95,7 @@ function fixture() {
     const id = '018f0000-0000-7000-8000-' + String(3000 + rows.length).padStart(12, '0')
     packingDestinations.set(id, destinationId)
     rows.unshift({ id, kind, itemId,
-      itemName: items.find(row => row.id === itemId)?.name ?? 'Unknown item', quantity, occurredAt: '2026-12-08T06:50:00Z', undoneAt: null })
+      containerId: box.id, itemCategory: items.find(row => row.id === itemId)?.category ?? null, itemName: items.find(row => row.id === itemId)?.name ?? 'Unknown item', quantity, occurredAt: '2026-12-08T06:50:00Z', undoneAt: null })
     packingHistory.set(sessionId, rows)
   }
   let losePack = false
@@ -133,15 +146,38 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
-    if (path === base + '/packing-continuation') {
+    if (path === base + '/packing-session' || path.startsWith(base + '/packing-session/')) {
       if (request.method === 'POST') {
         if (packingChangeGate) await packingChangeGate
-        const body = await request.clone().json() as LocalInventory['PackingContinuationInput']
+        const body = await request.clone().json() as { expectedSessionId: string | null; containerId?: string; locationId?: string | null; closeBoxes?: boolean }
+        if (request.headers.has('Idempotency-Key') || request.headers.has('If-Match')) return json({ code: 'VALIDATION' }, 400)
         if (body.expectedSessionId !== packing.sessionId) return json({ code: 'CONFLICT' }, 409)
-        packing = body.containerId === null ? { box: null, sessionId: null } : { box: created?.id === body.containerId ? created : currentBox, sessionId: packing.box?.id === body.containerId && packing.sessionId ? packing.sessionId : '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0') }
+        if (path.endsWith('/boxes') && body.containerId) {
+          const record = created?.id === body.containerId ? created : currentBox
+          if (!packing.sessionId) packing.sessionId = '018f0000-0000-7000-8000-' + String(nextPackingSession++).padStart(12, '0')
+          if (!packing.boxes.some(row => row.box.id === record.id)) packing.boxes.push(sessionBox(record))
+          packing.activeBoxId = record.id
+        } else if (path.endsWith('/active')) {
+          packing.activeBoxId = body.containerId ?? null
+        } else if (path.endsWith('/area')) {
+          packing.area = rooms.find(row => row.id === body.locationId) ?? null
+        } else if (path.endsWith('/close')) {
+          const id = path.split('/').at(-2)!
+          closedBoxes.add(id)
+          packing.boxes = packing.boxes.filter(row => row.box.id !== id)
+          if (packing.activeBoxId === id) packing.activeBoxId = packing.boxes[0]?.box.id ?? null
+          if (!packing.boxes.length) packing = { sessionId: null, area: null, activeBoxId: null, boxes: [] }
+        } else if (path.endsWith('/reopen')) {
+          closedBoxes.delete(path.split('/').at(-2)!)
+        } else if (path.endsWith('/finish')) {
+          if (body.closeBoxes) packing.boxes.forEach(row => closedBoxes.add(row.box.id))
+          packing = { sessionId: null, area: null, activeBoxId: null, boxes: [] }
+        }
       }
-      return json({ data: packing, meta: { requestId: 'fixture' } })
+      return json({ data: { ...packing, boxes: packing.boxes.map(row => sessionBox(row.box)) }, meta: { requestId: 'fixture' } })
     }
+    if (path.endsWith('/packing-state')) return json({ data: boxState(path.split('/').at(-2)!), meta: { requestId: 'fixture' } })
+    if (path.endsWith('/packing-states')) return json({ data: url.searchParams.getAll('containerId').map(boxState), meta: { requestId: 'fixture' } })
     if (path.startsWith(base + '/packing-continuation/') && path.endsWith('/additions')) {
       const token = path.split('/').at(-2)!
       if (token !== packing.sessionId) return json({ code: 'NOT_FOUND' }, 404)
@@ -606,12 +642,12 @@ function fixture() {
     delayPackingChange: (gate: Promise<void>) => { packingChangeGate = gate },
     delayPackingAdd: (gate: Promise<void>) => { packingAddGate = gate },
     delayBoxDetail: (gate: Promise<void>) => { boxDetailGate = gate },
-    packingElsewhere: () => { packing = { box: { ...box, id: '018f0000-0000-7000-8000-000000000987', number: 43 }, sessionId: '018f0000-0000-7000-8000-000000000098' } },
+    packingElsewhere: () => { packing = { boxes: [sessionBox({ ...box, id: '018f0000-0000-7000-8000-000000000987', number: 43 })], activeBoxId: '018f0000-0000-7000-8000-000000000987', area: null, sessionId: '018f0000-0000-7000-8000-000000000098' } },
     dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
       dashboardPreviews = rows
       recents.items = [item]
       recents.locations = [room]
-      packing = { box, sessionId: 'fixture-session' }
+      packing = { boxes: [sessionBox(box)], activeBoxId: box.id, area: null, sessionId: 'fixture-session' }
     },
     showContents: () => { showContents = true },
     barcodeItems: () => { items = [{ ...item, upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000994', name: 'Second matching product', upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000993', name: 'Substring only', upc: '1000123' }] },
@@ -837,7 +873,7 @@ describe('modern authenticated Vue entry', () => {
       for (const size of [390, 1440]) {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: size })
         const wrapper = mount(HomeView, { props: {
-          packing: null, packingBusy: false, packingError: '', preferences: null,
+          packingBox: null, packingBusy: false, packingError: '', preferences: null,
           boxes: [box, { ...box, id: 'other-box' }], locations: [room, { ...room, id: 'other-room' }],
           allLocations: [room], items: [item, { ...item, id: 'other-item' }], loading: false, unavailable: false,
           observedOrder: ['catalogue:' + item.id, 'location:' + room.id, 'container:' + box.id],
@@ -972,10 +1008,13 @@ describe('modern authenticated Vue entry', () => {
     f.failLogout()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
+    const key = 'comb.packing.session.v1:' + session.accountId + ':other-group:old'
+    localStorage.setItem(key, '{}')
     await wrapper.get('[aria-label="Account options"]').trigger('click')
     await wrapper.get('.local-signout').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Sign-out could not be confirmed')
+    expect(localStorage.getItem(key)).toBe('{}')
     expect(wrapper.text()).not.toContain('Camping tote')
     expect(wrapper.find('#local-password').exists()).toBe(false)
     await wrapper.get('button.local-primary').trigger('click')
@@ -983,6 +1022,7 @@ describe('modern authenticated Vue entry', () => {
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Camping tote')
+    localStorage.removeItem(key)
     wrapper.unmount()
   })
 
@@ -991,9 +1031,17 @@ describe('modern authenticated Vue entry', () => {
     f.signIn()
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
+    const firstKey = 'comb.packing.session.v1:' + session.accountId + ':' + session.groupId + ':old'
+    const secondKey = 'comb.packing.session.v1:' + session.accountId + ':another-group:old'
+    const otherKey = 'comb.packing.session.v1:other-account:other-group:old'
+    for (const key of [firstKey, secondKey, otherKey]) localStorage.setItem(key, '{}')
     await wrapper.get('[aria-label="Account options"]').trigger('click')
     await wrapper.get('.local-signout').trigger('click')
     await flushPromises()
+    expect(localStorage.getItem(firstKey)).toBeNull()
+    expect(localStorage.getItem(secondKey)).toBeNull()
+    expect(localStorage.getItem(otherKey)).toBe('{}')
+    localStorage.removeItem(otherKey)
     expect(wrapper.text()).not.toContain('Camping tote')
     expect(wrapper.find('#local-password').exists()).toBe(true)
     wrapper.unmount()
@@ -2047,9 +2095,10 @@ describe('first Mac feedback', () => {
     await second.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')
     await flushPromises()
     expect(second.find('[aria-label="Quick packing"]').exists()).toBe(true)
-    await second.findAll('button').find(button => button.text() === 'Pause')!.trigger('click')
-    await flushPromises()
     await second.findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
+    await flushPromises()
+    expect(second.get('dialog[open] input[type="checkbox"]').element).toHaveProperty('checked', true)
+    await second.findAll('button').find(button => button.text() === 'Finish session')!.trigger('click')
     await flushPromises()
     await second.findAll('.nav-link').find(button => button.text() === 'Home')!.trigger('click')
     await flushPromises()
@@ -2494,7 +2543,7 @@ describe('first Mac feedback', () => {
     })
     const wrapper = mount(HomeView, {
       props: {
-        packing: { box, sessionId: 'fixture-session' }, packingBusy: false, packingError: '',
+        packingBox: box, packingBusy: false, packingError: '',
         preferences: null, boxes: [box], locations: [room], allLocations: [room], items: [item],
         loading: false, unavailable: false,
       },
@@ -2780,7 +2829,7 @@ describe('first Mac feedback', () => {
     const reload = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
     expect(reload.get('[aria-label="Selected box details"]').text()).toContain('Camping tote')
-    expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' && new URL((request as Request).url).pathname.endsWith('/packing-continuation'))).toBe(false)
+    expect(f.fetcher.mock.calls.some(([request]) => (request as Request).method === 'POST' && new URL((request as Request).url).pathname.includes('/packing-session'))).toBe(false)
     reload.unmount()
   })
 
@@ -2814,7 +2863,7 @@ describe('first Mac feedback', () => {
     expect(reload.find('[aria-label="Quick packing"]').exists()).toBe(true)
     expect(window.location.hash).toBe(link)
     expect(writes()).toHaveLength(1)
-    expect(new URL(writes()[0].url).pathname).toBe(base + '/packing-continuation')
+    expect(new URL(writes()[0].url).pathname).toBe(base + '/packing-session/boxes')
     await reload.findAll('button').find(button => button.text() === 'Pause')!.trigger('click')
     await flushPromises()
     expect(window.location.hash).toBe(parent)
@@ -3027,7 +3076,7 @@ describe('first Mac feedback', () => {
     } finally { releaseAdd(); wrapper.unmount(); localStorage.clear() }
   })
 
-  it('retains explicit packing switch confirmation without a navigation lock', async () => {
+  it('opens another box in the same session without a navigation lock', async () => {
     const f = fixture()
     f.signIn()
     f.packingElsewhere()
@@ -3037,10 +3086,10 @@ describe('first Mac feedback', () => {
     try {
       await flushPromises()
       await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
-      expect(wrapper.get('dialog[open]').text()).toContain('Switch packing box?')
-      expect(wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.attributes('disabled')).toBeUndefined()
-      await wrapper.get('dialog[open]').findAll('button').find(button => button.text() === 'Switch packing box')!.trigger('click')
       await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.attributes('disabled')).toBeUndefined()
+      expect(wrapper.get('[aria-label="Open boxes"]').findAll('.comb-box-chip')).toHaveLength(2)
       expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 42')
       await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Pause')!.trigger('click')
       await flushPromises()

@@ -13,7 +13,7 @@ type Options = {
   packingRoute: (id: string) => void; start: (box: Box) => void
   refresh: () => Promise<void>; openBox: (id: string) => Promise<void>
 }
-/** One continuation; route actions are coordinated here, not in the view. */
+/** Route actions around the server-held multi-box session. */
 export function usePackingFlow(options: Options) {
   const store = usePackingStore()
   const placementBox = shallowRef<Box | null>(null)
@@ -53,48 +53,30 @@ export function usePackingFlow(options: Options) {
     return resume
   }
   async function loadPacking() {
-    await store.load(options.inventory, options.expired)
-    if (options.active() && store.continuation)
-      store.bindSession(options.accountId, options.groupId, store.continuation.sessionId)
-  }
-  async function change(target: string | null) {
-    if (store.pending || store.reviewRequired) {
-      store.error = 'Resume packing and review the earlier save before changing boxes.'
-      return false
-    }
-    const result = await store.change(options.inventory, target, options.expired)
-    if (result && store.continuation) store.bindSession(options.accountId, options.groupId, store.continuation.sessionId)
-    return result
+    await store.load(options.inventory, options.expired, options.accountId, options.groupId)
   }
   async function beginPacking(box: Box) {
-    if (store.busy || !store.continuation || options.selected()?.id !== box.id) return
+    if (store.busy || !store.session || options.selected()?.id !== box.id) return
     options.packingRoute(box.id)
     const request = options.route.routeGeneration
-    if (store.continuation.box && store.continuation.box.id !== box.id) {
-      store.switchTarget = box
-      return
+    if (store.activeBox?.id !== box.id) {
+      if (store.pending || store.reviewRequired) {
+        store.error = 'Resume packing and review the earlier save before changing boxes.'
+        return
+      }
+      if (!await store.change(options.inventory, {
+        kind: store.session.boxes.some(row => row.box.id === box.id) ? 'active' : 'open', containerId: box.id,
+      }, options.expired)) return
     }
-    if (store.continuation.box?.id !== box.id && !await change(box.id)) return
     if (options.active() && options.route.isCurrent(request) && options.selected()?.id === box.id) options.start(box)
   }
-  async function switchPacking() {
-    const target = store.switchTarget
-    store.switchTarget = null
-    const request = options.route.routeGeneration
-    if (target && await change(target.id) && options.active() && options.route.isCurrent(request) && options.selected()?.id === target.id)
-      options.start(target)
-  }
   function resumePacking() {
-    const box = store.continuation?.box
+    const box = store.activeBox
     if (!box || store.busy || !options.route.allowNavigation()) return
     store.resumeRequested = true
     const route = { kind: 'task', action: 'pack-box', groupId: options.groupId, id: box.id } as const
     if (options.route.acceptedHash === localRouteHash(route)) void options.route.restoreRoute(true)
     else options.route.requestNavigation(route)
   }
-  async function finishPacking(keepScreen = false) {
-    const request = options.route.routeGeneration
-    if (await change(null) && options.active() && options.route.isCurrent(request) && !keepScreen) await options.refresh()
-  }
-  return { loadPacking, beginPacking, switchPacking, resumePacking, finishPacking, placementBox, anotherBox, summaryAction, packingDetails, pickPackingBox, continueAnother, routeChanged }
+  return { loadPacking, beginPacking, resumePacking, placementBox, anotherBox, summaryAction, packingDetails, pickPackingBox, continueAnother, routeChanged }
 }

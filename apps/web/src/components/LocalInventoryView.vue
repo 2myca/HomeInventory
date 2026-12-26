@@ -25,6 +25,8 @@ import LocationsView from './views/LocationsView.vue'
 import ItemsView from './views/ItemsView.vue'
 import BoxView from './views/BoxView.vue'
 import PackView from './views/PackView.vue'
+import BoxPackingBadges from './BoxPackingBadges.vue'
+import { useBoxPackingStates } from '../composables/useBoxPackingStates'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
@@ -68,9 +70,9 @@ async function savePreferences(body: LocalInventory['WorkspacePreferences']) {
     else if (active) preferencesError.value = 'Save could not be confirmed. Retry or reload preferences.'
   } finally { if (active) preferencesSaving.value = false }
 }
-// Packing continuation state lives in stores/packing.ts (Phase 3a-1).
+// Session state lives in stores/packing.ts.
 const packingStore = usePackingStore()
-const { continuation: packing, busy: packingBusy, error: packingError, switchTarget: packingSwitch } = storeToRefs(packingStore)
+const { session: packing, activeBox: packingBox, busy: packingBusy, error: packingError } = storeToRefs(packingStore)
 const activityOpen = ref(false)
 const { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents, observedRecentOrder } = useHomeRecents(props.inventory, props.groupId, failed)
 function rememberLocation(record: Location) {
@@ -139,6 +141,7 @@ const view = ref<'boxes' | 'search'>('boxes')
 const boxes = shallowRef<LocalInventory['ContainerPage'] | null>(null)
 const matches = shallowRef<LocalInventory['SearchMatchPage'] | V2['SearchMatchPage'] | null>(null)
 const described = shallowRef<LocalInventory['ContainerPage'] | null>(null)
+const searchBoxStates = useBoxPackingStates(() => props.inventory, () => (described.value?.data ?? []).map(row => row.id), () => failed(new LocalApiError(401, undefined, null)))
 const selected = shallowRef<Container | null>(null)
 const placements = shallowRef<LocalInventory['PlacementPage'] | V2['PlacementPage'] | null>(null)
 const locations = shallowRef<Location[]>([])
@@ -181,7 +184,7 @@ const packingFlow = usePackingFlow({
   expired: failed, active: () => active, selected: () => selected.value, route: routeStore,
   packingRoute, start: box => startMovement({ kind: 'pack', box }), refresh: refreshMovement, openBox,
 })
-const { loadPacking, beginPacking, switchPacking, resumePacking, finishPacking, placementBox, anotherBox,
+const { loadPacking, beginPacking, resumePacking, placementBox, anotherBox,
   summaryAction, packingDetails, pickPackingBox, continueAnother, routeChanged } = packingFlow
 const isHome = computed(() => currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'home')
 function focusFind() {
@@ -448,7 +451,7 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
       task.value = 'pack'
       packingEntry.value = true
       await openBox(route.id, 1, false)
-      if (resume && active && routeStore.isCurrent(request) && selected.value?.id === route.id && packing.value?.box?.id === route.id)
+      if (resume && active && routeStore.isCurrent(request) && selected.value?.id === route.id && packingBox.value?.id === route.id)
         startMovement({ kind: 'pack', box: selected.value })
     } else if (route.action === 'box-action') {
       await openBox(route.id, 1, false)
@@ -525,8 +528,7 @@ function failed(cause: unknown) {
     boxes.value = null
     matches.value = null
     described.value = null
-    packing.value = null
-    packingSwitch.value = null
+    packingStore.reset()
     preferences.value = null
     clearRecents()
     selected.value = null
@@ -810,7 +812,7 @@ async function reviewPacking() {
 }
 async function refreshMovement() {
   const current = movement.value
-  const detailId = selected.value?.id
+  const detailId = current?.kind === 'pack' ? packingBox.value?.id ?? selected.value?.id : selected.value?.id
   const term = submitted.value
   const wasSearch = view.value === 'search'
   const wasActivity = activityOpen.value
@@ -886,7 +888,6 @@ function boxPhotoChanged(before: number, after: number) {
 }
 
 function closeBox() {
-  packingSwitch.value = null
   activityOpen.value = false
   ++detailGeneration
   selected.value = null
@@ -1131,7 +1132,7 @@ onBeforeUnmount(() => {
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <HomeView v-if="isHome && !submitted && !selected && !detailLoading" :disabled="routeStore.navigationLocked"
-        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing="packing" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :observed-order="observedRecentOrder" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
+        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing-box="packingBox" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :observed-order="observedRecentOrder" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
         @find="navigate('search', true)" @scan="scanFromNavigation" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"
@@ -1142,9 +1143,9 @@ onBeforeUnmount(() => {
       <BoxView v-else-if="selected && placements" :inventory="inventory" :locations="locations" :catalogue="catalogue" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
         :selected="selected" :placements="placements" :packing-entry="packingEntry" :box-action="boxAction" :packing-error="packingError"
-        :packing="packing" :packing-busy="packingBusy" :packing-switch="packingSwitch" :activity-open="activityOpen"
-        @back="backToResults" @start-form="startForm" @close-box-action="closeBoxAction" @load-packing="loadPacking" @finish-packing="finishPacking()"
-        @cancel-switch="packingSwitch = null" @switch-packing="switchPacking" @begin-packing="beginPacking" @start-movement="startMovement"
+        :packing="packing" :packing-busy="packingBusy" :activity-open="activityOpen"
+        @back="backToResults" @start-form="startForm" @close-box-action="closeBoxAction" @load-packing="loadPacking" @resume-packing="resumePacking"
+        @begin-packing="beginPacking" @start-movement="startMovement"
         @label-open-changed="labelOpenChanged" @box-photo-changed="boxPhotoChanged" @select-box-section="selectBoxSection" @open-box="openBox"
         @find="navigate('search')" @view-item="viewItem" @edit-item="editItem" @contents-page="contentsPage" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
@@ -1191,6 +1192,7 @@ onBeforeUnmount(() => {
               <button v-for="box in described.data" :key="box.id" class="box-card" type="button" @click="openBox(box.id)">
                 <span class="box-card-icon"><LocalIcon name="box" /></span><span class="box-card-num">BOX {{ box.number }}</span>
                 <strong>{{ box.label || 'Untitled box' }}</strong>
+                <BoxPackingBadges :state="searchBoxStates[box.id]" />
                 <span class="box-location">{{ box.description || physicalDescription(box) }}</span>
                 <span class="box-location">{{ locationName(box.locationId) }}</span>
                 <span class="box-card-open">{{ qrDescription(box) }} · {{ contentsDescription(box) }}</span>
@@ -1208,7 +1210,7 @@ onBeforeUnmount(() => {
       <PackView v-else-if="movement?.kind === 'pack'" mode="packing" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
         :box="movement.box" :session-id="packing?.sessionId ?? null" :packing-busy="packingBusy" :packing-error="packingError" :account-id="accountId"
-        @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @finish="finishPacking(true)" @summary-action="summaryAction" @details="packingDetails" @expired="failed(new LocalApiError(401, undefined, null))" />
+        @catalogue-changed="loadLookups" @cancel="refreshMovement" @review="reviewPacking" @summary-action="summaryAction" @details="packingDetails" @expired="failed(new LocalApiError(401, undefined, null))" />
       <BoxView :inventory="inventory" :locations="locations" :catalogue="catalogue" :location-warning="lookupLoading || lookupLimited || !!lookupError"
         :packing-link="packingLink" :location-name="locationName" :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" :item-name="itemName"
         :movement="movement" :form="form" :box-item-editor="boxItemEditor"

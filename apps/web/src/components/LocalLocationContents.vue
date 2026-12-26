@@ -2,13 +2,16 @@
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 import LocalPageNav from './LocalPageNav.vue'
+import BoxPackingBadges from './BoxPackingBadges.vue'
+import { useBoxPackingStates } from '../composables/useBoxPackingStates'
 
 const props = defineProps<{
   locationId: string
-  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'locationContainers'>
+  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'locationContainers' | 'containerPackingStates'>
 }>()
 const emit = defineEmits<{ box: [string]; expired: [] }>()
 const page = shallowRef<LocalInventory['LocationContainerPage'] | null>(null)
+const states = useBoxPackingStates(() => props.inventory, () => (page.value?.data ?? []).map(row => row.container.id), () => emit('expired'))
 const loading = ref(false)
 const error = ref(false)
 let active = true
@@ -50,6 +53,7 @@ onBeforeUnmount(() => { active = false; ++generation })
         <li v-for="row in page.data" :key="row.container.id">
           <div class="result-info">
             <strong>Box {{ row.container.number }} · {{ row.container.label || 'Untitled box' }}</strong>
+            <BoxPackingBadges :state="states[row.container.id]" />
             <span v-if="row.confirmation">Physically confirmed <time :datetime="row.confirmation.recordedAt">{{ formatTime(row.confirmation.recordedAt) }}</time></span>
             <span v-else>Not physically confirmed at this location</span>
           </div>

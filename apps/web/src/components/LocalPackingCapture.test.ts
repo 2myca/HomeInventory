@@ -122,6 +122,26 @@ describe('quick capture: the tapped row decides the write', () => {
     f.wrapper.unmount()
   })
 
+  it('suggests an inbound same-category box but saves explicitly into a different tapped box', async () => {
+    const f = fixture()
+    const other = { ...box, id: id(4), number: 44, label: 'Other' }
+    const state = { openedAt: null, packingBy: [], closed: null, itemKinds: 0, countedUnits: 0, state: 'packing' as const }
+    await f.wrapper.setProps({ openBoxes: [{ box, ...state }, { box: other, ...state }], history: [
+      { id: id(71), kind: 'transfer_out', containerId: box.id, itemCategory: null, itemId: blanket.id, itemName: blanket.name, quantity: 1, occurredAt: '2026-12-23T00:00:00Z', undoneAt: null },
+      { id: id(70), kind: 'acquire', containerId: other.id, itemCategory: null, itemId: blanket.id, itemName: blanket.name, quantity: 1, occurredAt: '2026-12-22T00:00:00Z', undoneAt: null },
+    ] })
+    await f.skip()
+    await f.find('blanket')
+    await f.pick('add another')
+    const chips = f.wrapper.get('[aria-label="Into box"]')
+    expect(chips.get('[aria-pressed="true"]').text()).toContain('Box 44')
+    await chips.findAll('button')[0]!.trigger('click')
+    await f.save()
+    expect(new URL(f.writes()[0]!.url).pathname).toContain('/containers/' + box.id + '/placements')
+    expect(await f.writes()[0]!.json()).toEqual({ itemId: blanket.id, quantity: 1, notes: null, packingSessionId: id(9) })
+    f.wrapper.unmount()
+  })
+
   it('stock row → versioned partial transfer of the chosen quantity, capped at that placement', async () => {
     const f = fixture()
     await flushPromises()
@@ -142,7 +162,7 @@ describe('quick capture: the tapped row decides the write', () => {
     expect(write.headers.get('If-Match')).toBe('"7"')
     expect(write.headers.get('Idempotency-Key')).toBeTruthy()
     expect(await write.json()).toEqual({ quantity: 2, containerId: box.id, packingSessionId: id(9) })
-    expect(f.wrapper.emitted('saved')).toEqual([[{ kind: 'transfer', item: blanket, amount: 2, photo: null, created: false }]])
+    expect(f.wrapper.emitted('saved')).toEqual([[{ kind: 'transfer', item: blanket, amount: 2, photo: null, created: false, boxId: box.id, wasClosed: false }]])
     f.wrapper.unmount()
   })
 

@@ -17,13 +17,15 @@ export function canRetry(request: PackingRequest, now = Date.now()) {
 
 /** The session key is the storage boundary; incoming requests must also
  * still target the same session and active box before a replay is offered. */
-export function inPackingSession(request: PackingRequest, sessionId: string | null, boxId: string) {
+export function inPackingSession(request: PackingRequest, sessionId: string | null, boxId: string, openBoxIds: readonly string[] = [boxId]) {
   if (!sessionId) return false
   if (request.kind === 'create') return true
   if (request.kind === 'undo') return request.body.packingSessionId === sessionId
-  if (request.kind === 'acquire') return request.pathIds[0] === boxId && request.body.packingSessionId === sessionId
+  if (request.kind === 'acquire') return openBoxIds.includes(request.pathIds[0]) && request.body.packingSessionId === sessionId
+  // Exact-version transfer replay is safe within the same session. The
+  // server verifies that the original source or destination is open.
   const token = 'packingSessionId' in request.body ? request.body.packingSessionId : undefined
-  if (token !== undefined) return token === sessionId && 'containerId' in request.body && request.body.containerId === boxId
+  if (token !== undefined) return token === sessionId
   return 'locationId' in request.body || 'containerId' in request.body && request.body.containerId !== boxId
 }
 

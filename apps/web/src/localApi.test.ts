@@ -144,3 +144,57 @@ describe('authenticated generated client', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 })
+
+
+describe('multi-box transport (Amendment 3)', () => {
+  it('sends exact CAS bodies and CSRF on all six session POSTs, without receipts or If-Match', async () => {
+    const { fetcher, api, last } = transport()
+    const inventory = api.forSession(session)
+    const token = session.accountId
+    const boxId = room.id
+    const expected = { expectedSessionId: token }
+    const calls: [string, object, () => Promise<unknown>][] = [
+      ['boxes', { containerId: boxId, ...expected }, () => inventory.openPackingSessionBox({ containerId: boxId, ...expected })],
+      ['active', { containerId: boxId, ...expected }, () => inventory.setPackingSessionActiveBox({ containerId: boxId, ...expected })],
+      ['area', { locationId: room.id, ...expected }, () => inventory.setPackingSessionArea({ locationId: room.id, ...expected })],
+      ['boxes/' + boxId + '/close', expected, () => inventory.closePackingSessionBox(boxId, expected)],
+      ['boxes/' + boxId + '/reopen', expected, () => inventory.reopenPackingSessionBox(boxId, expected)],
+      ['finish', { ...expected, closeBoxes: false }, () => inventory.finishPackingSession({ ...expected, closeBoxes: false })],
+    ]
+    for (const [path, body, send] of calls) {
+      fetcher.mockResolvedValueOnce(json({ data: { sessionId: null, area: null, activeBoxId: null, boxes: [] }, meta: { requestId: 'test' } }))
+      await send()
+      expect(last().method).toBe('POST')
+      expect(new URL(last().url).pathname).toBe('/api/boxtrack/v1/groups/' + session.groupId + '/packing-session/' + path)
+      expect(last().headers.get('X-CSRF')).toBe('1')
+      expect(last().headers.has('Idempotency-Key')).toBe(false)
+      expect(last().headers.has('If-Match')).toBe(false)
+      expect(await last().json()).toEqual(body)
+    }
+  })
+
+  it('retains stock and per-box state on 304, isolates cache keys, and leaves batch reads unconditional', async () => {
+    const { fetcher, api, last } = transport()
+    const inventory = api.forSession(session)
+    const stock = { data: [], meta: { requestId: 'stock', totalCount: 0, page: 1, pageSize: 200 } }
+    const state = { data: { containerId: room.id, state: 'closed', packingBy: [], closed: null, itemKinds: 0, countedUnits: 0 }, meta: { requestId: 'state' } }
+    fetcher.mockResolvedValueOnce(json(stock, 200, { ETag: '"stock-v1"' }))
+    expect(await inventory.containerStock(room.id, { page: 1, pageSize: 200 })).toEqual(stock)
+    expect(last().headers.get('If-None-Match')).toBeNull()
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"stock-v1"' } }))
+    expect(await inventory.containerStock(room.id, { page: 1, pageSize: 200 })).toEqual(stock)
+    expect(last().headers.get('If-None-Match')).toBe('"stock-v1"')
+    fetcher.mockResolvedValueOnce(json(stock, 200, { ETag: '"other-page"' }))
+    await inventory.containerStock(room.id, { page: 2, pageSize: 200 })
+    expect(last().headers.get('If-None-Match')).toBeNull()
+    fetcher.mockResolvedValueOnce(json(state, 200, { ETag: '"state-v1"' }))
+    expect(await inventory.containerPackingState(room.id)).toEqual(state)
+    expect(last().headers.get('If-None-Match')).toBeNull()
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"state-v1"' } }))
+    expect(await inventory.containerPackingState(room.id)).toEqual(state)
+    expect(last().headers.get('If-None-Match')).toBe('"state-v1"')
+    fetcher.mockResolvedValueOnce(json({ data: [state.data], meta: { requestId: 'batch' } }))
+    await inventory.containerPackingStates([room.id])
+    expect(last().headers.get('If-None-Match')).toBeNull()
+  })
+})

@@ -5,7 +5,12 @@ import { positivePackingAmount, stockQuantityText, type InventoryClient, type Pa
 import type { BoxAction, ReferenceAction } from '../../localRoutes'
 import LocalIcon from '../LocalIcon.vue'
 import LocalPageNav from '../LocalPageNav.vue'
-import LocalModal from '../LocalModal.vue'
+import { watch, shallowRef, onBeforeUnmount } from 'vue'
+import { LocalApiError } from '../../localApi'
+import { usePackingStore } from '../../stores/packing'
+import type { PackingState, PackingSession } from '../../packingSession'
+import BoxPackingBadges from '../BoxPackingBadges.vue'
+import ActionMenu from '../ui/ActionMenu.vue'
 import LocalLabelPreview from '../LocalLabelPreview.vue'
 import LocalMediaGallery from '../LocalMediaGallery.vue'
 import LocalBoxActivity from '../LocalBoxActivity.vue'
@@ -18,7 +23,7 @@ type Container = LocalInventory['Container']
 type Placement = LocalInventory['Placement'] | V2['Placement']
 type Movement = { kind: 'pack'; box: Container } | { kind: 'relocate'; box: Container } | { kind: 'confirm'; box: Container } | { kind: 'transfer'; placement: Placement; itemName: string }
 
-defineProps<{
+const props = defineProps<{
   inventory: InventoryClient
   locations: LocalInventory['Location'][]
   catalogue: PackingItem[]
@@ -28,9 +33,8 @@ defineProps<{
   packingEntry?: boolean
   boxAction?: BoxAction | null
   packingError?: string
-  packing?: LocalInventory['PackingContinuation'] | null
+  packing?: PackingSession | null
   packingBusy?: boolean
-  packingSwitch?: Container | null
   activityOpen?: boolean
   movement?: Movement | null
   form?: { container: Container | null } | null
@@ -47,9 +51,7 @@ const emit = defineEmits<{
   startForm: [Container | null]
   closeBoxAction: []
   loadPacking: []
-  finishPacking: []
-  cancelSwitch: []
-  switchPacking: []
+  resumePacking: []
   beginPacking: [Container]
   startMovement: [Movement]
   labelOpenChanged: [boolean]
@@ -71,6 +73,27 @@ const emit = defineEmits<{
   closeBoxItemEditor: []
   expired: []
 }>()
+const store = usePackingStore()
+const state = shallowRef<PackingState | null>(null)
+let generation = 0
+async function readState() {
+  const box = props.selected
+  const request = ++generation
+  if (!box) { state.value = null; return }
+  try {
+    const result = await props.inventory.containerPackingState(box.id)
+    if (request === generation && result.data.containerId === box.id) state.value = result.data
+  } catch (cause) {
+    if (request === generation && cause instanceof LocalApiError && cause.status === 401) emit('expired')
+  }
+}
+watch(() => [props.selected?.id, props.selected?.version], () => { state.value = null; void readState() }, { immediate: true })
+onBeforeUnmount(() => { ++generation })
+async function reopen() {
+  const box = props.selected
+  if (!box) return
+  if (await store.change(props.inventory, { kind: 'reopen', containerId: box.id }, () => emit('expired'))) await readState()
+}
 </script>
 
 <template>
@@ -92,12 +115,7 @@ const emit = defineEmits<{
       <button type="button" class="small-action" @click="emit('closeBoxAction')">Return to box details</button>
     </section>
     <p v-if="packingError" role="alert">{{ packingError }} <button type="button" class="small-action" @click="emit('loadPacking')">Refresh packing status</button></p>
-    <div v-if="packing?.box?.id === selected.id" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="emit('finishPacking')">Finish packing</button></div>
-    <LocalModal v-if="packingSwitch" title="Switch packing box?" packing-navigation :close-blocked="packingBusy" @close="emit('cancelSwitch')">
-      <p>Your active packing box will change to Box {{ packingSwitch.number }}. Previously saved items remain in their boxes.</p>
-      <button type="button" class="local-primary" :disabled="packingBusy" @click="emit('switchPacking')">Switch packing box</button>
-      <button type="button" class="small-action" :disabled="packingBusy" @click="emit('cancelSwitch')">Cancel</button>
-    </LocalModal>
+    <div v-if="packing?.boxes.some(row => row.box.id === selected?.id)" class="local-packing-status"><strong>Packing in progress</strong><button type="button" class="small-action" :disabled="packingBusy" @click="emit('resumePacking')">Resume packing</button></div>
     <div class="box-overview" :class="{ 'box-overview-activity': activityOpen }">
       <div class="box-overview-details">
         <div class="detail-heading">
@@ -105,6 +123,8 @@ const emit = defineEmits<{
           <div>
             <div class="item-detail-kicker">Box {{ selected.number }}</div>
             <h2>{{ selected.label || 'Untitled box' }}</h2>
+            <BoxPackingBadges :state="state" />
+            <ActionMenu v-if="state?.state === 'closed'" label="More box actions" :items="[{ label: 'Reopen', disabled: packingBusy || !!store.pending || store.reviewRequired || !packing, onSelect: reopen }]" />
             <p>{{ selected.description || 'No summary recorded.' }}</p>
           </div>
         </div>
