@@ -16,7 +16,6 @@ import { isStoredBarcode } from '../productBarcode'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import HomeView from './views/HomeView.vue'
 import { useHomeRecents } from '../composables/useHomeRecents'
-import combMark from '../assets/brand/comb-mark.svg'
 import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
 import SettingsView from './views/SettingsView.vue'
@@ -81,28 +80,30 @@ function rememberLocation(record: Location) {
 const query = ref('')
 const packQuery = ref('')
 const boxFilter = ref('')
-const searchTerm = computed({
-  get: () => task.value === 'pack' ? packQuery.value : query.value,
-  set: value => { if (task.value === 'pack') packQuery.value = value; else query.value = value },
-})
+const searchForBoxes = computed(() => task.value === 'pack' && !manager.value && !scanPlacement.value)
+const searchTerm = computed({ get: () => searchForBoxes.value ? packQuery.value : query.value,
+  set: value => { if (searchForBoxes.value) packQuery.value = value; else query.value = value } })
 function submitSearch() {
-  if (task.value === 'pack') {
+  if (!routeStore.allowNavigation()) return
+  if (searchForBoxes.value) {
     const term = packQuery.value.trim()
     if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
-    boxFilter.value = term
-    void browse()
-  } else {
-    if (isHome.value) workspace('find')
-    void search()
-  }
+    if (movement.value?.kind === 'pack') movement.value = null
+    if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'pack') workspace('pack'); boxFilter.value = term; void browse()
+  } else if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'find') navigate('search')
+  else void search()
 }
 const searchScanner = ref(false)
 const scannerAutoStart = ref(false)
+const shell = ref<InstanceType<typeof AppShell> | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchTrigger = ref<HTMLButtonElement | null>(null)
 function openSearchScanner() {
-  if (blockedNavigation() || (task.value !== 'find' && task.value !== 'pack')) return
+  if (!routeStore.allowNavigation()) return
   searchTrigger.value?.focus()
+  if (selected.value || movement.value || manager.value || stockViewRoute.value || productionRoute.value || routeLoading.value || routeError.value || (task.value !== 'find' && task.value !== 'pack')) {
+    routeStore.requestNavigation({ kind: 'scanner', groupId: props.groupId, page: searchForBoxes.value ? 'pack' : 'find' }); scannerAutoStart.value = true; return
+  }
   routeStore.invalidate()
   setRoute({ kind: 'scanner', groupId: props.groupId, page: task.value })
   scannerAutoStart.value = true
@@ -118,7 +119,7 @@ function closeSearchScanner() {
 function focusSearch(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchInput.value && !document.querySelector('dialog[open]')) {
     event.preventDefault()
-    searchInput.value.focus()
+    shell.value?.focusSearch()
   }
 }
 function searchResolved(value: LocalInventory['LabelResolution']) {
@@ -188,7 +189,7 @@ const { loadPacking, beginPacking, resumePacking, placementBox, anotherBox,
   summaryAction, packingDetails, pickPackingBox, continueAnother, routeChanged } = packingFlow
 const isHome = computed(() => currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'home')
 function focusFind() {
-  void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') searchInput.value?.focus() })
+  void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') shell.value?.focusSearch() })
 }
 watch(currentRoute, (route, previous) => {
   if (route?.kind === 'workspace' && route.page === 'find' && previous?.kind !== 'scanner' && window.innerWidth > 700) focusFind()
@@ -1078,15 +1079,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell @navigate="navigate($event, true)" @scan="scanFromNavigation">
+  <AppShell ref="shell" @navigate="navigate($event, true)" @scan="scanFromNavigation">
     <template #account><slot name="account" /></template>
+    <template #search>
+      <form class="search-form" role="search" @submit.prevent="submitSearch">
+        <label for="modern-search" class="sr-only">Search your inventory</label>
+        <button type="submit" class="search-submit" :disabled="routeStore.navigationLocked" aria-label="Search inventory"><LocalIcon name="search" /></button>
+        <input ref="searchInput" id="modern-search" v-model="searchTerm" type="search" maxlength="200" autocomplete="off"
+          :placeholder="searchForBoxes ? 'Search boxes' : 'Search everything'" />
+        <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
+        <button ref="searchTrigger" type="button" class="search-qr" :disabled="routeStore.navigationLocked" aria-label="Scan QR to search" :title="searchForBoxes ? 'Scan box QR' : 'Scan QR or product barcode'" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
+      </form>
+    </template>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
       <section v-if="routeError" aria-label="Link unavailable" class="detail">
-        <p role="alert">{{ routeError }}</p>
+        <h1 class="comb-visually-hidden">Link unavailable</h1><p role="alert">{{ routeError }}</p>
         <button type="button" class="small-action" @click="navigate('search')">Open Find</button>
         <button type="button" class="small-action" @click="restoreRoute(true)">Retry link</button>
       </section>
-      <p v-else-if="routeLoading" role="status">Opening shared link…</p>
+      <div v-else-if="routeLoading"><h1 class="comb-visually-hidden">Opening shared link</h1><p role="status">Opening shared link…</p></div>
       <LocationsView v-else-if="scanPlacement || manager === 'locations'" :inventory="inventory" :group-id="groupId"
         :locations="locations" :location-warning="lookupLoading || lookupLimited || !!lookupError" :manager-instance="managerInstance"
         :scan-placement="scanPlacement" :initial-box="placementBox" :initial-location="initialLocation" :initial-action="initialReferenceAction" :initial-create="initialCreate"
@@ -1112,27 +1123,13 @@ onBeforeUnmount(() => {
       <LabelsView v-else-if="currentRoute?.kind === 'workspace' && currentRoute.page === 'labels'" :inventory="inventory" :locations="locations"
         @box="openLabelBox" @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
+      <h1 class="comb-visually-hidden">{{ isHome ? 'Home' : movement?.kind === 'pack' || selected || task === 'pack' ? 'Pack' : 'Find' }}</h1>
       <template v-if="movement?.kind !== 'pack'">
-      <div v-if="(task === 'find' || task === 'pack') && !selected && !detailLoading" class="local-search-banner" :class="{ 'comb-home-search': isHome, 'comb-find-search': task === 'find' && !isHome }">
-        <div class="welcome">
-          <img v-if="isHome" :src="combMark" alt="" class="comb-home-mark" />
-          <h1>{{ task === 'pack' ? 'Find a box to pack' : 'Find anything in Comb' }}</h1>
-          <p>{{ task === 'pack' ? 'Search or scan a box label, then choose Add items to box.' : 'Your stuff, food, projects, inventory, and more — all in one place.' }}</p>
-        </div>
-        <form class="search-form" role="search" @submit.prevent="submitSearch">
-        <label for="modern-search" class="sr-only">Search your inventory</label>
-        <button type="submit" class="search-submit" aria-label="Search inventory"><LocalIcon name="search" /></button>
-        <input ref="searchInput" id="modern-search" v-model="searchTerm" type="search" maxlength="200" autocomplete="off"
-          :placeholder="task === 'pack' ? 'Search boxes by name, number or description…' : 'Search across your inventory by item, barcode, box or description…'" />
-        <button ref="searchTrigger" type="button" class="search-qr" aria-label="Scan QR to search" :title="task === 'pack' ? 'Scan box QR' : 'Scan QR or product barcode'" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
-        <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
-      </form>
-      </div>
       <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <HomeView v-if="isHome && !submitted && !selected && !detailLoading" :disabled="routeStore.navigationLocked"
-        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing-box="packingBox" :packing-busy="packingBusy" :packing-error="packingError" @resume-packing="resumePacking" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :observed-order="observedRecentOrder" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
+        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing-busy="packingBusy" :packing-error="packingError" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :observed-order="observedRecentOrder" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
         @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
         @find="navigate('search', true)" @scan="scanFromNavigation" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"

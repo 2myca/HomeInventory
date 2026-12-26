@@ -642,11 +642,13 @@ function fixture() {
     delayPackingChange: (gate: Promise<void>) => { packingChangeGate = gate },
     delayPackingAdd: (gate: Promise<void>) => { packingAddGate = gate },
     delayBoxDetail: (gate: Promise<void>) => { boxDetailGate = gate },
+    packingMany: () => { packing = { boxes: [sessionBox(box), ...[43, 44].map(number => sessionBox({ ...box, number, id: '018f0000-0000-7000-8000-0000000000' + number }))], activeBoxId: box.id, area: null, sessionId: '018f0000-0000-7000-8000-000000000099' } },
     packingElsewhere: () => { packing = { boxes: [sessionBox({ ...box, id: '018f0000-0000-7000-8000-000000000987', number: 43 })], activeBoxId: '018f0000-0000-7000-8000-000000000987', area: null, sessionId: '018f0000-0000-7000-8000-000000000098' } },
     dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
       dashboardPreviews = rows
       recents.items = [item]
       recents.locations = [room]
+      recents.boxes = [box]
       packing = { boxes: [sessionBox(box)], activeBoxId: box.id, area: null, sessionId: 'fixture-session' }
     },
     showContents: () => { showContents = true },
@@ -767,13 +769,100 @@ describe('modern authenticated Vue entry', () => {
         const nav = wrapper.get('nav[aria-label="Main navigation"]')
         expect(nav.findAll('[aria-current="page"]').map(button => button.text())).toEqual([active])
         expect(nav.findAll('.active').map(button => button.text())).toEqual([active])
+        expect(wrapper.findAll('main > header.comb-top-bar')).toHaveLength(1)
+        expect(wrapper.get('.comb-top-section').text()).toBe(active)
+        expect(wrapper.findAll('#modern-search')).toHaveLength(1)
+        expect(wrapper.findAll('h1')).toHaveLength(1)
+        if (['#/find', '#/pack'].includes(hash)) expect(wrapper.get('h1').text()).toBe(active)
         expect(wrapper.get('a[aria-label="Comb home"]').attributes('href')).toBe('#/home')
         if (!hash || hash === '#/' || hash === '#/home') {
           expect(window.location.hash).toBe('#/home')
-          expect(wrapper.get('h1').text()).toContain('Find anything in Comb')
+          expect(wrapper.get('h1').text()).toBe('Home')
         }
       } finally { wrapper.unmount() }
     }
+  })
+
+  it('shows the shared packing pill across routes, counts boxes and does not resume an open screen', async () => {
+    const f = fixture()
+    f.signIn()
+    f.packingMany()
+    window.history.replaceState(null, '', '#/locations')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      const pill = () => wrapper.get('.comb-top-bar button[aria-label="Packing, 3 boxes open"]')
+      expect(pill().findAll('.comb-packing-number').map(badge => badge.text())).toEqual(['42', '43', '+1'])
+      expect(pill().text()).toContain('Packing · 3 boxes')
+      expect(pill().attributes('aria-current')).toBeUndefined()
+      await pill().trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(true)
+      expect(pill().attributes('aria-current')).toBe('page')
+      const before = f.fetcher.mock.calls.length
+      const route = window.location.hash
+      await pill().trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(route)
+      expect(f.fetcher.mock.calls).toHaveLength(before)
+    } finally { wrapper.unmount() }
+  })
+
+  it('hides the packing pill without an open session and submits shared Locations search to Find once', async () => {
+    const f = fixture()
+    f.signIn()
+    window.history.replaceState(null, '', '#/locations')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(wrapper.find('.comb-packing-pill').exists()).toBe(false)
+      expect(wrapper.get('#modern-search').attributes('placeholder')).toBe('Search everything')
+      await wrapper.get('#modern-search').setValue('Lantern')
+      await wrapper.get('.comb-top-bar form[role="search"]').trigger('submit')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/find')
+      expect(wrapper.get('.results-list').text()).toContain('Lantern')
+      const searches = f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url)).filter(url => url.pathname === base + '/search')
+      expect(searches.map(url => url.searchParams.get('q'))).toEqual(['Lantern'])
+      await wrapper.findAll('.nav-link').find(button => button.text() === 'Pack')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('#modern-search').attributes('placeholder')).toBe('Search boxes')
+    } finally { wrapper.unmount() }
+  })
+
+  it('expands phone search, focuses the input and restores focus on Escape and Close', async () => {
+    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const f = fixture()
+    f.signIn()
+    f.packingMany()
+    window.history.replaceState(null, '', '#/locations')
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    const open = () => wrapper.get('button[aria-label="Open search"]')
+    const input = () => wrapper.get('#modern-search')
+    try {
+      await flushPromises()
+      expect(wrapper.get('.comb-top-bar a[aria-label="Comb home"]').attributes('href')).toBe('#/home')
+      const pill = wrapper.get('.comb-top-bar button[aria-label="Packing, 3 boxes open"]')
+      expect(pill.text()).toBe('3')
+      expect(pill.findAll('.comb-packing-number')).toHaveLength(0)
+      expect(input().isVisible()).toBe(false)
+      await open().trigger('click')
+      await flushPromises()
+      expect(input().isVisible()).toBe(true)
+      expect(document.activeElement).toBe(input().element)
+      await input().trigger('keydown', { key: 'Escape' })
+      await flushPromises()
+      expect(input().isVisible()).toBe(false)
+      expect(document.activeElement).toBe(open().element)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
+      await flushPromises()
+      expect(document.activeElement).toBe(input().element)
+      await wrapper.get('button[aria-label="Close search"]').trigger('click')
+      await flushPromises()
+      expect(input().isVisible()).toBe(false)
+      expect(document.activeElement).toBe(open().element)
+    } finally { wrapper.unmount(); Object.defineProperty(window, 'innerWidth', width) }
   })
 
   it('renders exactly five phone nav actions, exposes More destinations and guards them with the route lock', async () => {
@@ -873,7 +962,7 @@ describe('modern authenticated Vue entry', () => {
       for (const size of [390, 1440]) {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: size })
         const wrapper = mount(HomeView, { props: {
-          packingBox: null, packingBusy: false, packingError: '', preferences: null,
+          packingBusy: false, packingError: '', preferences: null,
           boxes: [box, { ...box, id: 'other-box' }], locations: [room, { ...room, id: 'other-room' }],
           allLocations: [room], items: [item, { ...item, id: 'other-item' }], loading: false, unavailable: false,
           observedOrder: ['catalogue:' + item.id, 'location:' + room.id, 'container:' + box.id],
@@ -928,7 +1017,7 @@ describe('modern authenticated Vue entry', () => {
       await logo.trigger('click')
       await flushPromises()
       expect(window.location.hash).toBe('#/home')
-      expect(wrapper.get('h1').text()).toContain('Find anything in Comb')
+      expect(wrapper.get('h1').text()).toBe('Home')
       expect(wrapper.get('nav[aria-label="Main navigation"]').element).toBe(nav)
       expect(wrapper.findAll('.nav-link[aria-current="page"]').map(button => button.text())).toEqual(['Home'])
       expect(wrapper.text()).not.toContain('Finish or cancel the current action before navigating.')
@@ -1998,7 +2087,7 @@ describe('first Mac feedback', () => {
     window.history.replaceState(null, '', '#/home')
     const reopened = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
-    await reopened.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')
+    await reopened.get('[aria-label="Packing, 1 box open"]').trigger('click')
     await flushPromises()
     expect(reopened.get('[aria-label="Packing additions"]').findAll('li')).toHaveLength(2)
     expect(reopened.get('[aria-label="Packing additions"]').text()).toContain('Lantern × 3')
@@ -2091,8 +2180,8 @@ describe('first Mac feedback', () => {
     window.history.replaceState(null, '', '#/home')
     const second = mount(LocalApp, { props: { api: f.api } })
     await flushPromises()
-    expect(second.get('[aria-label="Home"]').text()).toContain('Resume packing')
-    await second.findAll('button').find(button => button.text().includes('Resume packing'))!.trigger('click')
+    expect(second.get('[aria-label="Home"]').text()).not.toContain('Resume packing')
+    await second.get('[aria-label="Packing, 1 box open"]').trigger('click')
     await flushPromises()
     expect(second.find('[aria-label="Quick packing"]').exists()).toBe(true)
     await second.findAll('button').find(button => button.text() === 'Finish packing')!.trigger('click')
@@ -2102,7 +2191,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     await second.findAll('.nav-link').find(button => button.text() === 'Home')!.trigger('click')
     await flushPromises()
-    expect(second.get('[aria-label="Home"]').find('.comb-resume').exists()).toBe(false)
+    expect(second.find('.comb-packing-pill').exists()).toBe(false)
     expect(f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST' && new URL(request.url).pathname.endsWith('/placements'))).toHaveLength(0)
     second.unmount()
   })
@@ -2543,7 +2632,7 @@ describe('first Mac feedback', () => {
     })
     const wrapper = mount(HomeView, {
       props: {
-        packingBox: box, packingBusy: false, packingError: '',
+        packingBusy: false, packingError: '',
         preferences: null, boxes: [box], locations: [room], allLocations: [room], items: [item],
         loading: false, unavailable: false,
       },
@@ -2551,7 +2640,7 @@ describe('first Mac feedback', () => {
     })
     const image = (kind: string) => wrapper.get('.' + kind + '-art img').attributes('src')
     try {
-      expect(image('packing')).toBe(gallery)
+      expect(image('box')).toBe(gallery)
       expect(image('item')).toBe(gallery)
       expect(image('location')).toBe(gallery)
       expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
@@ -2559,7 +2648,7 @@ describe('first Mac feedback', () => {
       artwork.rememberMedia('box', box.id, { data: { version: box.version, photos: [photo] }, meta })
       artwork.rememberRoom(room.id, room.version, custom, gallery)
       await flushPromises()
-      expect(image('packing')).toBe(custom)
+      expect(image('box')).toBe(custom)
       expect(image('item')).toBe(custom)
       expect(image('location')).toBe(custom)
       expect(wrapper.get('.find-recent-thumbnail').attributes('src')).toBe(custom)
@@ -2569,7 +2658,7 @@ describe('first Mac feedback', () => {
       artwork.forgetRoom(room.id)
       artwork.clearItemPlaces()
       await flushPromises()
-      expect(image('packing')).not.toBe(custom)
+      expect(wrapper.find('.box-art img').exists()).toBe(false)
       expect(wrapper.find('.item-art img').exists()).toBe(false)
       expect(wrapper.find('.location-art img').exists()).toBe(false)
       expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
@@ -2660,7 +2749,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(first.get('.item-art img').attributes('src')).toBe(custom)
     expect(first.get('.location-art img').attributes('src')).toBe(gallery)
-    expect(first.get('.packing-art img').attributes('src')).toBe(gallery)
+    expect(first.get('.box-art img').attributes('src')).toBe(gallery)
     expect(first.get('.find-recent-thumbnail').attributes('src')).toBe(custom)
     const reads = () => f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url).pathname)
     expect(reads().filter(path => path === base + '/find-artwork')).toHaveLength(1)
@@ -2889,7 +2978,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(window.location.hash).toBe('#/find')
     expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
-    expect(wrapper.get('[aria-label="Now packing"]').text()).toContain('Box 42')
+    expect(wrapper.get('[aria-label="Packing, 1 box open"]').get('.comb-packing-number').text()).toBe('42')
     wrapper.unmount()
   })
 
@@ -3062,9 +3151,9 @@ describe('first Mac feedback', () => {
       expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
       releaseAdd()
       await flushPromises()
-      const bar = wrapper.get('[aria-label="Now packing"]')
-      expect(bar.text()).toContain('Box 42')
-      await bar.get('button').trigger('click')
+      const pill = wrapper.get('[aria-label="Packing, 1 box open"]')
+      expect(pill.get('.comb-packing-number').text()).toBe('42')
+      await pill.trigger('click')
       await flushPromises()
       expect(panel().text()).toContain("An earlier save couldn't be confirmed")
       await panel().findAll('button').find(button => button.text() === 'Retry')!.trigger('click')
@@ -3502,7 +3591,7 @@ describe('first Mac feedback', () => {
     expect(wrapper.text()).not.toContain('Place box — box first')
     await nav('Labels').trigger('click')
     expect(wrapper.text()).toContain('Find by QR code')
-    expect(wrapper.find('#modern-search').exists()).toBe(false)
+    expect(wrapper.find('#modern-search').exists()).toBe(true)
     await nav('Locations').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Location hierarchy')

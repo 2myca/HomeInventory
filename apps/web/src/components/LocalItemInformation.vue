@@ -363,6 +363,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
 </script>
 <template>
   <section class="item-information" aria-label="Item information">
+    <h1 v-if="!item || !information" class="comb-visually-hidden">Items</h1>
     <LocalItemTextForm v-if="textOriginal" :original="textOriginal" :inventory="inventory"
       @saved="reloadText" @review="reloadText" @cancel="cancelText" @expired="emit('expired')" />
     <LocalConsumeStock v-else-if="consumePlacement" :placement-id="consumePlacement.placement.id"

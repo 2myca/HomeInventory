@@ -126,6 +126,10 @@ async function exerciseFixture(page) {
   await captureBoxDetail(page)
   const packing = page.waitForResponse(response => response.url().endsWith('/packing-session/boxes') && response.request().method() === 'POST' && response.ok())
   await Promise.all([packing, page.getByRole('button', { name: 'Add items to box', exact: true }).click()])
+  const screen = page.getByRole('region', { name: 'Quick packing' })
+  await screen.waitFor({ state: 'visible' })
+  await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
+  await page.screenshot({ path: join(output, 'find-pack-screen-desktop.png'), animations: 'disabled', fullPage: false })
   // Reload Home, keeping the persisted packing session and actual recent views.
   await page.goto(new URL('/?visual=1#/home', base).href)
 }
@@ -171,15 +175,19 @@ async function capturePacking(page) {
   const dashboard = page.getByRole('region', { name: 'Home', exact: true })
   await dashboard.waitFor({ state: 'visible' })
   await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
-  const resumeBar = page.getByLabel('Now packing', { exact: true })
-  await resumeBar.waitFor({ state: 'visible' })
-  const bar = await resumeBar.boundingBox()
-  const nav = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox()
-  if (!bar || !nav || bar.y + bar.height > nav.y - 8) throw new Error('Now packing bar overlaps phone navigation')
-  await page.screenshot({ path: join(output, 'find-now-packing-home-mobile.png'), animations: 'disabled', fullPage: false })
-  await resumeBar.getByRole('button', { name: 'Resume' }).click()
+  const pill = page.getByRole('button', { name: 'Packing, ' + verified.boxes.length + ' boxes open', exact: true })
+  await pill.waitFor({ state: 'visible' })
+  const rect = await pill.boundingBox()
+  const bar = await page.locator('main > header.comb-top-bar').boundingBox()
+  if (!rect || !bar || rect.width < 44 || rect.height < 44 || rect.x < bar.x || rect.y < bar.y ||
+      rect.x + rect.width > bar.x + bar.width + 1 || rect.y + rect.height > bar.y + bar.height + 1) {
+    throw new Error('Packing pill must be a 44px touch target inside the shared top bar')
+  }
+  await page.screenshot({ path: join(output, 'find-packing-pill-home-mobile.png'), animations: 'disabled', fullPage: false })
+  await pill.click()
   const screen = page.getByRole('region', { name: 'Quick packing' })
   await screen.waitFor({ state: 'visible' })
+  if (await pill.getAttribute('aria-current') !== 'page') throw new Error('Packing screen must expose the current pill')
   await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
   const add = screen.getByRole('button', { name: 'Add item', exact: true })
   const honey = await add.evaluate(element => { const style = getComputedStyle(element); return { background: style.backgroundColor, color: style.color } })
@@ -248,7 +256,7 @@ async function capturePacking(page) {
   await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
   await page.getByRole('button', { name: 'Finish session', exact: true }).click()
   await screen.waitFor({ state: 'hidden' })
-  console.log('Captured packing flow and resume bar (phone)')
+  console.log('Captured packing flow and top bar pill (phone)')
 }
 
 // Automated WCAG checks complement rather than replace manual assessment of
@@ -299,7 +307,7 @@ try {
         throw new Error('Home actions require >=4.5:1 contrast and >=88px height')
       }
       if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
-        await dashboard.locator('.comb-resume').waitFor({ state: 'visible' })
+        await page.locator('.comb-top-bar .comb-packing-pill').waitFor({ state: 'visible' })
         await dashboard.getByRole('region', { name: 'Recent activity' }).waitFor({ state: 'visible' })
       }
       // Exercise keyboard disclosure and focus restoration without signing out.
@@ -330,8 +338,25 @@ try {
         auditResults.push({ viewport: 'home-focus-desktop', width, height, homeSearchFocus, ...focusAudit })
         await page.screenshot({ path: join(output, 'find-home-desktop-focus.png'), animations: 'disabled', fullPage: false })
         await page.getByRole('searchbox', { name: 'Search your inventory' }).blur()
-      } else if (await page.getByRole('searchbox', { name: 'Search your inventory' }).isVisible()) {
-        throw new Error('Phone Home must start with actions, not search')
+      } else {
+        const search = page.getByRole('searchbox', { name: 'Search your inventory' })
+        const toggle = page.getByRole('button', { name: 'Open search', exact: true })
+        if (await search.isVisible()) throw new Error('Phone Home must start with collapsed search')
+        const size = await toggle.boundingBox()
+        if (!size || size.width < 44 || size.height < 44) throw new Error('Phone search requires a 44px touch target')
+        await toggle.click()
+        await search.waitFor({ state: 'visible' })
+        await page.waitForFunction(() => document.activeElement?.id === 'modern-search')
+        homeSearchFocus = await checkSearchFocus(page)
+        await page.screenshot({ path: join(output, 'find-home-mobile-search-expanded.png'), animations: 'disabled', fullPage: false })
+        await page.keyboard.press('Escape')
+        await search.waitFor({ state: 'hidden' })
+        if (!(await toggle.evaluate(element => element === document.activeElement))) throw new Error('Escape must return focus to search toggle')
+        await toggle.click()
+        await page.getByRole('button', { name: 'Close search', exact: true }).click()
+        await search.waitFor({ state: 'hidden' })
+        if (!(await toggle.evaluate(element => element === document.activeElement))) throw new Error('Close must return focus to search toggle')
+        await toggle.blur()
       }
       // Remove the test-only focus ring before capturing the resting layout.
       await account.evaluate(element => element.blur())
@@ -366,7 +391,7 @@ try {
         mobileClearance = await dashboard.evaluate(element => {
           const nav = document.querySelector('nav[aria-label="Main navigation"]')
           const main = element.closest('.main')
-          const lastCard = [...element.querySelectorAll('.comb-home-action, .comb-resume, .comb-home-recents, .comb-workspace-shortcut')].at(-1)
+          const lastCard = [...element.querySelectorAll('.comb-home-action, .comb-home-recents, .comb-workspace-shortcut')].at(-1)
           const bar = nav.getBoundingClientRect()
           // The actual bar height already includes the safe-area inset. Also
           // protect content from the raised centre Scan button.
@@ -417,6 +442,13 @@ try {
       })
       auditResults.push({ viewport: 'find-focus-' + name, width, height, searchFocus, ...findAudit })
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
+      await navigation.getByRole('button', { name: 'Pack', exact: true }).click()
+      await page.getByRole('region', { name: 'Inventory boxes' }).waitFor({ state: 'visible' })
+      if (await page.getByRole('heading', { level: 1 }).count() !== 1 ||
+          await page.getByRole('heading', { level: 1, name: 'Pack', exact: true }).count() !== 1) throw new Error('Pack requires exactly one h1')
+      if (await page.locator('#modern-search').getAttribute('placeholder') !== 'Search boxes') throw new Error('Pack must retain box search')
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.screenshot({ path: join(output, 'find-pack-' + name + '.png'), animations: 'disabled', fullPage: false })
       if (name === 'desktop' && process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') await captureCreateBox(page)
       if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
         const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
