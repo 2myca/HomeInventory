@@ -73,7 +73,7 @@ function keydown(event: KeyboardEvent, id: string) {
 }
 function partners(entry: SessionBox) { return entry.packingBy.filter(person => person.accountId !== props.currentAccountId) }
 function label(entry: SessionBox) {
-  const names = partners(entry).map(person => person.displayName)
+  const names = partners(entry).map(person => person.displayName || 'Another account')
   return ['Box ' + entry.box.number, entry.box.label || 'Untitled box',
     entry.itemKinds + (entry.itemKinds === 1 ? ' kind' : ' kinds'),
     ...(entry.state === 'closed' ? ['Closed'] : []),
@@ -91,7 +91,7 @@ function label(entry: SessionBox) {
         <span class="comb-pack-tab-number">{{ entry.box.number }}</span>
         <span v-if="!phone" class="comb-pack-tab-name">{{ entry.box.label || 'Untitled box' }}</span>
         <span class="comb-pack-tab-count">{{ entry.itemKinds }}</span>
-        <span v-if="partners(entry).length" class="comb-pack-tab-presence" aria-hidden="true">{{ partners(entry)[0]!.displayName.trim().charAt(0).toUpperCase() || '?' }}</span>
+        <span v-if="partners(entry).length" class="comb-pack-tab-presence" aria-hidden="true">{{ partners(entry)[0]!.displayName?.trim().charAt(0).toUpperCase() || '?' }}</span>
         <LocalIcon v-if="entry.state === 'closed'" name="lock" class="comb-pack-tab-lock" />
       </button>
     </div>

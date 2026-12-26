@@ -352,7 +352,7 @@ describe('packing screen', () => {
     usePackingStore().session = f.state.session
     await flushPromises()
     const tab = f.wrapper.get('[role="tab"]')
-    expect(tab.get('.comb-pack-tab-lock').exists()).toBe(true)
+    expect(tab.find('.comb-pack-tab-lock').exists()).toBe(true)
     expect(tab.attributes('aria-label')).toContain('Closed')
     expect(tab.find('.comb-pack-tab-presence').exists()).toBe(false)
     expect(f.wrapper.find('[aria-label="More box actions"]').exists()).toBe(true)

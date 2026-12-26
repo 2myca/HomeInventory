@@ -819,7 +819,7 @@ describe('modern authenticated Vue entry', () => {
       expect(wrapper.get('#modern-search').attributes('placeholder')).toBe('Search boxes')
       await wrapper.get('.comb-packing-pill').trigger('click')
       await flushPromises()
-      expect(wrapper.get('[aria-label="Quick packing"]').exists()).toBe(true)
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(true)
       expect(wrapper.get('#modern-search').attributes('placeholder')).toBe('Search everything')
       await wrapper.get('#modern-search').setValue('Lantern')
       await wrapper.get('form[role="search"]').trigger('submit')

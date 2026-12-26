@@ -37,7 +37,7 @@ describe('open box tabs', () => {
       expect(tabs().map(tab => tab.attributes('aria-selected'))).toEqual(['false', 'true', 'false'])
       expect(tabs()[1]!.attributes('aria-controls')).toBe('packing-box-panel')
       expect(tabs()[1]!.attributes('id')).toBe('packing-box-tab-box-43')
-      tabs()[1]!.element.focus()
+      ;(tabs()[1]!.element as HTMLButtonElement).focus()
       await tabs()[1]!.trigger('keydown', { key: 'ArrowRight' })
       await flushPromises()
       expect(document.activeElement).toBe(tabs()[2]!.element)
