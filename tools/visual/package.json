@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "find": "node find-dashboard.mjs"
+    "find": "node find-dashboard.mjs",
+    "barcode": "node product-barcode.mjs"
   },
   "devDependencies": {
     "playwright": "1.51.1",
