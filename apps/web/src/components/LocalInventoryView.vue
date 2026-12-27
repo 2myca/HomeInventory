@@ -15,6 +15,7 @@ import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
 import { isStoredBarcode } from '../productBarcode'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import HomeView from './views/HomeView.vue'
+import FindLanding from './views/FindLanding.vue'
 import { useHomeRecents } from '../composables/useHomeRecents'
 import LocalProductionWorkspace from './LocalProductionWorkspace.vue'
 import { createFindArtwork, findArtworkKey } from '../findArtwork'
@@ -74,9 +75,7 @@ const packingStore = usePackingStore()
 const { session: packing, activeBox: packingBox, busy: packingBusy, error: packingError } = storeToRefs(packingStore)
 const activityOpen = ref(false)
 const { recentBoxes, recentLocations, recentItems, recentUnavailable, recentLoading, queueRecent, clearRecents, observedRecentOrder } = useHomeRecents(props.inventory, props.groupId, failed)
-function rememberLocation(record: Location) {
-  queueRecent({ kind: 'location', resourceId: record.id })
-}
+function rememberLocation(record: Location) { queueRecent({ kind: 'location', resourceId: record.id }) }
 const query = ref('')
 const packQuery = ref('')
 const boxFilter = ref('')
@@ -187,9 +186,11 @@ const packingFlow = usePackingFlow({
 const { loadPacking, beginPacking, resumePacking, placementBox, anotherBox,
   summaryAction, packingDetails, pickPackingBox, continueAnother, routeChanged } = packingFlow
 const isHome = computed(() => currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'home')
-function focusFind() {
-  void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') shell.value?.focusSearch() })
-}
+const landingBindings = computed(() => ({ inventory: props.inventory, disabled: routeStore.navigationLocked, packingBusy: packingBusy.value, packingError: packingError.value,
+  boxes: recentBoxes.value, locations: recentLocations.value, items: recentItems.value, allLocations: locations.value, observedOrder: observedRecentOrder.value, loading: recentLoading.value, unavailable: recentUnavailable.value,
+  onBox: openBox, onLocation: (record: Location) => openManager('locations', null, record), onItem: (record: CatalogueItem) => openManager('catalogue', record, null, true),
+  onLocations: () => navigate('locations'), onRetry: () => queueRecent(), onExpired: () => failed(new LocalApiError(401, undefined, null)) }))
+function focusFind() { void nextTick(() => { if (currentRoute.value?.kind === 'workspace' && currentRoute.value.page === 'find') shell.value?.focusSearch() }) }
 watch(currentRoute, (route, previous) => {
   if (route?.kind === 'workspace' && route.page === 'find' && previous?.kind !== 'scanner' && window.innerWidth > 700) focusFind()
 }, { flush: 'post' })
@@ -198,7 +199,6 @@ function scanFromNavigation() {
   routeStore.requestNavigation({ kind: 'scanner', groupId: props.groupId, page: 'find' })
   scannerAutoStart.value = true
 }
-
 function navigationLock() {
   return {
     form: form.value, movement: movement.value, scanPlacement: scanPlacement.value,
@@ -1127,10 +1127,8 @@ onBeforeUnmount(() => {
       <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
-      <HomeView v-if="isHome && !submitted && !selected && !detailLoading" :disabled="routeStore.navigationLocked"
-        :inventory="inventory" @expired="failed(new LocalApiError(401, undefined, null))" :packing-busy="packingBusy" :packing-error="packingError" @retry-packing="loadPacking" :preferences="preferences" @settings="navigate('settings')" :boxes="recentBoxes" :locations="recentLocations" :all-locations="locations" :items="recentItems" :observed-order="observedRecentOrder" :loading="recentLoading" :unavailable="recentUnavailable" @retry="queueRecent()"
-        @box="openBox" @location="openManager('locations', null, $event)" @item="openManager('catalogue', $event, null, true)"
-        @resume-packing="resumePacking" @pack="navigate('boxes')" @locations="navigate('locations')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
+      <HomeView v-if="isHome && !submitted && !selected && !detailLoading" v-bind="landingBindings" :preferences="preferences" :lookup-loading="lookupLoading" :lookup-error="lookupError"
+        @retry-packing="loadPacking" @settings="navigate('settings')" @resume-packing="resumePacking" @pack="navigate('boxes')" @items="navigate('catalogue')" @workspace="openStockView($event)" />
       <PackView v-if="task === 'pack' && !selected && !detailLoading" mode="toolbar" :inventory="inventory" :locations="locations" :location-name="locationName"
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription" @start-form="startForm" />
       <p v-if="error" role="alert" class="alert">{{ error }} <button v-if="barcodeCode && !loading && !selected && !detailLoading" type="button" class="small-action" @click="searchBarcode(barcodeCode)">Retry exact lookup</button></p>
@@ -1201,6 +1199,8 @@ onBeforeUnmount(() => {
         :physical-description="physicalDescription" :qr-description="qrDescription" :contents-description="contentsDescription"
           :boxes="boxes" :box-filter="boxFilter" :exclude-box-id="anotherBox" @open-box="pickPackingBox" @page="browse($event)" />
         <p v-else-if="view === 'search' && submitted" class="empty-note">Search for an item or box to get started. Choose Move items to transfer recorded stock.</p>
+        <FindLanding v-else-if="(currentRoute?.kind === 'workspace' || currentRoute?.kind === 'scanner') && currentRoute.page === 'find' && !submitted && !barcodeCode && !barcodeDefinitions && !selected && !movement && !form && !boxItemEditor"
+          v-bind="landingBindings" @scan="openSearchScanner" />
       </template>
       </template>
       <PackView v-else-if="movement?.kind === 'pack'" mode="packing" :inventory="inventory" :locations="locations" :location-name="locationName"

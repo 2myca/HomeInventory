@@ -399,3 +399,7 @@ No server, schema, or workflow changes. CI validation is recorded in the PR.
 
 ### UI/UX Phase 4d (#227)
 Home visual uplift on main `59d166f` (bee art #232, Done sheets #231 and box tabs #230 merged; no open PR at start). Forest greeting, conditional packing/place chips, first five root place cards with descendant counts, compact recent tiles, tinted workspace shortcuts and empty welcome. WebP characters replace placeholder Done sheet art. No server/API, data, packing safety, workflow or production changes. GitHub Actions only; final-head validation and synthetic screenshot artifact are recorded in the PR.
+
+
+### UI/UX Phase 5 Find empty state (part of #192)
+Small front-end slice on main `7c89946` (#233 merged; no open PRs at start). Shared RecentRecords, Find intro/scan and recent/place cards, and Home welcome lookup-state guard. LocalInventoryView remains 1,218 lines. Existing functional and wider Phase 5 roadmap is unchanged. GitHub Actions only for acceptance, with final results and links to both synthetic Find landing screenshots recorded in PR #235. No production, server, API, persistence, data, packing safety or workflow changes.
