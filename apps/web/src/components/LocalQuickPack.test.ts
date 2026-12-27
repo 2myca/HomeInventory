@@ -189,7 +189,7 @@ describe('packing screen', () => {
       await sheet.findAll('button').find(button => button.text() === 'Close it anyway')!.trigger('click')
       expect(sheet.attributes('data-close-blocked')).toBe('true')
       await sheet.trigger('cancel')
-      expect(sheet.exists()).toBe(true)
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(true)
       release()
       await flushPromises()
       expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
