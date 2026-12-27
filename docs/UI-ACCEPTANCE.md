@@ -97,9 +97,12 @@ Record unavailable devices as not tested rather than passed.
 
 - [ ] Camera permission granted, denied and retried; rear camera on
   mobile; manual input available after denial and without camera.
-- [ ] Real UPC-A, UPC-E, EAN-8, EAN-13 and numeric Code 128 in
-  product-enabled Find and packing; typed BoxTrack box/location QR.
-  Verify correct code with leading zeros and checksum on actual labels.
+- [ ] Real UPC-A, EAN-13 and numeric Code 128 in product-enabled Find
+  and packing, also tilted and from further away; typed BoxTrack
+  box/location QR.
+- [ ] Real UPC-E and EAN-8 (8 digits): the camera shows "Short barcode:
+  type it in instead." and accepts nothing; typing the digits works (#234).
+- [ ] Verify correct code with leading zeros and checksum on actual labels.
 - [ ] UPC-A vs zero-prefixed EAN-13 ambiguity: camera currently
   prefers UPC-A; manually stored 13-digit leading-zero equivalent may
   need exact manual entry. Verify existing stored text is never

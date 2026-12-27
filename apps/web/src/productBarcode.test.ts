@@ -32,12 +32,23 @@ describe('stored product codes and native camera decoding', () => {
     }
     const detector = await nativeProductDetector(Detector)
     const canvas = document.createElement('canvas')
-    expect(await decodeProductBarcode(detector!, canvas)).toBe('036000291452')
-    detect.mockResolvedValue([{ format: 'upc_a', rawValue: '036000291452' }, { format: 'ean_8', rawValue: '96385074' }])
-    expect(await decodeProductBarcode(detector!, canvas)).toBeNull()
+    expect(await decodeProductBarcode(detector!, canvas)).toEqual({ codes: ['036000291452'], shortSeen: false })
+    detect.mockResolvedValue([{ format: 'upc_a', rawValue: '036000291452' }, { format: 'ean_13', rawValue: '5901234123457' }])
+    expect(await decodeProductBarcode(detector!, canvas)).toEqual({ codes: ['036000291452', '5901234123457'], shortSeen: false })
     detect.mockRejectedValue(new Error('frame unavailable'))
-    expect(await decodeProductBarcode(detector!, canvas)).toBeNull()
+    expect(await decodeProductBarcode(detector!, canvas)).toEqual({ codes: [], shortSeen: false })
     class Unsupported extends Detector { static async getSupportedFormats() { return ['qr_code'] } }
     expect(await nativeProductDetector(Unsupported)).toBeNull()
+  })
+  it('sees but never accepts UPC-E and EAN-8 from the native detector', async () => {
+    const detect = vi.fn(), canvas = document.createElement('canvas')
+    for (const short of [{ format: 'upc_e', rawValue: '04252614' }, { format: 'ean_8', rawValue: '96385074' }]) {
+      detect.mockResolvedValue([short])
+      expect(await decodeProductBarcode({ detect }, canvas)).toEqual({ codes: [], shortSeen: true })
+      detect.mockResolvedValue([short, { format: 'upc_a', rawValue: '036000291452' }])
+      expect(await decodeProductBarcode({ detect }, canvas)).toEqual({ codes: ['036000291452'], shortSeen: true })
+    }
+    detect.mockResolvedValue([{ format: 'ean_8', rawValue: '96385075' }]) // Wrong check digit.
+    expect(await decodeProductBarcode({ detect }, canvas)).toEqual({ codes: [], shortSeen: false })
   })
 })

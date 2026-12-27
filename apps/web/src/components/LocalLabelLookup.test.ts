@@ -128,6 +128,18 @@ describe('label previews and manual lookup', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
+  it('still accepts typed or keyboard-scanned short product codes', async () => {
+    // The camera refuses UPC-E and EAN-8 (#234); this is the way in its hint names.
+    const wrapper = mount(LocalLabelLookup, { props: {
+      inventory: createLocalApi(vi.fn<typeof fetch>()).forSession(session), locations: [room], searchMode: true, autoStartCamera: false, productCodes: true,
+    } })
+    for (const code of ['04252614', '96385074']) {
+      await wrapper.get('input').setValue(code)
+      await wrapper.get('form').trigger('submit')
+    }
+    expect(wrapper.emitted('barcode')).toEqual([['04252614'], ['96385074']])
+    wrapper.unmount()
+  })
   it('resolves a shelf breadcrumb without a box action and rejects external URLs without fetch', async () => {
     const { fetcher, wrapper } = fixture()
     await wrapper.get('button').trigger('click')

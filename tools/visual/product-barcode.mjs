@@ -3,7 +3,7 @@
 // product barcodes. Synthetic symbols only; nothing is written to inventory.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { eanModules } from '../../apps/web/src/test/eanSymbol.mjs'
+import { ean8Modules, eanModules } from '../../apps/web/src/test/eanSymbol.mjs'
 
 const base = new URL(process.env.BOXTRACK_VISUAL_URL || 'https://127.0.0.1:58443')
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
@@ -37,7 +37,7 @@ try {
         context.fillRect(0, 0, 1280, 720)
         context.fillStyle = '#282828'
         // 1.8 px modules, 13% of the frame: only the full-resolution centre crop can read this.
-        const module = 1.8, left = (1280 - 95 * module) / 2
+        const module = 1.8, left = (1280 - globalThis.cameraModules.length * module) / 2
         for (const [index, bit] of [...globalThis.cameraModules].entries()) if (bit === '1') context.fillRect(left + index * module, 320, module, 80)
       }
       draw()
@@ -138,6 +138,21 @@ try {
     await page.evaluate(() => { globalThis.cameraModules = '' })
     console.log('PASS: scanned a small synthetic ' + name + ' with the camera and looked up ' + code)
   }
+  // A genuine short code is recognized but refused, because part of a tilted
+  // EAN-13 can look the same. Typing it still works.
+  const short = '96385074'
+  await navigation.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
+  await page.getByText('Point the camera at a Comb QR or product barcode.', { exact: false }).waitFor({ state: 'visible' })
+  await page.evaluate(modules => { globalThis.cameraModules = modules }, ean8Modules(short))
+  await page.getByText('Short barcode: type it in instead.', { exact: true }).waitFor({ state: 'visible' })
+  await page.waitForTimeout(1000) // Several more frames: it must stay refused.
+  assert.ok(!new URL(page.url()).hash.includes(short), 'The camera accepted a short barcode')
+  await page.getByLabel('Paste or scan a QR code or product barcode', { exact: true }).fill(short)
+  await page.getByRole('button', { name: 'Find label', exact: true }).click()
+  await page.waitForURL(url => url.hash.includes(short))
+  console.log('PASS: refused synthetic EAN-8 ' + short + ' from the camera with a hint, and accepted it typed')
+
   const signedOut = await page.request.post(new URL('/api/local-auth/v1/logout', base).href, {
     data: {}, headers: { Origin: base.origin, 'X-CSRF': '1' },
   })

@@ -477,6 +477,7 @@ policy, then reload the page.
 | You see | Meaning |
 | --- | --- |
 | "Point the camera at a Comb QR or product barcode." | The decoder loaded. Aim a UPC or EAN at the middle of the picture. |
+| "Short barcode: type it in instead." | The camera saw a UPC-E or EAN-8 (8 digits) and refused it, because part of a tilted long barcode can look the same. Type the digits or use a keyboard scanner. If the barcode has 12 or 13 digits, hold it straighter. |
 | "Product barcode camera decoding is not available in this browser." that stays on screen | The decoder did not load. The browser console has one warning with the reason. Enter the code or use a keyboard scanner. |
 | A console message about WebAssembly and Content Security Policy | An old page or image is still being served, or the browser is older than Safari 16.4, Chrome 97 or Firefox 102. Do not add `'unsafe-eval'`, even if the message names it. |
 

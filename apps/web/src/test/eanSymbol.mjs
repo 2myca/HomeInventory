@@ -18,3 +18,12 @@ export function eanModules(code) {
   const right = digits.slice(7).map(digit => R[digit]).join('')
   return '101' + left + '01010' + right + '101'
 }
+
+/** 67 modules for an 8-digit EAN-8. */
+export function ean8Modules(code) {
+  const digits = code.split('').map(Number)
+  if (digits.length !== 8 || digits.some(digit => !Number.isInteger(digit))) throw new Error('Expected 8 digits')
+  const sum = digits.slice(0, 7).reduce((total, digit, index) => total + digit * (index % 2 ? 1 : 3), 0)
+  if ((10 - sum % 10) % 10 !== digits[7]) throw new Error('Wrong check digit')
+  return '101' + digits.slice(0, 4).map(digit => L[digit]).join('') + '01010' + digits.slice(4).map(digit => R[digit]).join('') + '101'
+}

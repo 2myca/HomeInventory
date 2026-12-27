@@ -4,7 +4,7 @@
 
 Branch `fix-234-product-barcode-csp` (PR #236), main merged in at `cdd9ad8` (#235). Cause proven first: the new Chromium check failed on main's code with a `script-src` / `wasm-eval` violation. Adds only `'wasm-unsafe-eval'` to the modern app's policy, from one shared definition; a visible decoder failure; a full-resolution centre-crop pass; and synthetic UPC-A/EAN-13 regressions in unit tests and under the real policy. No API, schema, migration, authorization, HA add-on or GroundCore change.
 
-Second review approved the policy as is. Follow-up: the barcode you aim at wins, alternating passes need two matching centre readings, and the decoder's MIME type is asserted. **Open before merge:** a tilted or cut EAN-13 can still read as a different UPC-E or EAN-8; see the known gap in the 2026-12-27 entry of DECISIONS.md. After merge: owner checks real UPC and EAN labels, including tilted ones, on iPhone Safari and Mac Safari; the aiming guide stays in #189.
+Second review approved the policy as is. Follow-up: the barcode you aim at wins, alternating passes need two matching centre readings, and the decoder's MIME type is asserted. Owner decision after a time-boxed experiment: the camera refuses UPC-E and EAN-8, with a hint to type them, because part of a tilted or cut EAN-13 can look like one. **Known gap for the owner:** very small barcodes can be misread as another full code; see the 2026-12-27 entry of DECISIONS.md. After merge: owner checks real UPC-A and EAN-13 labels, including tilted and distant ones, on iPhone Safari and Mac Safari; the aiming guide stays in #189.
 
 ## UI/UX workstream — Phase 3b-2 (#190, #215 Amendment 3), 2026-12-23
 

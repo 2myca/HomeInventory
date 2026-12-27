@@ -42,19 +42,21 @@ function renderSymbol(symbol: { data: Uint8ClampedArray; width: number; height: 
 }
 describe('real software barcode decoding without native BarcodeDetector', () => {
   it.each([
-    ['UPCA', '036000291452'],
-    ['UPCE', '04252614'],
-    ['EAN8', '96385074'],
-    ['EAN13', '5901234123457'],
-    ['Code128', '000123'],
-  ] as const)('reads %s from encoded pixels preserving the identifier', async (format, code) => {
+    ['UPCA', '036000291452', true],
+    ['UPCE', '04252614', false],
+    ['EAN8', '96385074', false],
+    ['EAN13', '5901234123457', true],
+    ['Code128', '000123', true],
+  ] as const)('reads %s from encoded pixels preserving the identifier', async (format, code, accepted) => {
     const encoded = await writeBarcode(code, { format, scale: 4, addQuietZones: true })
     expect(encoded.error).toBe('')
     expect(encoded.image).not.toBeNull()
     const raw = await readBarcodes(encoded.image!, { formats: [format], textMode: 'Plain' })
     expect(raw.some(row => row.isValid)).toBe(true)
     const pixels = renderSymbol(encoded.symbol, true)
-    expect(await decodeSoftwareBarcode(pixels)).toBe(code)
+    // UPC-E and EAN-8 are recognized for the hint but never accepted (#234).
+    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: accepted ? [code] : [], shortSeen: !accepted })
+    expect(await decodeSoftwareBarcode(pixels)).toBe(accepted ? code : null)
   })
   it('ignores nonnumeric Code 128 and non-product QR', async () => {
     for (const format of ['Code128', 'QRCode'] as const) {
@@ -106,7 +108,7 @@ describe('synthetic retail symbols from the encoding tables', () => {
   it('reports two different codes in one picture as ambiguous', async () => {
     const [top, bottom] = [eanModules('036000291452'), eanModules('5901234123457')]
     const both = picture(357, 260, (x, y) => (y < 100 ? top : y >= 160 ? bottom : '')[Math.floor(x / 3) - 12] === '1' ? 0 : 255)
-    expect((await readSoftwareBarcodes(both)).sort()).toEqual(['036000291452', '5901234123457'])
+    expect((await readSoftwareBarcodes(both)).codes.sort()).toEqual(['036000291452', '5901234123457'])
     expect(await decodeSoftwareBarcode(both)).toBeNull()
   })
   it('reads a small barcode in the centre crop that downsampling to 960 px loses', async () => {
@@ -128,12 +130,12 @@ describe('synthetic retail symbols from the encoding tables', () => {
     expect(await decodeSoftwareBarcode(picture(crop.width, crop.height, (x, y) => camera(x + crop.x, y + crop.y)))).toBe('036000291452')
   })
   it('does not read these straight, sharply cut barcodes as a different product', async () => {
-    // Without the projected-margin check these become UPC-E 14352287 and EAN-8 63852226.
+    // The decoder itself reads these as UPC-E 14352287 and EAN-8 63852226.
     for (const code of ['7435228250860', '0136385222666']) {
       const own = code.replace(/^0/, ''), width = (95 + 24) * 3, wrong: string[] = []
       for (let cut = 1; cut < width - 45 * 3; cut++) {
         for (const part of [printed(code, 0, width - cut), printed(code, cut)]) {
-          wrong.push(...(await readSoftwareBarcodes(part)).filter(read => read !== own))
+          wrong.push(...(await readSoftwareBarcodes(part)).codes.filter(read => read !== own))
         }
       }
       expect(wrong).toEqual([])
@@ -174,38 +176,46 @@ function photographed(code: string, edge: 'left' | 'right', cut: number, { modul
     return Math.abs(v) <= tall ? 225 - 195 * share : 225
   })
 }
-/** Wrong codes across every half-pixel cut in a range, before and after the margin check. */
-async function wrongReads(code: string, edge: 'left' | 'right', from: number, to: number, view: View) {
-  const own = code.replace(/^0/, ''), unchecked = new Set<string>(), accepted = new Set<string>()
+/** Across every half-pixel cut in a range: codes that the decoder reads and that are
+ * not the printed one, and the codes that the camera path accepts. */
+async function reads(code: string, edge: 'left' | 'right', from: number, to: number, view: View) {
+  const own = code.replace(/^0/, ''), wrong = new Set<string>(), accepted = new Set<string>()
   for (let cut = from; cut <= to; cut += 0.5 / (view.module ?? 3)) {
     const pixels = photographed(code, edge, cut, view)
     for (const row of await readBarcodes(pixels, { formats: ['UPCA', 'UPCE', 'EAN8', 'EAN13', 'Code128'], textMode: 'Plain', maxNumberOfSymbols: 8 })) {
       const read = softwareProductCode(row)
-      if (read && read !== own) unchecked.add(read)
+      if (read && read !== own) wrong.add(read)
     }
-    for (const read of await readSoftwareBarcodes(pixels)) if (read !== own) accepted.add(read)
+    for (const read of (await readSoftwareBarcodes(pixels)).codes) accepted.add(read)
   }
-  return { unchecked: [...unchecked], accepted: [...accepted] }
+  return { wrong: [...wrong], accepted: [...accepted] }
 }
-describe('cut EAN-13 symbols as a camera sees them', () => {
-  const views: [string, View][] = [
+// `wrong` proves that each picture really tempts the decoder; `accepted` must stay empty.
+describe('cut or tilted EAN-13 symbols as a camera sees them', () => {
+  it.each<[string, View]>([
     ['turned 8°', { degrees: 8 }], ['turned -8°', { degrees: -8 }], ['blurred 1 px', { blur: 2 }],
     ['skewed 5%', { skew: 0.05 }], ['skewed -5%', { skew: -0.05 }], ['turned, blurred and skewed', { degrees: 8, blur: 2, skew: 0.05 }],
-  ]
-  it.each(views)('are not read as another product when %s', async (_name, view) => {
-    // `unchecked` proves that each view really produces the wrong code without the check.
-    expect(await wrongReads('7435228250860', 'right', 48, 56, view)).toEqual({ unchecked: ['14352287'], accepted: [] })
-    expect(await wrongReads('0136385222666', 'left', 9, 17, view)).toEqual({ unchecked: ['63852226'], accepted: [] })
+  ])('are not accepted as another product when cut and %s', async (_name, view) => {
+    expect(await reads('7435228250860', 'right', 48, 56, view)).toEqual({ wrong: ['14352287'], accepted: [] })
+    expect(await reads('0136385222666', 'left', 9, 17, view)).toEqual({ wrong: ['63852226'], accepted: [] })
   })
-  // KNOWN GAPS, reported in PR #236 for an owner decision. Each assertion is the
-  // wanted behaviour; `fails` keeps the gap visible and turns red once it is fixed.
-  // The last one is not cut at all: it is too tilted for a level scan line to cross every bar.
-  it.fails.each<[string, string, number, number, View]>([
-    ['cut and skewed -10%', '5484262347304', 54, 56, { skew: -0.1 }],
-    ['cut straight and sharp, with bars 2.4 px wide', '5484262347304', 54, 56, { module: 2.4 }],
-    ['cut and turned 8°', '0403348549260', 85, 91, { module: 2.4, degrees: 8 }],
-    ['whole, but turned 25°', '7435228250860', 125, 125, { degrees: 25 }],
-  ])('KNOWN GAP: can be read as another product when %s', async (_name, code, from, to, view) => {
-    expect((await wrongReads(code, 'right', from, to, view)).accepted).toEqual([])
+  // The four gaps found by the second review of PR #236. A margin check missed all of them.
+  it.each<[string, string, number, number, View, string]>([
+    ['cut and skewed -10%', '5484262347304', 54, 56, { skew: -0.1 }, '14842625'],
+    ['cut straight and sharp, with bars 2.4 px wide', '5484262347304', 54, 56, { module: 2.4 }, '14842625'],
+    ['cut and turned 8°', '0403348549260', 85, 91, { module: 2.4, degrees: 8 }, '33485492'],
+    ['whole, but too tilted for a level scan line to cross every bar', '7435228250860', 125, 125, { degrees: 25 }, '14352287'],
+  ])('are not accepted as another product when %s', async (_name, code, from, to, view, wrong) => {
+    expect(await reads(code, 'right', from, to, view)).toEqual({ wrong: [wrong], accepted: [] })
+  })
+  it('are accepted by their full code even when part of them also reads as a short one', async () => {
+    const pixels = photographed('7435228250860', 'right', 125, { degrees: 20 })
+    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: ['7435228250860'], shortSeen: true })
+  })
+  // KNOWN GAP, reported in PR #236: with bars barely over 1 px wide the decoder can
+  // misread digits and still find a valid full-length code. `fails` turns red once fixed.
+  it.fails('KNOWN GAP: are not accepted as another full code when very small', async () => {
+    const pixels = photographed('5919759417432', 'right', 125, { module: 1.3, degrees: 4 })
+    expect([null, '5919759417432']).toContain(await decodeSoftwareBarcode(pixels)) // Reads 5919740411432.
   })
 })

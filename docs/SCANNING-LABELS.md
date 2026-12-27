@@ -182,6 +182,16 @@ Real browser/device acceptance remains outstanding. No server decoding,
 API/schema, HA deployment or GroundCore changes.
 
 
+## Short barcodes and the camera — 2026-12-27 (#234)
+
+The camera accepts UPC-A, EAN-13 and numeric Code 128. It recognizes UPC-E
+and EAN-8 but refuses them and shows "Short barcode: type it in instead.",
+because part of a tilted or cut EAN-13 can read as either one. Typed and
+keyboard-scanner entry accept all of them. This replaces the camera support
+for UPC-E and EAN-8 described above. See the 2026-12-27 entry in
+[DECISIONS.md](DECISIONS.md) for the experiment.
+
+
 ## Owner camera acceptance after #123
 
 See [UI-ACCEPTANCE.md](UI-ACCEPTANCE.md) for real UPC-A/E, EAN-8/13,

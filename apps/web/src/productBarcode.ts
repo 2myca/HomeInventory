@@ -39,6 +39,25 @@ export function cameraProductCode(value: string, format: string): string | null 
   return format === 'ean_13' && value.startsWith('0') ? value.slice(1) : value
 }
 
+/** What one camera picture shows. */
+export interface CameraRead {
+  /** Distinct accepted codes. More than one is ambiguous. */
+  codes: string[]
+  /** A valid UPC-E or EAN-8 was seen. It is never one of the accepted codes. */
+  shortSeen: boolean
+}
+
+/** The camera never accepts UPC-E or EAN-8 (#234). Part of a tilted or cut EAN-13
+ * can read as either one with a valid check digit, and no decoder setting that
+ * was tried prevents it. Typed and keyboard-scanner entry still accept them. */
+export function cameraRead(rows: { code: string | null; short: boolean }[]): CameraRead {
+  const valid = rows.filter(row => row.code !== null)
+  return {
+    codes: [...new Set(valid.filter(row => !row.short).map(row => row.code!))],
+    shortSeen: valid.some(row => row.short),
+  }
+}
+
 interface DetectedBarcode { rawValue: string; format: string }
 interface NativeBarcodeDetector {
   detect(source: HTMLCanvasElement): Promise<DetectedBarcode[]>
@@ -61,11 +80,12 @@ export async function nativeProductDetector(
   } catch { return null }
 }
 
-/** Multiple different valid codes in a frame are ambiguous; scan one at a time. */
-export async function decodeProductBarcode(detector: NativeBarcodeDetector, canvas: HTMLCanvasElement) {
+/** Native fallback for one picture. A failed frame is an empty one. */
+export async function decodeProductBarcode(detector: NativeBarcodeDetector, canvas: HTMLCanvasElement): Promise<CameraRead> {
   try {
     const rows = await detector.detect(canvas)
-    const codes = new Set(rows.map(row => cameraProductCode(row.rawValue, row.format)).filter(code => code !== null))
-    return codes.size === 1 ? [...codes][0]! : null
-  } catch { return null }
+    return cameraRead(rows.map(({ rawValue, format }) => ({
+      code: cameraProductCode(rawValue, format), short: format === 'upc_e' || format === 'ean_8',
+    })))
+  } catch { return cameraRead([]) }
 }
