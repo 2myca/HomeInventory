@@ -9,7 +9,7 @@ import jsQR from 'jsqr'
 import { createCameraScanner } from '../cameraScanner'
 import { isLabelCode } from '../labelCode'
 import { decodeProductBarcode, isStoredBarcode, nativeProductDetector } from '../productBarcode'
-import { centreCrop, createPassPlanner, FRAME_INTERVAL_MS, OVERVIEW_EDGE, type Region } from '../scanPasses'
+import { centreCrop, createCentreRule, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
 
 const props = defineProps<{ autoStart?: boolean; productCodes?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
@@ -65,27 +65,23 @@ async function start() {
   productCameraAvailable.value = software !== null || detector !== null
   const centreContext = software && document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   const planner = createPassPlanner(FRAME_INTERVAL_MS)
-  let severalCodes = false
+  const centreRule = createCentreRule()
   function capture(target: CanvasRenderingContext2D, element: HTMLVideoElement, from: Region, scale: number) {
     const width = target.canvas.width = Math.max(1, Math.round(from.width * scale))
     const height = target.canvas.height = Math.max(1, Math.round(from.height * scale))
     target.drawImage(element, from.x, from.y, from.width, from.height, 0, 0, width, height)
     return target.getImageData(0, 0, width, height)
   }
-  async function readOverview(element: HTMLVideoElement, scale: number) {
+  async function readOverview(element: HTMLVideoElement, scale: number): Promise<string[]> {
     const pixels = capture(context!, element, { x: 0, y: 0, width: element.videoWidth, height: element.videoHeight }, scale)
     const qr = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })?.data
-    if (qr && isLabelCode(qr)) return qr
-    if (!software) return detector ? await decodeProductBarcode(detector, canvas) : null
-    const codes = await software(pixels)
-    severalCodes = codes.length > 1
-    return codes.length === 1 ? codes[0]! : null
+    if (qr && isLabelCode(qr)) return [qr]
+    if (software) return software(pixels)
+    const native = detector && await decodeProductBarcode(detector, canvas)
+    return native ? [native] : []
   }
-  async function readCentre(element: HTMLVideoElement) {
-    // Two codes in view stay ambiguous; the crop must not choose one of them.
-    if (severalCodes) return null
-    const codes = await software!(capture(centreContext!, element, centreCrop(element.videoWidth, element.videoHeight), 1))
-    return codes.length === 1 ? codes[0]! : null
+  function readCentre(element: HTMLVideoElement): Promise<string[]> {
+    return software!(capture(centreContext!, element, centreCrop(element.videoWidth, element.videoHeight), 1))
   }
   scanner = createCameraScanner(video.value, {
     acceptCode: value => isLabelCode(value) || (!!props.productCodes && isStoredBarcode(value)),
@@ -96,12 +92,16 @@ async function start() {
       if (element.readyState < 2 || !element.videoWidth || !element.videoHeight) return null
       const scale = Math.min(1, OVERVIEW_EDGE / Math.max(element.videoWidth, element.videoHeight))
       // The crop only adds detail when the overview had to be downsampled.
-      if (!centreContext || scale === 1) return readOverview(element, scale)
-      for (const pass of planner.next()) {
+      const passes: ScanPass[] = centreContext && scale < 1 ? planner.next() : ['overview']
+      for (const pass of passes) {
         const started = performance.now()
-        const code = pass === 'overview' ? await readOverview(element, scale) : await readCentre(element)
+        const codes = pass === 'overview' ? await readOverview(element, scale) : await readCentre(element)
+        if (current !== generation) return null
         planner.record(pass, performance.now() - started)
-        if (code || current !== generation) return code
+        if (pass === 'overview') centreRule.overview(codes)
+        const code = pass === 'overview' ? onlyCode(codes) : centreRule.centre(codes, passes.length === 2)
+        // Several codes in the overview are ambiguous; do not read this frame's crop.
+        if (code || codes.length > 1) return code
       }
       return null
     },

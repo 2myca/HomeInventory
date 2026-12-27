@@ -132,3 +132,77 @@ describe('camera scanner passes', () => {
     expect(sizes()).toEqual([[960, 540], [768, 252], [960, 540], [768, 252], [960, 540]])
   })
 })
+
+describe('camera scanner on a slow device', () => {
+  const upc = '036000291452', ean = '5901234123457'
+  /** Each decode takes 100 ms, so the first frame runs both passes (over budget)
+   * and later frames alternate: overview, centre, overview, centre… */
+  async function alternating() {
+    let clock = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    let next: string[] = []
+    readSoftwareBarcodes.mockImplementation(async () => { clock += 100; return next })
+    const wrapper = await scanner()
+    await nextFrame()
+    async function sees(pass: 'overview' | 'centre', ...codes: string[]) {
+      next = codes
+      await nextFrame()
+      next = []
+      expect(sizes().at(-1), pass).toEqual(pass === 'overview' ? [960, 540] : [768, 252])
+    }
+    return { wrapper, sees }
+  }
+
+  it('accepts a code read by two consecutive centre passes', async () => {
+    const { wrapper, sees } = await alternating()
+    await sees('overview')
+    await sees('centre', upc)
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await sees('overview')
+    await sees('centre', upc)
+    expect(wrapper.emitted('code')).toEqual([[upc]])
+  })
+  it('keeps scanning when two centre passes disagree', async () => {
+    const { wrapper, sees } = await alternating()
+    await sees('overview')
+    await sees('centre', upc)
+    await sees('overview')
+    await sees('centre', ean)
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await sees('overview')
+    await sees('centre', ean)
+    expect(wrapper.emitted('code')).toEqual([[ean]])
+  })
+  it('rejects the pair when the overview between them sees several codes', async () => {
+    const { wrapper, sees } = await alternating()
+    await sees('overview')
+    await sees('centre', upc)
+    await sees('overview', upc, ean)
+    await sees('centre', upc)
+    expect(wrapper.emitted('code')).toBeUndefined()
+  })
+  it('neither trusts nor is blocked by several codes in an earlier frame', async () => {
+    const { wrapper, sees } = await alternating()
+    await sees('overview', upc, ean)
+    await sees('centre', upc) // The crop is read, but is only the first of a pair.
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await sees('overview')
+    await sees('centre', upc)
+    expect(wrapper.emitted('code')).toEqual([[upc]])
+  })
+  it('forgets an unconfirmed code when the camera stops and restarts', async () => {
+    const { wrapper, sees } = await alternating()
+    await sees('overview')
+    await sees('centre', upc)
+    await wrapper.findAll('button').find(button => button.text() === 'Stop camera')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Scan with camera')!.trigger('click')
+    await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not restarted yet') })
+    await nextFrame() // Both passes again, with nothing in view.
+    await sees('overview')
+    await sees('centre', upc)
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await sees('overview')
+    await sees('centre', upc)
+    expect(wrapper.emitted('code')).toEqual([[upc]])
+  })
+})

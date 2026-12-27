@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centreCrop, createPassPlanner } from './scanPasses'
+import { centreCrop, createCentreRule, createPassPlanner } from './scanPasses'
 
 describe('full-resolution centre crop', () => {
   it.each([
@@ -45,5 +45,36 @@ describe('scan pass planning', () => {
     planner.next()
     planner.record('overview', 200)
     expect([planner.next(), planner.next()]).toEqual([['overview'], ['centre']])
+  })
+})
+
+describe('centre reading acceptance', () => {
+  const upc = '036000291452', ean = '5901234123457'
+  it('accepts one aimed-at code when the overview belongs to the same frame', () => {
+    const rule = createCentreRule()
+    rule.overview([])
+    expect(rule.centre([upc], true)).toBe(upc)
+    expect(rule.centre([upc, ean], true)).toBeNull()
+    expect(rule.centre([], true)).toBeNull()
+  })
+  it.each<[string, string[][], string | null]>([
+    // Alternating passes: centre, overview, centre.
+    ['the same code twice', [[upc], [], [upc]], upc],
+    ['the same code twice and in between', [[upc], [upc], [upc]], upc],
+    ['different codes', [[upc], [], [ean]], null],
+    ['nothing the second time', [[upc], [], []], null],
+    ['several codes the second time', [[upc], [], [upc, ean]], null],
+    ['several codes in the overview between', [[upc], [upc, ean], [upc]], null],
+    ['another code in the overview between', [[upc], [ean], [upc]], null],
+  ])('when alternating, reads %s', (_name, [first, between, second], expected) => {
+    const rule = createCentreRule()
+    expect(rule.centre(first!, false)).toBeNull()
+    rule.overview(between!)
+    expect(rule.centre(second!, false)).toBe(expected)
+  })
+  it('needs two consecutive centre readings, not any two', () => {
+    const rule = createCentreRule()
+    for (const codes of [[upc], [], [upc], [ean], [upc]]) expect(rule.centre(codes, false)).toBeNull()
+    expect(rule.centre([upc], false)).toBe(upc)
   })
 })

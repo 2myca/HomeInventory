@@ -31,3 +31,26 @@ export function createPassPlanner(budgetMs: number) {
     record(pass: ScanPass, milliseconds: number) { cost[pass] = milliseconds },
   }
 }
+
+export const onlyCode = (codes: string[]): string | null => codes.length === 1 ? codes[0]! : null
+
+/** Which centre-crop reading to accept: the barcode you aim at wins (#234).
+ * When the overview of the same frame found nothing, one code in the crop is
+ * enough. When the passes alternate, the last overview shows an earlier moment
+ * and proves nothing about this one, so two centre passes in a row must read
+ * the same code, and an overview between them that saw several codes or another
+ * code starts the count again. Create one per camera start: nothing carries over. */
+export function createCentreRule() {
+  let pending: string | null = null
+  return {
+    overview(codes: string[]) {
+      if (codes.some(code => code !== pending)) pending = null
+    },
+    centre(codes: string[], sameFrame: boolean): string | null {
+      const code = onlyCode(codes)
+      const accepted = sameFrame || code === pending ? code : null
+      pending = code
+      return accepted
+    },
+  }
+}
