@@ -2589,6 +2589,34 @@ Existing test changed: the PostgreSQL RLS inventory count 37 → 39, with the
 two new tables asserted by name. No other existing assertion changed.
 
 
+## 2026-12-27 — WebAssembly under the modern app's CSP (#234)
+
+**Problem.** The camera read Comb QR labels but never product barcodes. QR uses jsQR (plain JavaScript); UPC/EAN uses zxing-wasm. The modern page sent `script-src 'self'`, and browsers refuse to compile WebAssembly under that policy. The scanner swallowed the failure and fell back to `BarcodeDetector`, which Safari and Firefox do not have.
+
+**Decision.** Add `'wasm-unsafe-eval'` to `script-src` and change nothing else in the policy.
+
+| | Policy |
+| --- | --- |
+| Before | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'` |
+| After | `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'` |
+
+- **Permits:** script that already runs on the page may compile WebAssembly.
+- **Still blocked:** `eval()`, `Function()`, inline script and script from any other origin. The browser check asserts each one.
+- **Never `'unsafe-eval'`.** It would also enable WebAssembly, and Chromium's violation message names it, but it enables JavaScript `eval` too.
+- **Residual risk:** script injected by some other flaw could compile WebAssembly. It would already be running as script, and WebAssembly has no DOM or network access of its own, so this adds little.
+- **One definition:** `services/boxtrack_local_api/web_policy.py`. Today only `tools/modern_mac/runtime.py` serves the modern HTML (ordinary and measured previews). The HA add-on still serves only the legacy page, which sends no CSP and is unchanged.
+- **Alternative rejected:** a JavaScript barcode decoder needs no policy change, but the older JavaScript ZXing port was already rejected under #75.
+- **Browser support** (MDN data): Chrome 97, Firefox 102, Safari and iOS 16. Use 16.4 as the acceptance floor. Older browsers keep manual entry and keyboard scanners.
+
+**Failure is visible.** If the decoder cannot load, the scanner logs the reason once per page load with `console.warn` and keeps the existing "not available in this browser" hint.
+
+**Second decoding pass.** A frame is still downsampled to 960 px on its longest side first. When that finds nothing, the middle 60% × 35% is decoded at full camera resolution. If the two passes together take longer than the 150 ms frame interval, they alternate, one per frame. The crop reads product codes only, is skipped when the frame was not downsampled, and is not used with the native fallback.
+
+- **Two codes stay ambiguous.** When the whole frame shows two different codes, the crop does not choose one.
+- **A cut barcode must not become another product.** ZXing accepts the picture's edge as blank margin, so an EAN-13 cut by the crop can read as a valid but different UPC-E or EAN-8 (`7435228250860` → `14352287`). Those two short formats are now accepted only when their own quiet zone is inside the picture. This applies to both passes, because the edge of the whole frame has the same problem.
+
+No API, schema, migration, authorization, GroundCore, costing or HA add-on change. Physical iPhone and Mac camera acceptance remains with the owner.
+
 ## 2026-12-26 — Phase 4d Home visual uplift (#227)
 
 Only session box count and root/descendant counts from already-loaded locations are displayed; no fabricated totals, full-inventory counts, weekly activity or pantry status. Preserve per-kind recents order and existing authorized, revision-matched preview handling. If no current artwork is available, a place with an exact room-gallery name may use decorative system stock art; this is not a custom photo or saved gallery choice. No new production calls, API contracts or server changes. Empty Home uses the greeting-band layout with a welcome headline and two task actions; the existing shell remains the navigation entry point. Packing chip forwards to the existing guarded resume route, and the Done sheet art change is presentational only.

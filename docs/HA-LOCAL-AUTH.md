@@ -258,3 +258,27 @@ BoxTrack authentication in Ingress requires reviewed identity binding and
 shared-origin/path CSRF/cookie design. No implicit provider fallback or
 anonymous mode. Keep existing dedicated HTTPS cookie flow and shared domain
 services; no Ingress implementation or config change in this slice.
+
+## Browser policy for the modern app — 2026-12-27 (#234)
+
+`MODERN_APP_CSP` in `services/boxtrack_local_api/web_policy.py` is the only
+definition of the modern app's Content-Security-Policy:
+
+    default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
+    img-src 'self' data:; connect-src 'self'; frame-ancestors 'none';
+    object-src 'none'; base-uri 'none'; form-action 'self'
+
+- **Every server of the modern HTML must send this constant.** Today that is
+  only `tools/modern_mac/runtime.py`. A future HA-local listener must import it,
+  not copy it. The legacy add-on page is separate and unchanged.
+- `'wasm-unsafe-eval'` allows WebAssembly compilation for the product barcode
+  decoder. It does not allow JavaScript `eval`. Do not add `'unsafe-eval'` or
+  `'unsafe-inline'`.
+- **Open question for HA Ingress:** Home Assistant shows Ingress apps in a
+  frame, which `frame-ancestors 'none'` blocks. Changing that belongs to the
+  Ingress security review above, not to a barcode or UI change.
+- Tests: `tests/test_modern_web_policy.py` (exact string and both pages), both
+  Mac smokes (exact header over real TLS) and
+  `tools/visual/product-barcode.mjs` (Chromium enforcing it).
+
+See the 2026-12-27 entry in [DECISIONS.md](DECISIONS.md) for the reasons.

@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## Scanner fix — product barcodes under CSP (#234), 2026-12-27
+
+Branch `fix-234-product-barcode-csp` on main `7c89946` (#233 merged; #235 open and independent). Cause proven first: the new Chromium check failed on main's code with a `script-src` / `wasm-eval` violation. Adds only `'wasm-unsafe-eval'` to the modern app's policy, from one shared definition; a visible decoder failure; a full-resolution centre-crop pass; and synthetic UPC-A/EAN-13 regressions in unit tests and under the real policy. No API, schema, migration, authorization, HA add-on or GroundCore change. CI results in the PR. Security header, so the owner requests a second review before merging. After merge: owner checks real UPC and EAN labels on iPhone Safari and Mac Safari; the aiming guide stays in #189.
+
 ## UI/UX workstream — Phase 3b-2 (#190, #215 Amendment 3), 2026-12-23
 
 Branch `phase-3b2-multi-box-screens` on verified main `c3807b6` (#222 merged, no open PR). Multi-box screen, server area migration, separate box state/name chips, category suggestion, close/reopen/finish, outbound guarded Undo, conditional stock/per-box reads and batch polling. Session writes reconcile CAS, not receipt-backed; stock safety remains unchanged. UI only plus docs and synthetic screenshots. GitHub Actions only, no local build or tests; final results in PR. No production change or workflow edits.
