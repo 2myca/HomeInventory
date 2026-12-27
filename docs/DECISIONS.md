@@ -2587,3 +2587,8 @@ Implementation choices for review:
 
 Existing test changed: the PostgreSQL RLS inventory count 37 → 39, with the
 two new tables asserted by name. No other existing assertion changed.
+
+
+## 2026-12-26 — Phase 4d Home visual uplift (#227)
+
+Only session box count and root/descendant counts from already-loaded locations are displayed; no fabricated totals, full-inventory counts, weekly activity or pantry status. Preserve per-kind recents order and existing authorized, revision-matched preview handling. If no current artwork is available, a place with an exact room-gallery name may use decorative system stock art; this is not a custom photo or saved gallery choice. No new production calls, API contracts or server changes. Empty Home uses the greeting-band layout with a welcome headline and two task actions; the existing shell remains the navigation entry point. Packing chip forwards to the existing guarded resume route, and the Done sheet art change is presentational only.

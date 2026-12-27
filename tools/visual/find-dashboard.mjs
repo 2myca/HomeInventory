@@ -196,7 +196,23 @@ async function exerciseFixture(page) {
     response.ok() &&
     response.request().postDataJSON().resourceId === id
   )
-  const locations = (await records('/locations')).slice(0, 3)
+  // Ensure the disposable fixture has recognisable top-level rooms and a
+  // nested shelf, without replacing or mutating any existing records.
+  const known = await records('/locations?pageSize=200')
+  async function ensureLocation(name, parentId = null) {
+    const prior = known.find(row => row.name === name && row.parentId === parentId)
+    if (prior) return prior
+    const response = await page.request.post(new URL(api + '/locations', base).href, {
+      data: { name, parentId }, headers: { Origin: base.origin, 'X-CSRF': '1', 'Idempotency-Key': 'visual-home-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-') },
+    })
+    if (!response.ok()) throw new Error('Could not seed synthetic place: ' + name + ' (' + response.status() + ')')
+    const location = (await response.json()).data
+    known.push(location)
+    return location
+  }
+  const locations = []
+  for (const name of ['Garage', 'Kitchen', 'Storage room']) locations.push(await ensureLocation(name))
+  await ensureLocation('Visual upper shelf', locations[0].id)
   const items = (await records('/catalogue-items')).slice(0, 3)
   const boxes = (await records('/containers')).slice(0, 3)
   if (!locations.length || !items.length || !boxes.length) throw new Error('Expected populated CI fixture')
@@ -217,6 +233,15 @@ async function exerciseFixture(page) {
   await captureDesktopTabs(page, groupId)
   // Reload Home, keeping the persisted packing session and actual recent views.
   await page.goto(new URL('/?visual=1#/home', base).href)
+}
+
+async function checkDecorativeImage(image, name) {
+  await image.waitFor({ state: 'visible' })
+  const valid = await image.evaluate(async element => {
+    await element.decode()
+    return element.alt === '' && element.naturalWidth > 0
+  })
+  if (!valid) throw new Error(name + ' must be loaded and decorative')
 }
 
 async function checkDoneSheetTargets(sheet) {
@@ -308,6 +333,7 @@ async function capturePacking(page) {
   const sessionRead = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/packing-session', base).href)
   if (!sessionRead.ok() || (await sessionRead.json()).data.boxes.length !== verified.boxes.length) throw new Error('Empty confirmation must leave all boxes open')
   await checkDoneSheetTargets(empty)
+  await checkDecorativeImage(empty.locator('.comb-done-empty-art img'), 'empty packing bee')
   await page.screenshot({ path: join(output, 'find-pack-empty-mobile.png'), animations: 'disabled', fullPage: false })
   await keep.click()
   await empty.waitFor({ state: 'hidden' })
@@ -340,6 +366,7 @@ async function capturePacking(page) {
   const next = summary.getByRole('button', { name: /^Next: Box / })
   await next.waitFor({ state: 'visible' })
   await checkDoneSheetTargets(summary)
+  await checkDecorativeImage(summary.locator('.comb-done-packed-art img'), 'packed celebration bee')
   await page.screenshot({ path: join(output, 'find-pack-finish-mobile.png'), animations: 'disabled', fullPage: false })
   await page.screenshot({ path: join(output, 'find-pack-done-mobile.png'), animations: 'disabled', fullPage: false })
   await next.click()
@@ -380,25 +407,50 @@ try {
         if (!document.fonts.check('600 16px Inter') || ![...document.fonts].some(font => font.family === 'Inter' && font.status === 'loaded')) throw new Error('Self-hosted Inter failed to load')
         await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
       })
-      // The new Home uses semantic solid colours instead of a photograph.
-      // Keep the real computed-colour audit for the three action roles.
-      const heroContrast = await dashboard.locator('.comb-home-action').evaluateAll(nodes => {
-        const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(Number).map(n => {
+      const hero = dashboard.locator('.comb-home-greeting')
+      await checkDecorativeImage(hero.locator('.comb-home-bee'), 'Home greeting bee')
+      if (await dashboard.locator('.comb-home-actions').count()) throw new Error('Old Home tiles must not be duplicated')
+      const heroContrast = await hero.evaluate(node => {
+        const luminance = rgb => rgb.map(n => {
           const s = n / 255
           return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
         }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
-        return nodes.map(node => {
-          const style = getComputedStyle(node)
-          const foreground = luminance(style.color), background = luminance(style.backgroundColor)
-          return { label: node.textContent, ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05), height: node.getBoundingClientRect().height }
+        const rgba = color => color.match(/[\d.]+/g).map(Number)
+        const background = rgba(getComputedStyle(node).backgroundColor).slice(0, 3)
+        return [...node.querySelectorAll('h2, .comb-greeting-time, button')].map(element => {
+          const style = getComputedStyle(element)
+          const own = rgba(style.backgroundColor)
+          const alpha = own[3] ?? 1
+          const composite = background.map((n, i) => n * (1 - alpha) + own[i] * alpha)
+          const foreground = luminance(rgba(style.color).slice(0, 3)), back = luminance(composite)
+          const rect = element.getBoundingClientRect()
+          return { label: element.textContent, ratio: (Math.max(foreground, back) + 0.05) / (Math.min(foreground, back) + 0.05),
+            target: element.tagName !== 'BUTTON' || rect.width >= 44 && rect.height >= 44 }
         })
       })
-      if (heroContrast.length !== 3 || heroContrast.some(result => result.ratio < 4.5 || result.height < 88)) {
-        throw new Error('Home actions require >=4.5:1 contrast and >=88px height')
+      if (heroContrast.some(result => result.ratio < 4.5 || !result.target)) {
+        throw new Error('Home greeting requires >=4.5:1 contrast and 44px targets: ' + JSON.stringify(heroContrast))
       }
       if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
         await page.locator('.comb-top-bar .comb-packing-pill').waitFor({ state: 'visible' })
+        await hero.getByRole('button', { name: /boxes packing/ }).waitFor({ state: 'visible' })
         await dashboard.getByRole('region', { name: 'Recent activity' }).waitFor({ state: 'visible' })
+        const places = dashboard.getByRole('region', { name: 'Your places' })
+        await places.waitFor({ state: 'visible' })
+        const cards = places.locator('.comb-place-card')
+        const count = await cards.count()
+        if (count < 3 || count > 5) throw new Error('Expected three to five synthetic top-level places')
+        const photos = places.locator('.comb-place-art img')
+        if (await photos.count() < 2) throw new Error('Synthetic places must include room art')
+        for (const photo of await photos.all()) {
+          if (!await photo.evaluate(async image => { await image.decode(); return image.alt === '' && image.naturalWidth > 0 })) throw new Error('Place art must be loaded and decorative')
+        }
+        const geometry = await places.locator('.comb-places-row').evaluate(row => ({
+          scroll: row.scrollWidth, width: row.clientWidth, snap: getComputedStyle(row).scrollSnapType,
+          targets: [...row.querySelectorAll('button')].every(button => button.getBoundingClientRect().height >= 44 && button.getBoundingClientRect().width >= 44),
+        }))
+        if (!geometry.targets || (name === 'mobile' && (geometry.snap !== 'x mandatory' || geometry.scroll <= geometry.width)) ||
+            (name === 'desktop' && geometry.scroll > geometry.width + 1)) throw new Error('Places layout mismatch: ' + JSON.stringify(geometry))
       }
       // Exercise keyboard disclosure and focus restoration without signing out.
       const account = page.getByRole('button', { name: 'Account options' })
@@ -482,7 +534,7 @@ try {
         mobileClearance = await dashboard.evaluate(element => {
           const nav = document.querySelector('nav[aria-label="Main navigation"]')
           const main = element.closest('.main')
-          const lastCard = [...element.querySelectorAll('.comb-home-action, .comb-home-recents, .comb-workspace-shortcut')].at(-1)
+          const lastCard = [...element.querySelectorAll('.comb-home-greeting, .comb-home-places, .comb-home-recents, .comb-workspace-shortcut')].at(-1)
           const bar = nav.getBoundingClientRect()
           // The actual bar height already includes the safe-area inset. Also
           // protect content from the raised centre Scan button.

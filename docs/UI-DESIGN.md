@@ -1367,3 +1367,8 @@ it. The capture Into row suggests the most recent open destination for the
 selected category without changing the explicit add-vs-move decision.
 Done closes the active box and retains the four-action summary; Finish
 packing is separate and offers a checked Close these boxes? choice.
+
+
+## Phase 4d — Home visual uplift (#227)
+
+Home uses the shared shell for Find, Scan and Pack instead of duplicating its actions. The forest greeting shows the local time of day and only observed packing-session and top-level place counts; the empty version uses the same hello bee and offers Set up places and Start packing. The places grid/phone snap strip displays five top-level locations, descendant counts from the existing lookup, and the existing authorized preview or decorative matching system room art. Unknown rooms use a neutral place icon. Recents keep their prior five-record and View all ordering, with numbered honey box tiles, room/item art or lime icon tiles, and separate state/presence pills. Workspaces retain their preferences and destinations with tinted cards. The packed and empty Done sheets use the celebrate and pack WebP characters respectively; static confetti remains. No weekly or low-stock counts: no new production read, write or persistence contract. CI visual evidence uses disposable synthetic places and the existing screenshot artifact.

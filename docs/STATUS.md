@@ -391,3 +391,7 @@ Client-only row actions, completion sheet, persisted pending request recovery,
 and Now packing bar. Outbound transfers use the existing ordinary transfer
 contract because packingSessionId only permits transfers into the active box.
 No server, schema, or workflow changes. CI validation is recorded in the PR.
+
+
+### UI/UX Phase 4d (#227)
+Home visual uplift on main `59d166f` (bee art #232, Done sheets #231 and box tabs #230 merged; no open PR at start). Forest greeting, conditional packing/place chips, first five root place cards with descendant counts, compact recent tiles, tinted workspace shortcuts and empty welcome. WebP characters replace placeholder Done sheet art. No server/API, data, packing safety, workflow or production changes. GitHub Actions only; final-head validation and synthetic screenshot artifact are recorded in the PR.
