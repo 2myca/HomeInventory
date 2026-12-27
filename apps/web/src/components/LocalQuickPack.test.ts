@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LocalQuickPack from './LocalQuickPack.vue'
+import packBee from '../assets/brand/characters/comb-bee-pack.webp'
+import celebrateBee from '../assets/brand/characters/comb-bee-celebrate.webp'
 import LocalPackingCapture from './LocalPackingCapture.vue'
 import { createLocalApi, type LocalInventory, type LocalSession } from '../localApi'
 import { usePackingStore } from '../stores/packing'
@@ -143,6 +145,8 @@ describe('packing screen', () => {
       await flushPromises()
       const sheet = await f.finish()
       expect(sheet.get('h2').text()).toBe('Box 43 is still empty')
+      expect(sheet.get('.comb-done-empty-art img').attributes()).toMatchObject({ src: packBee, alt: '', width: '110', height: '110' })
+      expect(sheet.find('.comb-done-confetti').exists()).toBe(false)
       expect(sheet.attributes('aria-labelledby')).toBe(sheet.get('h2').attributes('id'))
       expect(sheet.text()).toContain('Nothing has been packed in it yet. Keep it open and come back, or switch boxes.')
       expect(sheet.text()).not.toContain('Switch to Box')
@@ -235,6 +239,8 @@ describe('packing screen', () => {
       await flushPromises()
       const sheet = await f.finish()
       expect(sheet.get('h2').text()).toBe('Box 43 is packed!')
+      expect(sheet.get('.comb-done-packed-art img').attributes()).toMatchObject({ src: celebrateBee, alt: '', width: '120', height: '120' })
+      expect(sheet.get('.comb-done-confetti').attributes('aria-hidden')).toBe('true')
       expect(sheet.text()).toContain('Closed · Linen · Garage')
       expect(sheet.findAll('dt').map(node => node.text())).toEqual(['kinds', 'packed', 'new today'])
       expect(sheet.findAll('dd').map(node => node.text())).toEqual([truncated ? '4+' : '4', '2', '1'])
@@ -565,3 +571,4 @@ describe('packing screen', () => {
     f.wrapper.unmount()
   })
 })
+

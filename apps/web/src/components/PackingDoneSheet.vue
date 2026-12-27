@@ -12,7 +12,8 @@ import { computed, useId } from 'vue'
 import { locationPath } from '../locationPath'
 import type { SessionBox } from '../packingSession'
 import BottomSheet from './ui/BottomSheet.vue'
-import CombBee from './CombBee.vue'
+import celebrateBee from '../assets/brand/characters/comb-bee-celebrate.webp'
+import packBee from '../assets/brand/characters/comb-bee-pack.webp'
 
 const props = defineProps<{
   summary: PackingDoneSummary; boxes: SessionBox[]; activeBox: LocalInventory['Container'] | null
@@ -32,15 +33,10 @@ const extra = computed(() => props.summary.items - props.summary.names.length)
   <BottomSheet class="comb-done-dialog" :open="true" :labelledby="titleId" :close-blocked="busy" @close="emit('action', empty ? 'keep' : 'done')">
     <div class="comb-done-sheet">
       <div v-if="empty" class="comb-done-art comb-done-empty-art" aria-hidden="true">
-        <CombBee :size="64" />
-        <svg width="104" height="76" viewBox="0 0 104 76" fill="none" stroke="var(--color-primary)" stroke-width="2.6" stroke-linejoin="round" focusable="false" aria-hidden="true">
-          <path d="M20 30 52 14 84 30 52 46Z" fill="#FBF5E6"/>
-          <path d="M20 30 52 46 84 30 84 64 52 74 20 64Z" fill="#F5EACD"/>
-          <path d="M52 46V74M20 30 3 17 35 1 52 14M52 14 69 1 101 17 84 30" fill="#FBF5E6"/>
-        </svg>
+        <img :src="packBee" alt="" width="110" height="110" />
       </div>
       <div v-else class="comb-done-art comb-done-packed-art" aria-hidden="true">
-        <CombBee :size="120" />
+        <img :src="celebrateBee" alt="" width="120" height="120" />
         <svg class="comb-done-confetti" viewBox="0 0 300 100" width="300" height="100" focusable="false" aria-hidden="true">
           <path d="M22 15 31 10 40 15 40 25 31 30 22 25Z" fill="var(--color-scan)"/>
           <circle cx="78" cy="17" r="4" fill="var(--color-pack)"/>
@@ -88,7 +84,7 @@ const extra = computed(() => props.summary.items - props.summary.names.length)
 .comb-done-sheet p { margin: 0; color: var(--color-ink); font-size: .94rem; line-height: 1.45; }
 .comb-done-art { display: grid; place-items: center; position: relative; justify-self: center; width: min(100%, 300px); }
 .comb-done-confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.comb-done-empty-art > svg:first-child { margin-bottom: -14px; z-index: 1; }
+.comb-done-art img { object-fit: contain; }
 .comb-done-sheet .comb-done-subtitle { line-height: 1.3; }
 .comb-done-sheet button { font: 700 .94rem/1.2 Inter, sans-serif; min-height: 44px; min-width: 44px; border-radius: var(--radius-md); padding: 12px; }
 .comb-done-sheet button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
