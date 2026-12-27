@@ -280,5 +280,8 @@ definition of the modern app's Content-Security-Policy:
 - Tests: `tests/test_modern_web_policy.py` (exact string and both pages), both
   Mac smokes (exact header over real TLS) and
   `tools/visual/product-barcode.mjs` (Chromium enforcing it).
+- The decoder file must be served from the same origin as `application/wasm`.
+  A wrong type still loads by a slower path, so the ordinary Mac smoke and the
+  browser check both assert the type of the emitted file.
 
 See the 2026-12-27 entry in [DECISIONS.md](DECISIONS.md) for the reasons.

@@ -51,6 +51,8 @@ try {
   const page = await context.newPage()
   const messages = []
   page.on('console', message => messages.push(message.type() + ': ' + message.text()))
+  const decoderResponses = []
+  page.on('response', reply => { if (new URL(reply.url()).pathname.endsWith('.wasm')) decoderResponses.push(reply) })
   const response = await page.goto(base.href)
   console.log('Served Content-Security-Policy: ' + response.headers()['content-security-policy'])
 
@@ -72,6 +74,16 @@ try {
       'Console:', ...messages].join('\n'))
   }
   console.log('PASS: loadSoftwareBarcode() compiled the WebAssembly decoder under the served CSP')
+
+  // The decoder falls back to a slower path when the type is wrong, so loading
+  // alone would not reveal a bad Content-Type.
+  assert.ok(decoderResponses.length > 0, 'The page did not request a .wasm file')
+  for (const reply of decoderResponses) {
+    const { origin, pathname } = new URL(reply.url())
+    assert.deepEqual({ origin, status: reply.status(), type: reply.headers()['content-type'] },
+      { origin: base.origin, status: 200, type: 'application/wasm' }, pathname)
+    console.log('PASS: ' + pathname + ' is same-origin, 200 and application/wasm')
+  }
 
   for (const [name, code] of symbols) {
     const decoded = await page.evaluate(async modules => {

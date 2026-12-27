@@ -53,6 +53,22 @@ def verify_brand_assets(html, fetch):
     print(f"PASS: emitted favicon href={href}; CSS-referenced Fredoka WOFF2 assets={fonts}")
 
 
+def verify_decoder_asset(html, request):
+    """Follow the built page to its barcode decoder and check how it is served (#234)."""
+    entry = re.search(r'<script\b[^>]*\bsrc="([^"]+\.js)"', html)
+    assert entry, "Missing built entry script"
+    path = urljoin("/", entry.group(1))
+    for name in (r"softwareBarcodeBrowser-[\w-]+\.js", r"zxing_reader-[\w-]+\.wasm"):
+        reference = re.search(name, request(path)[0])
+        assert reference, (path, name)
+        path = urljoin(path, reference.group())
+    assert re.fullmatch(r"/assets/zxing_reader-[\w-]+\.wasm", path), path
+    raw, headers = request(path)
+    assert headers.get_all("Content-Type") == ["application/wasm"], headers.get_all("Content-Type")
+    assert raw[:4] == b"\0asm", path
+    print(f"PASS: {path} is application/wasm, {len(raw)} bytes")
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("CI") != "true":
         raise RuntimeError("Disposable GitHub runner only")
@@ -86,7 +102,7 @@ def main():
             raw = response.read()
             if response.headers.get_content_type() in ("application/json", "application/problem+json"):
                 value = json.loads(raw)
-            elif path.endswith(".woff2"):
+            elif path.endswith((".woff2", ".wasm")):
                 value = raw
             else:
                 value = raw.decode("utf-8")
@@ -98,6 +114,7 @@ def main():
     assert "<title>Comb" in html
     assert headers.get_all("Content-Security-Policy") == [EXPECTED_CSP], headers.get_all("Content-Security-Policy")
     verify_brand_assets(html, lambda path: request(path)[0])
+    verify_decoder_asset(html, request)
     assets = re.findall(r'(?:src|href)="(?:\./|/)?(assets/[^"]+)"', html)
     assert any(asset.endswith(".js") for asset in assets)
     assert any(asset.endswith(".css") for asset in assets)
