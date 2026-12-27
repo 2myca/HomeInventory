@@ -2612,7 +2612,9 @@ two new tables asserted by name. No other existing assertion changed.
 
 **Second decoding pass.** A frame is still downsampled to 960 px on its longest side first. When that finds nothing, the middle 60% × 35% is decoded at full camera resolution. If the two passes together take longer than the 150 ms frame interval, they alternate, one per frame. The crop reads product codes only, is skipped when the frame was not downsampled, and is not used with the native fallback.
 
-- **Two codes stay ambiguous.** When the whole frame shows two different codes, the crop does not choose one.
+- **The barcode you aim at wins** (owner decision, 2026-12-27). When the whole-frame overview finds no code and the crop finds exactly one, accepting it is intended: the middle is where the user aims. Trade-off: a second barcode outside the middle is ignored, without a message, when the overview could not read it.
+- **Two codes in the overview stay ambiguous.** When the overview reads two different codes, the scanner returns nothing and does not read that frame's crop.
+- **Alternating passes need confirmation.** On a slow device the overview and the crop come from different frames, so an earlier overview neither approves nor blocks a crop. A crop reading counts only when two crop passes in a row read the same code, and no overview between them saw several codes or a different code. This takes a few more frames on a slow phone. The state is created for each camera start, so stopping or restarting clears it.
 - **A cut barcode must not become another product.** ZXing accepts the picture's edge as blank margin, so an EAN-13 cut by the crop can read as a valid but different UPC-E or EAN-8 (`7435228250860` → `14352287`). Those two short formats are now accepted only when their own quiet zone is inside the picture. This applies to both passes, because the edge of the whole frame has the same problem.
 
 No API, schema, migration, authorization, GroundCore, costing or HA add-on change. Physical iPhone and Mac camera acceptance remains with the owner.
