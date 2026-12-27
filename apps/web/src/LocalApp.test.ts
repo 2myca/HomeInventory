@@ -2154,17 +2154,19 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const summary = reopened.get('dialog[open]')
     expect(summary.text()).toContain('Box 42')
-    expect(summary.text()).toContain('1 items packed · 0 new-item additions')
-    await summary.findAll('button').find(button => button.text() === 'Done')!.trigger('click')
+    expect(summary.findAll('dt').map(node => node.text())).toEqual(['kinds', 'packed', 'new today'])
+    expect(summary.findAll('dd').map(node => node.text())).toEqual(['1', '1', '0'])
+    await summary.get('[aria-label="Close dialog"]').trigger('click')
     await flushPromises()
     expect(reopened.find('[aria-label="Quick packing"]').exists()).toBe(false)
     expect(window.location.hash).toBe('#/pack')
     reopened.unmount()
   })
 
-  it.each(['Print label', 'Place it', 'Pack another box'])('routes Done with this box → %s', async action => {
+  it.each(['Print label', 'Place it', 'Pack another box', 'Back to Home'])('routes Done with this box → %s', async action => {
     const f = fixture()
     f.signIn()
+    f.showContents()
     const parent = '#/groups/' + session.groupId + '/boxes/' + box.id
     window.history.replaceState(null, '', parent)
     const wrapper = mount(LocalApp, { props: { api: f.api } })
@@ -2176,10 +2178,15 @@ describe('first Mac feedback', () => {
       await flushPromises()
       const summary = wrapper.get('dialog[open]')
       expect(summary.text()).toContain('Box 42')
-      expect(summary.text()).toContain('0 new-item additions')
+      expect(summary.findAll('dd').map(node => node.text())).toEqual(['1', '0', '0'])
       await summary.findAll('button').find(button => button.text() === action)!.trigger('click')
       await flushPromises()
       if (action === 'Print label') expect(window.location.hash).toBe(parent + '/print-label')
+      else if (action === 'Back to Home') {
+        expect(window.location.hash).toBe('#/home')
+        expect(wrapper.get('h1').text()).toBe('Home')
+        expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+      }
       else if (action === 'Place it') {
         expect(window.location.hash).toBe('#/groups/' + session.groupId + '/locations/place-box-first')
         const placement = wrapper.get('[aria-label="Scan placement"]')
@@ -2196,6 +2203,33 @@ describe('first Mac feedback', () => {
         await flushPromises()
         expect(wrapper.get('[aria-label="Quick packing"] .comb-pack-box .box-number-large').text()).toBe('43')
       }
+    } finally { wrapper.unmount() }
+  })
+
+  it('reopens the last packed box into a fresh session and restores its packing screen', async () => {
+    const f = fixture()
+    f.signIn()
+    f.showContents()
+    window.history.replaceState(null, '', '#/groups/' + session.groupId + '/boxes/' + box.id)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Done with this box')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('dialog[open] h2').text()).toBe('Box 42 is packed!')
+      expect(wrapper.find('[role="tabpanel"]').exists()).toBe(false)
+      await wrapper.get('dialog[open]').findAll('button').find(button => button.text() === 'Reopen')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(wrapper.get('[role="tab"][aria-selected="true"]').attributes('aria-label')).toContain('Box 42')
+      expect(wrapper.get('[role="tabpanel"]').get('.comb-pack-add').attributes('disabled')).toBeUndefined()
+      expect(wrapper.get('.comb-packing-pill').attributes('aria-label')).toBe('Packing, 1 box open')
+      const posts = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST' && new URL(request.url).pathname.includes('/packing-session/'))
+      expect(posts.map(request => new URL(request.url).pathname.split('/packing-session')[1])).toEqual(['/boxes', '/boxes/' + box.id + '/close', '/boxes/' + box.id + '/reopen', '/boxes'])
+      expect(await posts[2]!.json()).toEqual({ expectedSessionId: null })
+      expect(await posts[3]!.json()).toEqual({ expectedSessionId: null, containerId: box.id })
     } finally { wrapper.unmount() }
   })
 

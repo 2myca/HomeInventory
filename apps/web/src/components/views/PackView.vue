@@ -32,7 +32,7 @@ const emit = defineEmits<{
   catalogueChanged: []
   cancel: []
   review: []
-  summaryAction: [action: 'print' | 'place' | 'another' | 'done', box: Container]
+  summaryAction: [action: 'print' | 'place' | 'another' | 'done' | 'home', box: Container]
   details: [itemId: string, placementId?: string]
   expired: []
 }>()

@@ -219,6 +219,14 @@ async function exerciseFixture(page) {
   await page.goto(new URL('/?visual=1#/home', base).href)
 }
 
+async function checkDoneSheetTargets(sheet) {
+  const targets = await sheet.getByRole('button').evaluateAll(buttons => buttons.every(button => {
+    const rect = button.getBoundingClientRect()
+    return rect.width >= 44 && rect.height >= 44
+  }))
+  if (!targets) throw new Error('Done sheet buttons must be 44px targets')
+}
+
 // Phase 3a-1: phone captures of the packing screen and quick capture sheet,
 // using the empty packing session the desktop fixture exercise started.
 // Only the disposable CI fixture is written to when a grouped row is needed.
@@ -290,8 +298,19 @@ async function capturePacking(page) {
   const finish = page.getByRole('dialog', { name: 'Finish packing' })
   await finish.waitFor({ state: 'visible' })
   if (!await finish.getByRole('checkbox').isChecked()) throw new Error('Close boxes must default to checked')
-  await page.screenshot({ path: join(output, 'find-pack-finish-mobile.png'), animations: 'disabled', fullPage: false })
+  await page.screenshot({ path: join(output, 'find-pack-finish-session-mobile.png'), animations: 'disabled', fullPage: false })
   await finish.getByRole('button', { name: 'Close dialog' }).click()
+  await screen.getByRole('button', { name: 'Done with this box', exact: true }).click()
+  const empty = page.getByRole('dialog', { name: 'Box ' + original.box.number + ' is still empty' })
+  await empty.waitFor({ state: 'visible' })
+  if (await empty.getByRole('button', { name: 'Print label' }).count()) throw new Error('Empty box must not offer print')
+  const keep = empty.getByRole('button', { name: 'Keep packing Box ' + original.box.number })
+  const sessionRead = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/packing-session', base).href)
+  if (!sessionRead.ok() || (await sessionRead.json()).data.boxes.length !== verified.boxes.length) throw new Error('Empty confirmation must leave all boxes open')
+  await checkDoneSheetTargets(empty)
+  await page.screenshot({ path: join(output, 'find-pack-empty-mobile.png'), animations: 'disabled', fullPage: false })
+  await keep.click()
+  await empty.waitFor({ state: 'hidden' })
   await add.click()
   const sheet = page.getByRole('region', { name: 'Quick capture' })
   await sheet.waitFor({ state: 'visible' })
@@ -314,10 +333,16 @@ async function capturePacking(page) {
   await page.screenshot({ path: join(output, 'find-pack-row-actions-mobile.png'), animations: 'disabled', fullPage: false })
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await screen.getByRole('button', { name: 'Done with this box', exact: true }).click()
-  const summary = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Pack another box' }) })
+  const summary = page.getByRole('dialog', { name: 'Box ' + original.box.number + ' is packed!' })
   await summary.waitFor({ state: 'visible' })
+  await checkActionColour(page, summary.getByRole('button', { name: 'Print label', exact: true }), 'primary')
+  await checkActionColour(page, summary.getByRole('button', { name: 'Place it', exact: true }), 'scan')
+  const next = summary.getByRole('button', { name: /^Next: Box / })
+  await next.waitFor({ state: 'visible' })
+  await checkDoneSheetTargets(summary)
+  await page.screenshot({ path: join(output, 'find-pack-finish-mobile.png'), animations: 'disabled', fullPage: false })
   await page.screenshot({ path: join(output, 'find-pack-done-mobile.png'), animations: 'disabled', fullPage: false })
-  await summary.getByRole('button', { name: 'Done', exact: true }).click()
+  await next.click()
   await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
   await page.getByRole('button', { name: 'Finish session', exact: true }).click()
   await screen.waitFor({ state: 'hidden' })

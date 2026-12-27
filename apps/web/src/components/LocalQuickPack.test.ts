@@ -33,6 +33,9 @@ function fixture() {
     contents: [packed(40, lantern, 5), packed(41, lantern, 1)],
     additions: [] as LocalInventory['PackingAddition'][],
     undoStatus: 200,
+    closeStatus: 200,
+    closeGate: null as Promise<void> | null,
+    reopenStatus: 200,
     galleryVersion: 1,
     uploadStatus: 200,
   }
@@ -51,14 +54,20 @@ function fixture() {
         const record = [box, otherBox, thirdBox].find(entry => entry.id === body.containerId)!
         state.session = { ...state.session, boxes: [...state.session.boxes, sessionBox(record)] }
       }
-      state.session = { ...state.session, activeBoxId: body.containerId }
+      state.session = { ...state.session, activeBoxId: body.containerId, sessionId: state.session.sessionId ?? id(10) }
       return envelope(state.session)
     }
     if (url.pathname.endsWith('/packing-session/finish')) {
       state.session = { sessionId: null, area: null, activeBoxId: null, boxes: [] }
       return envelope(state.session)
     }
+    if (url.pathname.endsWith('/reopen')) {
+      if (state.reopenStatus !== 200) return json({ code: 'VALIDATION' }, state.reopenStatus)
+      return envelope(state.session)
+    }
     if (url.pathname.endsWith('/close')) {
+      if (state.closeGate) await state.closeGate
+      if (state.closeStatus !== 200) return json({ code: 'VALIDATION' }, state.closeStatus)
       const target = url.pathname.split('/').at(-2)
       const boxes = state.session.boxes.filter(entry => entry.box.id !== target)
       state.session = { ...state.session, boxes, activeBoxId: boxes[0]?.box.id ?? null, sessionId: boxes.length ? id(9) : null }
@@ -68,9 +77,12 @@ function fixture() {
     if (url.pathname.endsWith('/packing-state')) return envelope({ ...sessionBox(otherBox), containerId: otherBox.id })
     if (url.pathname.endsWith('/containers/' + box.id)) return envelope(box)
     if (url.pathname.endsWith('/containers/' + box.id + '/stock')) {
-      const etag = '"' + state.contents.map(row => row.placement.id + ':' + row.placement.quantity).join(',') + '"'
+      const pageNumber = Number(url.searchParams.get('page') ?? 1)
+      const pageSize = Number(url.searchParams.get('pageSize') ?? 200)
+      const rows = state.contents.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)
+      const etag = '"' + rows.map(row => row.placement.id + ':' + row.placement.quantity).join(',') + ':' + state.contents.length + '"'
       if (req.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers: { ETag: etag } })
-      return new Response(JSON.stringify({ data: state.contents, meta: { requestId: 'fixture', page: 1, pageSize: 200, totalCount: state.contents.length } }), { headers: { 'Content-Type': 'application/json', ETag: etag } })
+      return new Response(JSON.stringify({ data: rows, meta: { requestId: 'fixture', page: pageNumber, pageSize, totalCount: state.contents.length } }), { headers: { 'Content-Type': 'application/json', ETag: etag } })
     }
     if (url.pathname.endsWith('/stock')) return page([])
     if (url.pathname.endsWith('/containers')) return page([box, otherBox, thirdBox])
@@ -110,11 +122,205 @@ function fixture() {
     wrapper.getComponent(LocalPackingCapture).vm.$emit('saved', { kind: saved.kind ?? 'acquire', item: saved.item, amount: saved.amount, photo: saved.photo ?? null, created: !!saved.created, boxId: box.id, wasClosed: !!saved.wasClosed })
     await flushPromises()
   }
-  return { wrapper, state, requests, stockReads, save, toast: useToastStore() }
+  const sessionPosts = () => requests().filter(request => request.method === 'POST' && new URL(request.url).pathname.includes('/packing-session/'))
+  const finish = async () => {
+    await wrapper.findAll('button').find(button => button.text() === 'Done with this box')!.trigger('click')
+    await flushPromises()
+    return wrapper.get('dialog[open]')
+  }
+  const setBoxes = (boxes: LocalInventory['PackingSessionBox'][]) => {
+    state.session = { ...state.session, boxes }; usePackingStore().session = state.session
+  }
+  return { wrapper, state, requests, stockReads, save, sessionPosts, finish, setBoxes, toast: useToastStore() }
 }
 
 describe('packing screen', () => {
   beforeEach(() => localStorage.clear())
+  it('keeps an empty box open and offers no switch or print without another box', async () => {
+    const f = fixture()
+    try {
+      f.state.contents = []
+      await flushPromises()
+      const sheet = await f.finish()
+      expect(sheet.get('h2').text()).toBe('Box 43 is still empty')
+      expect(sheet.attributes('aria-labelledby')).toBe(sheet.get('h2').attributes('id'))
+      expect(sheet.text()).toContain('Nothing has been packed in it yet. Keep it open and come back, or switch boxes.')
+      expect(sheet.text()).not.toContain('Switch to Box')
+      expect(sheet.text()).not.toContain('Print label')
+      expect(f.sessionPosts()).toHaveLength(0)
+      await sheet.findAll('button').find(button => button.text() === 'Keep packing Box 43')!.trigger('click')
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(usePackingStore().activeBox?.id).toBe(box.id)
+      expect(f.sessionPosts()).toHaveLength(0)
+      expect(f.wrapper.emitted('summaryAction')).toBeUndefined()
+    } finally { f.wrapper.unmount() }
+  })
+
+  it.each([true, false])('switches from an empty box, preferring a non-Closed box when available (%s)', async hasOpen => {
+    const f = fixture()
+    try {
+      f.state.contents = []
+      f.setBoxes([sessionBox(), sessionBox(otherBox, true), ...(hasOpen ? [sessionBox(thirdBox)] : [])])
+      await flushPromises()
+      const sheet = await f.finish()
+      const next = hasOpen ? thirdBox : otherBox
+      await sheet.findAll('button').find(button => button.text() === 'Switch to Box ' + next.number)!.trigger('click')
+      await flushPromises()
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
+      const [request] = f.sessionPosts()
+      expect(f.sessionPosts()).toHaveLength(1)
+      expect(request?.url).toContain('/packing-session/active')
+      expect(await request?.json()).toEqual({ expectedSessionId: id(9), containerId: next.id })
+      expect(usePackingStore().activeBox?.id).toBe(next.id)
+      expect(usePackingStore().session?.boxes.some(row => row.box.id === box.id)).toBe(true)
+    } finally { f.wrapper.unmount() }
+  })
+
+  it.each([true, false])('closes an empty box only on explicit confirmation, without a summary (another=%s)', async another => {
+    const f = fixture()
+    try {
+      f.state.contents = []
+      if (another) f.setBoxes([sessionBox(), sessionBox(otherBox)])
+      await flushPromises()
+      const sheet = await f.finish()
+      expect(f.sessionPosts()).toHaveLength(0)
+      let release!: () => void
+      f.state.closeGate = new Promise<void>(resolve => { release = resolve })
+      await sheet.findAll('button').find(button => button.text() === 'Close it anyway')!.trigger('click')
+      expect(sheet.attributes('data-close-blocked')).toBe('true')
+      await sheet.trigger('cancel')
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(true)
+      release()
+      await flushPromises()
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(f.sessionPosts()).toHaveLength(1)
+      const request = f.sessionPosts()[0]!
+      expect(request.url).toContain('/boxes/' + box.id + '/close')
+      expect(await request.json()).toEqual({ expectedSessionId: id(9) })
+      expect(request.headers.get('Idempotency-Key')).toBeNull()
+      expect(request.headers.get('If-Match')).toBeNull()
+      expect(usePackingStore().activeBox?.id ?? null).toBe(another ? otherBox.id : null)
+      expect(f.wrapper.emitted('summaryAction')).toEqual(another ? undefined : [['done', box]])
+    } finally { f.wrapper.unmount() }
+  })
+
+  it('keeps the empty confirmation visible when close is not confirmed', async () => {
+    const f = fixture()
+    try {
+      f.state.contents = []
+      f.state.closeStatus = 400
+      await flushPromises()
+      const sheet = await f.finish()
+      await sheet.findAll('button').find(button => button.text() === 'Close it anyway')!.trigger('click')
+      await flushPromises()
+      expect(sheet.get('[role="alert"]').text()).toBe("Couldn't confirm. Try again")
+      expect(f.sessionPosts()).toHaveLength(1)
+      expect(usePackingStore().activeBox?.id).toBe(box.id)
+      expect(f.wrapper.emitted('summaryAction')).toBeUndefined()
+    } finally { f.wrapper.unmount() }
+  })
+
+  it.each([false, true])('shows packed counts and names from the pre-close snapshot (truncated=%s)', async truncated => {
+    const f = fixture()
+    try {
+      const types = [lantern, blanket, { ...lantern, id: id(81), name: 'Tape' }, { ...lantern, id: id(82), name: 'Cable' }]
+      f.state.contents = Array.from({ length: truncated ? 1001 : 4 }, (_, n) => packed(100 + n, types[n % 4]!, 1))
+      f.state.additions = [
+        ...(['acquire', 'transfer', 'transfer_out', 'acquire'] as const).map((kind, n) => ({
+          id: id(70 + n), itemId: lantern.id, itemName: lantern.name, containerId: box.id,
+          itemCategory: null, kind, quantity: 1, occurredAt: '2026-12-23T00:00:00Z', undoneAt: n === 3 ? '2026-12-24T00:00:00Z' : null,
+        })),
+      ]
+      f.setBoxes([sessionBox(), sessionBox(otherBox)])
+      await flushPromises()
+      const sheet = await f.finish()
+      expect(sheet.get('h2').text()).toBe('Box 43 is packed!')
+      expect(sheet.text()).toContain('Closed · Linen · Garage')
+      expect(sheet.findAll('dt').map(node => node.text())).toEqual(['kinds', 'packed', 'new today'])
+      expect(sheet.findAll('dd').map(node => node.text())).toEqual([truncated ? '4+' : '4', '2', '1'])
+      expect(sheet.get('.comb-done-names').text()).toBe('Cable, Lantern, Tape +1 more')
+      expect(f.sessionPosts()).toHaveLength(1)
+      expect(f.sessionPosts()[0]?.url).toContain('/boxes/' + box.id + '/close')
+      expect(sheet.text()).toContain('Next: Box 44')
+      expect(sheet.text()).not.toContain('Pack another box')
+      await sheet.findAll('button').find(button => button.text() === 'Next: Box 44')!.trigger('click')
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(usePackingStore().activeBox?.id).toBe(otherBox.id)
+      expect(f.wrapper.emitted('summaryAction')).toBeUndefined()
+    } finally { f.wrapper.unmount() }
+  })
+
+  it('does not claim a truncated zero-kind read proves that the box is empty', async () => {
+    const f = fixture()
+    try {
+      f.state.contents = Array.from({ length: 1001 }, (_, n) => packed(100 + n, lantern, n === 1000 ? 1 : 0))
+      await flushPromises()
+      const sheet = await f.finish()
+      expect(sheet.get('h2').text()).toBe('Box 43 is packed!')
+      expect(sheet.findAll('dd').map(node => node.text())).toEqual(['0+', '0', '0'])
+      expect(f.sessionPosts()).toHaveLength(1)
+      expect(f.sessionPosts()[0]?.url).toContain('/boxes/' + box.id + '/close')
+    } finally { f.wrapper.unmount() }
+  })
+
+  it.each([true, false])('reopens then opens the removed box through the existing selection path (another=%s)', async another => {
+    const f = fixture()
+    try {
+      if (another) f.setBoxes([sessionBox(), sessionBox(otherBox)])
+      await flushPromises()
+      const sheet = await f.finish()
+      await sheet.findAll('button').find(button => button.text() === 'Reopen')!.trigger('click')
+      await flushPromises()
+      const posts = f.sessionPosts()
+      expect(posts.map(request => new URL(request.url).pathname.split('/packing-session')[1])).toEqual(['/boxes/' + box.id + '/close', '/boxes/' + box.id + '/reopen', '/boxes'])
+      expect(await posts[1]!.json()).toEqual({ expectedSessionId: another ? id(9) : null })
+      expect(await posts[2]!.json()).toEqual({ expectedSessionId: another ? id(9) : null, containerId: box.id })
+      expect(f.wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(usePackingStore().activeBox?.id).toBe(box.id)
+      expect(f.toast.current?.message).toBe('Box 43 reopened')
+    } finally { f.wrapper.unmount() }
+  })
+
+  it('does not select or dismiss when Reopen is not confirmed', async () => {
+    const f = fixture()
+    try {
+      f.state.reopenStatus = 400
+      await flushPromises()
+      const sheet = await f.finish()
+      await sheet.findAll('button').find(button => button.text() === 'Reopen')!.trigger('click')
+      await flushPromises()
+      expect(sheet.get('[role="alert"]').text()).toBe("Couldn't confirm. Try again")
+      expect(f.sessionPosts()).toHaveLength(2)
+      expect(usePackingStore().activeBox).toBeNull()
+      expect(f.toast.current).toBeUndefined()
+    } finally { f.wrapper.unmount() }
+  })
+
+  it.each(['Close dialog', 'Escape'])('keeps the existing done path when dismissing a packed last box using %s', async dismiss => {
+    const f = fixture()
+    try {
+      await flushPromises()
+      const sheet = await f.finish()
+      expect(sheet.text()).toContain('Pack another box')
+      expect(sheet.text()).not.toContain('Next: Box')
+      if (dismiss === 'Escape') await sheet.trigger('cancel')
+      else await sheet.get('[aria-label="Close dialog"]').trigger('click')
+      expect(f.wrapper.emitted('summaryAction')).toEqual([['done', box]])
+    } finally { f.wrapper.unmount() }
+  })
+
+  it('does not label the panel with a missing tab even when other boxes exist', async () => {
+    const f = fixture()
+    try {
+      f.setBoxes([sessionBox(otherBox)])
+      await flushPromises()
+      const panel = f.wrapper.get('.comb-pack-panel')
+      expect(panel.attributes('role')).toBeUndefined()
+      expect(panel.attributes('id')).toBeUndefined()
+      expect(panel.attributes('aria-labelledby')).toBeUndefined()
+    } finally { f.wrapper.unmount() }
+  })
+
   it('disables Retry for an expired persisted request until a successful review', async () => {
     const key = 'comb.packing.session.v1:' + [session.accountId, session.groupId, id(9)].join(':')
     localStorage.setItem(key, JSON.stringify({ pending: { kind: 'undo', pathIds: [id(70)],
