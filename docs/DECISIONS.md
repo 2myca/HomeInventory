@@ -2592,3 +2592,8 @@ two new tables asserted by name. No other existing assertion changed.
 ## 2026-12-26 — Phase 4d Home visual uplift (#227)
 
 Only session box count and root/descendant counts from already-loaded locations are displayed; no fabricated totals, full-inventory counts, weekly activity or pantry status. Preserve per-kind recents order and existing authorized, revision-matched preview handling. If no current artwork is available, a place with an exact room-gallery name may use decorative system stock art; this is not a custom photo or saved gallery choice. No new production calls, API contracts or server changes. Empty Home uses the greeting-band layout with a welcome headline and two task actions; the existing shell remains the navigation entry point. Packing chip forwards to the existing guarded resume route, and the Done sheet art change is presentational only.
+
+
+## 2026-12-26 — Find empty state (part of #192)
+
+Reuse the already account-scoped `useHomeRecents` data, per-kind/observed ordering, revision-matched authorized artwork and existing box packing-state reads. Extract presentation into RecentRecords; its before/after slots share the location image resolver with HomePlaces rather than making duplicate artwork requests. Do not invent recent searches, timestamps, counts or new storage. The Home welcome requires confirmed empty lookups, not a loading or error state. No change to shareable routes, production, APIs, schema, authorization or packing-write safeguards.
