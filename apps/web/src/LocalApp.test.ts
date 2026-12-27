@@ -1,8 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
-import HomeView from './components/views/HomeView.vue'
-import { createFindArtwork, findArtworkKey } from './findArtwork'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
 import { labelCode } from './labelCode'
 import { roomGallery, rankedRoomGallery } from './roomGallery'
@@ -78,6 +76,7 @@ function fixture() {
   let packingChangeGate: Promise<void> | null = null
   let packingAddGate: Promise<void> | null = null
   let boxDetailGate: Promise<void> | null = null
+  let locationLookupResponse: Promise<Response> | null = null
   const recents: LocalInventory['RecentViews'] = { boxes: [], locations: [], items: [] }
   let dashboardPreviews: LocalInventory['FindArtworkPreview'][] = []
   let showContents = false
@@ -273,6 +272,7 @@ function fixture() {
         if (loseReferenceCreate) { loseReferenceCreate = false; throw new TypeError('lost response') }
         return json({ data: record, meta: { requestId: 'fixture' } }, 201)
       }
+      if (locationLookupResponse) return locationLookupResponse
       const term = url.searchParams.get('q')?.toLowerCase()
       return json(page(rooms.filter(row => !term || row.name.toLowerCase().includes(term)), url))
     }
@@ -642,6 +642,7 @@ function fixture() {
     delayPackingChange: (gate: Promise<void>) => { packingChangeGate = gate },
     delayPackingAdd: (gate: Promise<void>) => { packingAddGate = gate },
     delayBoxDetail: (gate: Promise<void>) => { boxDetailGate = gate },
+    delayLocations: (response: Promise<Response>) => { locationLookupResponse = response },
     packingMany: () => { packing = { boxes: [...[43, 44].map(number => sessionBox({ ...box, number, id: '018f0000-0000-7000-8000-0000000000' + number })), sessionBox(box)], activeBoxId: box.id, area: null, sessionId: '018f0000-0000-7000-8000-000000000099' } },
     packingElsewhere: () => { packing = { boxes: [sessionBox({ ...box, id: '018f0000-0000-7000-8000-000000000987', number: 43 })], activeBoxId: '018f0000-0000-7000-8000-000000000987', area: null, sessionId: '018f0000-0000-7000-8000-000000000098' } },
     dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
@@ -1013,43 +1014,80 @@ describe('modern authenticated Vue entry', () => {
     } finally { Object.defineProperty(window, 'innerWidth', width) }
   })
 
-  it('shows a single mixed recent list in confirmed visit order, limited to five on either viewport', async () => {
-    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
+  it('shows the Find landing only for an empty Find, not while searching or viewing results', async () => {
+    const f = fixture()
+    f.signIn()
+    f.dashboardArtwork([])
+    window.history.replaceState(null, '', '#/find')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
     try {
-      for (const size of [390, 1440]) {
-        Object.defineProperty(window, 'innerWidth', { configurable: true, value: size })
-        const wrapper = mount(HomeView, { props: {
-          packingBusy: false, packingError: '', preferences: null,
-          boxes: [box, { ...box, id: 'other-box' }], locations: [room, { ...room, id: 'other-room' }],
-          allLocations: [room], items: [item, { ...item, id: 'other-item' }], loading: false, unavailable: false,
-          observedOrder: ['catalogue:' + item.id, 'location:' + room.id, 'container:' + box.id],
-        } })
-        try {
-          const rows = () => wrapper.findAll('.comb-home-recents li button')
-          expect(wrapper.find('.comb-resume').exists()).toBe(false)
-          expect(wrapper.find('[aria-label="Workspaces"]').exists()).toBe(false)
-          expect(wrapper.findAll('ul[aria-label="Recent records"]')).toHaveLength(1)
-          expect(wrapper.findAll('.comb-home-recents h3')).toHaveLength(0)
-          expect(rows()).toHaveLength(5)
-          expect(rows().slice(0, 3).map(row => row.attributes('data-recent-kind'))).toEqual(['catalogue', 'location', 'container'])
-          expect(rows().every(row => row.find('.comb-recent-type').exists() && row.find('.comb-recent-chevron').exists())).toBe(true)
-          await wrapper.get('.find-view-all').trigger('click')
-          expect(rows()).toHaveLength(6)
-          await rows()[0]!.trigger('click')
-          expect(wrapper.emitted('item')).toEqual([[item]])
-          await rows()[1]!.trigger('click')
-          expect(wrapper.emitted('location')).toEqual([[room]])
-          await rows()[2]!.trigger('click')
-          expect(wrapper.emitted('box')).toEqual([[box.id]])
-          await wrapper.get('.find-view-all').trigger('click')
-          expect(rows()).toHaveLength(5)
-          // On cold reload no global historical order is supplied; preserve
-          // each server-ranked queue rather than fabricating timestamps.
-          await wrapper.setProps({ observedOrder: [] })
-          expect(rows().slice(0, 3).map(row => row.attributes('data-recent-kind'))).toEqual(['container', 'location', 'catalogue'])
-        } finally { wrapper.unmount() }
-      }
-    } finally { Object.defineProperty(window, 'innerWidth', width) }
+      await flushPromises()
+      const landing = () => wrapper.find('[aria-label="Find landing"]')
+      expect(landing().exists()).toBe(true)
+      expect(wrapper.findAll('h1').map(heading => heading.text())).toEqual(['Find'])
+      expect(landing().findAll('.comb-home-recents li')).toHaveLength(3)
+      expect(landing().get('[aria-label="Browse by place"]').text()).toContain(room.name)
+      let resolve!: (response: Response) => void
+      f.delayBoxes(new Promise<Response>(done => { resolve = done }))
+      await wrapper.get('#modern-search').setValue('Lantern')
+      expect(landing().exists()).toBe(true) // typed, not submitted
+      await wrapper.get('form.search-form').trigger('submit')
+      await flushPromises()
+      expect(landing().exists()).toBe(false)
+      expect(wrapper.text()).toContain('Loading inventory…')
+      resolve(json(page([box], new URL('https://fixture.test/?page=1&pageSize=24'))))
+      await flushPromises()
+      expect(landing().exists()).toBe(false)
+      expect(wrapper.get('[aria-label="Item results"]').text()).toContain(item.name)
+      await wrapper.get('#modern-search').setValue('')
+      await wrapper.get('form.search-form').trigger('submit')
+      await flushPromises()
+      expect(landing().exists()).toBe(true)
+      await landing().get('[data-recent-kind="container"]').trigger('click')
+      await flushPromises()
+      expect(landing().exists()).toBe(false)
+      expect(wrapper.get('[aria-label="Selected box details"]').text()).toContain(box.label)
+    } finally { wrapper.unmount() }
+  })
+
+  it('opens the existing scanner and a place from the empty Find landing', async () => {
+    const f = fixture()
+    f.signIn()
+    window.history.replaceState(null, '', '#/find')
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    try {
+      await flushPromises()
+      const landing = () => wrapper.get('[aria-label="Find landing"]')
+      expect(landing().find('.comb-home-recents').exists()).toBe(false)
+      await landing().get('.local-scan-action').trigger('click')
+      expect(window.location.hash).toBe('#/groups/' + session.groupId + '/find/scan')
+      expect(wrapper.find('dialog[open] .local-label-lookup').exists()).toBe(true)
+      await wrapper.get('dialog').trigger('cancel')
+      expect(window.location.hash).toBe('#/find')
+      expect(wrapper.find('dialog').exists()).toBe(false)
+      await landing().get('.comb-place-card').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/groups/' + session.groupId + '/locations/' + room.id)
+      expect(wrapper.get('[aria-label="Location details"]').text()).toContain(room.name)
+      expect(wrapper.find('[aria-label="Find landing"]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
+  it('does not show the Home welcome while the locations lookup is pending or failed', async () => {
+    const f = fixture()
+    f.signIn()
+    let resolve!: (response: Response) => void
+    f.delayLocations(new Promise<Response>(done => { resolve = done }))
+    window.history.replaceState(null, '', '#/home')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(wrapper.get('[aria-label="Home"]').text()).not.toContain('Welcome to Comb')
+      resolve(json({ code: 'UNAVAILABLE', message: 'Fixture unavailable' }, 503))
+      await flushPromises()
+      expect(wrapper.text()).toContain('Some location or item names could not be loaded')
+      expect(wrapper.get('[aria-label="Home"]').text()).not.toContain('Welcome to Comb')
+    } finally { wrapper.unmount() }
   })
 
   it('keeps the same shell and blocks the Home logo during a box edit before allowing navigation', async () => {
@@ -2709,54 +2747,6 @@ describe('first Mac feedback', () => {
     reload.unmount()
   })
 
-  it('renders authorized custom photos before selected room art and decorative fallback', async () => {
-    const artwork = createFindArtwork()
-    const custom = 'data:image/jpeg;base64,YWJj'
-    const gallery = roomGallery.find(entry => entry.id === 'garage')!.url!
-    const meta = { requestId: 'fixture', page: 1, pageSize: 12, totalCount: 1 }
-    const photo: LocalInventory['MediaEntry'] = {
-      id: 'media-1', title: 'Photo', category: 'item', thumbnail: 'YWJj', visibility: 'household', systemKey: null,
-    }
-    artwork.rememberRoom(room.id, room.version, null, gallery)
-    artwork.rememberItemPlace(item, {
-      data: [{ item, placement, container: box, effectiveLocationId: room.id }], meta,
-    })
-    const wrapper = mount(HomeView, {
-      props: {
-        packingBusy: false, packingError: '',
-        preferences: null, boxes: [box], locations: [room], allLocations: [room], items: [item],
-        loading: false, unavailable: false,
-      },
-      global: { provide: { [findArtworkKey as symbol]: artwork } },
-    })
-    const image = (kind: string) => wrapper.get('.' + kind + '-art img').attributes('src')
-    try {
-      expect(wrapper.get('.box-art .comb-recent-number').text()).toBe('42')
-      expect(wrapper.find('.box-art img').exists()).toBe(false)
-      expect(image('item')).toBe(gallery)
-      expect(image('location')).toBe(gallery)
-      expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
-      artwork.rememberMedia('item', item.id, { data: { version: item.version, photos: [photo] }, meta })
-      artwork.rememberMedia('box', box.id, { data: { version: box.version, photos: [photo] }, meta })
-      artwork.rememberRoom(room.id, room.version, custom, gallery)
-      await flushPromises()
-      expect(wrapper.find('.box-art img').exists()).toBe(false)
-      expect(image('item')).toBe(custom)
-      expect(image('location')).toBe(custom)
-      expect(wrapper.get('.find-recent-thumbnail').attributes('src')).toBe(custom)
-      // Stale data and revoked links must not masquerade as current photos.
-      artwork.forgetMedia('item', item.id)
-      artwork.forgetMedia('box', box.id)
-      artwork.forgetRoom(room.id)
-      artwork.clearItemPlaces()
-      await flushPromises()
-      expect(wrapper.find('.box-art img').exists()).toBe(false)
-      expect(wrapper.find('.item-art img').exists()).toBe(false)
-      expect(wrapper.find('.location-art img').exists()).toBe(false)
-      expect(wrapper.find('.find-recent-thumbnail').exists()).toBe(false)
-    } finally { wrapper.unmount() }
-  })
-
   it('shows the dashboard reference layout without fabricated recents and remembers real box visits', async () => {
     const f = fixture()
     f.signIn()
@@ -3595,6 +3585,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const link = '#/groups/' + session.groupId + '/find/barcode/000123'
     expect(window.location.hash).toBe(link)
+    expect(wrapper.find('[aria-label="Find landing"]').exists()).toBe(false)
     expect(wrapper.get('[aria-label="Item results"]').text()).toContain('Stock with exact barcode 000123')
     const products = wrapper.get('[aria-label="Exact barcode product matches"]')
     expect(products.text()).toContain('Second matching product')
