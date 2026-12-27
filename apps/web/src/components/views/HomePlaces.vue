@@ -11,7 +11,7 @@ const emit = defineEmits<{ location: [Location]; locations: [] }>()
 const cards = computed(() => {
   const children = new Map<string, string[]>()
   for (const location of props.allLocations) {
-    if (location.parentId === null) continue
+    if (location.parentId == null) continue
     const ids = children.get(location.parentId) ?? []
     ids.push(location.id)
     children.set(location.parentId, ids)
