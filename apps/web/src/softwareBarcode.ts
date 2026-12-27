@@ -22,11 +22,14 @@ export function softwareProductCode(row: Pick<ReadResult, 'format' | 'isValid' |
   return format ? cameraProductCode(row.text, format) : null
 }
 
-/** An edge of the picture that cuts an EAN-13 can leave a half that looks like a
- * complete UPC-E or EAN-8 with a valid check digit, because ZXing accepts that
- * edge as blank margin. Trust these short forms only when most of their own
- * printed quiet zone (seven modules) is inside the picture: 9% of the symbol is
- * wider than the four-module gaps that occur inside an EAN-13. */
+/** Reduces wrong reads of cut barcodes; it does not rule them out.
+ * ZXing accepts the picture's edge as blank margin, so an EAN-13 cut by that
+ * edge can look like a complete UPC-E or EAN-8 with a valid check digit.
+ * For those two formats, project a margin of 9% of the decoded symbol's length
+ * beyond both ends and require it to lie inside the picture. This is geometry
+ * only: it does NOT look at the pixels or verify that the margin is blank.
+ * Known gap: the widest gap inside an EAN-13 is almost as long as this margin,
+ * so some cuts still pass. See the known-gap tests and docs/DECISIONS.md. */
 function hasVisibleQuietZone(row: Pick<ReadResult, 'format' | 'position'>, width: number, height: number): boolean {
   if (row.format !== 'UPCE' && row.format !== 'EAN8') return true
   const { topLeft, topRight, bottomLeft, bottomRight } = row.position

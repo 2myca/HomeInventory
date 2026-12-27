@@ -127,8 +127,8 @@ describe('synthetic retail symbols from the encoding tables', () => {
     const crop = centreCrop(1280, 720)
     expect(await decodeSoftwareBarcode(picture(crop.width, crop.height, (x, y) => camera(x + crop.x, y + crop.y)))).toBe('036000291452')
   })
-  it('never reads part of a cut barcode as a different product', async () => {
-    // Without the quiet-zone rule these become UPC-E 14352287 and EAN-8 63852226.
+  it('does not read these straight, sharply cut barcodes as a different product', async () => {
+    // Without the projected-margin check these become UPC-E 14352287 and EAN-8 63852226.
     for (const code of ['7435228250860', '0136385222666']) {
       const own = code.replace(/^0/, ''), width = (95 + 24) * 3, wrong: string[] = []
       for (let cut = 1; cut < width - 45 * 3; cut++) {
@@ -138,5 +138,74 @@ describe('synthetic retail symbols from the encoding tables', () => {
       }
       expect(wrong).toEqual([])
     }
+  })
+})
+
+interface View { module?: number; degrees?: number; skew?: number; blur?: number }
+/** A printed EAN-13 as a tilted, turned, slightly soft camera sees it, cut by the
+ * picture's left or right edge `cut` modules from the symbol's start. `skew` makes
+ * one end taller than the other by (1 + skew) / (1 - skew). `blur` is the width in
+ * pixels of the box each pixel averages: 1 is sharp, 2 adds a 1 px box blur. */
+function photographed(code: string, edge: 'left' | 'right', cut: number, { module = 3, degrees = 0, skew = 0, blur = 1 }: View): ImageData {
+  const bars = eanModules(code), half = 95 / 2, tall = 20, ink = [0]
+  for (const bar of bars) ink.push(ink.at(-1)! + Number(bar))
+  const inkBefore = (u: number) => {
+    const at = Math.min(95, Math.max(0, u)), whole = Math.min(94, Math.floor(at))
+    return ink[whole]! + (at - whole) * Number(bars[whole])
+  }
+  const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180)
+  const toPicture = (u: number, v: number) => {
+    const x = module * u / (1 + skew * u / half), y = module * v / (1 + skew * u / half)
+    return [cos * x - sin * y, sin * x + cos * y] as const
+  }
+  const toSymbol = (x: number, y: number) => {
+    const across = (cos * x + sin * y) / module, scale = 1 / (1 - skew * across / half)
+    return [across * scale, (cos * y - sin * x) / module * scale] as const
+  }
+  const corners = [toPicture(-half, -tall), toPicture(-half, tall), toPicture(half, -tall), toPicture(half, tall)]
+  const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y), line = Math.round(toPicture(cut - half, 0)[0])
+  const left = edge === 'left' ? line : Math.floor(Math.min(...xs) - 12 * module)
+  const right = edge === 'right' ? line : Math.ceil(Math.max(...xs) + 12 * module)
+  const top = Math.floor(Math.min(...ys) - 6), bottom = Math.ceil(Math.max(...ys) + 6)
+  return picture(right - left, bottom - top, (column, row) => {
+    const x = left + column + 0.5, y = top + row + 0.5, [u, v] = toSymbol(x, y)
+    const size = blur * (Math.abs(toSymbol(x + 0.5, y)[0] - toSymbol(x - 0.5, y)[0]) + Math.abs(toSymbol(x, y + 0.5)[0] - toSymbol(x, y - 0.5)[0]))
+    const share = (inkBefore(u + half + size / 2) - inkBefore(u + half - size / 2)) / size
+    return Math.abs(v) <= tall ? 225 - 195 * share : 225
+  })
+}
+/** Wrong codes across every half-pixel cut in a range, before and after the margin check. */
+async function wrongReads(code: string, edge: 'left' | 'right', from: number, to: number, view: View) {
+  const own = code.replace(/^0/, ''), unchecked = new Set<string>(), accepted = new Set<string>()
+  for (let cut = from; cut <= to; cut += 0.5 / (view.module ?? 3)) {
+    const pixels = photographed(code, edge, cut, view)
+    for (const row of await readBarcodes(pixels, { formats: ['UPCA', 'UPCE', 'EAN8', 'EAN13', 'Code128'], textMode: 'Plain', maxNumberOfSymbols: 8 })) {
+      const read = softwareProductCode(row)
+      if (read && read !== own) unchecked.add(read)
+    }
+    for (const read of await readSoftwareBarcodes(pixels)) if (read !== own) accepted.add(read)
+  }
+  return { unchecked: [...unchecked], accepted: [...accepted] }
+}
+describe('cut EAN-13 symbols as a camera sees them', () => {
+  const views: [string, View][] = [
+    ['turned 8°', { degrees: 8 }], ['turned -8°', { degrees: -8 }], ['blurred 1 px', { blur: 2 }],
+    ['skewed 5%', { skew: 0.05 }], ['skewed -5%', { skew: -0.05 }], ['turned, blurred and skewed', { degrees: 8, blur: 2, skew: 0.05 }],
+  ]
+  it.each(views)('are not read as another product when %s', async (_name, view) => {
+    // `unchecked` proves that each view really produces the wrong code without the check.
+    expect(await wrongReads('7435228250860', 'right', 48, 56, view)).toEqual({ unchecked: ['14352287'], accepted: [] })
+    expect(await wrongReads('0136385222666', 'left', 9, 17, view)).toEqual({ unchecked: ['63852226'], accepted: [] })
+  })
+  // KNOWN GAPS, reported in PR #236 for an owner decision. Each assertion is the
+  // wanted behaviour; `fails` keeps the gap visible and turns red once it is fixed.
+  // The last one is not cut at all: it is too tilted for a level scan line to cross every bar.
+  it.fails.each<[string, string, number, number, View]>([
+    ['cut and skewed -10%', '5484262347304', 54, 56, { skew: -0.1 }],
+    ['cut straight and sharp, with bars 2.4 px wide', '5484262347304', 54, 56, { module: 2.4 }],
+    ['cut and turned 8°', '0403348549260', 85, 91, { module: 2.4, degrees: 8 }],
+    ['whole, but turned 25°', '7435228250860', 125, 125, { degrees: 25 }],
+  ])('KNOWN GAP: can be read as another product when %s', async (_name, code, from, to, view) => {
+    expect((await wrongReads(code, 'right', from, to, view)).accepted).toEqual([])
   })
 })

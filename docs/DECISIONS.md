@@ -2615,7 +2615,28 @@ two new tables asserted by name. No other existing assertion changed.
 - **The barcode you aim at wins** (owner decision, 2026-12-27). When the whole-frame overview finds no code and the crop finds exactly one, accepting it is intended: the middle is where the user aims. Trade-off: a second barcode outside the middle is ignored, without a message, when the overview could not read it.
 - **Two codes in the overview stay ambiguous.** When the overview reads two different codes, the scanner returns nothing and does not read that frame's crop.
 - **Alternating passes need confirmation.** On a slow device the overview and the crop come from different frames, so an earlier overview neither approves nor blocks a crop. A crop reading counts only when two crop passes in a row read the same code, and no overview between them saw several codes or a different code. This takes a few more frames on a slow phone. The state is created for each camera start, so stopping or restarting clears it.
-- **A cut barcode must not become another product.** ZXing accepts the picture's edge as blank margin, so an EAN-13 cut by the crop can read as a valid but different UPC-E or EAN-8 (`7435228250860` → `14352287`). Those two short formats are now accepted only when their own quiet zone is inside the picture. This applies to both passes, because the edge of the whole frame has the same problem.
+- **Projected-margin check for UPC-E and EAN-8** (`hasVisibleQuietZone`). ZXing accepts the picture's edge as blank margin, so a cut EAN-13 can read as a different, valid UPC-E or EAN-8 (`7435228250860` → `14352287`). For those two formats, a margin of 9% of the decoded length is projected beyond both ends and must lie inside the image. This is a geometric check only. It does **not** verify that those pixels are blank.
+
+**Known gap, open for an owner decision: UPC-E and EAN-8 can still be wrong.** The check reduces wrong reads; it does not prevent them. In a simulation of straight, sharp cuts (310,500 cuts, bars exactly 2 or 3 px wide), wrong reads fell from 540 to 0. The second review asked for harder cases, and those found wrong codes:
+
+| Case | Example | Why the check misses it |
+| --- | --- | --- |
+| Cut, skewed 10% | `5484262347304` → `14842625` | The gap after the middle is almost as long as the margin |
+| Cut, straight and sharp, bars 2.4 px wide | `5484262347304` → `14842625` | Same. Whole-pixel bars had hidden this |
+| Cut, turned 8° | `0403348549260` → `33485492` | A level scan line crosses only the inner digits |
+| **Not cut**, turned 25° | `7435228250860` → `14352287` | Same. There is no picture edge to check |
+
+The last case does not come from the crop. It starts when the tilt is too steep for one level scan line to cross every bar, so it depends on how tall the bars are:
+
+| Bar height (symbol is 95 modules wide) | Wrong code accepted from about | Random EAN-13 codes affected beyond that |
+| --- | --- | --- |
+| 69 modules, full-height retail label | 36° | 71 of 600 |
+| 40 modules | 23° | 71 of 600 |
+| 20 modules, short label | 12° | 71 of 600 |
+
+At smaller tilts the affected codes return nothing (two codes, ambiguous) or the right code, never the wrong one. UPC-A is affected far less: 15 of 2,500 codes at 25° with 40-module bars. Every wrong reading was UPC-E or EAN-8. These are synthetic pictures, not a measured rate for real phones.
+
+The threshold was deliberately not tuned. A wider margin (13.7%, the full printed UPC-E margin) stopped the cut cases caused by the gap but none of the turned, uncut ones. Not reading UPC-E and EAN-8 with the camera stopped all of them (0 wrong in 9,000 mixed pictures), at the cost of typing the code on small packages. The `KNOWN GAP` tests in `softwareBarcode.test.ts` hold these four cases and turn red when the behaviour is fixed.
 
 No API, schema, migration, authorization, GroundCore, costing or HA add-on change. Physical iPhone and Mac camera acceptance remains with the owner.
 
