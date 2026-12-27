@@ -22,8 +22,24 @@ export function softwareProductCode(row: Pick<ReadResult, 'format' | 'isValid' |
   return format ? cameraProductCode(row.text, format) : null
 }
 
-/** Decode real RGBA camera pixels locally. Exceptions reach camera cleanup. */
-export async function decodeSoftwareBarcode(pixels: ImageData): Promise<string | null> {
+/** An edge of the picture that cuts an EAN-13 can leave a half that looks like a
+ * complete UPC-E or EAN-8 with a valid check digit, because ZXing accepts that
+ * edge as blank margin. Trust these short forms only when most of their own
+ * printed quiet zone (seven modules) is inside the picture: 9% of the symbol is
+ * wider than the four-module gaps that occur inside an EAN-13. */
+function hasVisibleQuietZone(row: Pick<ReadResult, 'format' | 'position'>, width: number, height: number): boolean {
+  if (row.format !== 'UPCE' && row.format !== 'EAN8') return true
+  const { topLeft, topRight, bottomLeft, bottomRight } = row.position
+  return [[topLeft, topRight], [topRight, topLeft], [bottomLeft, bottomRight], [bottomRight, bottomLeft]].every(([end, other]) => {
+    const x = end!.x + (end!.x - other!.x) * 0.09
+    const y = end!.y + (end!.y - other!.y) * 0.09
+    return x >= 0 && x <= width && y >= 0 && y <= height
+  })
+}
+
+/** Distinct valid product codes in real RGBA camera pixels, decoded locally.
+ * More than one is ambiguous. Exceptions reach camera cleanup. */
+export async function readSoftwareBarcodes(pixels: ImageData): Promise<string[]> {
   if (pixels.width <= 0 || pixels.height <= 0 || pixels.data.length !== pixels.width * pixels.height * 4) {
     throw new Error('Invalid RGBA camera frame')
   }
@@ -31,6 +47,12 @@ export async function decodeSoftwareBarcode(pixels: ImageData): Promise<string |
     formats: ['UPCA', 'UPCE', 'EAN8', 'EAN13', 'Code128'],
     textMode: 'Plain', returnErrors: false, tryHarder: true, maxNumberOfSymbols: 8,
   })
-  const codes = new Set(rows.map(softwareProductCode).filter(code => code !== null))
-  return codes.size === 1 ? [...codes][0]! : null
+  const codes = rows.filter(row => hasVisibleQuietZone(row, pixels.width, pixels.height)).map(softwareProductCode)
+  return [...new Set(codes.filter(code => code !== null))]
+}
+
+/** The one product code in the picture, or null when there is none or several. */
+export async function decodeSoftwareBarcode(pixels: ImageData): Promise<string | null> {
+  const codes = await readSoftwareBarcodes(pixels)
+  return codes.length === 1 ? codes[0]! : null
 }

@@ -1,0 +1,134 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const loadSoftwareBarcode = vi.fn<() => Promise<unknown>>()
+const readSoftwareBarcodes = vi.fn<(pixels: ImageData) => Promise<string[]>>()
+vi.mock('../softwareBarcodeBrowser', () => ({ loadSoftwareBarcode, readSoftwareBarcodes }))
+const jsQR = vi.fn()
+vi.mock('jsqr', () => ({ default: jsQR }))
+
+const unavailable = 'Product barcode camera decoding is not available in this browser.'
+const drawImage = vi.fn()
+const trackStop = vi.fn()
+let warn: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.resetModules() // The warning is reported once per page load, so start a new one.
+  jsQR.mockReturnValue(null)
+  loadSoftwareBarcode.mockResolvedValue(undefined)
+  readSoftwareBarcodes.mockResolvedValue([])
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  vi.stubGlobal('isSecureContext', true)
+  vi.stubGlobal('BarcodeDetector', undefined)
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+    getUserMedia: vi.fn().mockImplementation(async () => ({ getTracks: () => [{ stop: trackStop }] })),
+  } })
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4)
+  frame(1280, 720)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    return { canvas: this, drawImage, getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: [] }) } as never
+  })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  Reflect.deleteProperty(navigator, 'mediaDevices')
+})
+
+function frame(width: number, height: number) {
+  vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(width)
+  vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(height)
+}
+async function scanner(productCodes = true) {
+  const { default: LocalCameraScanner } = await import('./LocalCameraScanner.vue')
+  const wrapper = mount(LocalCameraScanner, { props: { autoStart: true, productCodes } })
+  // The decoder is a dynamic import, so give real tasks time to settle.
+  await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not scanning yet') })
+  await flushPromises()
+  return wrapper
+}
+async function nextFrame() {
+  vi.advanceTimersByTime(150)
+  await flushPromises()
+}
+const sizes = () => readSoftwareBarcodes.mock.calls.map(([pixels]) => [pixels.width, pixels.height])
+
+describe('camera scanner decoder failures', () => {
+  it('warns once with the reason, keeps the existing hint and keeps reading labels', async () => {
+    const reason = new Error("WebAssembly blocked by script-src 'self'")
+    loadSoftwareBarcode.mockRejectedValue(reason)
+    const wrapper = await scanner()
+    expect(wrapper.text()).toContain(unavailable)
+    expect(wrapper.text()).toContain('Point the camera at a Comb QR label.')
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('failed to load'), reason)
+
+    const buttons = () => wrapper.findAll('button')
+    await buttons().find(button => button.text() === 'Stop camera')!.trigger('click')
+    await buttons().find(button => button.text() === 'Scan with camera')!.trigger('click')
+    await vi.waitFor(() => { if (loadSoftwareBarcode.mock.calls.length !== 2 || !vi.getTimerCount()) throw new Error('camera not restarted yet') })
+    expect(warn).toHaveBeenCalledOnce()
+
+    const label = 'boxtrack:v1:018f0000-0000-7000-8000-000000000001:container:018f0000-0000-7000-8000-000000000002'
+    jsQR.mockReturnValue({ data: label })
+    await nextFrame()
+    expect(wrapper.emitted('code')).toEqual([[label]])
+  })
+  it('does not load, warn about or mention product codes for label-only scans', async () => {
+    const wrapper = await scanner(false)
+    await nextFrame()
+    expect(loadSoftwareBarcode).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain(unavailable)
+    expect(drawImage).toHaveBeenCalledOnce()
+  })
+})
+
+describe('camera scanner passes', () => {
+  it('reads a full-resolution centre crop when the downsampled frame has no code', async () => {
+    readSoftwareBarcodes.mockResolvedValueOnce([]).mockResolvedValueOnce(['036000291452'])
+    const wrapper = await scanner()
+    expect(wrapper.text()).toContain('Point the camera at a Comb QR or product barcode.')
+    expect(wrapper.text()).not.toContain(unavailable)
+    await nextFrame()
+    expect(drawImage.mock.calls.map(call => call.slice(1))).toEqual([
+      [0, 0, 1280, 720, 0, 0, 960, 540],
+      [256, 234, 768, 252, 0, 0, 768, 252],
+    ])
+    expect(wrapper.emitted('code')).toEqual([['036000291452']])
+    expect(trackStop).toHaveBeenCalledOnce()
+    expect(jsQR).toHaveBeenCalledOnce()
+    expect(warn).not.toHaveBeenCalled()
+  })
+  it('skips the crop once the overview has a code, or was not downsampled', async () => {
+    frame(960, 540)
+    const wrapper = await scanner()
+    await nextFrame()
+    expect(sizes()).toEqual([[960, 540]])
+    frame(1280, 720)
+    readSoftwareBarcodes.mockResolvedValueOnce(['5901234123457'])
+    await nextFrame()
+    expect(sizes()).toEqual([[960, 540], [960, 540]])
+    expect(wrapper.emitted('code')).toEqual([['5901234123457']])
+  })
+  it('never lets the crop choose between two codes in view', async () => {
+    readSoftwareBarcodes.mockResolvedValueOnce(['036000291452', '5901234123457'])
+    const wrapper = await scanner()
+    await nextFrame()
+    expect(sizes()).toEqual([[960, 540]])
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await nextFrame()
+    expect(sizes().slice(1)).toEqual([[960, 540], [768, 252]])
+  })
+  it('alternates the passes, one per 150 ms frame, when decoding is slow', async () => {
+    let clock = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    readSoftwareBarcodes.mockImplementation(async () => { clock += 100; return [] })
+    await scanner()
+    for (let count = 0; count < 4; count++) await nextFrame()
+    expect(sizes()).toEqual([[960, 540], [768, 252], [960, 540], [768, 252], [960, 540]])
+  })
+})

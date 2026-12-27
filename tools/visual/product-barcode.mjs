@@ -25,6 +25,28 @@ try {
     document.addEventListener('securitypolicyviolation', event => globalThis.cspViolations.push({
       directive: event.effectiveDirective, blocked: event.blockedURI, policy: event.originalPolicy,
     }))
+    // A synthetic 720p camera. It shows whatever symbol the check chooses.
+    globalThis.cameraModules = ''
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1280
+      canvas.height = 720
+      const context = canvas.getContext('2d')
+      const draw = () => {
+        context.fillStyle = '#d2d2d2'
+        context.fillRect(0, 0, 1280, 720)
+        context.fillStyle = '#282828'
+        // 1.8 px modules, 13% of the frame: only the full-resolution centre crop can read this.
+        const module = 1.8, left = (1280 - 95 * module) / 2
+        for (const [index, bit] of [...globalThis.cameraModules].entries()) if (bit === '1') context.fillRect(left + index * module, 320, module, 80)
+      }
+      draw()
+      const timer = setInterval(draw, 50)
+      const stream = canvas.captureStream(20)
+      const [track] = stream.getTracks(), stop = track.stop.bind(track)
+      track.stop = () => { clearInterval(timer); stop() }
+      return stream
+    }
   })
   const page = await context.newPage()
   const messages = []
@@ -66,6 +88,48 @@ try {
     assert.equal(decoded, code, name)
     console.log('PASS: decoded synthetic ' + name + ' ' + code + ' under the served CSP')
   }
+  assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), [], 'The decoder must not trigger any CSP violation')
+
+  // The policy change permits WebAssembly only. Run these from a page task,
+  // because DevTools evaluation itself may be exempt from the page's CSP.
+  const blocked = await page.evaluate(() => new Promise(resolve => setTimeout(() => {
+    const attempt = run => { try { run(); return 'allowed' } catch (cause) { return cause.name } }
+    const results = { eval: attempt(() => (0, eval)('1')), Function: attempt(() => new Function('return 1')()) }
+    const inline = document.createElement('script')
+    inline.textContent = 'globalThis.inlineScriptRan = true'
+    document.body.append(inline)
+    const remote = document.createElement('script')
+    remote.src = 'data:text/javascript,globalThis.remoteScriptRan=true'
+    remote.onload = remote.onerror = () => setTimeout(() => resolve({ ...results,
+      inline: globalThis.inlineScriptRan ? 'allowed' : 'blocked', foreign: globalThis.remoteScriptRan ? 'allowed' : 'blocked',
+      violations: globalThis.cspViolations.map(row => row.directive + ' ' + row.blocked),
+    }), 250)
+    document.body.append(remote)
+  })))
+  assert.deepEqual({ ...blocked, violations: undefined },
+    { eval: 'EvalError', Function: 'EvalError', inline: 'blocked', foreign: 'blocked', violations: undefined })
+  console.log('PASS: eval, Function, inline and non-self scripts are still blocked: ' + blocked.violations.join('; '))
+
+  // The owner's report, end to end: sign in, press Scan, show a product barcode.
+  await page.goto(base.href)
+  await page.getByLabel('Username', { exact: true }).fill(process.env.BOXTRACK_VISUAL_USERNAME || 'owner')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  await navigation.waitFor({ state: 'visible' })
+  for (const [name, code] of symbols) {
+    await navigation.getByRole('button', { name: 'Find', exact: true }).click()
+    await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
+    await page.getByText('Point the camera at a Comb QR or product barcode.', { exact: false }).waitFor({ state: 'visible' })
+    await page.evaluate(modules => { globalThis.cameraModules = modules }, eanModules(code))
+    await page.waitForURL(url => url.hash.includes(code))
+    await page.evaluate(() => { globalThis.cameraModules = '' })
+    console.log('PASS: scanned a small synthetic ' + name + ' with the camera and looked up ' + code)
+  }
+  const signedOut = await page.request.post(new URL('/api/local-auth/v1/logout', base).href, {
+    data: {}, headers: { Origin: base.origin, 'X-CSRF': '1' },
+  })
+  assert.equal(signedOut.status(), 204)
   await context.close()
 } finally {
   await browser.close()
