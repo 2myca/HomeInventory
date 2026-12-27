@@ -5,7 +5,7 @@ import { roomGallery } from '../../roomGallery'
 import LocalIcon from '../LocalIcon.vue'
 
 type Location = LocalInventory['Location']
-const props = defineProps<{ places: Location[]; allLocations: Location[]; imageFor: (record: Location) => string | null | undefined; disabled?: boolean }>()
+const props = withDefaults(defineProps<{ places: Location[]; allLocations: Location[]; imageFor: (record: Location) => string | null | undefined; disabled?: boolean; heading?: string }>(), { heading: 'Your places' })
 const emit = defineEmits<{ location: [Location]; locations: [] }>()
 
 const cards = computed(() => {
@@ -36,9 +36,9 @@ function cardImage(place: Location) {
 </script>
 
 <template>
-  <section aria-label="Your places" class="comb-home-places">
+  <section :aria-label="heading" class="comb-home-places">
     <div class="comb-places-heading">
-      <h2>Your places</h2>
+      <h2>{{ heading }}</h2>
       <button type="button" :disabled="disabled" class="comb-places-all" @click="emit('locations')">All {{ places.length }} {{ places.length === 1 ? 'place' : 'places' }} →</button>
     </div>
     <ul class="comb-places-row">

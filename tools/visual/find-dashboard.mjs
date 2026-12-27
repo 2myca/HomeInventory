@@ -577,6 +577,30 @@ try {
       await search.waitFor({ state: 'visible' })
       await page.waitForFunction(() => document.activeElement?.id === 'modern-search')
       if (await dashboard.isVisible()) throw new Error('Find must not duplicate Home')
+      const landing = page.getByRole('region', { name: 'Find landing' })
+      await landing.getByRole('heading', { name: 'Find anything', exact: true }).waitFor({ state: 'visible' })
+      if (await page.getByRole('heading', { level: 1 }).count() !== 1 ||
+          await page.getByRole('heading', { level: 1, name: 'Find', exact: true }).count() !== 1) throw new Error('Find requires exactly one h1')
+      await checkDecorativeImage(landing.locator('.comb-find-intro img'), 'Find landing bee')
+      const scanCode = landing.getByRole('button', { name: 'Scan a code', exact: true })
+      if (name === 'desktop') await checkActionColour(page, scanCode, 'scan')
+      if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+        const recent = landing.getByRole('region', { name: 'Recent activity' })
+        await recent.getByRole('heading', { name: 'Recently viewed' }).waitFor({ state: 'visible' })
+        const rows = await recent.locator('.comb-home-recents li').count()
+        if (rows !== 5) throw new Error('Expected five synthetic recent records in Find')
+        const places = landing.getByRole('region', { name: 'Browse by place' })
+        await places.waitFor({ state: 'visible' })
+        if (await places.locator('.comb-place-card').count() < 3) throw new Error('Expected synthetic Find place cards')
+        await page.evaluate(async () => {
+          await Promise.all(Array.from(document.images, image => image.decode().catch(() => undefined)))
+        })
+      }
+      const findTargets = await landing.getByRole('button').evaluateAll(buttons => buttons.every(button => {
+        const rect = button.getBoundingClientRect()
+        return rect.width >= 44 && rect.height >= 44
+      }))
+      if (!findTargets || await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('Find landing requires 44px targets without horizontal overflow')
       const searchFocus = await checkSearchFocus(page)
       const findAudit = await page.evaluate(async () => {
         const result = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })
@@ -585,6 +609,9 @@ try {
       })
       auditResults.push({ viewport: 'find-focus-' + name, width, height, searchFocus, ...findAudit })
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
+      await search.blur()
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.screenshot({ path: join(output, 'find-landing-' + name + '.png'), animations: 'disabled', fullPage: name === 'mobile' })
       await navigation.getByRole('button', { name: 'Pack', exact: true }).click()
       await page.getByRole('region', { name: 'Inventory boxes' }).waitFor({ state: 'visible' })
       if (await page.getByRole('heading', { level: 1 }).count() !== 1 ||
