@@ -23,6 +23,7 @@ import BottomSheet from './ui/BottomSheet.vue'
 import SearchField from './ui/SearchField.vue'
 import BoxPackingBadges from './BoxPackingBadges.vue'
 import PackingBoxTabs from './PackingBoxTabs.vue'
+import PackingDoneSheet, { type PackingDoneAction, type PackingDoneSummary } from './PackingDoneSheet.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import { type SessionChange } from '../packingSession'
 import type { RowSaved } from '../packingRows'
@@ -37,7 +38,7 @@ const props = defineProps<{
   packingError: string
   accountId?: string
 }>()
-const emit = defineEmits<{ cancel: []; review: []; summaryAction: [action: 'print' | 'place' | 'another' | 'done', box: Box]; details: [itemId: string, placementId?: string]; expired: []; catalogueChanged: [] }>()
+const emit = defineEmits<{ cancel: []; review: []; summaryAction: [action: 'print' | 'place' | 'another' | 'done' | 'home', box: Box]; details: [itemId: string, placementId?: string]; expired: []; catalogueChanged: [] }>()
 
 let active = true
 const store = usePackingStore()
@@ -271,7 +272,7 @@ const write = usePackingWrite({
 const { busy, pending, blocked, error } = write
 const rowAction = shallowRef<{ mode: 'move' | 'aside'; group: ContentGroup } | null>(null)
 const rowWriting = ref(false)
-const summary = shallowRef<{ box: Box; items: number; packedItems: number; newItems: number; truncated: boolean } | null>(null)
+const summary = shallowRef<PackingDoneSummary | null>(null)
 const summarizing = ref(false)
 const summaryError = ref('')
 const summaryOpen = computed(() => !!summary.value && !summarizing.value)
@@ -492,6 +493,9 @@ async function doneWithBox() {
     const currentBox = (await props.inventory.container(box.value.id)).data
     if (!active || token !== props.sessionId) return
     if (currentBox.id !== box.value.id || currentBox.groupId !== box.value.groupId) throw new Error('Unexpected box')
+    const result = { box: currentBox, items: contents.value?.length ?? 0, packedItems: 0, newItems: 0,
+      truncated: contentsTruncated.value, names: (contents.value ?? []).slice(0, 3).map(group => group.item.name) }
+    if (!result.items && !result.truncated) { summary.value = result; sessionError.value = ''; return }
     let newItems = 0
     let packedItems = 0
     // Count confirmed, non-undone acquisition actions across all pages.
@@ -503,17 +507,33 @@ async function doneWithBox() {
       newItems += response.data.filter(row => row.containerId === currentBox.id && row.kind === 'acquire' && !row.undoneAt).length
       if (page * response.meta.pageSize >= response.meta.totalCount) break
     }
-    const result = { box: currentBox, items: contents.value?.length ?? 0, packedItems, newItems, truncated: contentsTruncated.value }
-    if (await change({ kind: 'close', containerId: currentBox.id })) summary.value = result
+    if (await change({ kind: 'close', containerId: currentBox.id })) summary.value = { ...result, packedItems, newItems }
   } catch (cause) {
     if (active && !expired(cause)) summaryError.value = 'Could not load the box summary. Retry before finishing.'
   } finally { if (active) summarizing.value = false }
 }
-function summaryAction(action: 'print' | 'place' | 'another' | 'done') {
-  if (!summary.value) return
+async function summaryAction(action: PackingDoneAction, target?: string) {
+  if (!summary.value || store.busy || props.finishing) return
   const closedBox = summary.value.box
+  if (action === 'switch') { if (target) await selectBox(target); return }
+  if (action === 'reopen') {
+    if (!await change({ kind: 'reopen', containerId: closedBox.id }) || !active) return
+    toasts.show({ message: 'Box ' + closedBox.number + ' reopened' })
+    // Reopen clears Closed but does not re-add a box removed by close.
+    await selectBox(closedBox.id, !openBoxes.value.some(row => row.box.id === closedBox.id))
+    summary.value = null
+    if (active && store.activeBox?.id === closedBox.id) {
+      sessionUnavailable.value = false; history.value = null; suggestionHistory.value = []
+      await Promise.all([loadContents(true), loadHistory(), loadSuggestions()])
+    }
+    return
+  }
+  if (action === 'close') {
+    if (!await change({ kind: 'close', containerId: closedBox.id }) || !active) return
+    action = 'done'
+  }
   summary.value = null
-  if (store.activeBox && action === 'done') return
+  if (action === 'keep' || (store.activeBox && action === 'done')) return
   if (store.activeBox && action === 'another') { addBox(); return }
   emit('summaryAction', action, closedBox)
 }
@@ -563,8 +583,8 @@ onBeforeUnmount(() => {
     </header>
     <PackingBoxTabs v-if="openBoxes.length" :boxes="openBoxes" :active-id="box.id" :disabled="locked" :current-account-id="accountId"
       @select="selectBox" @add="addBox" @more="allBoxesOpen = true" />
-    <div class="comb-pack-panel" :id="openBoxes.length ? 'packing-box-panel' : undefined" :role="openBoxes.length ? 'tabpanel' : undefined"
-      :aria-labelledby="openBoxes.length ? 'packing-box-tab-' + box.id : undefined">
+    <div class="comb-pack-panel" :id="activeBoxState ? 'packing-box-panel' : undefined" :role="activeBoxState ? 'tabpanel' : undefined"
+      :aria-labelledby="activeBoxState ? 'packing-box-tab-' + box.id : undefined">
     <div class="quick-pack-heading comb-pack-box">
       <div class="box-number-large">{{ box.number }}</div>
       <div>
@@ -642,17 +662,8 @@ onBeforeUnmount(() => {
     <LocalPackingRowAction v-if="rowAction && sessionId" :mode="rowAction.mode" :group="rowAction.group"
       :box="box" :inventory="inventory" :locations="locations" :session-id="sessionId"
       @close="rowAction = null" @pause="emit('cancel')" @saved="rowSaved" @review="reviewPending" @expired="emit('expired')" @writing="rowWriting = $event" />
-    <BottomSheet v-if="summaryOpen && summary" :open="true" :title="'Box ' + summary.box.number + ' · ' + (summary.box.label || 'Untitled box')" @close="summaryAction('done')">
-      <p>{{ summary.truncated ? 'At least ' : '' }}{{ summary.items }} item types in this box</p>
-      <p>{{ summary.packedItems }} items packed · {{ summary.newItems }} new-item additions this session</p>
-      <p>{{ summary.box.locationId ? locationPath(summary.box.locationId, locations) : 'Location not assigned' }}</p>
-      <div class="comb-pack-summary-actions">
-        <button type="button" class="local-primary" @click="summaryAction('print')">Print label</button>
-        <button type="button" class="small-action" @click="summaryAction('place')">Place it</button>
-        <button type="button" class="comb-pack-action" @click="summaryAction('another')">Pack another box</button>
-        <button type="button" class="small-action" @click="summaryAction('done')">Done</button>
-      </div>
-    </BottomSheet>
+    <PackingDoneSheet v-if="summaryOpen && summary" :summary="summary" :boxes="openBoxes" :active-box="store.activeBox"
+      :locations="locations" :busy="finishing || store.busy" :error="sessionError" @action="summaryAction" />
     <BottomSheet v-if="areaOpen" :open="true" title="Packing from" :close-blocked="finishing" @close="areaOpen = false">
       <p v-if="sessionError" role="alert">{{ sessionError }}</p>
       <p class="subtle">Stock from this area is listed first when you add items. It never changes what Save does, and this box's recorded location stays the same.</p>

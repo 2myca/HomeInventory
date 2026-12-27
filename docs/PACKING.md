@@ -455,7 +455,13 @@ source cannot also be the target. A previously Closed box reopens when
 stock is added, without a confirmation prompt; an informational toast
 reports the observed prior Closed state. Move and Set aside include the
 session token and offer guarded Undo when the confirmed history entry is
-available. Done with this box closes only that box and shows the existing
-summary; remaining boxes stay in session, next active. Finish packing
-asks whether to close all open boxes (checked by default). Manual Reopen
-clears Closed without opening the box into a session.
+available. Done with this box first reads current contents. An empty,
+non-truncated box stays open unless Close it anyway is chosen; Keep packing
+and Switch to Box do not close it. Packed boxes close before the summary,
+which shows kinds (a lower bound when truncated), confirmed packed and new
+acquisition actions from this session, and previews the first three names.
+Remaining boxes stay in session, next active. Reopen in that summary clears
+Closed and opens/selects the removed box; Back to Home uses guarded
+navigation. Finish packing asks whether to close all open boxes (checked
+by default). Manual Reopen from the active box menu clears Closed without
+changing session membership.

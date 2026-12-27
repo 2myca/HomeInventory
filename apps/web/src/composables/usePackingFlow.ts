@@ -18,7 +18,7 @@ export function usePackingFlow(options: Options) {
   const store = usePackingStore()
   const placementBox = shallowRef<Box | null>(null)
   const anotherBox = ref<string | null>(null)
-  function summaryAction(action: 'print' | 'place' | 'another' | 'done', box: Box) {
+  function summaryAction(action: 'print' | 'place' | 'another' | 'done' | 'home', box: Box) {
     const groupId = options.groupId
     if (action === 'print') options.route.requestNavigation({ kind: 'task', action: 'box-action', operation: 'print-label', groupId, id: box.id })
     else if (action === 'place') {
@@ -26,7 +26,7 @@ export function usePackingFlow(options: Options) {
       options.route.requestNavigation({ kind: 'task', action: 'place-box-first', groupId })
     } else {
       anotherBox.value = action === 'another' ? box.id : null
-      options.route.requestNavigation({ kind: 'workspace', page: 'pack' })
+      options.route.requestNavigation({ kind: 'workspace', page: action === 'home' ? 'home' : 'pack' })
     }
   }
   function packingDetails(itemId: string, placementId?: string) {

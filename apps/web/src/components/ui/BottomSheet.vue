@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .comb-sheet[open] { display: flex; flex-direction: column; }
-.comb-sheet::backdrop { background: color-mix(in srgb, var(--color-ink) 50%, transparent); }
+.comb-sheet::backdrop { background: rgba(27, 42, 31, .55); }
 .comb-sheet-heading { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; gap: 12px; }
 .comb-sheet-heading h2 { margin: 0; font-size: 1.25rem; }
 .comb-sheet-close { margin-left: auto; min-width: 44px; min-height: 44px; background: var(--color-card); color: var(--color-ink); border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: 1.5rem; }
