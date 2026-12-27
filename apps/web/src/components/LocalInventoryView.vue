@@ -80,7 +80,7 @@ function rememberLocation(record: Location) {
 const query = ref('')
 const packQuery = ref('')
 const boxFilter = ref('')
-const searchForBoxes = computed(() => task.value === 'pack' && !manager.value && !scanPlacement.value)
+const searchForBoxes = computed(() => task.value === 'pack' && movement.value?.kind !== 'pack' && !manager.value && !scanPlacement.value)
 const searchTerm = computed({ get: () => searchForBoxes.value ? packQuery.value : query.value,
   set: value => { if (searchForBoxes.value) packQuery.value = value; else query.value = value } })
 function submitSearch() {
@@ -88,7 +88,6 @@ function submitSearch() {
   if (searchForBoxes.value) {
     const term = packQuery.value.trim()
     if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
-    if (movement.value?.kind === 'pack') movement.value = null
     if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'pack') workspace('pack'); boxFilter.value = term; void browse()
   } else if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'find') navigate('search')
   else void search()

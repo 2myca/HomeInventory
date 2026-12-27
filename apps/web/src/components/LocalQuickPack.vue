@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertPackingMatch, positivePackingAmount, packingAmountText, packingItemText, quantityText,
@@ -22,6 +22,7 @@ import LocalPackingRowAction from './LocalPackingRowAction.vue'
 import BottomSheet from './ui/BottomSheet.vue'
 import SearchField from './ui/SearchField.vue'
 import BoxPackingBadges from './BoxPackingBadges.vue'
+import PackingBoxTabs from './PackingBoxTabs.vue'
 import LocalContainerForm from './LocalContainerForm.vue'
 import { type SessionChange } from '../packingSession'
 import type { RowSaved } from '../packingRows'
@@ -55,21 +56,7 @@ async function change(operation: SessionChange) {
 const allBoxesOpen = ref(false)
 const addBoxOpen = ref(false)
 const createBoxOpen = ref(false)
-const chipRow = ref<HTMLElement | null>(null)
-const overflow = ref(false)
-let observer: ResizeObserver | undefined
-function measureChips() {
-  overflow.value = !!chipRow.value && chipRow.value.scrollWidth > chipRow.value.clientWidth + 1
-}
-watch(openBoxes, async () => { await nextTick(); measureChips() })
-watch(chipRow, row => {
-  observer?.disconnect()
-  if (row && typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(measureChips)
-    observer.observe(row)
-  }
-  measureChips()
-}, { flush: 'post' })
+const activeBoxState = computed(() => openBoxes.value.find(entry => entry.box.id === box.value.id))
 const boxQuery = ref('')
 const boxPage = shallowRef<LocalInventory['ContainerPage'] | null>(null)
 const boxSearchError = ref('')
@@ -550,10 +537,9 @@ function closeDetails() {
   if (item) { forgetThumb(item.id); void loadThumbnails(contents.value ?? []) }
 }
 
-onMounted(() => { store.screenOpen = true; measureChips(); retryTimer = setInterval(() => { now.value = Date.now() }, 1000); void loadContents(); void loadHistory() })
+onMounted(() => { store.screenOpen = true; retryTimer = setInterval(() => { now.value = Date.now() }, 1000); void loadContents(); void loadHistory() })
 onBeforeUnmount(() => {
   active = false
-  observer?.disconnect()
   ++suggestionGeneration
   ++boxSearchGeneration
   store.screenOpen = false
@@ -573,30 +559,20 @@ onBeforeUnmount(() => {
         <span v-else>Packing from… <span class="subtle">(optional)</span></span>
       </button>
       <button type="button" class="small-action comb-pack-pause" :disabled="summaryOpen" @click="emit('cancel')">Pause</button>
+      <button v-if="openBoxes.length" type="button" class="local-primary comb-pack-finish-session" :disabled="locked" @click="closeBoxes = true; finishOpen = true">Finish packing</button>
     </header>
-    <div class="comb-open-boxes" v-if="openBoxes.length">
-      <div class="comb-box-chip-strip">
-      <div class="comb-box-chip-row" ref="chipRow" aria-label="Open boxes">
-        <button v-for="entry in openBoxes" :key="entry.box.id" type="button" class="comb-box-chip" :aria-pressed="entry.box.id === box.id" :disabled="locked" @click="selectBox(entry.box.id)">
-          <span><strong>Box {{ entry.box.number }}</strong> · {{ entry.box.label || 'Untitled box' }} · {{ entry.itemKinds }}</span>
-          <BoxPackingBadges :state="entry" />
-        </button>
-      </div>
-      <button class="small-action" type="button" aria-label="Add open box" :disabled="locked" @click="addBox">+</button>
-      </div>
-      <div class="comb-pack-session-tools">
-        <button v-if="overflow || (openBoxes.length > 2 && !chipRow?.clientWidth)" type="button" class="small-action" :disabled="locked" @click="allBoxesOpen = true">All open boxes</button>
-        <button type="button" class="small-action" :disabled="locked" @click="closeBoxes = true; finishOpen = true">Finish packing</button>
-        <ActionMenu v-if="openBoxes.find(entry => entry.box.id === box.id)?.state === 'closed'" label="More box actions" :items="[{ label: 'Reopen', disabled: locked, onSelect: () => change({ kind: 'reopen', containerId: box.id }).then(() => undefined) }]" />
-      </div>
-    </div>
+    <PackingBoxTabs v-if="openBoxes.length" :boxes="openBoxes" :active-id="box.id" :disabled="locked" :current-account-id="accountId"
+      @select="selectBox" @add="addBox" @more="allBoxesOpen = true" />
+    <div class="comb-pack-panel" :id="openBoxes.length ? 'packing-box-panel' : undefined" :role="openBoxes.length ? 'tabpanel' : undefined"
+      :aria-labelledby="openBoxes.length ? 'packing-box-tab-' + box.id : undefined">
     <div class="quick-pack-heading comb-pack-box">
       <div class="box-number-large">{{ box.number }}</div>
       <div>
-        <div class="eyebrow">ACTIVE BOX</div>
-        <h2>Packing Box {{ box.number }}</h2>
-        <p>{{ box.label || 'Untitled box' }} · {{ box.locationId ? locationPath(box.locationId, locations) : 'Location not assigned' }}</p>
+        <h2>{{ box.label || 'Untitled box' }}</h2>
+        <p v-if="activeBoxState">{{ activeBoxState.countedUnits }} {{ activeBoxState.countedUnits === 1 ? 'item' : 'items' }} · {{ activeBoxState.itemKinds }} {{ activeBoxState.itemKinds === 1 ? 'kind' : 'kinds' }}</p>
+        <p class="subtle">{{ box.locationId ? locationPath(box.locationId, locations) : 'Location not assigned' }}</p>
       </div>
+      <ActionMenu v-if="activeBoxState?.state === 'closed'" label="More box actions" :items="[{ label: 'Reopen', disabled: locked, onSelect: () => change({ kind: 'reopen', containerId: box.id }).then(() => undefined) }]" />
     </div>
     <p v-if="sessionError" role="alert">{{ sessionError }}</p>
     <p v-if="packingError && !sessionError" class="alert" role="alert">{{ packingError }} <button type="button" class="small-action" @click="emit('review')">Review current inventory</button></p>
@@ -656,6 +632,7 @@ onBeforeUnmount(() => {
         <button type="button" class="local-scan-action comb-pack-scan" :disabled="locked" @click="openCapture('scan')"><LocalIcon name="qr" /> Scan</button>
         <button type="button" class="local-primary comb-pack-finish" :disabled="locked" @click="doneWithBox">{{ finishing || summarizing ? 'Finishing…' : 'Done with this box' }}</button>
       </template>
+    </div>
     </div>
     <input ref="camera" class="comb-visually-hidden" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" @change="cameraChosen" />
 

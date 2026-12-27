@@ -642,7 +642,7 @@ function fixture() {
     delayPackingChange: (gate: Promise<void>) => { packingChangeGate = gate },
     delayPackingAdd: (gate: Promise<void>) => { packingAddGate = gate },
     delayBoxDetail: (gate: Promise<void>) => { boxDetailGate = gate },
-    packingMany: () => { packing = { boxes: [sessionBox(box), ...[43, 44].map(number => sessionBox({ ...box, number, id: '018f0000-0000-7000-8000-0000000000' + number }))], activeBoxId: box.id, area: null, sessionId: '018f0000-0000-7000-8000-000000000099' } },
+    packingMany: () => { packing = { boxes: [...[43, 44].map(number => sessionBox({ ...box, number, id: '018f0000-0000-7000-8000-0000000000' + number })), sessionBox(box)], activeBoxId: box.id, area: null, sessionId: '018f0000-0000-7000-8000-000000000099' } },
     packingElsewhere: () => { packing = { boxes: [sessionBox({ ...box, id: '018f0000-0000-7000-8000-000000000987', number: 43 })], activeBoxId: '018f0000-0000-7000-8000-000000000987', area: null, sessionId: '018f0000-0000-7000-8000-000000000098' } },
     dashboardArtwork: (rows: LocalInventory['FindArtworkPreview'][]) => {
       dashboardPreviews = rows
@@ -805,6 +805,44 @@ describe('modern authenticated Vue entry', () => {
       await flushPromises()
       expect(window.location.hash).toBe(route)
       expect(f.fetcher.mock.calls).toHaveLength(before)
+    } finally { wrapper.unmount() }
+  })
+
+  it('uses global Find search while actively packing and keeps Pack list box search', async () => {
+    const f = fixture()
+    f.signIn()
+    f.packingMany()
+    window.history.replaceState(null, '', '#/pack')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(wrapper.get('#modern-search').attributes('placeholder')).toBe('Search boxes')
+      await wrapper.get('.comb-packing-pill').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(true)
+      expect(wrapper.get('#modern-search').attributes('placeholder')).toBe('Search everything')
+      await wrapper.get('#modern-search').setValue('Lantern')
+      await wrapper.get('form[role="search"]').trigger('submit')
+      await flushPromises()
+      expect(window.location.hash).toBe('#/find')
+      expect(wrapper.find('[aria-label="Quick packing"]').exists()).toBe(false)
+      expect(wrapper.get('.results-list').text()).toContain('Lantern')
+      expect(wrapper.get('.comb-packing-pill').attributes('aria-current')).toBeUndefined()
+      expect(f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST' && new URL(request.url).pathname.includes('/packing-session'))).toHaveLength(0)
+    } finally { wrapper.unmount() }
+  })
+
+  it('uses the visible Labels page heading as its only h1', async () => {
+    const f = fixture()
+    f.signIn()
+    window.history.replaceState(null, '', '#/labels')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('h1')).toHaveLength(1)
+      expect(wrapper.get('h1').text()).toBe('Labels')
+      expect(wrapper.get('h1').classes()).not.toContain('comb-visually-hidden')
+      expect(wrapper.get('h1').isVisible()).toBe(true)
     } finally { wrapper.unmount() }
   })
 
@@ -2040,7 +2078,7 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('button').find(button => button.text() === 'Add items to box')!.trigger('click')
     await flushPromises()
     const panel = () => wrapper.get('[aria-label="Quick packing"]')
-    expect(panel().text()).toContain('Packing Box 42')
+    expect(panel().get('.comb-pack-box .box-number-large').text()).toBe('42')
     const sheet = () => panel().get('[aria-label="Quick capture"]')
     const capture = async (term: string) => {
       await panel().findAll('button').find(button => button.text() === 'Add item')!.trigger('click')
@@ -2156,7 +2194,7 @@ describe('first Mac feedback', () => {
         await wrapper.get('#box-label').setValue('Next box')
         await wrapper.get('.local-container-form form').trigger('submit')
         await flushPromises()
-        expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 43')
+        expect(wrapper.get('[aria-label="Quick packing"] .comb-pack-box .box-number-large').text()).toBe('43')
       }
     } finally { wrapper.unmount() }
   })
@@ -3178,8 +3216,8 @@ describe('first Mac feedback', () => {
       await flushPromises()
       expect(wrapper.find('dialog[open]').exists()).toBe(false)
       expect(wrapper.findAll('.nav-link').find(button => button.text() === 'Items')!.attributes('disabled')).toBeUndefined()
-      expect(wrapper.get('[aria-label="Open boxes"]').findAll('.comb-box-chip')).toHaveLength(2)
-      expect(wrapper.get('[aria-label="Quick packing"]').text()).toContain('Packing Box 42')
+      expect(wrapper.get('[role="tablist"][aria-label="Open boxes"]').findAll('[role="tab"]')).toHaveLength(2)
+      expect(wrapper.get('[aria-label="Quick packing"] .comb-pack-box .box-number-large').text()).toBe('42')
       await wrapper.get('[aria-label="Quick packing"]').findAll('button').find(button => button.text() === 'Pause')!.trigger('click')
       await flushPromises()
       expect(window.location.hash).toBe(parent)

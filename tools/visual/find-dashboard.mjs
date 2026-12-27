@@ -94,6 +94,90 @@ async function captureCreateBox(page) {
   await form.waitFor({ state: 'hidden' })
 }
 
+// Only the disposable fixture is mutated. All session writes go through the
+// real API; the HA-local owner has only one account.
+async function seedPackingBoxes(page, groupId, labels, offset = 0) {
+  const prefix = '/api/boxtrack/v1/groups/' + groupId
+  const read = async () => {
+    const response = await page.request.get(new URL(prefix + '/packing-session', base).href)
+    if (!response.ok()) throw new Error('Could not read fixture packing session: ' + response.status())
+    return (await response.json()).data
+  }
+  const post = async (path, data, receipt) => {
+    const response = await page.request.post(new URL(prefix + path, base).href, {
+      data, headers: { Origin: base.origin, 'X-CSRF': '1', ...(receipt ? { 'Idempotency-Key': receipt } : {}) },
+    })
+    if (!response.ok()) throw new Error('Fixture POST ' + path + ': ' + response.status() + ' ' + await response.text())
+    return (await response.json()).data
+  }
+  let packingSession = await read()
+  const original = packingSession.activeBoxId
+  for (const [index, label] of labels.entries()) {
+    const created = await post('/containers', { label, locationId: null }, 'visual-packing-' + (offset + index + 1))
+    if (label === 'Winter linens') await post('/packing-session/boxes/' + created.id + '/close', { expectedSessionId: packingSession.sessionId })
+    packingSession = await post('/packing-session/boxes', { containerId: created.id, expectedSessionId: packingSession.sessionId })
+  }
+  await post('/packing-session/active', { containerId: original, expectedSessionId: packingSession.sessionId })
+  return read()
+}
+
+async function checkPackingTabs(screen) {
+  const strip = screen.locator('.comb-pack-tabs')
+  await strip.waitFor({ state: 'visible' })
+  const geometry = await strip.evaluate(el => {
+    const root = el.getBoundingClientRect()
+    const buttons = [...el.querySelectorAll('button')]
+    return { client: el.clientWidth, scroll: el.scrollWidth, count: el.querySelectorAll('[role="tab"]').length,
+      fits: buttons.every(button => {
+        const rect = button.getBoundingClientRect()
+        return rect.width >= 44 && rect.height >= 44 && rect.left >= root.left - 1 && rect.right <= root.right + 1
+      }) }
+  })
+  if (!geometry.fits || geometry.scroll > geometry.client + 1) throw new Error('Packing tabs must fit without horizontal scrolling: ' + JSON.stringify(geometry))
+  const active = screen.getByRole('tab', { selected: true })
+  if (await active.count() !== 1 ||
+      await screen.getByRole('tabpanel').getAttribute('aria-labelledby') !== await active.getAttribute('id') ||
+      await active.getAttribute('aria-controls') !== await screen.getByRole('tabpanel').getAttribute('id')) {
+    throw new Error('Packing active tab and panel must reference each other')
+  }
+  return geometry
+}
+
+// HA-local has one account. For this desktop-only presentation fixture,
+// inject a synthetic partner into the genuine read projection, never into
+// a mutation or persistence layer. Remove the intercept after the capture.
+async function captureDesktopTabs(page, groupId) {
+  const verified = await seedPackingBoxes(page, groupId, ['Sorting supplies', 'Winter linens', 'Tools'])
+  if (verified.boxes.length !== 4) throw new Error('Expected four desktop fixture boxes')
+  const partnerBox = verified.boxes.find(entry => entry.box.id !== verified.activeBoxId && entry.state !== 'closed').box.id
+  const partner = { accountId: '018f0000-0000-7000-8000-000000009999', displayName: 'Pat' }
+  const reads = /\/packing-session$|\/packing-states\?/
+  await page.route(reads, async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    const json = await response.json()
+    const entries = Array.isArray(json.data) ? json.data : json.data.boxes
+    for (const entry of entries) {
+      if ((entry.box?.id ?? entry.containerId) === partnerBox) entry.packingBy.push(partner)
+    }
+    return route.fulfill({ response, json })
+  })
+  try {
+    await page.goto(new URL('/#/home', base).href)
+    await page.reload()
+    await page.getByRole('button', { name: 'Packing, 4 boxes open', exact: true }).click()
+    const screen = page.getByRole('region', { name: 'Quick packing' })
+    await screen.getByRole('tab', { name: /Packing with Pat/ }).waitFor({ state: 'visible' })
+    await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
+    const geometry = await checkPackingTabs(screen)
+    if (geometry.count !== 4 || await screen.locator('.comb-pack-tab-presence').count() !== 1) throw new Error('Expected four tabs and one synthetic partner')
+    if (await page.locator('#modern-search').getAttribute('placeholder') !== 'Search everything') throw new Error('Active packing must use global search')
+    if (await page.locator('.comb-top-search').evaluate(el => el.getBoundingClientRect().width) > 561) throw new Error('Desktop shared search exceeds 560px')
+    await page.screenshot({ path: join(output, 'find-pack-tabs-desktop.png'), animations: 'disabled', fullPage: false })
+  } finally { await page.unroute(reads) }
+}
+
 // CI only: open existing synthetic records through the real app. This creates
 // genuine recent-view history and an empty active packing session, not stock.
 async function exerciseFixture(page) {
@@ -130,6 +214,7 @@ async function exerciseFixture(page) {
   await screen.waitFor({ state: 'visible' })
   await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
   await page.screenshot({ path: join(output, 'find-pack-screen-desktop.png'), animations: 'disabled', fullPage: false })
+  await captureDesktopTabs(page, groupId)
   // Reload Home, keeping the persisted packing session and actual recent views.
   await page.goto(new URL('/?visual=1#/home', base).href)
 }
@@ -143,31 +228,10 @@ async function capturePacking(page) {
   const items = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/catalogue-items', base).href)
   const term = ((await items.json()).data[0]?.name ?? '').split(/\s+/)[0]
   if (!term) throw new Error('Expected a fixture catalogue item for the capture screenshot')
-  // Populate only the disposable CI fixture with three open boxes, one
-  // Closed-but-open in the current personal session. No fake UI data.
-  const prefix = '/api/boxtrack/v1/groups/' + groupId
-  const readSession = async () => {
-    const response = await page.request.get(new URL(prefix + '/packing-session', base).href)
-    if (!response.ok()) throw new Error('Could not read fixture packing session: ' + response.status())
-    return (await response.json()).data
-  }
-  const post = async (path, data, receipt) => {
-    const response = await page.request.post(new URL(prefix + path, base).href, {
-      data, headers: { Origin: base.origin, 'X-CSRF': '1', ...(receipt ? { 'Idempotency-Key': receipt } : {}) },
-    })
-    if (!response.ok()) throw new Error('Fixture POST ' + path + ': ' + response.status() + ' ' + await response.text())
-    return (await response.json()).data
-  }
-  let packingSession = await readSession()
-  const original = packingSession.activeBoxId
-  for (const [number, label] of [[1, 'Sorting supplies'], [2, 'Winter linens']]) {
-    const created = await post('/containers', { label, locationId: null }, 'visual-packing-' + number)
-    if (number === 2) await post('/packing-session/boxes/' + created.id + '/close', { expectedSessionId: packingSession.sessionId })
-    packingSession = await post('/packing-session/boxes', { containerId: created.id, expectedSessionId: packingSession.sessionId })
-  }
-  await post('/packing-session/active', { containerId: original, expectedSessionId: packingSession.sessionId })
-  const verified = await readSession()
-  if (verified.boxes.length < 3 || !verified.boxes.some(entry => entry.state === 'closed' && entry.packingBy.length)) throw new Error('Fixture must include three open boxes and Closed presence')
+  // The desktop fixture left four boxes open. Add two more so some
+  // tabs cannot fit in the phone viewport, including a closed open box.
+  const verified = await seedPackingBoxes(page, groupId, ['Craft supplies', 'Camping gear'], 3)
+  if (verified.boxes.length !== 6 || !verified.boxes.some(entry => entry.state === 'closed' && entry.packingBy.length)) throw new Error('Fixture must include six open boxes and Closed presence')
   await page.goto(new URL('/#/home', base).href)
   // Hash navigation alone does not reload the session store after the API
   // fixture writes. Start a fresh app instance with authoritative session data.
@@ -201,25 +265,26 @@ async function capturePacking(page) {
   })
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: join(output, 'find-pack-screen-mobile.png'), animations: 'disabled', fullPage: false })
-  const strip = screen.locator('.comb-box-chip-row')
-  await strip.waitFor({ state: 'visible' })
-  const chipMetrics = await strip.evaluate(el => ({ count: el.children.length, client: el.clientWidth, scroll: el.scrollWidth }))
-  console.log('Packing chip strip:', JSON.stringify(chipMetrics))
-  if (chipMetrics.count < 3 || chipMetrics.scroll <= chipMetrics.client) throw new Error('Expected overflowing phone chip strip: ' + JSON.stringify(chipMetrics))
-  await screen.getByRole('button', { name: 'All open boxes', exact: true }).click()
+  const tabMetrics = await checkPackingTabs(screen)
+  const more = screen.getByRole('button', { name: /^\+[0-9]+ more$/ })
+  if (tabMetrics.count >= verified.boxes.length) throw new Error('Expected hidden phone tabs')
+  await more.click()
   const all = page.getByRole('dialog', { name: 'All open boxes' })
   await all.waitFor({ state: 'visible' })
-  if (await all.locator('.comb-box-chip').count() < 3) throw new Error('Expected three fixture boxes')
+  if (await all.locator('.comb-box-chip').count() !== verified.boxes.length) throw new Error('Expected every fixture box in sheet')
   await page.screenshot({ path: join(output, 'find-pack-all-open-mobile.png'), animations: 'disabled', fullPage: false })
   const closed = all.locator('.comb-box-chip').filter({ has: page.locator('.comb-box-state[data-state="closed"]') })
   await closed.locator('.comb-box-person').waitFor({ state: 'visible' })
   await closed.click()
   await all.waitFor({ state: 'hidden' })
   await page.getByText('Loading box contents…', { exact: true }).waitFor({ state: 'hidden' })
-  await screen.locator('.comb-box-chip[aria-pressed="true"]').scrollIntoViewIfNeeded()
+  const selected = screen.getByRole('tab', { selected: true })
+  await selected.locator('.comb-pack-tab-lock').waitFor({ state: 'visible' })
+  await checkPackingTabs(screen)
   await page.screenshot({ path: join(output, 'find-pack-closed-presence-mobile.png'), animations: 'disabled', fullPage: false })
-  await screen.getByRole('button', { name: 'All open boxes', exact: true }).click()
-  await all.locator('.comb-box-chip').first().click()
+  await more.click()
+  const original = verified.boxes.find(entry => entry.box.id === verified.activeBoxId)
+  await all.locator('.comb-box-chip').filter({ hasText: 'Box ' + original.box.number + ' ·' }).click()
   await all.waitFor({ state: 'hidden' })
   await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
   const finish = page.getByRole('dialog', { name: 'Finish packing' })
@@ -326,6 +391,7 @@ try {
       if (!focus) throw new Error('Account keyboard focus indicator is missing')
       let homeSearchFocus
       if (name === 'desktop') {
+        if (await page.locator('.comb-top-search').evaluate(el => el.getBoundingClientRect().width) > 561) throw new Error('Desktop shared search exceeds 560px')
         await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
         await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
         homeSearchFocus = await checkSearchFocus(page)

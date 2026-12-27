@@ -427,9 +427,12 @@ versions, quantities and strict Undo remain unchanged. The existing
 legacy continuation wrappers remain for compatibility; history still uses
 the legacy additions read.
 
-Open boxes appear in horizontally scrolling chips, showing box number,
-label, itemKinds (distinct positive item types), state and separate
-packingBy name pills. All open boxes opens a BottomSheet. The plus action
+Open boxes appear in non-scrolling tabs: desktop shows number, label and
+itemKinds (distinct positive item types); phone shows number and count.
+The active tab remains visible, with other accounts represented by an
+initial and their names in the accessible label, and a lock for Closed.
+Overflow becomes a +N more button opening the existing All open boxes
+BottomSheet. Box lists and the sheet retain state and name pills. The plus action
 offers next-number creation through the existing authorized box form or
 the paged existing-box picker. No UI cap. States are independent of
 versioned container records (including Closed with an active name pill).
