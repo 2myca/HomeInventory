@@ -611,7 +611,20 @@ try {
       await page.screenshot({ path: join(output, 'find-' + name + '.png'), animations: 'disabled', fullPage: false })
       await search.blur()
       await page.evaluate(() => window.scrollTo(0, 0))
-      await page.screenshot({ path: join(output, 'find-landing-' + name + '.png'), animations: 'disabled', fullPage: name === 'mobile' })
+      // Capture real mobile viewports rather than a stitched full-page image
+      // where the fixed bottom navigation would cover the place-card strip.
+      await page.screenshot({ path: join(output, 'find-landing-' + name + '.png'), animations: 'disabled', fullPage: name === 'desktop' })
+      if (name === 'mobile') {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        const clearance = await landing.evaluate(element => {
+          const nav = document.querySelector('nav[aria-label="Main navigation"]')
+          const raisedTop = Math.min(nav.getBoundingClientRect().top, ...[...nav.querySelectorAll('button')].map(button => button.getBoundingClientRect().top))
+          return raisedTop - element.getBoundingClientRect().bottom
+        })
+        if (clearance < 0) throw new Error('Last Find landing card must clear the fixed bottom navigation')
+        await page.screenshot({ path: join(output, 'find-landing-mobile-bottom.png'), animations: 'disabled', fullPage: false })
+        await page.evaluate(() => window.scrollTo(0, 0))
+      }
       await navigation.getByRole('button', { name: 'Pack', exact: true }).click()
       await page.getByRole('region', { name: 'Inventory boxes' }).waitFor({ state: 'visible' })
       if (await page.getByRole('heading', { level: 1 }).count() !== 1 ||
