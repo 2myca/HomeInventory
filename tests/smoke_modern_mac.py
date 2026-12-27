@@ -18,6 +18,12 @@ ORIGIN = "https://127.0.0.1:58443"
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local/boxtrack-modern"
 PASSWORD = "CI synthetic preview password 123"
+# Exact policy on the wire. A change here is a security decision (#234).
+EXPECTED_CSP = (
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'"
+)
 
 
 def verify_brand_assets(html, fetch):
@@ -89,7 +95,8 @@ def main():
     ready, _ = request("/healthz")
     assert ready == {"status": "ready", "mode": "synthetic-mac"}
     html, headers = request("/")
-    assert "<title>Comb" in html and "Content-Security-Policy" in headers
+    assert "<title>Comb" in html
+    assert headers.get_all("Content-Security-Policy") == [EXPECTED_CSP], headers.get_all("Content-Security-Policy")
     verify_brand_assets(html, lambda path: request(path)[0])
     assets = re.findall(r'(?:src|href)="(?:\./|/)?(assets/[^"]+)"', html)
     assert any(asset.endswith(".js") for asset in assets)

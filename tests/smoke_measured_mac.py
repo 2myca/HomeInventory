@@ -8,7 +8,7 @@ import subprocess
 import urllib.error
 import urllib.request
 
-from smoke_modern_mac import verify_brand_assets
+from smoke_modern_mac import EXPECTED_CSP, verify_brand_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local/boxtrack-measured"
@@ -44,6 +44,8 @@ def open_request():
             response = error
         with response:
             assert response.code == expected, (method, path, response.code, expected)
+            if path == "/":
+                assert response.headers.get_all("Content-Security-Policy") == [EXPECTED_CSP]
             raw = response.read()
             if response.headers.get_content_type() in ("application/json", "application/problem+json"):
                 return json.loads(raw)
