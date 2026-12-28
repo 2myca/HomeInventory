@@ -185,6 +185,7 @@ describe('scanner dialog layout', () => {
     try {
       const scanner = () => wrapper.getComponent(LocalCameraScanner)
       expect(scanner().props('autoStart')).toBe(false)
+      expect(scanner().props('phoneLayout')).toBe(width <= 700)
       if (width <= 700) {
         expect(wrapper.find('form').exists()).toBe(false)
         expect(wrapper.get('.local-camera-scanner').element.nextElementSibling?.textContent).toBe('Type a code instead')
@@ -196,6 +197,7 @@ describe('scanner dialog layout', () => {
         expect(wrapper.emitted('barcode')).toEqual([['04252614']])
         await wrapper.get('.scanner-mode-action').trigger('click')
         expect(scanner().props('autoStart')).toBe(true)
+        expect(scanner().props('phoneLayout')).toBe(true)
         expect(wrapper.find('form').exists()).toBe(false)
         await flushPromises()
         expect(wrapper.get('.local-camera-scanner').element.contains(document.activeElement)).toBe(true)
@@ -217,7 +219,7 @@ describe('scanner dialog layout', () => {
     try {
       await wrapper.get('button').trigger('click')
       expect(wrapper.find('form').exists()).toBe(true)
-      expect(wrapper.findComponent(LocalCameraScanner).exists()).toBe(true)
+      expect(wrapper.getComponent(LocalCameraScanner).props('phoneLayout')).toBe(false)
       expect(wrapper.find('.scanner-mode-action').exists()).toBe(false)
     } finally {
       wrapper.unmount()

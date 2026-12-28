@@ -186,6 +186,15 @@ try {
   assert.ok(videoBox.y + videoBox.height <= (await hint.boundingBox()).y, 'Preview should be above the hint')
   assert.ok((await hint.boundingBox()).y < (await typeCode.boundingBox()).y, 'Manual link should follow the camera')
   assert.ok(!(await manual.isVisible()), 'Phone manual input starts collapsed')
+  // DOM order and actual browser keyboard navigation must follow the phone layout.
+  const scannerOrder = await dialog.locator('.local-camera-scanner').evaluate(el =>
+    Array.from(el.children).map(child => child.matches('.scanner-preview') ? 'preview'
+      : child.matches('[role="status"]') ? 'status' : child.tagName.toLowerCase()))
+  assert.deepEqual(scannerOrder, ['preview', 'p', 'status', 'button'], 'Camera status must precede Stop in the DOM')
+  await page.keyboard.press('Tab')
+  assert.ok(await focused(camera), 'Tab from Close should focus Stop camera')
+  await page.keyboard.press('Tab')
+  assert.ok(await focused(typeCode), 'Tab from Stop camera should focus Type a code instead')
   // The guide must map the same 60% x 35% centre crop under cover, including
   // when its edges extend beyond the visible portrait preview.
   const rect = await dialog.locator('.scanner-overlay > g > svg').evaluate(el =>

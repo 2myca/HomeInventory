@@ -67,6 +67,55 @@ async function finishAccepted() {
 }
 const sizes = () => readSoftwareBarcodes.mock.calls.map(([pixels]) => [pixels.width, pixels.height])
 
+describe('camera scanner reading order', () => {
+  it.each([true, false])('renders controls and announcements in reading order (phone: %s)', async phoneLayout => {
+    loadSoftwareBarcode.mockRejectedValue(new Error('blocked'))
+    const { default: LocalCameraScanner } = await import('./LocalCameraScanner.vue')
+    const wrapper = mount(LocalCameraScanner, { attachTo: document.body, props: { autoStart: true, productCodes: true, phoneLayout } })
+    try {
+      await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not scanning yet') })
+      await flushPromises()
+      const children = Array.from(wrapper.element.children)
+      const preview = wrapper.get('.scanner-preview').element
+      const instruction = wrapper.get('.scanner-preview + p').element
+      const status = wrapper.get('[role="status"]').element
+      const hint = wrapper.get('p.subtle').element
+      const stop = wrapper.get('button').element
+      expect(hint.textContent).toContain(unavailable)
+      expect(children).toEqual(phoneLayout
+        ? [preview, instruction, status, hint, stop]
+        : [stop, preview, instruction, status, hint])
+      wrapper.vm.focusAction()
+      expect(document.activeElement).toBe(stop)
+      await wrapper.get('button').trigger('click')
+      expect(wrapper.get('button').text()).toBe('Scan with camera')
+      wrapper.vm.focusAction()
+      expect(document.activeElement).toBe(wrapper.get('button').element)
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps the active preview and populated live region mounted when switching layouts', async () => {
+    frame(960, 540)
+    readSoftwareBarcodes.mockResolvedValue(tooSmall('036000291452'))
+    const wrapper = await scanner()
+    await nextFrame()
+    const preview = wrapper.get('video').element
+    const status = wrapper.get('[role="status"]').element
+    expect(status.textContent).toBe('Move closer')
+    for (const phoneLayout of [true, false]) {
+      await wrapper.setProps({ phoneLayout })
+      expect(wrapper.get('video').element).toBe(preview)
+      expect(wrapper.get('[role="status"]').element).toBe(status)
+      expect(status.textContent).toBe('Move closer')
+      expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1)
+      expect(trackStop).not.toHaveBeenCalled()
+      expect(wrapper.findAll('button')).toHaveLength(1)
+      const children = Array.from(wrapper.element.children)
+      expect(children.indexOf(wrapper.get('button').element) < children.indexOf(status)).toBe(!phoneLayout)
+    }
+  })
+})
+
 describe('camera scanner decoder failures', () => {
   it('warns once with the reason, keeps the existing hint and keeps reading labels', async () => {
     const reason = new Error("WebAssembly blocked by script-src 'self'")

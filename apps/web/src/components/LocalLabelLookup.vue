@@ -101,7 +101,7 @@ onBeforeUnmount(() => { ++generation; window.removeEventListener('resize', resiz
         <input ref="manualInput" id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
         <button type="submit" class="small-action" :disabled="busy">Find label</button>
       </form>
-      <LocalCameraScanner v-if="!busy && (!phoneScanner || !manual)" ref="camera" :auto-start="autoCamera" :product-codes="productCodes && !selectionKind" @code="scanned" />
+      <LocalCameraScanner v-if="!busy && (!phoneScanner || !manual)" ref="camera" :phone-layout="phoneScanner" :auto-start="autoCamera" :product-codes="productCodes && !selectionKind" @code="scanned" />
       <template v-if="phoneScanner">
         <button v-if="!manual" type="button" class="text-button scanner-mode-action" :disabled="busy" @click="typeCode">Type a code instead</button>
         <button v-else type="button" class="small-action scanner-mode-action" :disabled="busy" @click="useCamera">Use camera</button>

@@ -14,7 +14,7 @@ import { isLabelCode } from '../labelCode'
 import { cameraRead, decodeProductBarcode, isStoredBarcode, nativeProductDetector, type CameraRead } from '../productBarcode'
 import { centreCrop, createConfirmation, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
 
-const props = defineProps<{ autoStart?: boolean; productCodes?: boolean }>()
+const props = defineProps<{ autoStart?: boolean; productCodes?: boolean; phoneLayout?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
 const video = ref<HTMLVideoElement | null>(null)
 const action = ref<HTMLButtonElement | null>(null)
@@ -171,9 +171,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="local-camera-scanner">
+    <p v-if="phoneLayout && error" role="alert" class="alert">{{ error }}</p>
     <button v-if="!active" ref="action" type="button" class="local-scan-action" @click="start(true)">Scan with camera</button>
     <template v-else>
-      <button ref="action" type="button" class="small-action" @click="stop">Stop camera</button>
+      <!-- Only the Stop control changes position; keep the video and status mounted on resize. -->
+      <button v-if="!phoneLayout" ref="action" type="button" class="small-action" @click="stop">Stop camera</button>
       <div class="scanner-preview">
         <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
         <ScannerOverlay :video="video" :guide="productCameraAvailable" :state="state" :symbols="symbols" />
@@ -181,7 +183,8 @@ onBeforeUnmount(() => {
       <p>{{ productCameraAvailable ? 'Line the barcode up inside the box or point at a Comb QR label.' : 'Point the camera at a Comb QR label.' }} The camera stops after one valid code.</p>
       <p role="status" aria-live="polite" aria-atomic="true">{{ message }}</p>
       <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
+      <button v-if="phoneLayout" ref="action" type="button" class="small-action" @click="stop">Stop camera</button>
     </template>
-    <p v-if="error" role="alert" class="alert">{{ error }}</p>
+    <p v-if="!phoneLayout && error" role="alert" class="alert">{{ error }}</p>
   </div>
 </template>
