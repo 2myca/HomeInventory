@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, useId } from 'vue'
+import { nextTick, onMounted, onBeforeUnmount, ref, useId } from 'vue'
 const props = defineProps<{ title: string; closeBlocked?: boolean; packingNavigation?: boolean; fullscreenOnPhone?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const titleId = useId()
@@ -8,10 +8,13 @@ let previous: HTMLElement | null = null
 function requestClose() {
   if (!props.closeBlocked) emit('close')
 }
-onMounted(() => {
+onMounted(async () => {
   previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  // Child mounted hooks run before their parents. Let an enclosing sheet
+  // open first so this dialog is placed above it in the browser's top layer.
+  await nextTick()
   const node = dialog.value
-  if (!node) return
+  if (!node) return // The component may have unmounted while waiting.
   if (typeof node.showModal === 'function') node.showModal()
   else {
     node.setAttribute('open', '')
