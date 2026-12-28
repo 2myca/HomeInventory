@@ -566,8 +566,9 @@ class SegmentDetailChange(HouseholdRecord, Base):
     """What the exact Undo of one change to an Item's details needs (0039).
 
     `previous_values` holds only the details that the change touched. It may be
-    free text, so it is erased once the change can no longer be undone: after
-    Undo, or when the segment's details change again. The rest is IDs.
+    free text, so it is erased, together with `undoable_until_ms`, once the
+    change can no longer be undone: after Undo, when the segment's details
+    change again, or after 24 hours. The rest is IDs.
     """
     __tablename__ = "segment_detail_changes"
     account_id: Mapped[UUID] = mapped_column(UUID_TYPE)
@@ -577,6 +578,7 @@ class SegmentDetailChange(HouseholdRecord, Base):
     created_placement_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     created_version: Mapped[int | None] = mapped_column(Integer)
     previous_values: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    undoable_until_ms: Mapped[int | None] = mapped_column(BigInteger)
     occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
     undone_at_ms: Mapped[int | None] = mapped_column(BigInteger)
     __table_args__ = (
@@ -584,9 +586,11 @@ class SegmentDetailChange(HouseholdRecord, Base):
                              name="fk_detail_change_placement", ondelete="CASCADE"),
         CheckConstraint("placement_version > 0", name="ck_detail_change_version"),
         CheckConstraint("(created_placement_id IS NULL AND created_version IS NULL) OR (created_placement_id IS NOT NULL AND created_version IS NOT NULL AND created_version > 0 AND created_placement_id <> placement_id)", name="ck_detail_change_created"),
+        CheckConstraint("(previous_values IS NULL AND undoable_until_ms IS NULL) OR (previous_values IS NOT NULL AND undoable_until_ms IS NOT NULL)", name="ck_detail_change_expiry"),
         CheckConstraint("undone_at_ms IS NULL OR previous_values IS NULL", name="ck_detail_change_undone"),
         Index("detail_changes_placement_idx", "group_id", "placement_id"),
         Index("detail_changes_created_idx", "group_id", "created_placement_id"),
+        Index("detail_changes_expiry_idx", "group_id", "undoable_until_ms"),
     )
 
 

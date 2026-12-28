@@ -5881,7 +5881,7 @@
             }
           }
         },
-        "description": "Local owner-only ordinary item events, newest first, including catalogue creation/edit and recorded stock acquisition, transfer and packing compensation. No actor IDs, raw details, private media, personal packing history or imported history. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
+        "description": "Local owner-only ordinary item events, newest first, including catalogue creation/edit and recorded stock acquisition, transfer and packing compensation. A change of Item details, or its Undo, gives the number of units only: not which details, no values and no segment. No actor IDs, raw details, private media, personal packing history or imported history. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
       }
     },
     "/groups/{groupId}/catalogue-items/{itemId}/text": {
@@ -12452,7 +12452,7 @@
     "/groups/{groupId}/detail-changes/{changeId}/undo": {
       "post": {
         "operationId": "undoSegmentDetails",
-        "description": "Reverse one of your own detail changes exactly; a split is merged back. Refused when either segment changed since, or was already undone. Versions still advance. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. After an uncertain older request, read the current record first.",
+        "description": "Reverse one of your own detail changes exactly; a split is merged back. Refused after 24 hours, when either segment changed since, or when already undone. The replaced values are kept no longer than that. Versions still advance. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. After an uncertain older request, read the current record first.",
         "parameters": [
           {
             "name": "groupId",
@@ -12570,7 +12570,7 @@
             }
           },
           "409": {
-            "description": "Receipt conflict, changed since, already undone or version exhaustion",
+            "description": "Receipt conflict, changed since, older than 24 hours, already undone or version exhaustion",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14568,12 +14568,22 @@
               "stock_move_undone",
               "stock_consumed",
               "stock_production_input",
-              "stock_production_output"
+              "stock_production_output",
+              "details_changed",
+              "details_change_undone"
             ]
           },
           "occurredAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "quantity": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PositiveQuantity"
+              }
+            ],
+            "description": "Units that the change applied to. Only on details_changed and details_change_undone."
           }
         }
       },
@@ -17825,7 +17835,7 @@
           "changeId": {
             "type": "string",
             "format": "uuid",
-            "description": "For Undo."
+            "description": "For Undo, within 24 hours."
           },
           "source": {
             "$ref": "#/components/schemas/ChangedSegment"

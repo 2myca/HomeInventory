@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from time import time_ns
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import bindparam, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 from uuid6 import uuid7
@@ -39,6 +39,7 @@ DEFINITION_FIELDS = {"key": "key", "label": "label", "kind": "kind", "unit": "un
 EDITABLE_FIELDS = {**{wire: name for wire, name in DEFINITION_FIELDS.items() if wire not in ("key", "kind")},
                    "archived": "archived"}
 MAX_VALUES = 100  # one request; a Type has at most 20 active details
+UNDO_MS = 24 * 60 * 60 * 1000  # owner decision of 2026-12-28: replaced values are kept this long
 
 
 def _required_key(value):
@@ -79,13 +80,19 @@ class DetailWriteService:
         for record_id in record_ids:
             _require_uuidv7(record_id, "resource ID")
 
+    def _transaction(self, group_id):
+        return inventory_session(self._engine, authorized_group_id=group_id,
+                                 quantity_contract=2 if self._canonical_quantities else 1)
+
     def _once(self, operation, change, *, account_id, group_id, key, payload):
         """One transaction with its receipt. A retry with the same key returns
         the original result before any version is compared."""
         key = _required_key(key)
+        # First and on its own, so that it is saved also when the write is refused.
+        with self._transaction(group_id) as session:
+            _erase_expired(session, group_id, _now_ms())
         try:
-            with inventory_session(self._engine, authorized_group_id=group_id,
-                                   quantity_contract=2 if self._canonical_quantities else 1) as session:
+            with self._transaction(group_id) as session:
                 return create_once(session, account_id=account_id, operation=operation, key=key,
                                    payload=payload, create=lambda: change(session))
         except StaleDataError:
@@ -226,10 +233,12 @@ class DetailWriteService:
             if not partial:
                 source.version += 1
             session.flush()
+            now = _now_ms()
             row = SegmentDetailChange(
                 group_id=group_id, id=uuid7(), account_id=account_id, placement_id=source.id,
                 placement_version=source.version, created_placement_id=segment.id if partial else None,
-                created_version=segment.version if partial else None, previous_values=previous, occurred_at_ms=_now_ms())
+                created_version=segment.version if partial else None, previous_values=previous,
+                undoable_until_ms=now + UNDO_MS, occurred_at_ms=now)
             session.add(row)
             session.flush()
             result = {"changeId": str(row.id), "source": _segment_record(source, unit),
@@ -250,8 +259,10 @@ class DetailWriteService:
                              idempotency_key: str | None = None) -> dict:
         """Reverse one of the account's own changes exactly, or refuse.
 
-        Only while the segment, and the part that split off, are unchanged.
+        Only within 24 hours, and only while the segment, and the part that
+        split off, are unchanged.
         """
+        arrived = _now_ms()
         self._authorize(account_id, group_id, change_id)
         if not isinstance(payload, Mapping) or payload:
             raise ValueError("Undo has no fields")
@@ -271,12 +282,13 @@ class DetailWriteService:
                 raise StockConflict("Stock changed since this change")
             unit = lock_type(session, group_id, source.item_id, shared=True)
             row = session.scalar(select(record).where(*mine).with_for_update())
-            if (row.previous_values is None or source.version != row.placement_version
+            if (row.previous_values is None or row.undoable_until_ms <= arrived or source.version != row.placement_version
                     or (part is not None and part.version != row.created_version)):
                 raise StockConflict("Stock changed since this change")
             if source.version == MAX_VERSION:
                 raise OverflowError("Inventory version exhausted")
             previous = row.previous_values
+            units = receipt_amount(stored_quantity((part or source).quantity, unit))
             try:
                 _write_values(session, part or source, _definitions(session, source, previous["details"], restoring=True),
                               previous)
@@ -287,13 +299,13 @@ class DetailWriteService:
                 merge_back(session, source, part, unit)
             else:
                 source.version += 1
-            row.undone_at_ms, row.previous_values = _now_ms(), None
+            row.undone_at_ms, row.previous_values, row.undoable_until_ms = _now_ms(), None, None
             session.flush()
             append_activity(session, account_id=account_id, kind="metadata_changed", subject_type="placement",
                             subject_id=source.id, details={
                                 "operation": "undo_details", "itemId": str(source.item_id), "changeId": str(row.id),
                                 "mergedPlacementId": str(ids.created_placement_id) if part is not None else None,
-                                "quantity": receipt_amount(stored_quantity(source.quantity, unit)), "version": source.version})
+                                "quantity": units, "version": source.version})
             return {"changeId": str(row.id), "undoneAt": timestamp(row.undone_at_ms), "source": _segment_record(source, unit)}
         return self._once("undoSegmentDetails", undo, account_id=account_id, group_id=group_id, key=idempotency_key,
                           payload={"changeId": str(change_id)})
@@ -405,5 +417,21 @@ def _forget_superseded(session, segment) -> None:
     for row in session.scalars(select(record).where(
             record.group_id == segment.group_id, record.previous_values.is_not(None),
             or_(record.placement_id == segment.id, record.created_placement_id == segment.id))):
-        row.previous_values = None
+        row.previous_values = row.undoable_until_ms = None
     session.flush()
+
+
+def _erase_expired(session, group_id, now) -> None:
+    """Erase what Undo kept for more than 24 hours, for the whole household.
+    There is no background job, so every detail write does this.
+
+    By primary key in ascending order, as other writers update these rows, so
+    that two of them never wait for each other and MariaDB locks no range.
+    """
+    table = SegmentDetailChange.__table__
+    expired = session.scalars(select(table.c.id).where(
+        table.c.group_id == group_id, table.c.undoable_until_ms <= now).order_by(table.c.id)).all()
+    if expired:
+        session.execute(table.update().where(table.c.group_id == group_id, table.c.id == bindparam("change_id"))
+                        .values(previous_values=None, undoable_until_ms=None),
+                        [{"change_id": change_id} for change_id in expired])

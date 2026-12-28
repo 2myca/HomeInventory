@@ -5890,6 +5890,8 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual((counted["source"]["quantity"], counted["created"]["quantity"]), (1, 1))  # as other receipts; v2 projects them
         reads = CanonicalStockReadService(self.engine, check_access=lambda *_: True, type_details=True)
         self.assertEqual(reads.display_group_members(wool, **f.scope).items, ({"placementId": str(wool), "quantity": grams("12.500000"), "purpose": None, "version": 3},))
+        self.assertEqual([(row["kind"], row["quantity"]) for row in reads.item_activity(yarn, **f.scope).items], [("details_changed", grams("12.500000"))] * 2)
+        self.assertEqual(reads.item_activity(f.item, **f.scope).items[0]["quantity"], {"amount": "1", "unit": "count"})
 
     def test_a_detail_change_is_saved_once_per_key(self):
         from services.boxtrack_application.detail_writes import DetailWriteService
@@ -6123,8 +6125,116 @@ class PersistenceTests(unittest.TestCase):
         split = next(event.details for event in events if event.details.get("createdPlacementId"))
         self.assertEqual(split, {"operation": "set_details", "itemId": str(f.item), "changeId": second["changeId"], "definitionIds": [str(f.note)],
                                  "fields": ["purchaseStore"], "quantity": 2, "createdPlacementId": second["created"]["placementId"], "version": 3})
-        # A Type's own history says that it changed, and nothing about segments.
-        self.assertEqual([row["kind"] for row in f.reads.item_activity(f.item, **f.scope).items], ["metadata_changed"] * 3)
+        # The item's history shows a change of Item details as a number of units, newest first. Other segment edits stay out.
+        f.updates.update_stock_details(source, {"action": "allocate", "quantity": 1, "purpose": "sale"}, **f.scope, expected_version=5)
+        rows = f.reads.item_activity(f.item, **f.scope).items
+        self.assertEqual([(row["kind"], row.get("quantity")) for row in rows],
+                         [("metadata_changed", None)] * 3 + [("details_changed", 2), ("details_changed", 2), ("details_change_undone", 2), ("details_changed", 2), ("details_changed", 5)])
+        self.assertEqual({tuple(sorted(row)) for row in rows if row["kind"].startswith("details")}, {("kind", "occurredAt", "quantity")})
+        self.assertEqual({tuple(sorted(row)) for row in rows if row["kind"] == "metadata_changed"}, {("kind", "occurredAt")})
+        page = f.reads.item_activity(f.item, **f.scope, page=2, page_size=5)
+        self.assertEqual((page.total_count, page.items), (8, rows[5:]))
+        # Readers that did not opt in, such as the paused cost candidate, keep the history they had.
+        plain = InventoryReadService(self.engine, check_access=lambda *_: True).item_activity(f.item, **f.scope)
+        self.assertEqual((plain.total_count, plain.items), (3, rows[:3]))
+
+    def test_replaced_values_are_erased_after_24_hours_and_undo_is_refused(self):
+        """Owner decision of 2026-12-28. No background job: every detail write erases what expired."""
+        from uuid6 import uuid7
+        from services.boxtrack_application import detail_writes
+        from services.boxtrack_persistence.models import SegmentDetailChange
+        table, day, start = SegmentDetailChange.__table__, 24 * 60 * 60 * 1000, 1_800_000_000_000
+        ids = tuple(uuid7() for _ in range(4))
+        f, other = self._detail_fixture(ids=ids), self._detail_fixture(ids=ids)
+        at = lambda moment: patch.object(detail_writes, "_now_ms", lambda: moment)
+        def kept(household=f):
+            with inventory_session(self.engine, authorized_group_id=household.group) as session:
+                rows = session.execute(select(table).where(table.c.group_id == household.group)).all()
+            self.assertEqual([row.previous_values is None for row in rows], [row.undoable_until_ms is None for row in rows])
+            return {str(row.id): row.undoable_until_ms for row in rows if row.previous_values is not None}
+        def changed(moment, household=f, **options):
+            with at(moment):
+                return self._set(household, self._segment(household, 3, colour="red"), 1, colour="white", **options)
+        # Until the last millisecond it works, for a split as well.
+        for options in ({}, {"quantity": 1}):
+            change = changed(start, **options)
+            self.assertEqual(kept(), {change["changeId"]: start + day})
+            with at(start + day - 1):
+                self.assertEqual(self._undo_details(f, change)["source"]["quantity"], 3)
+            self.assertEqual(kept(), {})
+        # From then on it is refused, and although it is refused, the value is erased.
+        for options in ({}, {"quantity": 1}):
+            change, stored = changed(start, **options), self._stored(f)
+            with at(start + day), self.assertRaisesRegex(StockConflict, "changed since"):
+                self._undo_details(f, change)
+            self.assertEqual((kept(), self._stored(f)), ({}, stored))
+            with at(start), self.assertRaises(StockConflict):  # erased is final, whatever the clock says
+                self._undo_details(f, change)
+        # The age itself refuses too, not only the missing value.
+        change = changed(start)
+        with patch.object(detail_writes, "_erase_expired", lambda *_: None), at(start + day), self.assertRaises(StockConflict):
+            self._undo_details(f, change)
+        self.assertEqual(kept(), {change["changeId"]: start + day})
+        # A retry of an Undo that was done in time still gets its answer.
+        change = changed(start + 5)
+        with at(start + 6):
+            undone = self._undo_details(f, change, key="in time")
+        with at(start + 2 * day):
+            self.assertEqual(self._undo_details(f, change, key="in time"), undone)
+        # Any detail write of the household erases, also a refused one, a retry and one of someone else.
+        target, version = self._segment(f, 3, colour="red"), f.reads.item_barcodes(f.item, **f.scope)["version"]
+        with at(start):
+            done = self._set(f, target, 1, colour="black", key="done")
+            other_change = self._set(other, self._segment(other, 3, colour="red"), 1, colour="white")
+        writes = {
+            "create a detail": lambda: self._define(f), "edit a detail": lambda: self._edit(f, f.note, 1, label="Renamed"),
+            "add a barcode": lambda: self._barcode(f, version, action="add", code="5"), "change another item": lambda: self._set(f, target, 2, colour="white"),
+            "retry": lambda: self.assertEqual(self._set(f, target, 1, colour="black", key="done"), done),
+            "stale": lambda: self._set(f, target, 1, colour="red"), "invalid": lambda: self._set(f, target, 3, colour="blue"),
+            "limit": lambda: self._barcode(f, version + 1, action="add", code="5"), "unknown undo": lambda: self._undo_details(f, {"changeId": str(uuid7())}),
+            "another account": lambda: self._set(f, target, 3, colour="red", scope={**f.scope, "account_id": uuid7()})}
+        refused = {"stale": InventoryVersionMismatch, "invalid": ValueError, "limit": StockConflict, "unknown undo": InventoryNotFound}
+        for name, write in writes.items():
+            with self.subTest(write=name):
+                expired, fresh = [changed(start)["changeId"] for _ in range(2)], changed(start + 1)["changeId"]
+                self.assertLessEqual({*expired, fresh}, set(kept()))
+                with at(start + day):
+                    if name in refused:
+                        with self.assertRaises(refused[name]):
+                            write()
+                    else:
+                        write()
+                self.assertFalse(set(expired) & set(kept()))
+                self.assertIn(fresh, kept())  # one millisecond younger
+        self.assertEqual(kept(other), {other_change["changeId"]: start + day})  # not this household's to erase
+        # Also when another household has a change with the same ID.
+        mine = changed(start)["changeId"]
+        with inventory_session(self.engine, authorized_group_id=other.group) as session:
+            session.execute(table.update().where(table.c.group_id == other.group, table.c.id == UUID(other_change["changeId"])).values(id=UUID(mine)))
+        with at(start + day):
+            self._define(f)
+        self.assertEqual((mine in kept(), kept(other)), (False, {mine: start + day}))
+        # Their expired change does not take my younger one with the same ID along.
+        younger = changed(start + 1)["changeId"]
+        with inventory_session(self.engine, authorized_group_id=other.group) as session:
+            session.execute(table.update().where(table.c.group_id == other.group, table.c.id == UUID(mine)).values(id=UUID(younger)))
+        with at(start + day):
+            self._define(f)
+        self.assertIn(younger, kept())
+        with at(start + day):
+            self._define(other)
+        self.assertEqual(kept(other), {})
+        # Many at once: nobody waits forever or fails, and everything is erased.
+        segments = [self._segment(f, 3, colour="red") for _ in range(4)]
+        for _ in range(25):
+            changed(start)
+        with at(start + 3 * day), ThreadPoolExecutor(4) as pool:
+            barrier = Barrier(4)
+            def write(pid):
+                barrier.wait()
+                return self._set(f, pid, 1, quantity=1, colour="white")["changeId"]
+            made = {future.result(15) for future in [pool.submit(write, pid) for pid in segments]}
+        self.assertEqual(kept(), dict.fromkeys(made, start + 4 * day))
 
     def test_barcodes_can_be_added_removed_and_reordered(self):
         from uuid6 import uuid7
@@ -6406,11 +6516,12 @@ class PersistenceTests(unittest.TestCase):
             return run
         for name, values in {"version": dict(placement_version=0), "created without version": dict(created_placement_id=uuid7()), "version without created": dict(created_version=1),
                              "created version": dict(created_placement_id=uuid7(), created_version=0), "created is the source": dict(created_placement_id=segment, created_version=1),
-                             "undone but kept": dict(undone_at_ms=2, previous_values={"details": {}})}.items():
+                             "undone but kept": dict(undone_at_ms=2, previous_values={"details": {}}, undoable_until_ms=3), "kept without an end": dict(previous_values={"details": {}}),
+                             "an end without a value": dict(undoable_until_ms=3)}.items():
             with self.subTest(name):
                 self.assert_constraint_violation(insert(**values), kind="check")
         self.assert_constraint_violation(insert(placement_id=uuid7()), kind="foreign_key")
-        insert(created_placement_id=uuid7(), created_version=1, previous_values={"details": {}})()
+        insert(created_placement_id=uuid7(), created_version=1, previous_values={"details": {}}, undoable_until_ms=3)()
         self.assertNotIn("segment_detail_changes", capture(self.engine, f.group)["tables"])
         # The record goes with its segment, so it never blocks removing one.
         with inventory_session(self.engine, authorized_group_id=f.group) as session:

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
+import { LocalApiError, type LocalInventory } from '../localApi'
+import type { InventoryClient } from '../packingQuantity'
 import LocalPageNav from './LocalPageNav.vue'
 
 const props = defineProps<{
   itemId: string
-  inventory: Pick<ReturnType<ReturnType<typeof createLocalApi>['forSession']>, 'itemActivity'>
+  inventory: Pick<InventoryClient, 'itemActivity'>
 }>()
 const emit = defineEmits<{ expired: [] }>()
-const page = shallowRef<LocalInventory['ItemActivityPage'] | null>(null)
+const page = shallowRef<Awaited<ReturnType<InventoryClient['itemActivity']>> | null>(null)
 const loading = ref(false)
 const unavailable = ref(false)
 let active = true
@@ -24,6 +25,8 @@ const labels: Record<LocalInventory['ItemActivity']['kind'], string> = {
   stock_production_output: 'Produced stock',
   stock_addition_undone: 'Stock addition undone',
   stock_move_undone: 'Stock move undone',
+  details_changed: 'Details changed',
+  details_change_undone: 'Details change undone',
 }
 
 async function load(number = 1) {

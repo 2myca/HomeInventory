@@ -367,14 +367,20 @@ class InventoryReadService:
                       group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(item_id, "item ID")
-            result = reader.item_activity(item_id, page=page, page_size=page_size)
+            result = reader.item_activity(item_id, page=page, page_size=page_size, details=self._type_details)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
 
             def summary(row):
-                # Return only the reviewed labels and time. Never expose
-                # activity details, actors or private packing receipts.
+                # Return only the reviewed labels and time, and for a change of
+                # Item details the number of units. Never expose activity
+                # details, actors or private packing receipts.
                 kind = row.kind
+                if row.subject_type == "placement" and kind == "metadata_changed":
+                    record = self._activity_record(row)
+                    return {"kind": {"set_details": "details_changed",
+                                     "undo_details": "details_change_undone"}[row.details["operation"]],
+                            "occurredAt": record["occurredAt"], "quantity": record["details"]["quantity"]}
                 if row.subject_type == "placement":
                     if kind == "move":
                         kind = "stock_moved"

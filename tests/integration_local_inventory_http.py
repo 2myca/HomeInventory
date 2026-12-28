@@ -1630,6 +1630,16 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 cleared = browser.patch(base + f"/catalogue-items/{item}", base_url=ORIGIN, headers={**HEADERS, "If-Match": f'"{record["version"]}"'}, json={"upc": None})
                 self.assertEqual((cleared.status_code, cleared.json["data"]["upc"]), (200, first))
                 self.assertEqual(request("get", CODES, ids=(item,)), {"itemId": str(item), "version": record["version"] + 1, "barcodes": [first]})
+                # History gives the number of units, never a value; 24 hours later Undo is an ordinary conflict.
+                history = request("get", "/catalogue-items/{itemId}/activity", ids=(item,), query="?pageSize=200")
+                self.assertEqual([row["quantity"] for row in history if row["kind"] == "details_change_undone"][0], amount(2))
+                self.assertEqual([row["quantity"] for row in history if row["kind"] == "details_changed"][:4], [amount(1), amount(2), amount(3), amount(2)])
+                self.assertEqual({tuple(row) for row in history if not row["kind"].startswith("details_")}, {("kind", "occurredAt")})
+                late = request("patch", SEGMENT, {"purchaseStore": "Late"}, ids=(third,), version=again["version"])
+                from services.boxtrack_application import detail_writes
+                with patch.object(detail_writes, "_now_ms", lambda now=detail_writes._now_ms() + 24 * 60 * 60 * 1000: now):
+                    self.assertIsNone(request("post", UNDO, {}, 409, ids=(late["changeId"],)))
+                self.assertIsNone(request("post", UNDO, {}, 409, ids=(late["changeId"],)))  # erased by that attempt
                 # The other limits stay as they were, and history carries no value.
                 too_long = browser.patch(base + f"/catalogue-items/{item}/barcodes", base_url=ORIGIN, headers={**HEADERS, "If-Match": '"1"', "Idempotency-Key": "x"},
                                          json={"action": "reorder", "barcodes": ["1" * 64] * 80})

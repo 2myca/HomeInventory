@@ -513,8 +513,11 @@ class InventoryReader:
         return self._page(statement, page, page_size)
 
     def item_activity(self, item_id: UUID, *, page: int = 1,
-                      page_size: int = 50) -> Page[InventoryActivity] | None:
+                      page_size: int = 50, details: bool = False) -> Page[InventoryActivity] | None:
         """Known ordinary events for a current catalogue definition.
+
+        `details` adds changes of Item details; off for readers that did not
+        opt in to the Type details (#178).
 
         Match historical stock events by their recorded item reference,
         not by a join to current placements: undo can remove a placement.
@@ -539,6 +542,8 @@ class InventoryReader:
                          and_(event.kind == "contents_changed",
                               event.details["operation"].as_string().in_(
                                   ("acquire", "undo_acquire", "undo_transfer", "consume", "production_input", "production_output"))),
+                         *([and_(event.kind == "metadata_changed",
+                                 event.details["operation"].as_string().in_(("set_details", "undo_details")))] if details else []),
                      )),
             ),
         ).order_by(event.occurred_at_ms.desc(), event.id.desc())
