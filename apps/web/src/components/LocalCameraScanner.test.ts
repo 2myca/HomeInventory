@@ -97,8 +97,12 @@ describe('camera scanner reading order', () => {
   it('keeps the active preview and populated live region mounted when switching layouts', async () => {
     frame(960, 540)
     readSoftwareBarcodes.mockResolvedValue(tooSmall('036000291452'))
-    const wrapper = await scanner()
+    const { default: LocalCameraScanner } = await import('./LocalCameraScanner.vue')
+    const wrapper = mount(LocalCameraScanner, { attachTo: document.body, props: { autoStart: true, productCodes: true } })
+    await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not scanning yet') })
     await nextFrame()
+    wrapper.vm.focusAction()
+    expect(document.activeElement).toBe(wrapper.get('button').element)
     const preview = wrapper.get('video').element
     const status = wrapper.get('[role="status"]').element
     expect(status.textContent).toBe('Move closer')
@@ -110,6 +114,8 @@ describe('camera scanner reading order', () => {
       expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1)
       expect(trackStop).not.toHaveBeenCalled()
       expect(wrapper.findAll('button')).toHaveLength(1)
+      await flushPromises()
+      expect(document.activeElement).toBe(wrapper.get('button').element)
       const children = Array.from(wrapper.element.children)
       expect(children.indexOf(wrapper.get('button').element) < children.indexOf(status)).toBe(!phoneLayout)
     }

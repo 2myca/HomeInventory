@@ -4,7 +4,7 @@ let decoderFailureReported = false
 </script>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import jsQR from 'jsqr'
 import ScannerOverlay from './ScannerOverlay.vue'
 import { toFrameRead, useScanOutline } from '../scanOverlay'
@@ -21,6 +21,12 @@ const action = ref<HTMLButtonElement | null>(null)
 function focusAction() { action.value?.focus() }
 defineExpose({ focusAction })
 const active = ref(false)
+watch(() => props.phoneLayout, async () => {
+  // Stop is replaced at the breakpoint. Preserve focus if it was on that control.
+  if (!active.value || document.activeElement !== action.value) return
+  await nextTick()
+  if (active.value && document.activeElement === document.body) focusAction()
+})
 const error = ref('')
 const productCameraAvailable = ref(false)
 const outline = useScanOutline()
