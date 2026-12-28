@@ -45,10 +45,13 @@ export function cameraProductCode(value: string, format: string): string | null 
  * check digit (#234). */
 export const MIN_FULL_CODE_WIDTH = 207
 
-interface Point { x: number; y: number }
+export interface Point { x: number; y: number }
 export const distance = (from: Point, to: Point) => Math.hypot(from.x - to.x, from.y - to.y)
 
-/** What one camera picture shows. */
+export interface ScanSymbol { code: string; corners: Point[] }
+
+/** What one camera picture shows. Decoder coordinates are in the supplied
+ * picture; the scanner maps them to full-frame coordinates before display. */
 export interface CameraRead {
   /** Distinct codes that may be accepted. More than one is ambiguous. */
   codes: string[]
@@ -56,12 +59,14 @@ export interface CameraRead {
   tooSmall: string | null
   /** A valid UPC-E or EAN-8 was seen. It is never one of the codes. */
   shortSeen: boolean
+  symbols?: ScanSymbol[]
 }
 interface CameraRow {
   code: string | null
   short: boolean
   /** Infinity for Code 128, which has no fixed number of modules. */
   width: number
+  corners?: Point[]
 }
 
 /** The camera never accepts UPC-E or EAN-8 (#234). Part of a tilted or cut EAN-13
@@ -71,10 +76,11 @@ export function cameraRead(rows: CameraRow[]): CameraRead {
   const valid = rows.filter(row => row.code !== null), full = valid.filter(row => !row.short)
   const codes = [...new Set(full.map(row => row.code!))]
   const tooSmall = codes.length === 1 && full.every(row => row.width < MIN_FULL_CODE_WIDTH) ? codes[0]! : null
-  return { codes: tooSmall === null ? codes : [], tooSmall, shortSeen: full.length < valid.length }
+  const symbols = valid.flatMap(row => row.corners?.length === 4 ? [{ code: row.code!, corners: row.corners }] : [])
+  return { codes: tooSmall === null ? codes : [], tooSmall, shortSeen: full.length < valid.length, ...(symbols.length ? { symbols } : {}) }
 }
 
-interface DetectedBarcode { rawValue: string; format: string; cornerPoints: Point[] }
+interface DetectedBarcode { rawValue: string; format: string; cornerPoints?: Point[] }
 interface NativeBarcodeDetector {
   detect(source: HTMLCanvasElement): Promise<DetectedBarcode[]>
 }
@@ -100,10 +106,15 @@ export async function nativeProductDetector(
 export async function decodeProductBarcode(detector: NativeBarcodeDetector, canvas: HTMLCanvasElement): Promise<CameraRead> {
   try {
     const rows = await detector.detect(canvas)
-    return cameraRead(rows.map(({ rawValue, format, cornerPoints: [first, second, third] }) => ({
-      code: cameraProductCode(rawValue, format), short: format === 'upc_e' || format === 'ean_8',
-      // The first corner is the picture's top left, so a sideways symbol starts with its short side.
-      width: format === 'code_128' ? Infinity : Math.max(distance(first!, second!), distance(second!, third!)),
-    })))
+    return cameraRead(rows.map(({ rawValue, format, cornerPoints }) => {
+      const [first, second, third] = cornerPoints ?? []
+      return {
+        code: cameraProductCode(rawValue, format), short: format === 'upc_e' || format === 'ean_8',
+        // The first corner is the picture's top left, so a sideways symbol starts with its short side.
+        // Without geometry, a full GTIN cannot satisfy the existing minimum-size rule.
+        width: format === 'code_128' ? Infinity : first && second && third ? Math.max(distance(first, second), distance(second, third)) : 0,
+        corners: cornerPoints,
+      }
+    }))
   } catch { return cameraRead([]) }
 }

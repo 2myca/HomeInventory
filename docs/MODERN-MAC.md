@@ -476,7 +476,8 @@ policy, then reload the page.
 
 | You see | Meaning |
 | --- | --- |
-| "Point the camera at a Comb QR or product barcode." | The decoder loaded. Aim a UPC or EAN at the middle of the picture. |
+| "Line the barcode up inside the box" | The decoder loaded. Aim a UPC or EAN at the lime guide; the overview still sees outside it. |
+| "Two barcodes, aim at one" | Two distinct full codes are visible; move the camera so only one is read. |
 | "Move closer" | The camera sees a barcode that is too small to read safely. Bring it closer until it fills about 30% of a portrait picture's width, or about a sixth of a landscape one. |
 | "Short barcode: type it in instead." | The camera saw a UPC-E or EAN-8 (8 digits) and refused it, because part of a tilted long barcode can look the same. Type the digits or use a keyboard scanner. If the barcode has 12 or 13 digits, hold it straighter. |
 | "Product barcode camera decoding is not available in this browser." that stays on screen | The decoder did not load. The browser console has one warning with the reason. Enter the code or use a keyboard scanner. |

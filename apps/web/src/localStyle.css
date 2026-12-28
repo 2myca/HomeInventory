@@ -210,7 +210,9 @@
 .local-label-result { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 
 .local-camera-scanner { margin: 10px 0; }
-.local-camera-scanner video { display: block; width: 100%; max-width: 480px; max-height: 320px; object-fit: contain; background: #111; border-radius: 8px; margin: 8px 0; }
+.local-camera-scanner .scanner-preview { position: relative; max-width: 480px; margin: 8px 0; border-radius: 8px; overflow: hidden; }
+.local-camera-scanner video { display: block; width: 100%; max-height: 320px; object-fit: contain; object-position: center; background: #111; }
+.local-camera-scanner > button { min-height: 44px; min-width: 44px; }
 
 .local-location-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .local-location-tree li { flex-wrap: wrap; }
@@ -265,7 +267,7 @@
 .local-modal::backdrop { background: #17241b80; }
 .local-modal header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .local-modal h2 { margin: 0; font-size: 22px; }
-.local-modal .local-camera-scanner video { max-width: 100%; width: 100%; }
+.local-modal .local-camera-scanner .scanner-preview { max-width: 100%; }
 @media (max-width: 600px) { .local-modal { padding: 16px; width: calc(100% - 20px); } }
 
 .local-detail-tabs { display:flex; gap:8px; border-bottom:1px solid var(--line); margin:16px 0; }
