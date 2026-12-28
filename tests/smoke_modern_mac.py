@@ -26,6 +26,21 @@ EXPECTED_CSP = (
 )
 
 
+def expected_cache_control(path, status):
+    """The smokes only fetch files that the build emitted with a content hash (#248)."""
+    hashed = status == 200 and path.startswith("/assets/")
+    return "public, max-age=31536000, immutable" if hashed else "no-store"
+
+
+def verify_all_assets_are_hashed(compose):
+    """Compare every file in the image's /assets with the server's list of hashed files."""
+    check = ("import os; from services.boxtrack_local_api.web_policy import hashed_build_files; "
+             "from tools.modern_mac.runtime import WEB; files = set(os.listdir(WEB / 'assets')); "
+             "assert files and files == hashed_build_files(WEB), files ^ hashed_build_files(WEB); print(len(files))")
+    count = subprocess.check_output(compose + ["exec", "-T", "app", "python", "-c", check], cwd=ROOT, text=True)
+    print(f"PASS: all {count.strip()} files under /assets are content-hashed")
+
+
 def verify_brand_assets(html, fetch):
     """Check emitted asset references and real HTTPS response bodies."""
     favicon = re.search(r'<link\b[^>]*\brel="icon"[^>]*\bhref="([^"]+)"', html)
@@ -98,7 +113,7 @@ def main():
             response = error
         with response:
             assert response.code == expected, (method, path, response.code, expected)
-            assert response.headers.get("Cache-Control") == "no-store"
+            assert response.headers.get_all("Cache-Control") == [expected_cache_control(path, expected)], path
             raw = response.read()
             if response.headers.get_content_type() in ("application/json", "application/problem+json"):
                 value = json.loads(raw)
@@ -121,6 +136,8 @@ def main():
     for asset in assets:
         raw, _ = request("/" + asset)
         assert len(raw) > 100
+    # A file that an update removed: the 404 must not be cached.
+    request("/assets/softwareBarcodeBrowser-AAAAAAAA.js", expected=404)
     request("/api/local-auth/v1/session", expected=401)
     request("/api/v1/containers", expected=404)  # no disposable API fallback
     login = {"username": "owner", "password": PASSWORD}
@@ -191,6 +208,7 @@ def main():
     project = "boxtrack-modern-" + (STATE / "project-id").read_text().strip()
     compose = ["docker", "compose", "--env-file", "/dev/null", "-p", project,
                "-f", "deploy/modern-mac/compose.yml"]
+    verify_all_assets_are_hashed(compose)
     db = subprocess.check_output(compose + ["ps", "-q", "db"], cwd=ROOT, text=True).strip()
     app = subprocess.check_output(compose + ["ps", "-q", "app"], cwd=ROOT, text=True).strip()
     info = json.loads(subprocess.check_output(["docker", "inspect", db, app], text=True))

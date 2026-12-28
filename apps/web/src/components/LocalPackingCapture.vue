@@ -14,6 +14,7 @@ import { suggestedBox, type SessionBox } from '../packingSession'
 import type { PackingHistory } from '../packingQuantity'
 import BoxPackingBadges from './BoxPackingBadges.vue'
 import { usePackingWrite, conflictMessage, type PackingOperation } from '../composables/usePackingWrite'
+import { useWorkInProgress } from '../composables/useWorkInProgress'
 import BottomSheet from './ui/BottomSheet.vue'
 import SearchField from './ui/SearchField.vue'
 import LocalPageNav from './LocalPageNav.vue'
@@ -388,7 +389,11 @@ function stockOperation(row: CaptureRow, item: PackingItem): PackingOperation {
   return { kind: 'acquire', pathIds: [destination], body, ifMatch: null, idempotencyKey: key, label: 'Added ' + item.name }
 }
 
-async function save() {
+// Settling a save emits `saved`, and the packing screen starts its own work
+// before that returns, so the two overlap without a gap.
+const wholeSave = useWorkInProgress()
+function save() { return wholeSave(sendSave) }
+async function sendSave() {
   if (writing.value || blocked.value || props.sessionLocked) return
   if (pending.value) return void await settle(await write.run())
   const row = selected.value

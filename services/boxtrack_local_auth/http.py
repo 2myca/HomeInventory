@@ -90,7 +90,10 @@ def create_local_auth_app(engine, *, origin: str, environ=None):
 
     @app.after_request
     def no_cache(response):
-        response.headers["Cache-Control"] = "no-store"
+        # Private unless the response itself is marked as a public build file.
+        # Only apply_asset_policy in boxtrack_local_api/web_policy.py marks one.
+        if not getattr(response, "public_build_file", False):
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response

@@ -6,10 +6,11 @@ enableAutoUnmount(afterEach)
 
 const loadSoftwareBarcode = vi.fn<() => Promise<unknown>>()
 const readSoftwareBarcodes = vi.fn<(pixels: ImageData) => Promise<CameraRead>>()
+const decoderFileMissing = vi.fn<() => Promise<boolean>>()
 const seen = (...codes: string[]): CameraRead => ({ codes, tooSmall: null, shortSeen: false })
 const shortSeen: CameraRead = { codes: [], tooSmall: null, shortSeen: true }
 const tooSmall = (code: string): CameraRead => ({ codes: [], tooSmall: code, shortSeen: false })
-vi.mock('../softwareBarcodeBrowser', () => ({ loadSoftwareBarcode, readSoftwareBarcodes }))
+vi.mock('../softwareBarcodeBrowser', () => ({ loadSoftwareBarcode, readSoftwareBarcodes, decoderFileMissing }))
 const jsQR = vi.fn()
 vi.mock('jsqr', () => ({ default: jsQR }))
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   jsQR.mockReturnValue(null)
   loadSoftwareBarcode.mockResolvedValue(undefined)
   readSoftwareBarcodes.mockResolvedValue(seen())
+  decoderFileMissing.mockResolvedValue(false)
   warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   vi.stubGlobal('isSecureContext', true)
   vi.stubGlobal('BarcodeDetector', undefined)
@@ -142,6 +144,52 @@ describe('camera scanner decoder failures', () => {
     await nextFrame()
     await finishAccepted()
     expect(wrapper.emitted('code')).toEqual([[label]])
+  })
+  // Only a file that is gone can be fixed by a reload.
+  async function prompts() {
+    const { useToastStore } = await import('../stores/toasts')
+    return useToastStore().current?.message
+  }
+  it('offers a reload when the decoder chunk cannot be imported, with the same fallback and one warning', async () => {
+    const decoder = () => ({ loadSoftwareBarcode, readSoftwareBarcodes, decoderFileMissing })
+    vi.doMock('../softwareBarcodeBrowser', () => { throw new Error('404') })
+    try {
+      const wrapper = await scanner()
+      expect(await prompts()).toBe('Comb was updated.')
+      expect(wrapper.text()).toContain(unavailable)
+      expect(warn).toHaveBeenCalledOnce()
+    } finally { vi.doMock('../softwareBarcodeBrowser', decoder) }
+  })
+  it('falls back at once, and offers a reload only when the server says that the file is gone', async () => {
+    let answer!: (missing: boolean) => void
+    decoderFileMissing.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    loadSoftwareBarcode.mockRejectedValue(new Error('Aborted'))
+    vi.stubGlobal('BarcodeDetector', class {
+      static async getSupportedFormats() { return ['ean_13', 'upc_a'] }
+      async detect() { return [{ format: 'upc_a', rawValue: '036000291452', cornerPoints: [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 60 }, { x: 0, y: 60 }] }] }
+    })
+    // The server has not answered, but the browser's own detector already reads codes.
+    const wrapper = await scanner()
+    expect(wrapper.text()).not.toContain(unavailable)
+    await nextFrame()
+    await nextFrame()
+    await finishAccepted()
+    expect(wrapper.emitted('code')).toEqual([['036000291452']])
+    expect(await prompts()).toBeUndefined()
+    // The answer still counts after the scanner has closed.
+    wrapper.unmount()
+    answer(true)
+    await flushPromises()
+    expect(await prompts()).toBe('Comb was updated.')
+    expect(warn).toHaveBeenCalledOnce()
+  })
+  it('does not offer a reload when the file is still there', async () => {
+    loadSoftwareBarcode.mockRejectedValue(new Error("WebAssembly blocked by script-src 'self'"))
+    const wrapper = await scanner()
+    expect(decoderFileMissing).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain(unavailable)
+    expect(await prompts()).toBeUndefined()
+    expect(warn).toHaveBeenCalledOnce()
   })
   it('does not load, warn about or mention product codes for label-only scans', async () => {
     const wrapper = await scanner(false)

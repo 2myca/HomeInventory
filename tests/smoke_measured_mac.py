@@ -8,7 +8,7 @@ import subprocess
 import urllib.error
 import urllib.request
 
-from smoke_modern_mac import EXPECTED_CSP, verify_brand_assets
+from smoke_modern_mac import EXPECTED_CSP, expected_cache_control, verify_all_assets_are_hashed, verify_brand_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local/boxtrack-measured"
@@ -44,6 +44,7 @@ def open_request():
             response = error
         with response:
             assert response.code == expected, (method, path, response.code, expected)
+            assert response.headers.get_all("Cache-Control") == [expected_cache_control(path, expected)], path
             if path == "/":
                 assert response.headers.get_all("Content-Security-Policy") == [EXPECTED_CSP]
             raw = response.read()
@@ -62,6 +63,9 @@ def main():
     html = request("/")
     assert "Synthetic measured preview" in html
     verify_brand_assets(html, request)
+    project = "boxtrack-measured-" + (STATE / "project-id").read_text().strip()
+    verify_all_assets_are_hashed(["docker", "compose", "--env-file", "/dev/null", "-p", project,
+                                  "-f", "deploy/modern-mac/compose.measured.yml"])
     request("/api/local-auth/v1/session", expected=401)
     session = request("/api/local-auth/v1/login", "POST", {"username": "owner", "password": PASSWORD})
     group = session["groupId"]

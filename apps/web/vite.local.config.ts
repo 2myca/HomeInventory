@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => ({
   base: './',
   build: {
     outDir: 'dist-local',
+    // .vite/manifest.json lists the emitted files. The server caches only those
+    // for a year (services/boxtrack_local_api/web_policy.py).
+    manifest: true,
     rollupOptions: { input: mode === 'measured-preview' ? 'measured.html' : 'modern.html' },
   },
 }))

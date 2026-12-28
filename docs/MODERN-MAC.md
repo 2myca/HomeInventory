@@ -90,6 +90,18 @@ recreation. No silent reseed. If Docker was interrupted and a startup
 lock remains, ensure no startup operation is still running before
 removing only `.local/boxtrack-modern.lock`.
 
+### After an update (#248)
+
+Run `git pull` and `bash modern-dev.sh`, then reload the page.
+
+| What | What the browser does |
+| --- | --- |
+| The page | Asks the server for it on every load and never keeps a copy, so a normal reload runs the new build. You don't need to empty the cache. |
+| Scripts, styles, fonts, images and the barcode decoder | Kept for up to a year. Their names contain a content hash, so a changed file has a new name. |
+| A tab that was already open | Keeps running the old build until you reload it. If it needs a file that is gone, it shows "Comb was updated." with a Reload button. It never reloads by itself, and it waits while a form is open or a change is being saved. |
+
+The reasons are in the 2026-12-28 entry of [DECISIONS.md](DECISIONS.md).
+
 ## Boundaries and test evidence
 
 - Unique Compose project name in Git-ignored `.local/boxtrack-modern`.
@@ -480,7 +492,7 @@ policy, then reload the page.
 | "Two barcodes, aim at one" | Two distinct full codes are visible; move the camera so only one is read. |
 | "Move closer" | The camera sees a barcode that is too small to read safely. Bring it closer until it fills about 30% of a portrait picture's width, or about a sixth of a landscape one. |
 | "Short barcode: type it in instead." | The camera saw a UPC-E or EAN-8 (8 digits) and refused it, because part of a tilted long barcode can look the same. Type the digits or use a keyboard scanner. If the barcode has 12 or 13 digits, hold it straighter. |
-| "Product barcode camera decoding is not available in this browser." that stays on screen | The decoder did not load. The browser console has one warning with the reason. Enter the code or use a keyboard scanner. |
+| "Product barcode camera decoding is not available in this browser." that stays on screen | The decoder did not load. The browser console has one warning with the reason. Enter the code or use a keyboard scanner. If "Comb was updated." appears after you close the scanner, press Reload. |
 | A console message about WebAssembly and Content Security Policy | An old page or image is still being served, or the browser is older than Safari 16.4, Chrome 97 or Firefox 102. Do not add `'unsafe-eval'`, even if the message names it. |
 
 The exact policy and its reasons are in [HA-LOCAL-AUTH.md](HA-LOCAL-AUTH.md) and

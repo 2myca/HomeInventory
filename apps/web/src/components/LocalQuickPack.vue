@@ -12,6 +12,7 @@ import { useToastStore } from '../stores/toasts'
 import { usePackingRefresh } from '../composables/usePackingRefresh'
 import { canRetry, inPackingSession } from '../packingRequest'
 import { usePackingWrite, expiredMessage } from '../composables/usePackingWrite'
+import { useWorkInProgress } from '../composables/useWorkInProgress'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalModal from './LocalModal.vue'
@@ -369,6 +370,9 @@ function newestAddition(before: Set<string>, saved: CaptureSaved): PackingHistor
   return found.length === 1 ? found[0]! : null
 }
 let lastSaveToast: number | null = null
+// The photo is sent last, after several reads. Until then it exists only here,
+// so nothing may offer a reload. The capture sheet covers the stock save itself.
+const wholeSave = useWorkInProgress()
 async function captured(saved: CaptureSaved) {
   closeCapture()
   if (saved.created) store.markCreated(saved.item.id)
@@ -413,7 +417,7 @@ async function attachPhoto(item: PackingItem, image: string, previous?: { versio
     }
     const attempt = version === undefined ? undefined : { version, uncertain: status === undefined || status >= 500 }
     toasts.show({ message: 'Saved without photo', timeout: 10000,
-      action: { label: 'Retry photo', handler: () => attachPhoto(item, image, attempt) } })
+      action: { label: 'Retry photo', handler: () => wholeSave(() => attachPhoto(item, image, attempt)) } })
   }
 }
 
@@ -658,7 +662,7 @@ onBeforeUnmount(() => {
 
     <LocalPackingCapture v-if="captureOpen" :box="box" :session-id="sessionId" :session-locked="sessionLocked" :inventory="inventory"
       :locations="locations" :area-id="store.areaId" :open-boxes="openBoxes" :history="suggestionHistory" :start="captureStart" :photo-file="captureFile"
-      @close="closeCapture" @pause="emit('cancel')" @saved="captured" @created="itemCreated" @writing="captureWriting = $event" @review="reviewFromCapture" @expired="emit('expired')" />
+      @close="closeCapture" @pause="emit('cancel')" @saved="saved => wholeSave(() => captured(saved))" @created="itemCreated" @writing="captureWriting = $event" @review="reviewFromCapture" @expired="emit('expired')" />
     <LocalPackingRowAction v-if="rowAction && sessionId" :mode="rowAction.mode" :group="rowAction.group"
       :box="box" :inventory="inventory" :locations="locations" :session-id="sessionId"
       @close="rowAction = null" @pause="emit('cancel')" @saved="rowSaved" @review="reviewPending" @expired="emit('expired')" @writing="rowWriting = $event" />

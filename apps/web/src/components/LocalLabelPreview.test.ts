@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LocalLabelPreview from './LocalLabelPreview.vue'
 
@@ -16,6 +16,7 @@ describe('contextual QR print preview', () => {
     const popup = vi.spyOn(window, 'open').mockReturnValue(target as unknown as Window)
     const wrapper = mount(LocalLabelPreview, { props: { kind: 'container', record, heading: 'BOX 42', description: '<script>literal text</script>' } })
     await wrapper.get('button').trigger('click')
+    await flushPromises()
     const modal = wrapper.get('dialog[open]')
     expect(modal.text()).toContain('Print QR label')
     expect(modal.find('svg[aria-label="Comb QR code"]').exists()).toBe(true)
@@ -47,6 +48,7 @@ describe('contextual QR print preview', () => {
     vi.spyOn(window, 'open').mockReturnValue(null)
     const wrapper = mount(LocalLabelPreview, { props: { kind: 'location', record, heading: 'Garage' } })
     await wrapper.get('button').trigger('click')
+    await flushPromises()
     const modal = wrapper.get('dialog[open]')
     await modal.findAll('button').find(button => button.text() === 'Print label')!.trigger('click')
     expect(modal.get('[role="alert"]').text()).toContain('Allow pop-ups')

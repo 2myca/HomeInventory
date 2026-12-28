@@ -2677,6 +2677,48 @@ Only session box count and root/descendant counts from already-loaded locations 
 
 Reuse the already account-scoped `useHomeRecents` data, per-kind/observed ordering, revision-matched authorized artwork and existing box packing-state reads. Extract presentation into RecentRecords; its before/after slots share the location image resolver with HomePlaces rather than making duplicate artwork requests. Do not invent recent searches, timestamps, counts or new storage. The Home welcome requires confirmed empty lookups, not a loading or error state. No change to shareable routes, production, APIs, schema, authorization or packing-write safeguards.
 
+
+## 2026-12-28 — Cache headers for app updates and a reload prompt (#248)
+
+**Problem.** After the Mac preview was rebuilt, Safari still ran the page of the old build. The scanner asked for `softwareBarcodeBrowser-….js`, which no longer existed, and lost its guide.
+
+**The cause was not a missing header.** #248 assumed that the page had no `Cache-Control`. Measured on `c11d5b8`, every response already sent `no-store`, set by one app-wide hook in `services/boxtrack_local_auth/http.py`. Browsers were not allowed to reuse the page, so the old page was most likely a tab that had stayed open or that Safari had restored. No header can fix that. The reload prompt does.
+
+**Decision: headers.** One definition, in `services/boxtrack_local_api/web_policy.py`.
+
+| Response | Before | After |
+| --- | --- | --- |
+| `/` (`modern.html` or `measured.html`) | `no-store` | `no-store`, now explicit |
+| `/assets/*`, content-hashed build file | `no-store` | `public, max-age=31536000, immutable` |
+| `/assets/*`, any other file | `no-store` | `no-cache` (no such file today) |
+| Everything else: API, `/healthz`, every error including a missing asset | `no-store` | `no-store` |
+
+- **`no-store`, not `no-cache`, for the page.** `no-cache` lets a browser keep a copy and ask whether it is still current. The page is sent with `conditional=False`, so the server answers 200 with the whole page even when the ETag matches. Keeping a copy would save nothing.
+- **What counts as hashed.** A file must be in Vite's manifest (`build.manifest`, new) *and* have a `name-hash.ext` name. The name alone is not proof: `photo-original.webp` has the same shape. The manifest leaves out files that Vite only copies. Without a manifest nothing is cached for a year. All 29 files of both builds qualify.
+- **The hook needed an exception.** It runs after the route and would have overwritten the asset header. It now skips a response that carries the mark `public_build_file`, which only `apply_asset_policy` sets, on that one response. The default is still `no-store`, and an error is always a new, unmarked response.
+- **Rejected:** letting routes set their own header freely (`setdefault` in the hook). Flask gives every file response `no-cache` by itself, so a future private file route would have lost `no-store` without anyone noticing.
+- The Content-Security-Policy is unchanged.
+
+**Decision: reload prompt.** "Comb was updated." with a Reload button, shown when a file of the running build is gone:
+
+- Vite's `vite:preloadError` event, a failed import of the decoder chunk, or a 404 for the decoder's WebAssembly file. A browser that refuses WebAssembly gets no prompt, because a reload would not help it.
+- The 404 check runs in the background after the decoder has failed. The scanner falls back at once, without waiting for it. The check is aborted after 3 seconds, which counts as "not gone", and failures at the same time share one check. The first version made the scanner wait, so a stalled connection could have blocked the fallback (found in the second review).
+- It never reloads by itself. One prompt per page load, and it stays until it is used or dismissed.
+- It is hidden while `navigationLocked` is set, while packing is busy or has an unconfirmed change, and while anything is being saved. Two counters cover saves that run without a lock:
+
+  | | Covers | Used by |
+  | --- | --- | --- |
+  | `trackWrites` (`localTransport.ts`) | One write, from the request until its response body has been read | Every inventory write except recording a recent view |
+  | Work in progress (`stores/workInProgress.ts`) | A whole save, with the reads and pauses between its requests | Packing with a photo, from the stock save until the photo's receipt has been read, and Retry photo |
+
+  The photo of a packed item is sent last, after several reads, and until then exists only in the page. Counting single requests alone would have offered Reload in between and lost it (found in the second review). A piece of work ends when it succeeds, when it fails, or when its screen is left.
+- Timed toasts go first, so the prompt never hides an Undo.
+- The scanner keeps its fallback and its single console warning. The scanner is a modal dialog, so the prompt can be used once it is closed.
+
+**Known limits.** A browser reports a lost connection during the chunk import the same way as a missing file, so the prompt can also appear then. An open page that never asks for a missing file gets no prompt. Service workers and offline use stay in #217.
+
+No API, schema, migration, authorization, GroundCore, costing or HA add-on change.
+
 ## 2026-12-28 — Phase 6a: Type details, barcodes and display grouping (#178)
 
 Implements the schema and reads of Proposal v1.1. The model is described in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md).

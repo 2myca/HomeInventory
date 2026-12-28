@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import URL
 
 from services.boxtrack_local_api.app import create_local_inventory_app
-from services.boxtrack_local_api.web_policy import MODERN_APP_CSP
+from services.boxtrack_local_api.web_policy import apply_asset_policy, apply_page_policy, hashed_build_files
 from services.boxtrack_local_auth.administration import owner_status
 from services.boxtrack_local_auth.database import make_local_auth_engine
 from services.boxtrack_persistence.database import make_engine, inventory_session
@@ -69,17 +69,18 @@ def create_app():
     page = "measured.html" if measured else "modern.html"
     if not (WEB / page).is_file():
         raise RuntimeError("Selected frontend build missing")
+    hashed_files = hashed_build_files(WEB)
     app = create_local_inventory_app(auth, inventory, origin=ORIGIN, enable_candidate_v2=measured)
 
+    # The only route that serves the app's HTML. Views are #fragments of it.
     @app.get("/", provide_automatic_options=False)
     def index():
-        response = send_from_directory(WEB, page, conditional=False)
-        response.headers["Content-Security-Policy"] = MODERN_APP_CSP
-        return response
+        return apply_page_policy(send_from_directory(WEB, page, conditional=False))
 
     @app.get("/assets/<path:name>", provide_automatic_options=False)
     def asset(name):
-        return send_from_directory(WEB / "assets", name, conditional=False)
+        # A missing file raises 404 here, before any cache header is chosen.
+        return apply_asset_policy(send_from_directory(WEB / "assets", name, conditional=False), name, hashed_files)
 
     @app.get("/healthz", provide_automatic_options=False)
     def health():

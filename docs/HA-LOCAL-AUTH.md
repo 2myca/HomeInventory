@@ -285,3 +285,19 @@ definition of the modern app's Content-Security-Policy:
   browser check both assert the type of the emitted file.
 
 See the 2026-12-27 entry in [DECISIONS.md](DECISIONS.md) for the reasons.
+
+### Cache headers — 2026-12-28 (#248)
+
+The same module sets the cache headers, so a future HA-local listener reuses
+them too:
+
+| Helper | Use it for | `Cache-Control` |
+| --- | --- | --- |
+| `apply_page_policy(response)` | Every route that serves the modern HTML. Also sets the policy above. | `no-store` |
+| `apply_asset_policy(response, name, hashed_files)` | Vite build files under `/assets` only. `hashed_files` comes from `hashed_build_files(web_root)`. | `public, max-age=31536000, immutable` for a content-hashed file, otherwise `no-cache` |
+
+- **Never use `apply_asset_policy` for household data.** It marks the response
+  as public. Every response without that mark is `no-store`, set by the hook in
+  `services/boxtrack_local_auth/http.py`.
+- `tests/test_modern_web_policy.py` fails when a new route outside `/api/` is
+  added to the preview, so that it gets a policy on purpose.
