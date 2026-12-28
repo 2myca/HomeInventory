@@ -167,7 +167,7 @@ request values. Packing receipts remain immutable and their current
 state check rejects undo of the modified source. No automatic undo of
 individual identification in this slice.
 
-## Changes of Item details in the item's history (#178, local draft.40)
+## Changes of Item details in the item's history (#178, local draft.41)
 
 | Event | Kind in `GET /catalogue-items/{itemId}/activity` | Fields |
 | --- | --- | --- |

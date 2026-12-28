@@ -474,12 +474,13 @@ Local v1 draft.40 and v2 candidate draft.5 add `purpose` to `SearchMatch` and
 
 The server always returns the added fields. They are not in `required`, so
 clients typed against the previous draft stay valid until 6c uses them.
-A paged read that expands a whole display group follows in draft.40.
+A paged read that expands a whole display group follows in draft.41.
 
-## Local v1 draft.40 and v2 candidate draft.5 — Type detail writes, barcodes and group members (#178)
+## Local v1 draft.41 and v2 candidate draft.6 — Type detail writes, barcodes and group members (#178)
 
 Additive. Both versions have the same operations; v2 uses quantity objects.
-The hosted contract stays at draft.8 and local auth at draft.1.
+The hosted contract stays at draft.8 and local auth at draft.1. The `purpose`
+field of draft.40 (#254) is unchanged.
 
 | Operation | Request | Answer |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory v2 — candidate",
-    "version": "2.0.0-draft.5",
+    "version": "2.0.0-draft.6",
     "description": "Candidate contract for explicitly opted-in isolated local composition only. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Default composition serves v1 only. Measured activation forbidden until coordinated rollout. No deployed endpoint."
   },
   "servers": [

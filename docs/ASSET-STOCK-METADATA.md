@@ -484,7 +484,7 @@ Rules:
 5. A group label shows recorded values only. A yes/no detail shows its own name when yes and nothing when no: `Cable (3', White, Braided)`.
 6. Details never go into activity, recent views, receipts or the hosted contract.
 
-## 2026-12-28 — Writing details and barcodes (0039, local draft.40)
+## 2026-12-28 — Writing details and barcodes (0039, local draft.41)
 
 Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md), decisions in [DECISIONS.md](DECISIONS.md). No screen yet (6c).
 
