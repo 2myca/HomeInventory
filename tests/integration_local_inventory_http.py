@@ -1441,10 +1441,13 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 self.assertEqual(exact["displayGroup"]["label"], 'Detail fixture (Bee + Ay, 6")')
                 self.assertEqual(exact["displayGroup"]["members"], [{"placementId": str(first), "quantity": amount(2), "purpose": None},
                                                                     {"placementId": str(second), "quantity": amount(3), "purpose": "sale"}])
+                self.assertEqual((exact["displayGroup"]["memberCount"], exact["displayGroup"]["membersTruncated"]), (2, False))
+                # Lists give the same record without the members; their schema is closed.
+                listed = {**exact, "displayGroup": {name: exact["displayGroup"][name] for name in ("key", "label", "quantity", "byPurpose")}}
                 self.assertEqual((exact["displayGroup"]["quantity"], exact["displayGroup"]["byPurpose"]),
                                  (amount(5), {"household": amount(0), "sale": amount(3), "unassigned": amount(2)}))
                 sale, = get(f"/stock?itemId={item}&purpose=sale", "/stock")
-                self.assertEqual(sale["match"]["displayGroup"], exact["displayGroup"])
+                self.assertEqual(sale["match"]["displayGroup"], listed["displayGroup"])
                 self.assertEqual((exact["purchasedOn"], exact["purchaseStore"]), ("2021-05-01", marker))
                 self.assertEqual([(d["kind"], d["value"]) for d in exact["details"]],
                                  [("choice_multi", ["a", "b"]), ("yes_no", False), ("number", "6"), ("choice_single", "a"),
@@ -1453,7 +1456,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     with self.subTest(read=template, candidate=candidate):
                         rows = [row.get("match", row) for row in get(suffix, template)]
                         self.assertEqual({row["placement"]["id"] for row in rows}, {str(first), str(second)})
-                        self.assertIn(exact, rows)
+                        self.assertIn(listed, rows)
                 types = [get(f"/catalogue-items/{item}", "/catalogue-items/{itemId}")["item"],
                          *get("/catalogue-items/by-barcode?q=4711000", "/catalogue-items/by-barcode"), *get("/catalogue-items?q=Detail", "/catalogue-items")]
                 for record in types:
@@ -1918,6 +1921,11 @@ class LocalInventoryHttpTests(unittest.TestCase):
             for index, expected in enumerate((page, page2, page3)):
                 exact = self.validate(browser.get(BASE + f"/placements/{rows[index]}", base_url=ORIGIN),
                                       exact_template)
+                # The list row, plus only the group members that no list repeats; a
+                # used-up segment is not one (#246 review 2 and 4).
+                group, current = exact["data"]["displayGroup"], [rows[index]] if index < 2 else []
+                self.assertEqual([m["placementId"] for m in group.pop("members")], [str(pid) for pid in current])
+                self.assertEqual((group.pop("memberCount"), group.pop("membersTruncated")), (len(current), False))
                 self.assertEqual(exact["data"], expected["data"][0])
             for path, status in ((f"/placements/{rows[0]}?page=1", 400),
                                  ("/placements/invalid", 400),

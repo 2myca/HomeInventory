@@ -9,6 +9,7 @@ import hashlib
 import json
 
 CHOICES = ("choice_single", "choice_multi")
+MAX_LISTED_MEMBERS = 50
 
 
 def _number(value: Decimal) -> str:
@@ -88,19 +89,25 @@ def _place(row):
     return ("location", str(row.location_id)) if row.location_id is not None else ("none", None)
 
 
-def _group_key(row, definitions, values) -> str:
-    """Same Type, Place and splitting values. Hashed: it carries no readable value.
+def _group_values(row, definitions, values) -> tuple:
+    """Same Type, Place and splitting values: equal tuples, one group.
 
-    Keyed by definition ID, so reordering or relabelling a detail keeps the key.
     "Not recorded" counts as a value of its own, except that a yes/no detail
     without an answer is assumed no. Display only: merging still compares what
     is stored (segment_identity.py).
     """
-    recorded = {value.definition_id: canonical_value(value) for value, _ in values}
-    parts = sorted((str(definition.id), recorded.get(definition.id, False if definition.kind == "yes_no" else None))
-                   for definition in definitions)
-    encoded = json.dumps([str(row.item_id), _place(row), [list(part) for part in parts]],
-                         separators=(",", ":"), ensure_ascii=True)
+    recorded = {value.definition_id: canonical_value(value) for value in values}
+    parts = []
+    for definition in definitions:
+        value = recorded.get(definition.id, False if definition.kind == "yes_no" else None)
+        parts.append((str(definition.id), tuple(value) if isinstance(value, list) else value))
+    # By definition ID, so reordering or relabelling a detail keeps the key.
+    return str(row.item_id), _place(row), tuple(sorted(parts, key=lambda part: part[0]))
+
+
+def _group_key(group: tuple) -> str:
+    """Hashed, so that the key carries no readable value."""
+    encoded = json.dumps(group, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(encoded.encode("ascii")).hexdigest()
 
 
@@ -110,7 +117,7 @@ def _group_label(name, definitions, values) -> str:
     A detail that is not recorded is left out. A yes/no detail reads as its own
     name when yes and is left out when no; "Yes" alone would mean nothing.
     """
-    recorded = {value.definition_id: value for value, _ in values}
+    recorded = {value.definition_id: value for value in values}
     shown = []
     for definition in definitions:
         value = recorded.get(definition.id)
@@ -125,12 +132,19 @@ def _group_stock(service, rows, unit) -> dict:
     total = lambda chosen: service._total_quantity(sum((row.quantity for row in chosen), 0), unit)
     return {"quantity": total(rows),
             "byPurpose": {name: total([row for row in rows if row.purpose == purpose])
-                          for name, purpose in (("household", "household"), ("sale", "sale"), ("unassigned", None))},
-            "members": [{"placementId": str(row.id), "quantity": service._segment_quantity(row),
-                         "purpose": row.purpose} for row in rows]}
+                          for name, purpose in (("household", "household"), ("sale", "sale"), ("unassigned", None))}}
 
 
-def match_records(service, reader, matches) -> tuple[dict, ...]:
+def _group_members(service, rows) -> dict:
+    """The first members, for an exact read only: a list would repeat them on
+    every row. 6b adds a paged read that expands a whole group."""
+    first = sorted(rows, key=lambda row: row.id)[:MAX_LISTED_MEMBERS]
+    return {"members": [{"placementId": str(row.id), "quantity": service._segment_quantity(row),
+                         "purpose": row.purpose} for row in first],
+            "memberCount": len(rows), "membersTruncated": len(rows) > len(first)}
+
+
+def match_records(service, reader, matches, *, list_members=False) -> tuple[dict, ...]:
     """Stock, box-contents and Find rows, with details and their display group.
 
     A group is always whole: a page or a filter, such as "For sale", never
@@ -140,30 +154,34 @@ def match_records(service, reader, matches) -> tuple[dict, ...]:
     if not service._type_details or not matches:
         return records
     placements = [match.placement for match in matches]
+    details = reader.detail_values({row.id for row in placements})  # everything, for this page alone
     splitting = {type_id: [row for row in rows if row.splits_display]
                  for type_id, rows in reader.type_definitions({row.item_id for row in placements}).items()}
+    split_ids = {definition.id for rows in splitting.values() for definition in rows}
+    values = {**reader.splitting_values(placements, split_ids),
+              **{row_id: [value for value, _ in pairs if value.definition_id in split_ids]
+                 for row_id, pairs in details.items()}}
+    group_of = lambda row: _group_values(row, splitting.get(row.item_id, ()), values.get(row.id, ()))
     # A used-up segment is never a member, not even of the group of its own row,
     # so members do not depend on the page or filter. The rows' own stock is
     # included again in case one moved between the two statements.
     segments = {row.id: row for row in (*reader.segments_beside(placements), *placements) if row.quantity > 0}
-    segments = [segments[key] for key in sorted(segments)]
-    # Only Types that split the display need every member's values.
-    values = reader.detail_values({row.id for row in placements} | {
-        row.id for row in segments if splitting.get(row.item_id)})
     groups = {}
-    for row in segments:
-        key = _group_key(row, splitting.get(row.item_id, ()), values.get(row.id, ()))
-        groups.setdefault(key, []).append(row)
-    result = []
+    for row in segments.values():
+        groups.setdefault(group_of(row), []).append(row)
+    result, stock = [], {}
     for match, record in zip(matches, records):
         row = match.placement
-        definitions, recorded = splitting.get(row.item_id, ()), values.get(row.id, ())
-        key = _group_key(row, definitions, recorded)
-        result.append({**record, "details": [detail_record(*pair) for pair in recorded],
+        group = group_of(row)
+        if group not in stock:
+            stock[group] = _group_stock(service, groups.get(group, ()), row.quantity_unit)
+        shown = {"key": _group_key(group), "label": _group_label(match.item.name, splitting.get(row.item_id, ()),
+                                                                values.get(row.id, ())), **stock[group]}
+        if list_members:
+            shown.update(_group_members(service, groups.get(group, ())))
+        result.append({**record, "details": [detail_record(*pair) for pair in details.get(row.id, ())],
                        "purchasedOn": row.purchased_on.isoformat() if row.purchased_on else None,
-                       "purchaseStore": row.purchase_store,
-                       "displayGroup": {"key": key, "label": _group_label(match.item.name, definitions, recorded),
-                                        **_group_stock(service, groups.get(key, ()), row.quantity_unit)}})
+                       "purchaseStore": row.purchase_store, "displayGroup": shown})
     return tuple(result)
 
 

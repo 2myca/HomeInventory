@@ -54,7 +54,9 @@ class InventoryReadService:
 
     @staticmethod
     def _segment_quantity(row):
-        return placement_record(row)["quantity"]
+        if type(row.quantity) is not int or row.quantity_unit != "count":
+            raise ValueError("Measured placement requires a newer inventory contract")
+        return row.quantity
 
     @staticmethod
     def _total_quantity(quantity, _unit):
@@ -264,7 +266,7 @@ class InventoryReadService:
             result = reader.placement_information(placement_id)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
-            return match_records(self, reader, (result,))[0]
+            return match_records(self, reader, (result,), list_members=True)[0]
 
     def item_placements(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:

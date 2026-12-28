@@ -4967,7 +4967,8 @@ class PersistenceTests(unittest.TestCase):
         elsewhere = self._segment(f, 7, box=f.other_box, length=3, colour="white")
         loose = self._segment(f, 8, room=f.room, length=3, colour="white")
         rows = {UUID(row["placement"]["id"]): row for row in f.reads.item_placements(f.item, **f.scope).items}
-        members = lambda pid: [(UUID(m["placementId"]), m["quantity"]) for m in rows[pid]["displayGroup"]["members"]]
+        exact = lambda pid: f.reads.placement_information(pid, **f.scope)["displayGroup"]
+        members = lambda pid: [(UUID(m["placementId"]), m["quantity"]) for m in exact(pid)["members"]]
         key, label = (lambda pid, field=field: rows[pid]["displayGroup"][field] for field in ("key", "label"))
         # Equal splitting values group, whatever the record-only details say.
         self.assertEqual(members(white), [(white, 2), (same, 4)])
@@ -4995,14 +4996,20 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(row, rows[UUID(row["placement"]["id"])])
         stock = f.reads.stock_view(item_id=f.item, **f.scope)
         self.assertEqual({row["match"]["placement"]["id"]: row["match"] for row in stock.items}, {str(pid): row for pid, row in rows.items()})
-        self.assertEqual(f.reads.placement_information(white, **f.scope), rows[white])
+        # An exact read is the same record, plus the members no list repeats.
+        for pid, row in rows.items():
+            self.assertEqual(set(row["displayGroup"]), {"key", "label", "quantity", "byPurpose"})
+            information = f.reads.placement_information(pid, **f.scope)
+            for name in ("members", "memberCount", "membersTruncated"):
+                information["displayGroup"].pop(name)
+            self.assertEqual(information, row)
         # A filter never hides part of the total; it is split by intended use.
         filtered = f.reads.stock_view(purpose="sale", **f.scope).items
         self.assertEqual([row["match"]["placement"]["id"] for row in filtered], [str(same)])
         group = filtered[0]["match"]["displayGroup"]
         self.assertEqual(group, rows[white]["displayGroup"])
         self.assertEqual((group["quantity"], group["byPurpose"]), (6, {"household": 0, "sale": 4, "unassigned": 2}))
-        self.assertEqual([m["purpose"] for m in group["members"]], [None, "sale"])
+        self.assertEqual([m["purpose"] for m in exact(same)["members"]], [None, "sale"])
         household = self._segment(f, 3, length=3, colour="white", columns={"purpose": "household"})
         group = f.reads.stock_view(purpose="sale", **f.scope).items[0]["match"]["displayGroup"]
         self.assertEqual((group["quantity"], group["byPurpose"]), (9, {"household": 3, "sale": 4, "unassigned": 2}))
@@ -5039,7 +5046,7 @@ class PersistenceTests(unittest.TestCase):
                  "stock": lambda **page: f.reads.stock_view(**f.scope, **page),
                  "unassigned stock": lambda **page: f.reads.stock_view(purpose="unassigned", **f.scope, **page),
                  "box": lambda **page: f.reads.container_stock(f.box, **f.scope, **page)}
-        listed = None
+        summary = {name: expected[name] for name in ("key", "label", "quantity", "byPurpose")}
         for name, read in lists.items():
             for size in (1, 2, 3, 50):
                 total = read(page=1, page_size=size).total_count
@@ -5050,14 +5057,49 @@ class PersistenceTests(unittest.TestCase):
                     # Find and the item list show used-up segments; stock lists do not.
                     self.assertEqual(set(groups), {str(pid) for pid in ((a, b, c, other) if name in ("Find", "item") else (a,))})
                     empty = groups.pop(str(other), None)
-                    listed = listed or groups[str(a)]
-                    self.assertEqual(list(groups.values()), [listed] * len(groups))
-                    self.assertEqual({name: listed[name] for name in ("key", "label", "quantity", "byPurpose")},
-                                     {name: expected[name] for name in ("key", "label", "quantity", "byPurpose")})
+                    self.assertEqual(list(groups.values()), [summary] * len(groups))
                     if empty is not None:
                         self.assertEqual((empty["label"], empty["quantity"], empty["byPurpose"]),
                                          ("USB-C cable (4')", 0, {"household": 0, "sale": 0, "unassigned": 0}))
-        self.assertEqual(f.reads.placement_information(other, **f.scope)["displayGroup"]["members"], [])
+        empty = f.reads.placement_information(other, **f.scope)["displayGroup"]
+        self.assertEqual((empty["members"], empty["memberCount"], empty["membersTruncated"]), ([], 0, False))
+
+    def test_large_groups_stay_small_on_the_wire_and_in_memory(self):
+        """No list repeats members, and grouping loads only what it compares (#246 review 4)."""
+        from unittest import mock
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import new_definition
+        from services.boxtrack_persistence.inventory import InventoryReader
+        from services.boxtrack_persistence.models import TypeDetailDefinition
+        f = self._detail_fixture()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            f.old = new_definition(session, group_id=f.group, type_id=f.item, key="old", label="Old", kind="short_text",
+                                   position=3, splits_display=True).id
+        ids = sorted(self._segment(f, 2, length=3, note="Long " * 200, old=f"Archived {number}") for number in range(53))
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.get(TypeDetailDefinition, (f.group, f.old)).archived_at_ms = 1
+        exact = f.reads.placement_information(ids[-1], **f.scope)["displayGroup"]
+        self.assertEqual((exact["quantity"], exact["memberCount"], exact["membersTruncated"]), (106, 53, True))
+        self.assertEqual([m["placementId"] for m in exact["members"]], [str(pid) for pid in ids[:50]])
+        with mock.patch.object(InventoryReader, "detail_values", autospec=True, side_effect=InventoryReader.detail_values) as details, \
+             mock.patch.object(InventoryReader, "splitting_values", autospec=True, side_effect=InventoryReader.splitting_values) as splitting:
+            page = f.reads.container_stock(f.box, **f.scope, page_size=2)
+        self.assertEqual(set(details.call_args.args[1]), set(ids[:2]))  # full values for this page alone
+        self.assertEqual(splitting.call_args.args[2], {f.length, f.colour})  # no long text, nothing archived
+        for row in page.items:
+            self.assertEqual(row["displayGroup"], {"key": exact["key"], "label": "USB-C cable (3')", "quantity": 106,
+                                                   "byPurpose": {"household": 0, "sale": 0, "unassigned": 106}})
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            row = session.get(Placement, (f.group, ids[0]))
+            found = InventoryReader(session).splitting_values([row], {f.length, f.colour})
+            self.assertEqual({(value.definition_id, value.kind) for values in found.values() for value in values}, {(f.length, "number")})
+            self.assertEqual(len(found), 53)
+        # One member fewer than the limit, and exactly the limit, are complete.
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            for pid in ids[50:]:
+                session.get(Placement, (f.group, pid)).quantity = 0
+        exact = f.reads.placement_information(ids[0], **f.scope)["displayGroup"]
+        self.assertEqual((len(exact["members"]), exact["memberCount"], exact["membersTruncated"]), (50, 50, False))
 
     def test_display_groups_compare_choice_sets_and_other_kinds(self):
         from datetime import date
@@ -5123,7 +5165,9 @@ class PersistenceTests(unittest.TestCase):
             session.add_all([Placement(group_id=group, id=pid, item_id=item, location_id=room, quantity=amount, quantity_unit="g")
                              for pid, amount in ((one, Decimal("0.5")), (two, Decimal("12")))])
         reads = CanonicalStockReadService(self.engine, check_access=lambda *_: True, type_details=True)
-        row = reads.search("yarn", group_id=group, account_id=uuid7()).items[0]
+        listed = reads.search("yarn", group_id=group, account_id=uuid7()).items[0]
+        row = reads.placement_information(one, group_id=group, account_id=uuid7())
+        self.assertEqual(listed["displayGroup"], {name: row["displayGroup"][name] for name in ("key", "label", "quantity", "byPurpose")})
         grams = lambda amount: {"amount": amount, "unit": "g"}
         self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(one), "quantity": grams("0.500000"), "purpose": None},
                                                           {"placementId": str(two), "quantity": grams("12.000000"), "purpose": None}])
@@ -5349,6 +5393,20 @@ class PersistenceTests(unittest.TestCase):
         self._segment(theirs, 5)
         group = mine.reads.placement_information(plain, **mine.scope)["displayGroup"]
         self.assertEqual((group["quantity"], [m["placementId"] for m in group["members"]]), (2, [str(plain)]))
+        # Even the definition and segment IDs are the same: a foreign value must
+        # not pull my unanswered segment into the group.
+        shared, one, two = (uuid7() for _ in range(3))
+        for household, answered in ((mine, one), (theirs, two)):
+            with inventory_session(self.engine, authorized_group_id=household.group) as session:
+                session.add(TypeDetailDefinition(group_id=household.group, id=shared, type_id=household.item, key="shared",
+                                                 label="Shared", kind="short_text", position=9, splits_display=True))
+                session.add_all([Placement(group_id=household.group, id=pid, item_id=household.item, container_id=household.other_box,
+                                           quantity=1) for pid in (one, two)])
+                session.flush()
+                session.add(PlacementDetailValue(group_id=household.group, placement_id=answered, definition_id=shared,
+                                                 type_id=household.item, kind="short_text", text_value="Same"))
+        group = mine.reads.placement_information(one, **mine.scope)["displayGroup"]
+        self.assertEqual((group["quantity"], [m["placementId"] for m in group["members"]]), (1, [str(one)]))
         for read in (mine.reads.catalogue_by_barcode, mine.reads.stock_by_barcode, mine.reads.search):
             self.assertEqual(read("4242", **mine.scope).total_count, 0)
         with self.assertRaises(InventoryNotFound):

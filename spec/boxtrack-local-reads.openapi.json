@@ -11521,6 +11521,69 @@
         },
         "description": "This version always returns details, purchasedOn, purchaseStore and displayGroup; they are listed as optional because they are additive."
       },
+      "SegmentInformation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "placement",
+          "effectiveLocationId"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/CatalogueItem"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/Placement"
+          },
+          "container": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Container"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effectiveLocationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Container location when boxed, otherwise placement location; null if unknown"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SegmentDetail"
+            },
+            "description": "Recorded values in position order; a detail without a value is not recorded and not listed."
+          },
+          "purchasedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Built-in record-only detail; applies to every unit of this segment."
+          },
+          "purchaseStore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Built-in record-only detail; applies to every unit of this segment."
+          },
+          "displayGroup": {
+            "$ref": "#/components/schemas/DisplayGroupInformation"
+          }
+        },
+        "description": "One exact segment: SearchMatch, with the members of its display group. This version always returns details, purchasedOn, purchaseStore and displayGroup; they are listed as optional because they are additive."
+      },
       "Meta": {
         "type": "object",
         "properties": {
@@ -13446,7 +13509,7 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/SearchMatch"
+            "$ref": "#/components/schemas/SegmentInformation"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
@@ -15650,8 +15713,65 @@
           "key",
           "label",
           "quantity",
+          "byPurpose"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Equal for segments of the same Type and Place with equal splitting values; not recorded counts as a value, except that an unanswered yes_no counts as no. Opaque; changes when a value or the splitting details change. Not an identity to store or link to."
+          },
+          "label": {
+            "type": "string",
+            "description": "Type name, then what is recorded for the splitting details in position order, e.g. USB-C cable (3', White, Braided). A yes/no detail shows its own name when yes. Details that are not recorded or are no are left out."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Total of all members."
+          },
+          "byPurpose": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "household",
+              "sale",
+              "unassigned"
+            ],
+            "properties": {
+              "household": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sale": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unassigned": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "description": "The total split by intended use; the three add up to quantity."
+          }
+        },
+        "description": "Computed on every read, never stored. Segments stay separate records. The exact placement read also lists members."
+      },
+      "DisplayGroupInformation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "label",
+          "quantity",
           "byPurpose",
-          "members"
+          "members",
+          "memberCount",
+          "membersTruncated"
         ],
         "properties": {
           "key": {
@@ -15698,13 +15818,24 @@
           },
           "members": {
             "type": "array",
+            "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/DisplayGroupMember"
             },
-            "description": "Every segment of this group in current stock by ascending ID, whatever the page or filter. A used-up segment is never a member, also not of its own row's group."
+            "description": "The first 50 segments of this group in current stock, by ascending ID. A used-up segment is never a member, also not of its own group."
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "All segments of this group in current stock."
+          },
+          "membersTruncated": {
+            "type": "boolean",
+            "description": "True when members lists fewer than memberCount."
           }
         },
-        "description": "Computed on every read, never stored. Segments stay separate records."
+        "description": "The display group of one exact segment, with its first members. A paged read of a whole group follows in phase 6b."
       }
     }
   }
