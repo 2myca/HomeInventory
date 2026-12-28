@@ -2702,6 +2702,7 @@ Reuse the already account-scoped `useHomeRecents` data, per-kind/observed orderi
 **Decision: reload prompt.** "Comb was updated." with a Reload button, shown when a file of the running build is gone:
 
 - Vite's `vite:preloadError` event, a failed import of the decoder chunk, or a 404 for the decoder's WebAssembly file. A browser that refuses WebAssembly gets no prompt, because a reload would not help it.
+- The 404 check runs in the background after the decoder has failed. The scanner falls back at once, without waiting for it. The check is aborted after 3 seconds, which counts as "not gone", and failures at the same time share one check. The first version made the scanner wait, so a stalled connection could have blocked the fallback (found in the second review).
 - It never reloads by itself. One prompt per page load, and it stays until it is used or dismissed.
 - It is hidden while `navigationLocked` is set, while packing is busy or has an unconfirmed change, and while anything is being saved. Two counters cover saves that run without a lock:
 

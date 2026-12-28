@@ -12,7 +12,6 @@ import { createScannerFeedback, readScannerPrefs } from '../scannerPrefs'
 import { createCameraScanner } from '../cameraScanner'
 import { isLabelCode } from '../labelCode'
 import { cameraRead, decodeProductBarcode, isStoredBarcode, nativeProductDetector, type CameraRead } from '../productBarcode'
-import { MissingBuildFile } from '../missingBuildFile'
 import { useAppUpdateStore } from '../stores/appUpdate'
 import { centreCrop, createConfirmation, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
 
@@ -83,8 +82,10 @@ async function start(gesture = false) {
         decoderFailureReported = true
         console.warn('The product barcode decoder failed to load. Using the remaining scan options.', cause)
       }
-      // The import itself failed, or the file that it needs is gone.
-      if (!decoder || cause instanceof MissingBuildFile) appUpdate.report()
+      // Without the module its chunk is gone. With it, the file that it needs
+      // may be. Ask in the background: the fallback below must not wait.
+      if (!decoder) appUpdate.report()
+      else void decoder.decoderFileMissing().then(missing => { if (missing) appUpdate.report() })
     }
   }
   if (current !== generation || !video.value) return
