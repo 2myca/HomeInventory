@@ -18,7 +18,7 @@ function pause() {
 
 function resume() {
   const entry = toast.current
-  if (!entry || hovered.value || focused.value || timer !== undefined) return
+  if (!entry || entry.persistent || hovered.value || focused.value || timer !== undefined) return
   started = Date.now()
   timer = setTimeout(() => {
     timer = undefined
