@@ -22,7 +22,9 @@ Owner decision 5 (#215, 2026-12-21): ``container_packing_states`` is exported;
 the packing session tables are excluded as transient.
 
 Phase 6a (#178): ``type_detail_definitions``, ``placement_detail_values`` and
-``type_barcodes`` are household data and are exported.
+``type_barcodes`` are household data and are exported. Phase 6b's
+``segment_detail_changes`` only serves Undo and is excluded: the current values
+are exported, and an archive should not bring back values that were replaced.
 
 The database URL comes from the environment, never the command line.
 """
@@ -70,6 +72,7 @@ EXCLUDED_TABLES = {
     "recent_views": "personal per-account navigation",
     "workspace_preferences": "personal per-account preferences",
     "creation_receipts": "transient 24-hour idempotency receipts",
+    "segment_detail_changes": "Undo state of detail changes (transient; replaced values)",
     "quantity_contract_gate": "global schema marker, not household data",
 }
 MIGRATION_TABLE = "alembic_version"

@@ -40,6 +40,7 @@ class GroupSegment(NamedTuple):
     quantity: int | Decimal
     quantity_unit: str
     purpose: str | None
+    version: int
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,22 @@ class InventoryReader:
             found[row.type_id].append(row)
         return {type_id: tuple(rows) for type_id, rows in found.items()}
 
+    def type_version(self, type_id: UUID) -> int | None:
+        self._check_scope()
+        return self._session.scalar(select(CatalogueItem.version).where(
+            CatalogueItem.group_id == self._group, CatalogueItem.id == type_id))
+
+    def all_type_definitions(self, type_id: UUID, *, page: int = 1,
+                             page_size: int = 50) -> Page[TypeDetailDefinition] | None:
+        """Every definition of one Type: active ones in position order, then archived ones."""
+        self._check_scope()
+        self._validate_page(page, page_size)
+        if self.type_version(type_id) is None:
+            return None
+        row = TypeDetailDefinition
+        return self._page(select(row).where(row.group_id == self._group, row.type_id == type_id).order_by(
+            row.archived_at_ms.is_not(None), row.position, row.key), page, page_size)
+
     def detail_values(self, placement_ids) -> dict[UUID, tuple[tuple[PlacementDetailValue, TypeDetailDefinition], ...]]:
         """Every recorded value of one page of segments, archived ones included."""
         self._check_scope()
@@ -233,10 +250,10 @@ class InventoryReader:
                                Placement.item_id.in_(nowhere)))
         rows = self._session.execute(select(
             Placement.id, Placement.item_id, Placement.container_id, Placement.location_id,
-            Placement.quantity, Placement.quantity_unit, Placement.purpose,
+            Placement.quantity, Placement.quantity_unit, Placement.purpose, Placement.version,
         ).where(Placement.group_id == self._group, Placement.quantity > 0, or_(*places)))
-        return tuple(GroupSegment(row_id, item, box, room, project_storage_amount(amount, unit), unit, purpose)
-                     for row_id, item, box, room, amount, unit, purpose in rows)
+        return tuple(GroupSegment(row_id, item, box, room, project_storage_amount(amount, unit), unit, purpose, version)
+                     for row_id, item, box, room, amount, unit, purpose, version in rows)
 
     def splitting_values(self, placement_ids, definition_ids) -> dict[UUID, tuple]:
         """Values of these definitions alone: never the long text or archived

@@ -9,6 +9,7 @@ from services.boxtrack_application.inventory_creates import InventoryCreateServi
 from services.boxtrack_application.inventory_updates import InventoryUpdateService
 from services.boxtrack_application.stock_transfers import StockTransferService
 from services.boxtrack_application.packing_sessions import PackingSessionService
+from services.boxtrack_application.detail_writes import DetailWriteService
 from services.boxtrack_application.production_recipes import ProductionRecipeService
 from services.boxtrack_application.production_events import ProductionEventService
 from services.boxtrack_http.local_creates import create_local_creation_routes
@@ -67,5 +68,6 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
         app.register_blueprint(create_local_creation_routes(
             InventoryCreateService(inventory_engine, **permissions), authenticate=authenticate,
             origin=origin, updates=InventoryUpdateService(inventory_engine, **permissions),
-            stock=StockTransferService(inventory_engine, **permissions), **common))
+            stock=StockTransferService(inventory_engine, **permissions),
+            details=DetailWriteService(inventory_engine, **permissions), **common))
     return app

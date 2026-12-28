@@ -173,6 +173,27 @@ describe('multi-box transport (Amendment 3)', () => {
     }
   })
 
+  it('sends detail and barcode writes with their version and receipt key, and Undo with a key alone', async () => {
+    const { fetcher, api, last } = transport()
+    const client = api.forSession(session)
+    const id = '018f0000-0000-7000-8000-000000000009'
+    const base = '/api/boxtrack/v1/groups/' + session.groupId
+    const requests: [() => Promise<unknown>, string, string, unknown, string | null][] = [
+      [() => client.createTypeDetail(id, { key: 'colour', label: 'Colour', kind: 'short_text' }, 'k'), 'POST', `/catalogue-items/${id}/details`, { key: 'colour', label: 'Colour', kind: 'short_text' }, null],
+      [() => client.updateTypeDetail(id, id, { archived: true }, 3, 'k'), 'PATCH', `/catalogue-items/${id}/details/${id}`, { archived: true }, '"3"'],
+      [() => client.changeTypeBarcodes(id, { action: 'add', code: '000123' }, 4, 'k'), 'PATCH', `/catalogue-items/${id}/barcodes`, { action: 'add', code: '000123' }, '"4"'],
+      [() => client.setSegmentDetails(id, { purchaseStore: null, quantity: 2 }, 5, 'k'), 'PATCH', `/placements/${id}/details`, { purchaseStore: null, quantity: 2 }, '"5"'],
+      [() => client.undoSegmentDetails(id, 'k'), 'POST', `/detail-changes/${id}/undo`, {}, null],
+    ]
+    for (const [send, method, path, body, version] of requests) {
+      fetcher.mockResolvedValueOnce(json({ data: {}, meta: { requestId: 'fixture' } }))
+      await send()
+      const request = last()
+      expect([request.method, new URL(request.url).pathname, request.headers.get('If-Match')]).toEqual([method, base + path, version])
+      expect([request.headers.get('Idempotency-Key'), request.headers.get('X-CSRF')]).toEqual(['k', '1'])
+      expect(await request.json()).toEqual(body)
+    }
+  })
   it('retains stock and per-box state on 304, isolates cache keys, and leaves batch reads unconditional', async () => {
     const { fetcher, api, last } = transport()
     const inventory = api.forSession(session)

@@ -1,4 +1,5 @@
-"""Type details on the wire and computed display grouping (#178). Reads only.
+"""Type details on the wire and computed display grouping (#178). Reads only;
+the writes are in detail_writes.py.
 
 Never put a detail value, "Store" or a barcode into activity, recents,
 receipts or logs. Only the authorized projections below return them.
@@ -7,6 +8,8 @@ from dataclasses import replace
 from decimal import Decimal
 import hashlib
 import json
+
+from services.boxtrack_persistence.inventory import Page
 
 CHOICES = ("choice_single", "choice_multi")
 MAX_LISTED_MEMBERS = 50
@@ -50,6 +53,11 @@ def definition_record(row) -> dict:
             "options": [{"key": option["key"], "label": option["label"]} for option in row.options]
                        if row.options is not None else None,
             "splitsDisplay": row.splits_display, "position": row.position}
+
+
+def definition_state(row) -> dict:
+    """A definition where archived ones are possible too: their own list and writes."""
+    return {**definition_record(row), "archived": row.archived_at_ms is not None}
 
 
 def detail_record(row, definition) -> dict:
@@ -137,24 +145,15 @@ def _group_stock(service, rows, unit) -> dict:
 
 def _group_members(service, rows) -> dict:
     """The first members, for an exact read only: a list would repeat them on
-    every row. 6b adds a paged read that expands a whole group."""
+    every row. `member_page` expands a whole group."""
     first = sorted(rows, key=lambda row: row.id)[:MAX_LISTED_MEMBERS]
     return {"members": [{"placementId": str(row.id), "quantity": service._segment_quantity(row),
                          "purpose": row.purpose} for row in first],
             "memberCount": len(rows), "membersTruncated": len(rows) > len(first)}
 
 
-def match_records(service, reader, matches, *, list_members=False) -> tuple[dict, ...]:
-    """Stock, box-contents and Find rows, with details and their display group.
-
-    A group is always whole: a page or a filter, such as "For sale", never
-    hides part of its total. `byPurpose` says how much is meant for what.
-    """
-    records = tuple(service._search_record(match) for match in matches)
-    if not service._type_details or not matches:
-        return records
-    placements = [match.placement for match in matches]
-    details = reader.detail_values({row.id for row in placements})  # everything, for this page alone
+def _display_groups(reader, placements, details):
+    """The whole groups of these segments, from their already read `details`."""
     splitting = {type_id: [row for row in rows if row.splits_display]
                  for type_id, rows in reader.type_definitions({row.item_id for row in placements}).items()}
     split_ids = {definition.id for rows in splitting.values() for definition in rows}
@@ -170,6 +169,35 @@ def match_records(service, reader, matches, *, list_members=False) -> tuple[dict
     groups = {}
     for row in segments.values():
         groups.setdefault(group_of(row), []).append(row)
+    return splitting, values, groups, group_of
+
+
+def member_page(service, reader, placement, page, page_size) -> Page:
+    """Every segment that shows as one row with `placement`, by ID.
+
+    Anchored on a segment, because a group key is not an identity: it changes
+    with the values. The anchor itself is listed only while it has stock.
+    """
+    *_, groups, group_of = _display_groups(reader, [placement], reader.detail_values({placement.id}))
+    rows = sorted(groups.get(group_of(placement), ()), key=lambda row: row.id)
+    start = (page - 1) * page_size
+    return Page(tuple({"placementId": str(row.id), "quantity": service._segment_quantity(row),
+                       "purpose": row.purpose, "version": row.version} for row in rows[start:start + page_size]),
+                len(rows), page, page_size)
+
+
+def match_records(service, reader, matches, *, list_members=False) -> tuple[dict, ...]:
+    """Stock, box-contents and Find rows, with details and their display group.
+
+    A group is always whole: a page or a filter, such as "For sale", never
+    hides part of its total. `byPurpose` says how much is meant for what.
+    """
+    records = tuple(service._search_record(match) for match in matches)
+    if not service._type_details or not matches:
+        return records
+    placements = [match.placement for match in matches]
+    details = reader.detail_values({row.id for row in placements})  # everything, for this page alone
+    splitting, values, groups, group_of = _display_groups(reader, placements, details)
     result, stock = [], {}
     for match, record in zip(matches, records):
         row = match.placement
