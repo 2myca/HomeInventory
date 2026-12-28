@@ -20,6 +20,7 @@ from .activity import append_activity, activity_record, optional_id
 from .quantity_projections import canonical_catalogue
 from .asset_purchase import normalize_asset_purchase
 from .stock_details import normalize_stock_details, stock_details_record
+from .segment_identity import carried_columns, copy_detail_values
 from .stock_quantities import (catalogue_basis, require_basis, requested_quantity, debit_stock,
                                receipt_amount, stored_quantity, storage_amount)
 from .warranty_policy import (POLICY_FIELDS, normalize_warranty_policy, warranty_policy_record,
@@ -237,10 +238,13 @@ class InventoryUpdateService:
                                            container_id=source.container_id, location_id=source.location_id,
                                            location_note=source.location_note, notes=source.notes,
                                            quantity=storage_amount(requested), quantity_unit=unit,
-                                           lot_id=source.lot_id, purpose=purpose)
+                                           lot_id=source.lot_id, purpose=purpose,
+                                           **carried_columns(source))
                         session.add(result)
                 source.version += 1
                 session.flush()
+                if result is not source:
+                    copy_detail_values(session, source, result)
                 append_activity(session, account_id=account_id, kind="metadata_changed",
                                 subject_type="placement", subject_id=source.id,
                                 details={"itemId": str(source.item_id), "fields": changed,
@@ -417,9 +421,11 @@ class InventoryUpdateService:
                     unit = Placement(group_id=group_id, id=uuid7(), item_id=placement.item_id,
                                      container_id=placement.container_id, location_id=placement.location_id,
                                      location_note=placement.location_note, notes=placement.notes,
-                                     quantity=1, asset_id=asset.id, purpose=placement.purpose)
+                                     quantity=1, asset_id=asset.id, purpose=placement.purpose,
+                                     **carried_columns(placement))
                     session.add(unit)
                     session.flush()
+                    copy_detail_values(session, placement, unit)
                     append_activity(session, account_id=account_id, kind="metadata_changed",
                                     subject_type="placement", subject_id=placement.id,
                                     details={"itemId": str(placement.item_id), "fields": ["quantity", "identifyOne"],

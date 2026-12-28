@@ -290,8 +290,10 @@ class LocalInventoryHttpTests(unittest.TestCase):
             measured_placement = UUID(packed["id"])
             self.assertEqual(packed["quantity"], payload["quantity"])
             self.assertEqual(write(acquisition, template, payload, "v2-measured-acquire"), packed)
+            # A Type read keeps every created field and adds only these (#178 phase 6a).
             self.assertEqual(get("/catalogue-items/by-barcode?q=000987654", "/catalogue-items/by-barcode")[0],
-                             definition)
+                             {**definition, "barcodes": ["000987654"], "details": [],
+                              "defaultWarrantyDuration": None, "defaultWarrantyUnit": None})
             self.assertEqual(get("/stock/by-barcode?q=000987654", "/stock/by-barcode")[0]["placement"], packed)
             consume = f"/placements/{measured_placement}/consume"
             consumed = write(consume, "/placements/{placementId}/consume", {"quantity": amount("0.125001")},
@@ -1399,6 +1401,94 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(CreationReceipt).where(scope(CreationReceipt),
                     CreationReceipt.operation.in_(("createProductionRecipe", "reviseProductionRecipe", "completeProduction"))))
 
+    def test_type_details_and_display_groups_local_contract(self):
+        """Phase 6a (#178): additive reads on v1 and v2; writes and recents keep their shape."""
+        from datetime import date
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import new_definition, value_fields
+        from services.boxtrack_persistence.models import PlacementDetailValue, TypeBarcode, TypeDetailDefinition, RecentView
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        item, box, first, second = (uuid7() for _ in range(4))
+        marker = "Marker-" + uuid7().hex
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=item, name="Detail fixture", upc="0004711"),
+                             Container(group_id=GROUP, id=box, number=4711)])
+            session.flush()
+            session.add(TypeBarcode(group_id=GROUP, type_id=item, code="4711000", position=1))
+            session.add_all([Placement(group_id=GROUP, id=pid, item_id=item, container_id=box, quantity=quantity,
+                                       purpose=purpose,
+                                       purchased_on=date(2021, 5, 1), purchase_store=marker) for pid, quantity, purpose in ((first, 2, None), (second, 3, "sale"))])
+            session.flush()
+            for position, (kind, value, fields) in enumerate((
+                    ("choice_multi", ("a", "b"), {"options": [{"key": "b", "label": "Bee"}, {"key": "a", "label": "Ay"}], "splits_display": True}),
+                    ("yes_no", False, {"splits_display": True}), ("number", 6, {"unit": '"', "splits_display": True}), ("choice_single", "a", {"options": [{"key": "a", "label": "Ay"}]}),
+                    ("date", date(2020, 2, 29), {}), ("short_text", "Short", {}), ("long_text", marker, {}))):
+                definition = new_definition(session, group_id=GROUP, type_id=item, key=kind, label=kind, kind=kind, position=position, **fields)
+                for pid in (first, second):
+                    session.add(PlacementDetailValue(group_id=GROUP, placement_id=pid, **value_fields(definition, value)))
+        reads = {"/search?q=Detail%20fixture": "/search", f"/stock?itemId={item}": "/stock", "/stock/by-barcode?q=4711000": "/stock/by-barcode",
+                 f"/containers/{box}/stock": "/containers/{containerId}/stock", f"/catalogue-items/{item}/placements": "/catalogue-items/{itemId}/placements"}
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser, base = app.test_client(), f"{prefix}/groups/{GROUP}"
+                get = lambda suffix, template: self.validate(browser.get(base + suffix, base_url=ORIGIN), template, candidate=candidate)["data"]
+                self.assertEqual(browser.get(base + f"/stock?itemId={item}", base_url=ORIGIN).status_code, 401)
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                    json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                amount = (lambda n: {"amount": str(n), "unit": "count"}) if candidate else (lambda n: n)
+                exact = get(f"/placements/{first}", "/placements/{placementId}")
+                self.assertEqual(exact["displayGroup"]["label"], 'Detail fixture (Bee + Ay, 6")')
+                self.assertEqual(exact["displayGroup"]["members"], [{"placementId": str(first), "quantity": amount(2), "purpose": None},
+                                                                    {"placementId": str(second), "quantity": amount(3), "purpose": "sale"}])
+                self.assertEqual((exact["displayGroup"]["memberCount"], exact["displayGroup"]["membersTruncated"]), (2, False))
+                # Lists give the same record without the members; their schema is closed.
+                listed = {**exact, "displayGroup": {name: exact["displayGroup"][name] for name in ("key", "label", "quantity", "byPurpose")}}
+                self.assertEqual((exact["displayGroup"]["quantity"], exact["displayGroup"]["byPurpose"]),
+                                 (amount(5), {"household": amount(0), "sale": amount(3), "unassigned": amount(2)}))
+                sale, = get(f"/stock?itemId={item}&purpose=sale", "/stock")
+                self.assertEqual(sale["match"]["displayGroup"], listed["displayGroup"])
+                self.assertEqual((exact["purchasedOn"], exact["purchaseStore"]), ("2021-05-01", marker))
+                self.assertEqual([(d["kind"], d["value"]) for d in exact["details"]],
+                                 [("choice_multi", ["a", "b"]), ("yes_no", False), ("number", "6"), ("choice_single", "a"),
+                                  ("date", "2020-02-29"), ("short_text", "Short"), ("long_text", marker)])
+                for suffix, template in reads.items():
+                    with self.subTest(read=template, candidate=candidate):
+                        rows = [row.get("match", row) for row in get(suffix, template)]
+                        self.assertEqual({row["placement"]["id"] for row in rows}, {str(first), str(second)})
+                        self.assertIn(listed, rows)
+                types = [get(f"/catalogue-items/{item}", "/catalogue-items/{itemId}")["item"],
+                         *get("/catalogue-items/by-barcode?q=4711000", "/catalogue-items/by-barcode"), *get("/catalogue-items?q=Detail", "/catalogue-items")]
+                for record in types:
+                    self.assertEqual((record["upc"], record["barcodes"], len(record["details"])), ("0004711", ["0004711", "4711000"], 7))
+                    self.assertEqual((record["defaultWarrantyDuration"], record["defaultWarrantyUnit"]), (None, None))
+                # Contents polling notices a changed detail.
+                stock = f"/containers/{box}/stock"
+                etag = browser.get(base + stock, base_url=ORIGIN).headers["ETag"]
+                self.assertEqual(browser.get(base + stock, base_url=ORIGIN, headers={"If-None-Match": etag}).status_code, 304)
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.get(Placement, (GROUP, first)).purchased_on = date(2021, 5, 2 if candidate else 3)
+                self.assertEqual(browser.get(base + stock, base_url=ORIGIN, headers={"If-None-Match": etag}).status_code, 200)
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.get(Placement, (GROUP, first)).purchased_on = date(2021, 5, 1)
+                # Recents, plain placements and history never carry details.
+                seen = browser.post(base + "/recent-views", base_url=ORIGIN, headers=HEADERS, json={"kind": "catalogue", "resourceId": str(item)})
+                self.assertIn(seen.status_code, (200, 201), seen.get_data(as_text=True))
+                recent = get("/recent-views", "/recent-views")
+                self.assertFalse({"barcodes", "details"} & set(recent["items"][0]))
+                for body in (recent, get(f"/containers/{box}/placements", "/containers/{containerId}/placements"),
+                             get(f"/catalogue-items/{item}/activity", "/catalogue-items/{itemId}/activity")):
+                    self.assertNotIn(marker, json.dumps(body))
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                scoped = lambda model, column, *ids: session.execute(delete(model).where(model.group_id == GROUP, column.in_(ids)))
+                scoped(RecentView, RecentView.resource_id, item)
+                scoped(PlacementDetailValue, PlacementDetailValue.placement_id, first, second)
+                scoped(Placement, Placement.id, first, second)
+                scoped(TypeDetailDefinition, TypeDetailDefinition.type_id, item)
+                scoped(CatalogueItem, CatalogueItem.id, item)
+                scoped(Container, Container.id, box)
+
     def test_consume_stock_local_contract(self):
         from sqlalchemy import delete
         from uuid6 import uuid7
@@ -1831,6 +1921,11 @@ class LocalInventoryHttpTests(unittest.TestCase):
             for index, expected in enumerate((page, page2, page3)):
                 exact = self.validate(browser.get(BASE + f"/placements/{rows[index]}", base_url=ORIGIN),
                                       exact_template)
+                # The list row, plus only the group members that no list repeats; a
+                # used-up segment is not one (#246 review 2 and 4).
+                group, current = exact["data"]["displayGroup"], [rows[index]] if index < 2 else []
+                self.assertEqual([m["placementId"] for m in group.pop("members")], [str(pid) for pid in current])
+                self.assertEqual((group.pop("memberCount"), group.pop("membersTruncated")), (len(current), False))
                 self.assertEqual(exact["data"], expected["data"][0])
             for path, status in ((f"/placements/{rows[0]}?page=1", 400),
                                  ("/placements/invalid", 400),

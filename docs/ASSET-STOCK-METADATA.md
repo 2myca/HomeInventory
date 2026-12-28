@@ -451,3 +451,35 @@ action, same-key retry for uncertain response within a conservative
 window, review on conflict. No mutation on opening a link.
 Both-engine, local HTTP and Vue tests authored; CI pending. No production
 deployment, HA changes or GroundCore work.
+
+## 2026-12-28 — Type details, barcodes and display grouping (0038, local draft.39)
+
+Phase 6a of #178: schema and reads. No screen or endpoint writes these yet.
+
+| Word in the app | Stored as |
+| --- | --- |
+| Type | `catalogue_items`, now with `default_warranty_duration` and `default_warranty_unit` (prefill only) |
+| Detail a Type has | `type_detail_definitions`: key, label, kind, unit, options, `splits_display`, position, `archived_at_ms` |
+| Item | `placements`: still the only stock quantity |
+| Detail value of an Item | `placement_detail_values`: one row per segment and definition. No row means "not recorded" |
+| Purchased, Store | `placements.purchased_on`, `placements.purchase_store` |
+| Barcodes of a Type | `type_barcodes`: unique per Type, not per household |
+
+| Kind | Value column | Notes |
+| --- | --- | --- |
+| `short_text` | `text_value` | Up to 200 characters |
+| `long_text` | `text_value` | Up to 2000 characters; never splits the display |
+| `number` | `number_value` | Exact decimal, 12 + 6 digits, may be negative; optional unit |
+| `choice_single` | `text_value` | The option's key |
+| `choice_multi` | `choice_keys` | JSON array of option keys. The database guarantees a non-empty array; the service keeps it sorted and refuses repeated or unknown keys |
+| `date` | `date_value` | Calendar date |
+| `yes_no` | `bool_value` | No answer is assumed "no" for display. A recorded "no" is still stored and never merges with no answer |
+
+Rules:
+
+1. Values apply to every unit of a segment. A split copies all of them to the new segment.
+2. Segments merge only when every stored attribute is equal: Type, unit, Place, both notes, lot, purpose, purchase details and every detail value. An identified unit never merges. `segment_identity.py` is the only place that decides this. Undo ignores Place, because it puts the unit back itself.
+3. Undo of an addition removes the segment it created, so it is refused once that segment has details.
+4. A display group is computed, never stored: same Type, same Place (a box overrides a leftover location) and equal values of every active splitting detail. Changing `splits_display` regroups rows and changes no stock. A group is always whole: a filter such as "For sale" selects rows, but the group still gives its total and how much is for household use, for sale and unassigned. Used-up segments never count. Only the exact placement read lists members, at most 50 with the full count; 6b adds a paged read for a whole group.
+5. A group label shows recorded values only. A yes/no detail shows its own name when yes and nothing when no: `Cable (3', White, Braided)`.
+6. Details never go into activity, recent views, receipts or the hosted contract.

@@ -27,7 +27,7 @@ Not wired into the HA add-on or any HTTP route.
 | One snapshot | Single read-only REPEATABLE READ transaction |
 | Household only | Explicit `group_id` predicate on every table, plus PostgreSQL RLS |
 | Private output | Directory 0700, ZIP 0600, never overwrites an existing file |
-| Verified | Format, exact table set, row counts, SHA-256 per member and household of every row are checked on disk before success |
+| Verified | Format, exact table set, row counts, SHA-256 per member and household of every row are checked on disk before success. The table set is that of the schema revision in the manifest |
 
 ## Archive (`boxtrack-inventory-export-v1`)
 
@@ -42,7 +42,7 @@ Media bytes live in database columns, so they are included.
 
 | Exported (household inventory data) |
 |---|
-| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, warranty_policies |
+| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, **placement_detail_values**, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, **type_barcodes**, **type_detail_definitions**, warranty_policies |
 
 | Excluded | Reason |
 |---|---|
@@ -55,6 +55,19 @@ Media bytes live in database columns, so they are included.
 No exported table has a foreign key into an excluded table (unit-tested).
 The excluded personal and transient choices beyond decision 5 are
 implementation choices for owner review.
+
+## Verifying an older archive
+
+`verify_archive` reads `schemaRevision` from the manifest and expects the
+tables of that revision, so an archive stays verifiable after later migrations.
+
+| Archive | Result |
+|---|---|
+| Made at 0037 (31 tables) or 0038 (34 tables) | Verified with this version |
+| Made at a revision this version does not know, or without one | Refused. Use the BoxTrack version that made it, or a later one |
+
+A migration that creates an exported table adds it to `TABLES_ADDED_AT`; a unit
+test fails otherwise.
 
 There is no importer yet; the format is designed so one can be written
 without loss.

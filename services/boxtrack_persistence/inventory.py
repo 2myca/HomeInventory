@@ -4,16 +4,19 @@ The reader receives an already scoped transaction; no client identity or
 authorization decisions are accepted here. HTTP envelopes remain the job of
 the future API adapter using the GroundCore package.
 """
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from typing import Generic, TypeVar
+from decimal import Decimal
+from typing import Generic, NamedTuple, TypeVar
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import Session, undefer
 
-from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot
+from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot, TypeBarcode, TypeDetailDefinition, PlacementDetailValue
 
+from .detail_columns import is_barcode
 from .quantity_column import project_storage_amount
 
 T = TypeVar("T")
@@ -28,6 +31,17 @@ class Page(Generic[T]):
     page_size: int
 
 
+class GroupSegment(NamedTuple):
+    """One segment as display grouping sees it."""
+    id: UUID
+    item_id: UUID
+    container_id: UUID | None
+    location_id: UUID | None
+    quantity: int | Decimal
+    quantity_unit: str
+    purpose: str | None
+
+
 @dataclass(frozen=True)
 class SearchMatch:
     item: CatalogueItem
@@ -36,9 +50,15 @@ class SearchMatch:
 
 
 class InventoryReader:
-    """Internal read operations scoped by an already authorized household."""
+    """Internal read operations scoped by an already authorized household.
 
-    def __init__(self, session: Session):
+    `all_barcodes` lets barcode and number searches find a Type by any of its
+    barcodes. Off by default: readers that never opted in to the Type details
+    (hosted contract, paused costing) search upc alone, as before 0038.
+    """
+
+    def __init__(self, session: Session, *, all_barcodes: bool = False):
+        self._all_barcodes = all_barcodes
         self._session = session
         self._group = session.info.get("boxtrack_group_id")
         if self._group is None or not session.in_transaction():
@@ -87,11 +107,25 @@ class InventoryReader:
         ).order_by(Container.id)
         return self._page(statement, page, page_size)
 
-    @staticmethod
-    def _barcode_predicate(code: str):
-        if not isinstance(code, str) or not 1 <= len(code) <= 64 or not code.isascii() or not code.isdecimal():
+    def _barcode_predicate(self, code: str):
+        """An exact barcode; several Types may share one."""
+        if not is_barcode(code):
             raise ValueError("Barcode must be 1 to 64 ASCII digits")
-        return and_(CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code))
+        if not self._all_barcodes:
+            return and_(CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code))
+        return self._has_barcode(TypeBarcode.code == code)
+
+    def _has_barcode(self, predicate):
+        return CatalogueItem.id.in_(select(TypeBarcode.type_id).where(
+            TypeBarcode.group_id == self._group, predicate))
+
+    def _text_matches(self, query: str, fields):
+        """Literal substring search. With `all_barcodes`, a digits-only query also
+        finds a Type by any of its barcodes; upc still finds other text."""
+        found = [field.icontains(query, autoescape=True, escape="!") for field in fields]
+        if self._all_barcodes and is_barcode(query):
+            found.append(self._has_barcode(TypeBarcode.code.contains(query)))
+        return or_(*found)
 
     def catalogue_by_barcode(self, code: str, *, page: int = 1,
                              page_size: int = 50) -> Page[CatalogueItem]:
@@ -142,9 +176,83 @@ class InventoryReader:
         fields = (CatalogueItem.name, CatalogueItem.upc, CatalogueItem.category)
         statement = select(CatalogueItem).where(
             CatalogueItem.group_id == self._group,
-            or_(*(field.icontains(query.strip(), autoescape=True, escape="!") for field in fields)),
+            self._text_matches(query.strip(), fields),
         ).order_by(CatalogueItem.id)
         return self._page(statement, page, page_size)
+
+    def type_barcodes(self, type_ids) -> dict[UUID, tuple[str, ...]]:
+        """Barcodes per Type, first one first."""
+        self._check_scope()
+        found = defaultdict(list)
+        for type_id, code in self._session.execute(select(TypeBarcode.type_id, TypeBarcode.code).where(
+            TypeBarcode.group_id == self._group, TypeBarcode.type_id.in_(set(type_ids)),
+        ).order_by(TypeBarcode.position, TypeBarcode.code)):
+            found[type_id].append(code)
+        return {type_id: tuple(codes) for type_id, codes in found.items()}
+
+    def type_definitions(self, type_ids) -> dict[UUID, tuple[TypeDetailDefinition, ...]]:
+        """Active detail definitions per Type, in position order."""
+        self._check_scope()
+        found = defaultdict(list)
+        for row in self._session.scalars(select(TypeDetailDefinition).where(
+            TypeDetailDefinition.group_id == self._group, TypeDetailDefinition.type_id.in_(set(type_ids)),
+            TypeDetailDefinition.archived_at_ms.is_(None),
+        ).order_by(TypeDetailDefinition.position, TypeDetailDefinition.key)):
+            found[row.type_id].append(row)
+        return {type_id: tuple(rows) for type_id, rows in found.items()}
+
+    def detail_values(self, placement_ids) -> dict[UUID, tuple[tuple[PlacementDetailValue, TypeDetailDefinition], ...]]:
+        """Every recorded value of one page of segments, archived ones included."""
+        self._check_scope()
+        found = defaultdict(list)
+        for value, definition in self._session.execute(select(PlacementDetailValue, TypeDetailDefinition).join(
+            TypeDetailDefinition, and_(TypeDetailDefinition.group_id == PlacementDetailValue.group_id,
+                                       TypeDetailDefinition.id == PlacementDetailValue.definition_id),
+        ).where(PlacementDetailValue.group_id == self._group, PlacementDetailValue.placement_id.in_(set(placement_ids)),
+        ).order_by(TypeDetailDefinition.position, TypeDetailDefinition.key)):
+            found[value.placement_id].append((value, definition))
+        return {placement_id: tuple(rows) for placement_id, rows in found.items()}
+
+    def segments_beside(self, placements) -> tuple[GroupSegment, ...]:
+        """Current stock with the same Type and the same Place as any of these.
+        Only what grouping needs of each, because a group has no size limit."""
+        self._check_scope()
+        boxed = {(row.item_id, row.container_id) for row in placements if row.container_id is not None}
+        loose = {(row.item_id, row.location_id) for row in placements
+                 if row.container_id is None and row.location_id is not None}
+        nowhere = {row.item_id for row in placements if row.container_id is None and row.location_id is None}
+        places = []
+        if boxed:
+            places.append(tuple_(Placement.item_id, Placement.container_id).in_(boxed))
+        # A box overrides a legacy redundant location, so these need no box.
+        if loose:
+            places.append(and_(Placement.container_id.is_(None),
+                               tuple_(Placement.item_id, Placement.location_id).in_(loose)))
+        if nowhere:
+            places.append(and_(Placement.container_id.is_(None), Placement.location_id.is_(None),
+                               Placement.item_id.in_(nowhere)))
+        rows = self._session.execute(select(
+            Placement.id, Placement.item_id, Placement.container_id, Placement.location_id,
+            Placement.quantity, Placement.quantity_unit, Placement.purpose,
+        ).where(Placement.group_id == self._group, Placement.quantity > 0, or_(*places)))
+        return tuple(GroupSegment(row_id, item, box, room, project_storage_amount(amount, unit), unit, purpose)
+                     for row_id, item, box, room, amount, unit, purpose in rows)
+
+    def splitting_values(self, placement_ids, definition_ids) -> dict[UUID, tuple]:
+        """Values of these definitions alone: never the long text or archived
+        values that grouping does not use."""
+        self._check_scope()
+        if not definition_ids:
+            return {}
+        found, value, ids = defaultdict(list), PlacementDetailValue, list(placement_ids)
+        for start in range(0, len(ids), 1000):  # bounded IN lists
+            for row in self._session.execute(select(
+                value.placement_id, value.definition_id, value.kind, value.text_value, value.number_value,
+                value.date_value, value.bool_value, value.choice_keys,
+            ).where(value.group_id == self._group, value.definition_id.in_(definition_ids),
+                    value.placement_id.in_(ids[start:start + 1000]))):
+                found[row.placement_id].append(row)
+        return {placement_id: tuple(rows) for placement_id, rows in found.items()}
 
     def legacy_media(self, resource_id: UUID, *, item: bool):
         self._check_scope()
@@ -247,7 +355,7 @@ class InventoryReader:
             raise ValueError("Invalid expiry filter")
         if query is not None and (not isinstance(query, str) or not 1 <= len(query) <= 200 or not query.strip()):
             raise ValueError("Invalid search query")
-        if barcode is not None and (not isinstance(barcode, str) or not 1 <= len(barcode) <= 64 or not barcode.isascii() or not barcode.isdecimal()):
+        if barcode is not None and not is_barcode(barcode):
             raise ValueError("Invalid barcode")
         if container_id is not None and self.container(container_id) is None:
             return None
@@ -277,7 +385,8 @@ class InventoryReader:
             fields = (CatalogueItem.name, CatalogueItem.category, StockLot.batch_code, Container.label)
             statement = statement.where(or_(*(field.icontains(query.strip(), autoescape=True, escape="!") for field in fields)))
         if barcode is not None:
-            statement = statement.where(CatalogueItem.upc == barcode)
+            statement = statement.where(self._has_barcode(TypeBarcode.code == barcode)
+                                        if self._all_barcodes else CatalogueItem.upc == barcode)
         if container_id is not None:
             statement = statement.where(Placement.container_id == container_id)
         if item_id is not None:
@@ -372,8 +481,7 @@ class InventoryReader:
             ))
             .where(
                 Placement.group_id == self._group,
-                or_(*(field.icontains(query, autoescape=True, escape="!")
-                      for field in fields)),
+                self._text_matches(query, fields),
             )
             .order_by(Placement.id)
         )

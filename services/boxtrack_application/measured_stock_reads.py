@@ -7,6 +7,18 @@ from .quantity_projections import (
     canonical_catalogue, canonical_placement, canonical_match,
     canonical_stock_details, canonical_asset, canonical_activity, wire_amount,
 )
+from .type_details import type_record
+
+
+def total_amount(quantity, unit) -> dict:
+    """Exact sum over segments; it may exceed the bounds of a single one."""
+    with localcontext() as context:
+        context.prec = 50
+        exact = Decimal(quantity)
+        if exact > MAX_TOTAL:
+            raise ValueError("Recorded total exceeds aggregate range")
+        return {"amount": format(exact.quantize(Decimal(1) if unit == "count" else Decimal("0.000001")), "f"),
+                "unit": unit}
 
 
 class CanonicalStockReadService(InventoryReadService):
@@ -20,6 +32,12 @@ class CanonicalStockReadService(InventoryReadService):
     _stock_details_record = staticmethod(canonical_stock_details)
     _activity_record = staticmethod(canonical_activity)
 
+    @staticmethod
+    def _segment_quantity(row):
+        return wire_amount(row.quantity, row.quantity_unit)
+
+    _total_quantity = staticmethod(total_amount)
+
     def item_information(self, item_id, *, account_id, group_id):
         _require_uuidv7(item_id, "item ID")
         with self._reader(account_id=account_id, group_id=group_id) as reader:
@@ -27,13 +45,6 @@ class CanonicalStockReadService(InventoryReadService):
             if result is None:
                 raise InventoryNotFound("Inventory not found")
             item, quantity, count = result
-            unit = item.quantity_unit
-            with localcontext() as context:
-                context.prec = 50
-                exact = Decimal(quantity)
-                if exact > MAX_TOTAL:
-                    raise ValueError("Recorded total exceeds aggregate range")
-                amount = format(exact.quantize(Decimal(1) if unit == "count" else Decimal("0.000001")), "f")
-            return {"item": canonical_catalogue(item),
-                    "recordedQuantity": {"amount": amount, "unit": unit},
+            return {"item": type_record(self, reader, item),
+                    "recordedQuantity": total_amount(quantity, item.quantity_unit),
                     "placementCount": count, "description": item.description, "notes": item.notes}

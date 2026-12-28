@@ -4,12 +4,13 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Date, ForeignKeyConstraint, Index, Integer, JSON, LargeBinary, MetaData, Numeric, String, Text,
-    UniqueConstraint, Uuid, text,
+    BigInteger, Boolean, CheckConstraint, Date, ForeignKeyConstraint, Index, Integer, JSON, LargeBinary, MetaData, Numeric, String, Text,
+    UniqueConstraint, Uuid, column, event, func, inspect, text,
 )
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, synonym
 
+from .detail_columns import ExactNumberColumn, OptionKeySetColumn, ascii_text, is_barcode
 from .quantity_column import ExactQuantityColumn, project_storage_amount
 from .money_column import ExactMoneyColumn
 
@@ -114,14 +115,19 @@ class CatalogueItem(HouseholdRecord, Base):
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
     __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(Text)
-    upc: Mapped[str | None] = mapped_column(Text)
+    # First barcode, kept for compatibility; mirrored into type_barcodes below.
+    upc: Mapped[str | None] = mapped_column(Text, active_history=True)
     category: Mapped[str | None] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text, deferred=True)
     notes: Mapped[str | None] = mapped_column(Text, deferred=True)
     quantity_unit: Mapped[str] = mapped_column(String(5), server_default=text("'count'"), nullable=False)
     measured_contract: Mapped[int | None] = mapped_column(Integer)
+    # Prefills a new purchase later; never evidence about an existing one.
+    default_warranty_duration: Mapped[int | None] = mapped_column(Integer)
+    default_warranty_unit: Mapped[str | None] = mapped_column(String(6))
     __table_args__ = (
         CheckConstraint("version > 0", name="ck_catalogue_items_version"),
+        CheckConstraint("(default_warranty_duration IS NULL AND default_warranty_unit IS NULL) OR (default_warranty_duration IS NOT NULL AND default_warranty_unit IS NOT NULL AND default_warranty_duration BETWEEN 1 AND 10000 AND default_warranty_unit IN ('days','months','years'))", name="ck_catalogue_default_warranty"),
         CheckConstraint("(((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) AND measured_contract IS NULL) OR (((LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109)) AND measured_contract IS NOT NULL AND measured_contract = 2))", name="ck_catalogue_quantity_mode"),
         ForeignKeyConstraint(["group_id", "measured_contract"],
             [f"{SCHEMA}.quantity_household_modes.group_id", f"{SCHEMA}.quantity_household_modes.minimum_contract"],
@@ -370,7 +376,12 @@ class Placement(HouseholdRecord, Base):
     asset_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     lot_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
     purpose: Mapped[str | None] = mapped_column(String(12))
+    # Built-in record-only details of every Type (0038): "Purchased" and "Store".
+    purchased_on: Mapped[date | None] = mapped_column(Date)
+    purchase_store: Mapped[str | None] = mapped_column(String(200))
     __table_args__ = (
+        CheckConstraint("purchase_store IS NULL OR LENGTH(purchase_store) > 0", name="ck_placement_purchase_store"),
+        UniqueConstraint("group_id", "item_id", "id", name="uq_placement_item_identity"),
         CheckConstraint("((LENGTH(quantity_unit) = 5 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 99 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 111 AND ASCII(SUBSTRING(quantity_unit, 3, 1)) = 117 AND ASCII(SUBSTRING(quantity_unit, 4, 1)) = 110 AND ASCII(SUBSTRING(quantity_unit, 5, 1)) = 116) OR (LENGTH(quantity_unit) = 1 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 103) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 76) OR (LENGTH(quantity_unit) = 2 AND ASCII(SUBSTRING(quantity_unit, 1, 1)) = 109 AND ASCII(SUBSTRING(quantity_unit, 2, 1)) = 109))", name="ck_placements_quantity_unit"),
         ForeignKeyConstraint(["group_id", "item_id", "quantity_unit"],
                              [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id",
@@ -395,6 +406,115 @@ class Placement(HouseholdRecord, Base):
         Index("placements_item_idx", "group_id", "item_id"),
         Index("placements_location_idx", "group_id", "location_id"),
     )
+
+
+class TypeDetailDefinition(HouseholdRecord, Base):
+    """One detail a Type has. Archived, never deleted, so old values stay readable."""
+    __tablename__ = "type_detail_definitions"
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
+    type_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    key: Mapped[str] = mapped_column(ascii_text(64))
+    label: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(ascii_text(16))
+    unit: Mapped[str | None] = mapped_column(String(20))
+    # [{"key": stable, "label": editable}, ...] in display order.
+    options: Mapped[list | None] = mapped_column(JSON(none_as_null=True))
+    splits_display: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    position: Mapped[int] = mapped_column(Integer)
+    archived_at_ms: Mapped[int | None] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "type_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"], name="fk_type_detail_type"),
+        UniqueConstraint("group_id", "type_id", "key", name="uq_type_detail_key"),
+        UniqueConstraint("group_id", "type_id", "id", "kind", name="uq_type_detail_identity"),
+        CheckConstraint("version > 0", name="ck_type_detail_version"),
+        # `key` is reserved in MariaDB; an expression quotes it.
+        CheckConstraint((func.length(column("key")) >= 1) & (func.length(func.regexp_replace(column("key"), "[^a-z0-9_]", "")) == func.length(column("key"))), name="ck_type_detail_key"),
+        CheckConstraint("LENGTH(label) > 0", name="ck_type_detail_label"),
+        CheckConstraint("kind IN ('short_text','long_text','number','choice_single','choice_multi','date','yes_no')", name="ck_type_detail_kind"),
+        CheckConstraint("unit IS NULL OR (kind = 'number' AND LENGTH(unit) > 0)", name="ck_type_detail_unit"),
+        CheckConstraint("(kind IN ('choice_single','choice_multi') AND options IS NOT NULL) OR (kind NOT IN ('choice_single','choice_multi') AND options IS NULL)", name="ck_type_detail_options"),
+        CheckConstraint("kind <> 'long_text' OR NOT splits_display", name="ck_type_detail_splits"),
+        CheckConstraint("position >= 0", name="ck_type_detail_position"),
+        CheckConstraint("archived_at_ms IS NULL OR archived_at_ms >= 0", name="ck_type_detail_archived"),
+    )
+
+
+class PlacementDetailValue(Base):
+    """One recorded value of one stock segment; no row means "not recorded"."""
+    __tablename__ = "placement_detail_values"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    definition_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    # Repeated so the foreign keys prove the segment's Type and the definition's kind.
+    type_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    kind: Mapped[str] = mapped_column(ascii_text(16))
+    text_value: Mapped[str | None] = mapped_column(Text)
+    number_value: Mapped[Decimal | None] = mapped_column(ExactNumberColumn())
+    date_value: Mapped[date | None] = mapped_column(Date)
+    bool_value: Mapped[bool | None] = mapped_column(Boolean)
+    choice_keys: Mapped[tuple | None] = mapped_column(OptionKeySetColumn())
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "type_id", "placement_id"],
+            [f"{SCHEMA}.placements.group_id", f"{SCHEMA}.placements.item_id", f"{SCHEMA}.placements.id"],
+            name="fk_detail_value_placement"),
+        ForeignKeyConstraint(["group_id", "type_id", "definition_id", "kind"],
+            [f"{SCHEMA}.type_detail_definitions.group_id", f"{SCHEMA}.type_detail_definitions.type_id",
+             f"{SCHEMA}.type_detail_definitions.id", f"{SCHEMA}.type_detail_definitions.kind"],
+            name="fk_detail_value_definition"),
+        CheckConstraint("(text_value IS NOT NULL AND kind IN ('short_text','long_text','choice_single')) OR (text_value IS NULL AND kind NOT IN ('short_text','long_text','choice_single'))", name="ck_detail_text_value"),
+        CheckConstraint("(number_value IS NOT NULL AND kind IN ('number')) OR (number_value IS NULL AND kind NOT IN ('number'))", name="ck_detail_number_value"),
+        CheckConstraint("(date_value IS NOT NULL AND kind IN ('date')) OR (date_value IS NULL AND kind NOT IN ('date'))", name="ck_detail_date_value"),
+        CheckConstraint("(bool_value IS NOT NULL AND kind IN ('yes_no')) OR (bool_value IS NULL AND kind NOT IN ('yes_no'))", name="ck_detail_bool_value"),
+        CheckConstraint("(choice_keys IS NOT NULL AND kind IN ('choice_multi')) OR (choice_keys IS NULL AND kind NOT IN ('choice_multi'))", name="ck_detail_choice_keys"),
+        CheckConstraint("text_value IS NULL OR (CHAR_LENGTH(text_value) >= 1 AND CHAR_LENGTH(text_value) <= CASE kind WHEN 'long_text' THEN 2000 WHEN 'choice_single' THEN 64 ELSE 200 END)", name="ck_detail_text_length"),
+        CheckConstraint("choice_keys IS NULL OR CASE WHEN jsonb_typeof(choice_keys) = 'array' THEN jsonb_array_length(choice_keys) > 0 ELSE false END", name="ck_detail_choice_set").ddl_if(dialect="postgresql"),
+        CheckConstraint("choice_keys IS NULL OR (JSON_VALID(choice_keys) AND JSON_TYPE(choice_keys) = 'ARRAY' AND JSON_LENGTH(choice_keys) > 0)", name="ck_detail_choice_set").ddl_if(dialect=("mysql", "mariadb")),
+    )
+
+
+class TypeBarcode(Base):
+    """One scannable code of a Type; several Types may share a code."""
+    __tablename__ = "type_barcodes"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    type_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    code: Mapped[str] = mapped_column(ascii_text(64), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "type_id"], [f"{SCHEMA}.catalogue_items.group_id", f"{SCHEMA}.catalogue_items.id"],
+                             name="fk_type_barcode_type", ondelete="CASCADE"),
+        CheckConstraint("LENGTH(code) BETWEEN 1 AND 64 AND LENGTH(REGEXP_REPLACE(code, '[^0-9]', '')) = LENGTH(code)", name="ck_type_barcode_code"),
+        CheckConstraint("position >= 0", name="ck_type_barcode_position"),
+        Index("type_barcodes_code_idx", "group_id", "code"),
+    )
+
+
+# upc is still what create and edit write, while lookups read type_barcodes.
+# Mirroring on the mapper, in the same flush, covers every ORM writer: a new
+# one cannot save a upc that then does not scan. Core statements bypass this.
+@event.listens_for(CatalogueItem, "after_insert")
+def _mirror_new_upc(_mapper, connection, item):
+    if is_barcode(item.upc):
+        connection.execute(TypeBarcode.__table__.insert().values(
+            group_id=item.group_id, type_id=item.id, code=item.upc, position=0))
+
+
+@event.listens_for(CatalogueItem, "after_update")
+def _mirror_changed_upc(_mapper, connection, item):
+    """Replace only the first barcode; a caller of upc never named the others."""
+    history = inspect(item).attrs.upc.history
+    if not history.has_changes():
+        return
+    table = TypeBarcode.__table__
+    mine = (table.c.group_id == item.group_id) & (table.c.type_id == item.id)
+    replaced = [code for code in (*history.deleted, item.upc) if is_barcode(code)]
+    if replaced:
+        connection.execute(table.delete().where(mine, table.c.code.in_(replaced)))
+    if is_barcode(item.upc):
+        if connection.execute(table.select().where(mine, table.c.position == 0).limit(1)).first() is not None:
+            connection.execute(table.update().where(mine).values(position=table.c.position + 1))
+        connection.execute(table.insert().values(
+            group_id=item.group_id, type_id=item.id, code=item.upc, position=0))
 
 
 class CreationReceipt(Base):

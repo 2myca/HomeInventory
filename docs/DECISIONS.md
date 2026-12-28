@@ -2718,3 +2718,42 @@ Reuse the already account-scoped `useHomeRecents` data, per-kind/observed orderi
 **Known limits.** A browser reports a lost connection during the chunk import the same way as a missing file, so the prompt can also appear then. An open page that never asks for a missing file gets no prompt. Service workers and offline use stay in #217.
 
 No API, schema, migration, authorization, GroundCore, costing or HA add-on change.
+
+## 2026-12-28 — Phase 6a: Type details, barcodes and display grouping (#178)
+
+Implements the schema and reads of Proposal v1.1. The model is described in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md).
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Purchased and Store | Two columns on `placements`, not built-in definitions | Every Type has them without a row per Type; they cannot be archived, renamed or set to split the display, and do not use up the 20 details. #241 can move them into purchase records with one migration |
+| Value matches its definition | The value row repeats Type and kind, and composite foreign keys check both | The database, not only the service, refuses a value of another kind or of another Type's detail |
+| At most 20 active details per Type | Service layer (`type_detail_rules.new_definition`), holding the Type's row | A check constraint cannot count other rows |
+| Deleting a definition | Refused by the foreign key while a value exists; no service deletes one | Archive instead; old values keep their label |
+| Barcode backfill | Exactly what the barcode reads could find before: 1 to 64 ASCII digits, no trimming, leading zeros kept | Nothing becomes scannable, or stops being scannable, because of the migration. Other text stays in `upc` |
+| `upc` and `type_barcodes` | `upc` stays the stored first barcode. Saving it updates the first row of `type_barcodes` in the same flush | Create and edit still write `upc`, while lookups read `type_barcodes`. Without this, a new Type would not scan |
+| Display group | Computed on every read. The key is a hash of Type, Place and splitting values, keyed by definition ID | Reordering or renaming details does not change a key, and it shows no value if it ends up in a log |
+| Group total | Always the whole group, whatever the page or filter: total, split by intended use (household, sale, unassigned) | Owner, 2026-12-28: show the total and how many are assigned to each |
+| Group members | Only on the exact placement read: the first 50, with `memberCount` and `membersTruncated`. Used-up segments are never members | Repeating them on every list row grew with rows × members: 103 MB for a page of 200 in a group of 6,000. 6b adds a paged read that expands a group |
+| Label | Recorded values only, in position order | Owner, 2026-12-28: do not show details without a value. "Not recorded" still separates groups |
+| Yes/no in a label | The detail's own name when yes, nothing when no: `Cable (Braided)` | Owner, 2026-12-28: `Cable (Yes)` means nothing to people, and nobody says `Braided: No`. The value itself stays in `details` |
+| Unanswered yes/no | Assumed no for display, so it shares a row with "no" | Owner, 2026-12-28. Both read the same in a label. Merging still compares what is stored, so a recorded "no" is never lost |
+| Merge guard | One function, `segment_identity.may_merge`, for every merge; splits copy every detail | A test fails when a new `placements` column is not classified there |
+
+- **Opt-in.** `InventoryReadService` also serves the hosted contract, so the new fields and the search by every barcode need `type_details=True`, which only the HA-local app passes. The hosted contract and the paused cost candidate return the same fields and find the same rows as before.
+- **Receipts.** `placement_record` is unchanged on purpose. Receipts and Undo compare it exactly, so a new field there would make every older packing action impossible to undo.
+- **PostgreSQL backfill.** Forced row-level security hides all rows from the migration too. As in 0015, it is lifted for `catalogue_items` inside the migration's transaction and restored in it.
+
+**For 6b.** Add a paged read of one group's segments. Decide what clearing `upc` means when a Type has several barcodes. Today it removes the first and keeps the others, but `upc` is then empty. Changing a value must lock the placement and advance its version, as every other segment edit does, so that Undo notices it.
+
+Existing tests changed: the PostgreSQL RLS table count 39 → 42; one v2 HTTP assertion that compared a Type read for exact equality with its creation response, which now lists the four added fields; and one HTTP assertion that an exact placement equals its list row, which now allows for the group members.
+
+Second review of #246, decided by the owner on 2026-12-28:
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The database accepted `bad` and `[ ]` as a choice set | `choice_keys` is a JSON column; both engines check for a non-empty array. Repeated keys, order and option membership stay in the service, which refuses a repeated key |
+| 2 | Group members depended on the page | Used-up segments are never members |
+| 3 | Hosted and costing readers searched every barcode | Search is behind the same opt-in as the fields |
+| 4 | Group members made responses grow without limit | Removed from lists, capped on the exact read. Grouping loads only the values of active splitting details |
+| 5 | Cost-aware acquisition Undo ignored details | Same guard as ordinary Undo. Costing stays unmounted |
+| 6 | An export made at 0037 no longer verified | Verified against the revision the archive records |

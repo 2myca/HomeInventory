@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory v2 — candidate",
-    "version": "2.0.0-draft.3",
+    "version": "2.0.0-draft.4",
     "description": "Candidate contract for explicitly opted-in isolated local composition only. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Default composition serves v1 only. Measured activation forbidden until coordinated rollout. No deployed endpoint."
   },
   "servers": [
@@ -7473,7 +7473,7 @@
             }
           }
         },
-        "description": "Exact stored numeric product code, including unplaced definitions and duplicates. Leading zeros preserved; no substring or name match. Manual/keyboard-scanner lookup accepts legacy numeric codes, not a GTIN validity assertion. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
+        "description": "Exact stored numeric product code, including unplaced definitions and duplicates. Leading zeros preserved; no substring or name match. Manual/keyboard-scanner lookup accepts legacy numeric codes, not a GTIN validity assertion. Candidate only; available in the explicitly opted-in isolated local composition, not deployed. Matches any of a Type's barcodes."
       }
     },
     "/groups/{groupId}/containers/{containerId}/stock": {
@@ -7756,7 +7756,7 @@
             }
           }
         },
-        "description": "Paged positive recorded stock for exact stored numeric product code, including duplicate catalogue definitions. Preserve leading zeros; no substring, name or box-description match. No mutation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed."
+        "description": "Paged positive recorded stock for exact stored numeric product code, including duplicate catalogue definitions. Preserve leading zeros; no substring, name or box-description match. No mutation. Candidate only; available in the explicitly opted-in isolated local composition, not deployed. Matches any of a Type's barcodes."
       }
     },
     "/groups/{groupId}/placements/{placementId}/warranty-policy": {
@@ -8434,7 +8434,7 @@
               "type": "string",
               "pattern": "^[0-9]{1,64}$"
             },
-            "description": "Exact stored barcode, including leading zeros."
+            "description": "Any of the Type's stored barcodes, exact, including leading zeros."
           },
           {
             "name": "containerId",
@@ -11485,7 +11485,9 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "deprecated": true,
+            "description": "First barcode. Deprecated for reading: use barcodes. Still the way to set the first barcode until barcode writes exist."
           },
           "category": {
             "type": [
@@ -11599,8 +11601,99 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SegmentDetail"
+            },
+            "description": "Recorded values in position order; a detail without a value is not recorded and not listed."
+          },
+          "purchasedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Built-in record-only detail; applies to every unit of this segment."
+          },
+          "purchaseStore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Built-in record-only detail; applies to every unit of this segment."
+          },
+          "displayGroup": {
+            "$ref": "#/components/schemas/DisplayGroup"
           }
-        }
+        },
+        "description": "This version always returns details, purchasedOn, purchaseStore and displayGroup; they are listed as optional because they are additive."
+      },
+      "SegmentInformation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "placement",
+          "container",
+          "effectiveLocationId"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/CatalogueItem"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/Placement"
+          },
+          "container": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Container"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effectiveLocationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SegmentDetail"
+            },
+            "description": "Recorded values in position order; a detail without a value is not recorded and not listed."
+          },
+          "purchasedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Built-in record-only detail; applies to every unit of this segment."
+          },
+          "purchaseStore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Built-in record-only detail; applies to every unit of this segment."
+          },
+          "displayGroup": {
+            "$ref": "#/components/schemas/DisplayGroupInformation"
+          }
+        },
+        "description": "One exact segment: SearchMatch, with the members of its display group. This version always returns details, purchasedOn, purchaseStore and displayGroup; they are listed as optional because they are additive."
       },
       "Meta": {
         "type": "object",
@@ -11682,7 +11775,7 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CatalogueItem"
+              "$ref": "#/components/schemas/TypeRecord"
             }
           },
           "meta": {
@@ -12610,7 +12703,7 @@
         ],
         "properties": {
           "item": {
-            "$ref": "#/components/schemas/CatalogueItem"
+            "$ref": "#/components/schemas/TypeRecord"
           },
           "recordedQuantity": {
             "$ref": "#/components/schemas/TotalQuantity"
@@ -13572,7 +13665,7 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/SearchMatch"
+            "$ref": "#/components/schemas/SegmentInformation"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
@@ -15538,6 +15631,404 @@
             "$ref": "#/components/schemas/Meta"
           }
         }
+      },
+      "DetailKind": {
+        "type": "string",
+        "enum": [
+          "short_text",
+          "long_text",
+          "number",
+          "choice_single",
+          "choice_multi",
+          "date",
+          "yes_no"
+        ],
+        "description": "choice_single and choice_multi pick from options. long_text never splits the display."
+      },
+      "TypeDetailOption": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "label"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}$",
+            "description": "Stable; stored values refer to it."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Editable display text."
+          }
+        }
+      },
+      "TypeDetailDefinition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "key",
+          "label",
+          "kind",
+          "unit",
+          "options",
+          "splitsDisplay",
+          "position"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{1,64}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DetailKind"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 20,
+            "description": "Only for number."
+          },
+          "options": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/TypeDetailOption"
+            },
+            "description": "Only for the choice kinds, in display order."
+          },
+          "splitsDisplay": {
+            "type": "boolean",
+            "description": "Different values show as separate rows. Display only; stock is unchanged."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "TypeRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "groupId",
+          "version",
+          "name",
+          "upc",
+          "category",
+          "quantityUnit"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "groupId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "name": {
+            "type": "string"
+          },
+          "upc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "deprecated": true,
+            "description": "First barcode. Deprecated for reading: use barcodes. Still the way to set the first barcode until barcode writes exist."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantityUnit": {
+            "type": "string",
+            "enum": [
+              "count",
+              "g",
+              "mL",
+              "mm"
+            ]
+          },
+          "barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,64}$"
+            },
+            "description": "Every barcode of this Type, first one first. Leading zeros kept. Several Types may share a barcode."
+          },
+          "details": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/TypeDetailDefinition"
+            },
+            "description": "Active detail definitions in position order. Purchased and Store are built in and not listed."
+          },
+          "defaultWarrantyDuration": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Prefills a new purchase only; not a fact about existing stock."
+          },
+          "defaultWarrantyUnit": {
+            "enum": [
+              "days",
+              "months",
+              "years",
+              null
+            ]
+          }
+        },
+        "description": "A Type as list, barcode and exact reads return it. Creates, edits and recent views keep CatalogueItem. This version always returns barcodes, details and the default warranty; they are listed as optional because they are additive."
+      },
+      "SegmentDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definitionId",
+          "key",
+          "label",
+          "kind",
+          "unit",
+          "splitsDisplay",
+          "archived",
+          "value",
+          "display"
+        ],
+        "properties": {
+          "definitionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DetailKind"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "splitsDisplay": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "The Type no longer offers this detail; the recorded value stays readable and no longer groups rows."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Text, exact decimal string, ISO date or option key; true/false for yes_no; sorted option keys for choice_multi."
+          },
+          "display": {
+            "type": "string",
+            "description": "The value as plain text, with option labels and unit. Dates stay ISO."
+          }
+        }
+      },
+      "DisplayGroupMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "placementId",
+          "quantity",
+          "purpose"
+        ],
+        "properties": {
+          "placementId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/CanonicalQuantity"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "household",
+              "sale"
+            ],
+            "description": "Intended use; null is unassigned."
+          }
+        }
+      },
+      "DisplayGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "label",
+          "quantity",
+          "byPurpose"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Equal for segments of the same Type and Place with equal splitting values; not recorded counts as a value, except that an unanswered yes_no counts as no. Opaque; changes when a value or the splitting details change. Not an identity to store or link to."
+          },
+          "label": {
+            "type": "string",
+            "description": "Type name, then what is recorded for the splitting details in position order, e.g. USB-C cable (3', White, Braided). A yes/no detail shows its own name when yes. Details that are not recorded or are no are left out."
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/TotalQuantity"
+          },
+          "byPurpose": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "household",
+              "sale",
+              "unassigned"
+            ],
+            "properties": {
+              "household": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "sale": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "unassigned": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              }
+            },
+            "description": "The total split by intended use; the three add up to quantity."
+          }
+        },
+        "description": "Computed on every read, never stored. Segments stay separate records. The exact placement read also lists members."
+      },
+      "DisplayGroupInformation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "label",
+          "quantity",
+          "byPurpose",
+          "members",
+          "memberCount",
+          "membersTruncated"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Equal for segments of the same Type and Place with equal splitting values; not recorded counts as a value, except that an unanswered yes_no counts as no. Opaque; changes when a value or the splitting details change. Not an identity to store or link to."
+          },
+          "label": {
+            "type": "string",
+            "description": "Type name, then what is recorded for the splitting details in position order, e.g. USB-C cable (3', White, Braided). A yes/no detail shows its own name when yes. Details that are not recorded or are no are left out."
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/TotalQuantity"
+          },
+          "byPurpose": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "household",
+              "sale",
+              "unassigned"
+            ],
+            "properties": {
+              "household": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "sale": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "unassigned": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              }
+            },
+            "description": "The total split by intended use; the three add up to quantity."
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/DisplayGroupMember"
+            },
+            "description": "The first 50 segments of this group in current stock, by ascending ID. A used-up segment is never a member, also not of its own group."
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "All segments of this group in current stock."
+          },
+          "membersTruncated": {
+            "type": "boolean",
+            "description": "True when members lists fewer than memberCount."
+          }
+        },
+        "description": "The display group of one exact segment, with its first members. A paged read of a whole group follows in phase 6b."
       }
     }
   }
