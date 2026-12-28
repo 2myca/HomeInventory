@@ -509,7 +509,8 @@ Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md)
 
 | Situation | Result |
 | --- | --- |
-| Nothing changed since | The old values return exactly. A split is merged back. Versions still advance |
+| Within 24 hours, and nothing changed since | The old values return exactly. A split is merged back. Versions still advance |
+| 24 hours or more after the change | 409, nothing changes. The replaced values are erased |
 | The segment, or the part that split off, was changed, moved, used or undone since | 409, nothing changes |
 | The two segments differ in any other attribute (`may_merge`) | 409, nothing changes |
 | The detail was archived since | Works: archived details keep their values |
@@ -517,7 +518,9 @@ Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md)
 | Another account made the change | 404, as for packing history |
 
 - An older packing Undo of the same segment is refused after a detail change, because the version advanced. It stays refused after the detail change is undone.
-- `segment_detail_changes` keeps the replaced values of the named details, only while Undo can still use them. They are erased by Undo and by the next detail change of either segment. A move or a use does not erase them.
+- `segment_detail_changes` keeps the replaced values of the named details for at most 24 hours. Undo and the next detail change of either segment erase them sooner; a move or a use does not.
+- There is no background job. Every detail write in the household, also a refused one, first erases what is older than 24 hours. Without any detail write, an expired value stays stored, but Undo no longer uses it, no read returns it and the export leaves it out.
+- The item's history shows a change as `details_changed` with the number of units, and its Undo as `details_change_undone`. It never says which details, values or segment.
 - Activity, receipts and that table's other columns hold IDs, versions and counts. The receipt for creating or editing a detail holds the definition, as other creation receipts do.
 
 ### Barcodes and `upc`

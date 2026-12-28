@@ -50,7 +50,7 @@ Media bytes live in database columns, so they are included.
 | packing_additions, packing_cost_additions, packing_cost_undos | Personal per-account packing history (account-private) |
 | recent_views, workspace_preferences | Personal per-account navigation and preferences |
 | creation_receipts | Transient 24-hour idempotency receipts |
-| segment_detail_changes | Undo state of detail changes. It can hold values that were replaced, which an archive should not bring back |
+| segment_detail_changes | Undo state of detail changes, for 24 hours. It can hold values that were replaced, which an archive should not bring back |
 | quantity_contract_gate | Global schema marker, not household data |
 
 No exported table has a foreign key into an excluded table (unit-tested).

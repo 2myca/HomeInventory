@@ -2765,17 +2765,19 @@ Implements the write side of Proposal v1.1 on the 6a schema. How it behaves is d
 | Topic | Decision | Why |
 | --- | --- | --- |
 | One new table, `segment_detail_changes` (0039) | It keeps the values that a detail change replaced | An exact Undo needs them, and they can be free text. Activity and receipts hold IDs and counts only; `packing_additions` requires a packing session, a box and one of three kinds |
-| How long replaced values are kept | Until Undo, or until the segment's details change again. Then they are erased; IDs and versions stay | They are old personal text, useful for one step back only |
+| How long replaced values are kept | At most 24 hours; less when Undo ran or the segment's details changed again. Then they are erased; IDs and versions stay | Owner, 2026-12-28. They are old personal text, useful for one step back only |
+| Erasing without a background job | Every detail write first erases the household's expired values, in its own short transaction | Owner, 2026-12-28. Its own transaction, because a refused write or Undo rolls back, and the erasing must not |
 | Household export | The new table is excluded | An archive should not bring back values that someone replaced |
 | Split primitive | `segment_identity.split_segment`, with `merge_back` as its reverse. It copies every column in `COMPARED`, the same list the merge guard uses | A new column cannot be forgotten in one of the two: a test fails until it is classified. Transfer, allocate and identify-one keep their own code, so their behaviour cannot change here |
 | Archive and restore | A field (`archived`) of the ordinary edit | One versioned, receipt-backed operation instead of three |
 | Version of a definition change | The definition's own version, not the Type's | Reads already return it. Renaming a detail does not make someone's edit of the Type's name fail |
 | Version of a barcode change | The Type's version | Barcodes have none of their own, and `upc` is a column of the Type |
 | Barcode writes | One PATCH with `add`, `remove` or `reorder` | A barcode never appears in a URL, so not in access logs. A stale list cannot drop a barcode it did not know |
-| Key of a detail | Chosen by the client, unique for the Type including archived details | 6a's rule. "Archive and create a new one" therefore needs another key; 409 `detail_key_used` says so |
+| Key of a detail | Chosen by the client, unique for the Type including archived details | 6a's rule, confirmed by the owner, 2026-12-28. "Archive and create a new one" therefore needs another key; 409 `detail_key_used` says so |
 | Archived detail | Takes no new value. Clearing its old value works | Archived means "no longer offered"; a wrong old value can still be removed without restoring the detail |
 | Unused quantity | Part of a segment with the values it already has: 409 `no_change` | It would only create a twin. A whole-segment edit that changes nothing is accepted and advances the version, as other edits do |
-| Who can undo | The account that made the change | The packing rule |
+| Who can undo | The account that made the change | Confirmed by the owner, 2026-12-28. The packing rule |
+| Item history | Shows a change of Item details as `details_changed` with the number of units, and its Undo as `details_change_undone` | Owner, 2026-12-28. Never which details, a value, a segment or a person. Undo has its own kind, as for stock moves; otherwise history would show a change that no longer exists |
 | Undo after the option was removed | Refused | The old value would have no label |
 | Short text and Store | One line; a line break is refused | "Single-line text" in decision 5 of v1.1 |
 | Receipts | A detail or barcode receipt returns IDs, versions, quantities and counts, not the values | 6a's rule. The client knows what it sent and can read the rest |
@@ -2783,7 +2785,8 @@ Implements the write side of Proposal v1.1 on the 6a schema. How it behaves is d
 
 - **`upc` rule.** `upc` is the first barcode, or null. Text that is no barcode stays in `upc` until someone edits `upc` itself; barcodes are kept beside it. The rule sits on the mapper, so the unmounted cost metadata service follows it too. Its code is unchanged.
 - **Costing.** No costing file changed. The new service opens ordinary sessions, which already refuse a household with the costing contract; a test covers each write. The Undo guards that 6a added cover details written here.
-- **Frontend.** Eight transport methods in `localApi.ts`, because the build requires every operation of the contract to have one. No screen uses them.
+- **History readers.** The new kinds need the same opt-in as the other detail reads, so the paused cost candidate keeps the history it had.
+- **Frontend.** Eight transport methods in `localApi.ts`, because the build requires every operation of the contract to have one. No screen uses them. The item's history panel gets two labels, "Details changed" and "Details change undone", because its label list must cover every kind; showing the number of units is for 6c.
 
 Existing tests changed: the PostgreSQL RLS table count 42 → 43; the schema head in the downgrade test; the excluded tables of the 0037 export check, which now allow for one added later; and two parameter names in the HTTP route parity check.
 

@@ -498,8 +498,10 @@ The hosted contract stays at draft.8 and local auth at draft.1.
 | `no_change` | Some units already have the requested values, so a split would be pointless |
 | `barcode_used`, `barcode_limit` | The Type has this barcode, or has 20 |
 
-A refused Undo, too little stock and a reused key have no `reason`: they keep
-the existing conflict shape. `upc` stays deprecated; how it follows the
+A refused Undo, also one after 24 hours, too little stock and a reused key have
+no `reason`: they keep the existing conflict shape. `upc` stays deprecated; how it follows the
 barcodes is in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md).
+`GET /catalogue-items/{itemId}/activity` has two more kinds, `details_changed`
+and `details_change_undone`. Only these have `quantity`, the number of units.
 Bodies of the three writes with long text or option lists may be up to 262144
 bytes; the others keep the 4096-byte limit.
