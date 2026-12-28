@@ -1,7 +1,7 @@
 """Same synthetic inventory contract on real MariaDB and PostgreSQL."""
 import os
 import json
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from threading import Barrier
 from unittest.mock import patch
 import unittest
@@ -52,6 +52,15 @@ def migration_fixture_session(engine, group_id):
 
 @unittest.skipUnless(os.getenv("BOXTRACK_PERSISTENCE_CI") == "1", "disposable CI only")
 class PersistenceTests(unittest.TestCase):
+    LEGACY_UPC = {
+        identifier(970): {
+            972: "000123450", 973: "000123450",  # one barcode on two Types
+            974: "7", 975: "1" * 64,
+            # Never found by the exact barcode reads, so not barcodes now.
+            976: " 000123450", 977: "000123450 ", 978: "000123450\n", 979: "ABC-123",
+            980: "\uff11\uff12\uff13", 981: "1" * 65, 982: "", 983: None},
+        identifier(971): {972: "000123450", 973: "999"}}
+
     @classmethod
     def setUpClass(cls):
         dialect = os.environ["BOXTRACK_TEST_DATABASE"]
@@ -156,6 +165,13 @@ class PersistenceTests(unittest.TestCase):
                             version=1, name="Count recipe"))
             session.execute(RecipeComponent.__table__.insert().values(group_id=group, recipe_id=identifier(964),
                             recipe_version=1, direction="input", item_id=identifier(961), quantity=2147483647))
+        upgrade(cls.engine, revision="0037_packing_sessions")
+        # Barcodes as they exist before 0038; the same IDs in two households.
+        for group, codes in cls.LEGACY_UPC.items():
+            with migration_fixture_session(cls.engine, group) as session:
+                session.execute(CatalogueItem.__table__.insert().inline(), [
+                    {"group_id": group, "id": identifier(number), "name": "Legacy barcode", "upc": upc}
+                    for number, upc in codes.items()])
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
@@ -4053,7 +4069,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 39)
+            self.assertEqual(len(protected), 42)
+            self.assertTrue({"type_detail_definitions", "placement_detail_values", "type_barcodes"} <= protected)  # 0038
             self.assertTrue({"packing_session_boxes", "container_packing_states"} <= protected)  # 0037
             self.assertTrue({"production_cost_events", "production_cost_outputs"} <= protected)
             self.assertTrue({"packing_cost_additions", "packing_cost_undos"} <= protected)
@@ -4575,3 +4592,644 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(session.scalars(select(PackingAddition).where(
                     PackingAddition.account_id == alex)).all(), [])
         self.assertEqual(again["quantity"], 1)
+
+    # --- Phase 6a: Type details, barcodes, display grouping (#178) ---------------
+
+    COLOURS = [{"key": "white", "label": "White"}, {"key": "black", "label": "Black"}, {"key": "red", "label": "Red"}]
+
+    def _detail_fixture(self, group=None, ids=None):
+        """A household with one Type whose definitions were added out of order."""
+        from types import SimpleNamespace
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import new_definition
+        f = SimpleNamespace(group=group or uuid7(), account=uuid7())
+        f.item, f.room, f.box, f.other_box = ids or (uuid7() for _ in range(4))
+        f.scope = {"group_id": f.group, "account_id": f.account}
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add_all([CatalogueItem(group_id=f.group, id=f.item, name="USB-C cable", upc="000123"),
+                             Location(group_id=f.group, id=f.room, name="Closet"),
+                             Container(group_id=f.group, id=f.box, number=1), Container(group_id=f.group, id=f.other_box, number=2)])
+            session.flush()
+            define = lambda **fields: new_definition(session, group_id=f.group, type_id=f.item, **fields).id
+            f.colour = define(key="colour", label="Colour", kind="choice_single", options=self.COLOURS, splits_display=True, position=1)
+            f.length = define(key="length", label="Length", kind="number", unit="'", splits_display=True, position=0)
+            f.note = define(key="remark", label="Remark", kind="long_text", position=2)
+        allow = dict(check_access=lambda a, g: g == f.group, check_permission=lambda *_: True)
+        f.reads = InventoryReadService(self.engine, check_access=allow["check_access"], type_details=True)
+        f.stock = StockTransferService(self.engine, **allow)
+        f.updates = InventoryUpdateService(self.engine, **allow)
+        return f
+
+    def _record(self, f, placement, **values):
+        """Record values as 6b will; `values` are named after fixture definitions."""
+        from services.boxtrack_application.type_detail_rules import value_fields
+        from services.boxtrack_persistence.models import PlacementDetailValue, TypeDetailDefinition
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            for name, value in values.items():
+                definition = session.get(TypeDetailDefinition, (f.group, getattr(f, name)))
+                session.merge(PlacementDetailValue(group_id=f.group, placement_id=placement, **value_fields(definition, value)))
+
+    def _segment(self, f, quantity=1, *, box=None, room=None, columns=None, **values):
+        from uuid6 import uuid7
+        placement = uuid7()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(Placement(**{"group_id": f.group, "id": placement, "item_id": f.item, "quantity": quantity,
+                                     "container_id": box or (None if room else f.box), "location_id": room, **(columns or {})}))
+        self._record(f, placement, **values)
+        return placement
+
+    def test_type_barcode_backfill_uses_the_exact_read_rule(self):
+        from services.boxtrack_persistence.models import TypeBarcode
+        first, second = self.LEGACY_UPC
+        expected = {first: {(972, "000123450"), (973, "000123450"), (974, "7"), (975, "1" * 64)},
+                    second: {(972, "000123450"), (973, "999")}}
+        for group, codes in self.LEGACY_UPC.items():
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                rows = session.scalars(select(TypeBarcode).where(TypeBarcode.group_id == group)).all()
+                self.assertEqual({(row.type_id, row.code) for row in rows}, {(identifier(n), code) for n, code in expected[group]})
+                self.assertEqual({row.position for row in rows}, {0})
+                items = session.scalars(select(CatalogueItem).where(CatalogueItem.group_id == group)).all()
+                # The original text and version are untouched, scannable or not.
+                self.assertEqual({(row.id, row.upc, row.version) for row in items},
+                                 {(identifier(n), upc, 1) for n, upc in codes.items()})
+        reads = InventoryReadService(self.engine, check_access=lambda *_: True, type_details=True)
+        scope = {"group_id": first, "account_id": identifier(990)}
+        shared = reads.catalogue_by_barcode("000123450", **scope)
+        self.assertEqual([row["id"] for row in shared.items], [str(identifier(972)), str(identifier(973))])
+        self.assertEqual(reads.catalogue_by_barcode("123450", **scope).total_count, 0)
+        # Text that is no barcode is still returned as upc and still searchable.
+        self.assertEqual([(row["upc"], row["barcodes"]) for row in reads.catalogue_items(query="abc-12", **scope).items], [("ABC-123", [])])
+
+    def test_type_detail_migration_has_no_destructive_downgrade(self):
+        from alembic import command
+        from alembic.config import Config
+        from services.boxtrack_persistence import migrate
+        config = Config()
+        config.set_main_option("script_location", str(os.path.join(os.path.dirname(migrate.__file__), "migrations")))
+        with self.engine.connect() as connection:
+            config.attributes["connection"] = connection
+            with self.assertRaisesRegex(RuntimeError, "Restore a verified backup"):
+                command.downgrade(config, "0037_packing_sessions")
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.execute(text("SELECT version_num FROM boxtrack_inventory.alembic_version")).scalar_one(),
+                             "0038_type_details")
+
+    def test_type_detail_definition_checks(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import TypeDetailDefinition, TypeBarcode
+        f, other = self._detail_fixture(), self._detail_fixture()
+        def insert(table, **values):
+            def run():
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    session.execute(table.insert().values(group_id=f.group, **values))
+            return run
+        # Core inserts skip the service, so the database itself must refuse.
+        definition = lambda **values: insert(TypeDetailDefinition.__table__, **{
+            "id": uuid7(), "type_id": f.item, "key": "x" + uuid7().hex, "label": "X", "kind": "short_text", "position": 9, **values})
+        options = self.COLOURS
+        for name, values in {
+            "unknown kind": dict(kind="colour"), "kind is case-sensitive": dict(kind="Short_Text"),
+            "long text splits": dict(kind="long_text", splits_display=True),
+            "unit on text": dict(unit="cm"), "unit on choice": dict(kind="choice_single", options=options, unit="cm"),
+            "empty unit": dict(kind="number", unit=""),
+            "options on number": dict(kind="number", options=options), "options on yes/no": dict(kind="yes_no", options=options),
+            "single without options": dict(kind="choice_single"), "multi without options": dict(kind="choice_multi"),
+            "empty key": dict(key=""), "key format": dict(key="Colour Name"), "empty label": dict(label=""),
+            "position": dict(position=-1), "version": dict(version=0), "archived": dict(archived_at_ms=-1),
+        }.items():
+            with self.subTest(name):
+                self.assert_constraint_violation(definition(**values), kind="check")
+        self.assert_constraint_violation(definition(key="colour"), kind="unique")
+        self.assert_constraint_violation(definition(type_id=other.item), kind="foreign_key")
+        for values in (dict(kind="long_text"), dict(kind="number", unit="cm", splits_display=True), dict(kind="number"),
+                       dict(kind="choice_multi", options=options, splits_display=True), dict(kind="date"), dict(kind="yes_no", splits_display=True)):
+            with self.subTest(allowed=values["kind"]):
+                definition(**values)()
+
+        barcode = lambda **values: insert(TypeBarcode.__table__, **{"type_id": f.item, "code": "55", "position": 1, **values})
+        for code in ("", "12a", "12 ", " 12", "12\n"):
+            with self.subTest(code=code):
+                self.assert_constraint_violation(barcode(code=code), kind="check")
+        self.assert_constraint_violation(barcode(code="000123"), kind="unique")
+        self.assert_constraint_violation(barcode(type_id=other.item), kind="foreign_key")
+
+        def change(model, row_id, **values):
+            def run():
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    table = model.__table__
+                    session.execute(table.update().where(table.c.group_id == f.group, table.c.id == row_id).values(**values))
+            return run
+        for duration, unit in ((1, None), (None, "years"), (0, "years"), (10001, "days"), (1, "weeks")):
+            with self.subTest(warranty=(duration, unit)):
+                self.assert_constraint_violation(change(CatalogueItem, f.item, default_warranty_duration=duration, default_warranty_unit=unit), kind="check")
+        change(CatalogueItem, f.item, default_warranty_duration=10000, default_warranty_unit="days")()
+        self.assert_constraint_violation(change(Placement, self._segment(f), purchase_store=""), kind="check")
+
+    def test_type_detail_value_checks(self):
+        from datetime import date
+        from decimal import Decimal
+        from sqlalchemy import Text, type_coerce
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import new_definition
+        from services.boxtrack_persistence.models import PlacementDetailValue, TypeDetailDefinition
+        f = self._detail_fixture()
+        kinds, second = {}, uuid7()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            for position, kind in enumerate(("short_text", "long_text", "number", "choice_single", "choice_multi", "date", "yes_no")):
+                kinds[kind] = new_definition(session, group_id=f.group, type_id=f.item, key="k_" + kind, label=kind, kind=kind,
+                    position=position, options=self.COLOURS if kind.startswith("choice") else None).id
+            session.add(CatalogueItem(group_id=f.group, id=second, name="Other Type"))
+            session.flush()
+            foreign = new_definition(session, group_id=f.group, type_id=second, key="other", label="Other", kind="yes_no", position=0).id
+        good = {"short_text": ("text_value", "x"), "long_text": ("text_value", "x\ny"), "number": ("number_value", Decimal("-1.5")),
+                "choice_single": ("text_value", "red"), "choice_multi": ("choice_keys", ("red",)),
+                "date": ("date_value", date(2021, 5, 1)), "yes_no": ("bool_value", False)}
+        columns = ("text_value", "number_value", "date_value", "bool_value", "choice_keys")
+        table = PlacementDetailValue.__table__
+        def value(kind, **values):
+            def run():
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    session.execute(table.insert().values(**{"group_id": f.group, "placement_id": segment, "type_id": f.item,
+                        "definition_id": kinds.get(kind), "kind": kind, **values}))
+            return run
+        for kind, (column, right) in good.items():
+            segment = self._segment(f)
+            with self.subTest(kind=kind):
+                self.assert_constraint_violation(value(kind), kind="check")  # nothing set
+                for wrong in columns:
+                    if wrong != column:
+                        sample = next(v for c, v in good.values() if c == wrong)
+                        self.assert_constraint_violation(value(kind, **{wrong: sample}), kind="check")
+                        self.assert_constraint_violation(value(kind, **{column: right, wrong: sample}), kind="check")
+                value(kind, **{column: right})()
+                self.assert_constraint_violation(value(kind, **{column: right}), kind="unique")
+        segment = self._segment(f)
+        for kind, limit in (("short_text", 200), ("long_text", 2000), ("choice_single", 64)):
+            with self.subTest(limit=kind):
+                self.assert_constraint_violation(value(kind, text_value=""), kind="check")
+                self.assert_constraint_violation(value(kind, text_value="\u00e9" * (limit + 1)), kind="check")
+                value(kind, text_value="\u00e9" * limit)()
+        # The value's kind and Type must be its definition's and its segment's.
+        self.assert_constraint_violation(value("yes_no", definition_id=kinds["number"], bool_value=True), kind="foreign_key")
+        self.assert_constraint_violation(value("yes_no", definition_id=foreign, bool_value=True), kind="foreign_key")
+        self.assert_constraint_violation(value("yes_no", definition_id=foreign, type_id=second, bool_value=True), kind="foreign_key")
+        # Lossy or ambiguous values never reach SQL; a set is stored canonically.
+        for column, bad in (("number_value", 1.5), ("number_value", Decimal("0.0000001")), ("number_value", Decimal("1e12")),
+                            ("choice_keys", ()), ("choice_keys", "red"), ("choice_keys", ("Not a key",))):
+            with self.subTest(bad=bad), self.assertRaises(Exception) as caught:
+                value("number" if column == "number_value" else "choice_multi", **{column: bad})()
+            self.assertIn("ValueError", repr(caught.exception.__cause__ or caught.exception) + repr(caught.exception))
+        value("choice_multi", choice_keys=("white", "red", "black", "red"))()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            row = session.get(PlacementDetailValue, (f.group, segment, kinds["choice_multi"]))
+            self.assertEqual(row.choice_keys, ("black", "red", "white"))
+            raw = session.scalar(select(type_coerce(table.c.choice_keys, Text)).where(
+                table.c.group_id == f.group, table.c.placement_id == segment, table.c.kind == "choice_multi"))
+            self.assertEqual(raw, '["black","red","white"]')
+        # Archive, never delete: a definition or segment with values stays.
+        for model, row_id in ((TypeDetailDefinition, kinds["choice_multi"]), (Placement, segment)):
+            with self.subTest(delete=model.__name__), self.assertRaises(IntegrityError) as caught:
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    session.execute(model.__table__.delete().where(model.__table__.c.group_id == f.group, model.__table__.c.id == row_id))
+            code = caught.exception.orig.sqlstate if self.postgres else caught.exception.orig.args[0]
+            self.assertEqual(code, "23503" if self.postgres else 1451)
+
+    def test_type_detail_service_rules_and_active_limit(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import MAX_ACTIVE_DEFINITIONS, new_definition, value_fields
+        from services.boxtrack_persistence.models import TypeDetailDefinition
+        f = self._detail_fixture()
+        def define(**fields):
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                return new_definition(session, **{"group_id": f.group, "type_id": f.item, "key": "x" + uuid7().hex,
+                                                  "label": "X", "kind": "short_text", "position": 5, **fields}).id
+        option = lambda key, label: {"key": key, "label": label}
+        for fields in (dict(kind="colour"), dict(key="Not a slug"), dict(label=" "), dict(label="x" * 101), dict(position=-1),
+                       dict(kind="long_text", splits_display=True), dict(unit="cm"), dict(kind="number", unit="x" * 21),
+                       dict(options=self.COLOURS), dict(kind="choice_single"), dict(kind="choice_multi", options=[]),
+                       dict(kind="choice_single", options=[option("a", "A"), option("a", "B")]),
+                       dict(kind="choice_single", options=[option("a", "A"), option("b", "A")]),
+                       dict(kind="choice_single", options=[option("A b", "A")]),
+                       dict(kind="choice_single", options=[option(f"o{n}", f"O{n}") for n in range(51)])):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                define(**fields)
+        with self.assertRaises(LookupError):
+            define(type_id=uuid7())
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            colour, length = (session.get(TypeDetailDefinition, (f.group, key)) for key in (f.colour, f.length))
+            for definition, bad in ((colour, "blue"), (length, 1.5), (length, "3")):
+                with self.assertRaises(ValueError):
+                    value_fields(definition, bad)
+        # 3 from the fixture. A second writer waits for the first instead of
+        # counting without it, so the last slot cannot be taken twice.
+        added = [define() for _ in range(MAX_ACTIVE_DEFINITIONS - 4)]
+        with ThreadPoolExecutor(1) as pool:
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                new_definition(session, group_id=f.group, type_id=f.item, key="last", label="Last", kind="date", position=6)
+                waiting = pool.submit(define)
+                with self.assertRaises(FutureTimeout):
+                    waiting.result(1)
+            with self.assertRaisesRegex(ValueError, "at most 20 active"):
+                waiting.result(10)
+        # Archiving frees a slot; archived definitions do not count.
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.get(TypeDetailDefinition, (f.group, added[0])).archived_at_ms = 1
+        define()
+        with self.assertRaises(ValueError):
+            define()
+        self.assertEqual(len(f.reads.item_information(f.item, **f.scope)["item"]["details"]), MAX_ACTIVE_DEFINITIONS)
+
+    def test_type_reads_return_definitions_barcodes_and_default_warranty(self):
+        from services.boxtrack_persistence.models import TypeBarcode
+        f = self._detail_fixture()
+        self._segment(f, 2)
+        creates = InventoryCreateService(self.engine, check_access=lambda *_: True, check_permission=lambda *_: True)
+        twin = creates.create_catalogue_item({"name": "Twin", "upc": "777"}, **f.scope)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            row = session.get(CatalogueItem, (f.group, f.item))
+            row.default_warranty_duration, row.default_warranty_unit = 2, "years"
+            session.add(TypeBarcode(group_id=f.group, type_id=f.item, code="777", position=1))
+        item = f.reads.item_information(f.item, **f.scope)["item"]
+        self.assertEqual([(d["key"], d["kind"], d["unit"], d["splitsDisplay"], d["position"]) for d in item["details"]],
+                         [("length", "number", "'", True, 0), ("colour", "choice_single", None, True, 1), ("remark", "long_text", None, False, 2)])
+        self.assertEqual(item["details"][1]["options"], self.COLOURS)
+        self.assertEqual((item["upc"], item["barcodes"]), ("000123", ["000123", "777"]))
+        self.assertEqual((item["defaultWarrantyDuration"], item["defaultWarrantyUnit"]), (2, "years"))
+        json.dumps(item)
+        ids = lambda page: [row["id"] for row in page.items]
+        self.assertEqual(f.reads.catalogue_by_barcode("000123", **f.scope).items, (item,))
+        self.assertIn(item, f.reads.catalogue_items(**f.scope).items)
+        # Any barcode finds the Type; a shared one finds every Type.
+        self.assertEqual(set(ids(f.reads.catalogue_by_barcode("777", **f.scope))), {str(f.item), twin["id"]})
+        for page in (f.reads.stock_by_barcode("777", **f.scope), f.reads.stock_view(barcode="777", **f.scope),
+                     f.reads.search("777", **f.scope), f.reads.search("77", **f.scope), f.reads.search("0012", **f.scope)):
+            self.assertEqual(page.total_count, 1)
+        self.assertEqual(f.reads.stock_by_barcode("77", **f.scope).total_count, 0)  # exact only
+        for query in ("\u4e2d", "\U0001f9f6", "77%"):
+            self.assertEqual(f.reads.search(query, **f.scope).total_count, 0)
+        # Existing upc edits move the first barcode only, and keep scanning right.
+        def edit(upc):
+            version = f.reads.item_information(f.item, **f.scope)["item"]["version"]
+            result = f.updates.update_catalogue_item(f.item, {"upc": upc}, **f.scope, expected_version=version)
+            self.assertEqual(result["upc"], upc)
+            return f.reads.item_information(f.item, **f.scope)["item"]["barcodes"]
+        self.assertEqual(edit("888"), ["888", "777"])
+        self.assertEqual(f.reads.catalogue_by_barcode("000123", **f.scope).total_count, 0)
+        self.assertEqual(edit("888"), ["888", "777"])
+        self.assertEqual(edit("777"), ["777"])
+        self.assertEqual(edit("not a barcode"), [])
+        self.assertEqual(edit("999"), ["999"])
+        self.assertEqual(edit(None), [])
+        with self.assertRaises(InventoryVersionMismatch):
+            f.updates.update_catalogue_item(f.item, {"upc": "1"}, **f.scope, expected_version=1)
+        self.assertEqual(f.reads.catalogue_by_barcode("1", **f.scope).total_count, 0)
+
+    def test_display_groups_follow_type_place_and_splitting_values(self):
+        from datetime import date
+        from decimal import Decimal
+        from services.boxtrack_persistence.models import TypeDetailDefinition
+        f = self._detail_fixture()
+        white = self._segment(f, 2, length=3, colour="white", columns={"purchased_on": date(2021, 5, 1), "purchase_store": "Old shop"})
+        same = self._segment(f, 4, length=Decimal("3.000000"), colour="white", note="Record only", columns={"purpose": "sale", "notes": "Other"})
+        black = self._segment(f, 1, length=3, colour="black")
+        unknown_colour = self._segment(f, 1, length=3)
+        bare, bare_too = self._segment(f, 1), self._segment(f, 5, note="Still nothing that splits")
+        elsewhere = self._segment(f, 7, box=f.other_box, length=3, colour="white")
+        loose = self._segment(f, 8, room=f.room, length=3, colour="white")
+        rows = {UUID(row["placement"]["id"]): row for row in f.reads.item_placements(f.item, **f.scope).items}
+        members = lambda pid: [(UUID(m["placementId"]), m["quantity"]) for m in rows[pid]["displayGroup"]["members"]]
+        key, label = (lambda pid, field=field: rows[pid]["displayGroup"][field] for field in ("key", "label"))
+        # Equal splitting values group, whatever the record-only details say.
+        self.assertEqual(members(white), [(white, 2), (same, 4)])
+        self.assertEqual(members(same), members(white))
+        self.assertEqual(members(bare), [(bare, 1), (bare_too, 5)])
+        for alone in (black, unknown_colour, elsewhere, loose):
+            self.assertEqual([pid for pid, _ in members(alone)], [alone])
+        self.assertEqual(len({key(pid) for pid in rows}), 6)
+        self.assertEqual(key(white), key(same))
+        # Values in position order, although Colour was defined first.
+        self.assertEqual(label(white), "USB-C cable (3', White)")
+        self.assertEqual(label(black), "USB-C cable (3', Black)")
+        self.assertEqual(label(unknown_colour), "USB-C cable (3')")
+        self.assertEqual(label(bare_too), "USB-C cable")
+        self.assertEqual((rows[white]["purchasedOn"], rows[white]["purchaseStore"]), ("2021-05-01", "Old shop"))
+        self.assertEqual((rows[black]["purchasedOn"], rows[black]["purchaseStore"]), (None, None))
+        self.assertEqual([(d["key"], d["label"], d["kind"], d["value"], d["display"]) for d in rows[same]["details"]],
+                         [("length", "Length", "number", "3", "3'"), ("colour", "Colour", "choice_single", "white", "White"),
+                          ("remark", "Remark", "long_text", "Record only", "Record only")])
+        # Box contents, stock and Find agree, and a page never truncates a group.
+        for read in (lambda **page: f.reads.container_stock(f.box, **f.scope, **page), lambda **page: f.reads.search("cable", **f.scope, **page),
+                     lambda **page: f.reads.stock_by_barcode("000123", **f.scope, **page)):
+            found = [read(page=number, page_size=1).items[0] for number in range(1, 7)]
+            for row in found:
+                self.assertEqual(row, rows[UUID(row["placement"]["id"])])
+        stock = f.reads.stock_view(item_id=f.item, **f.scope)
+        self.assertEqual({row["match"]["placement"]["id"]: row["match"] for row in stock.items}, {str(pid): row for pid, row in rows.items()})
+        self.assertEqual(f.reads.placement_information(white, **f.scope), rows[white])
+        # A filtered list counts only what it shows; the key stays the same.
+        sale = f.reads.stock_view(purpose="sale", **f.scope).items[0]["match"]["displayGroup"]
+        self.assertEqual((sale["key"], [m["placementId"] for m in sale["members"]]), (key(white), [str(same)]))
+        # Regrouping is display only: no segment, version or value changes.
+        before = self._placements(f.group, f.item)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.get(TypeDetailDefinition, (f.group, f.colour)).splits_display = False
+        regrouped = f.reads.placement_information(white, **f.scope)["displayGroup"]
+        self.assertEqual({UUID(m["placementId"]) for m in regrouped["members"]}, {white, same, black, unknown_colour})
+        self.assertEqual(regrouped["label"], "USB-C cable (3')")
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.get(TypeDetailDefinition, (f.group, f.length)).archived_at_ms = 1
+        archived = f.reads.placement_information(white, **f.scope)
+        self.assertEqual(archived["displayGroup"]["label"], "USB-C cable")
+        self.assertEqual(len(archived["displayGroup"]["members"]), 6)
+        self.assertEqual([(d["key"], d["archived"], d["display"]) for d in archived["details"]], [("length", True, "3'"), ("colour", False, "White")])
+        self.assertEqual(self._placements(f.group, f.item), before)
+
+    def test_display_groups_compare_choice_sets_and_other_kinds(self):
+        from datetime import date
+        from services.boxtrack_application.type_detail_rules import new_definition
+        from services.boxtrack_persistence.models import TypeDetailDefinition
+        f = self._detail_fixture()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            for position, (name, kind, fields) in enumerate((("tones", "choice_multi", {"options": self.COLOURS}), ("braided", "yes_no", {}),
+                    ("made", "date", {}), ("brand", "short_text", {}), ("weight", "number", {"unit": "kg"})), start=3):
+                setattr(f, name, new_definition(session, group_id=f.group, type_id=f.item, key=name, label=name, kind=kind,
+                                                position=position, splits_display=True, **fields).id)
+        group = lambda pid: f.reads.placement_information(pid, **f.scope)["displayGroup"]
+        first = self._segment(f, tones=("red", "white"))
+        self.assertEqual(group(first)["key"], group(self._segment(f, tones=["white", "red"]))["key"])
+        self.assertEqual(group(first)["label"], "USB-C cable (White + Red)")  # option order
+        self.assertEqual(len(group(first)["members"]), 2)
+        for other in ({"tones": ("red",)}, {"tones": ("red", "white", "black")}, {}):
+            self.assertNotEqual(group(first)["key"], group(self._segment(f, **other))["key"])
+        base = dict(braided=False, made=date(2020, 2, 29), brand="Acme", weight=2)
+        row = self._segment(f, **base)
+        self.assertEqual(group(row)["label"], "USB-C cable (No, 2020-02-29, Acme, 2 kg)")
+        for changed in (dict(braided=True), dict(made=date(2020, 3, 1)), dict(brand="acme"), dict(weight=-2)):
+            self.assertNotEqual(group(row)["key"], group(self._segment(f, **{**base, **changed}))["key"], changed)
+        no_answer = {name: value for name, value in base.items() if name != "braided"}
+        self.assertNotEqual(group(row)["key"], group(self._segment(f, **no_answer))["key"])  # "No" is recorded
+        # Renaming an option relabels it; the stored key and grouping hold.
+        key = group(first)["key"]
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            definition = session.get(TypeDetailDefinition, (f.group, f.tones))
+            definition.options = [{**o, "label": "Scarlet"} if o["key"] == "red" else o for o in definition.options]
+        self.assertEqual((group(first)["key"], group(first)["label"]), (key, "USB-C cable (White + Scarlet)"))
+
+    def test_measured_stock_groups_use_canonical_quantities(self):
+        from decimal import Decimal
+        from uuid6 import uuid7
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        from services.boxtrack_persistence.models import QuantityContractGate, QuantityHouseholdMode
+        group, item, room, one, two = (uuid7() for _ in range(5))
+        with migration_fixture_session(self.engine, group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(QuantityHouseholdMode(group_id=group, minimum_contract=2))
+            session.flush()
+            session.add_all([CatalogueItem(group_id=group, id=item, name="Yarn", quantity_unit="g", measured_contract=2),
+                             Location(group_id=group, id=room, name="Shelf")])
+            session.flush()
+            session.add_all([Placement(group_id=group, id=pid, item_id=item, location_id=room, quantity=amount, quantity_unit="g")
+                             for pid, amount in ((one, Decimal("0.5")), (two, Decimal("12")))])
+        reads = CanonicalStockReadService(self.engine, check_access=lambda *_: True, type_details=True)
+        row = reads.search("yarn", group_id=group, account_id=uuid7()).items[0]
+        self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(one), "quantity": {"amount": "0.500000", "unit": "g"}},
+                                                          {"placementId": str(two), "quantity": {"amount": "12.000000", "unit": "g"}}])
+        self.assertEqual(reads.item_information(item, group_id=group, account_id=uuid7())["item"]["barcodes"], [])
+
+    def test_splits_carry_every_detail_and_undo_restores_them(self):
+        from datetime import date
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_sessions import PackingSessionService
+        from services.boxtrack_persistence.models import PlacementDetailValue
+        f = self._detail_fixture()
+        sessions = PackingSessionService(self.engine, display_names=lambda ids: {}, check_access=lambda *_: True, check_permission=lambda *_: True)
+        facts = dict(length=3, colour="white", note="Same reel")
+        columns = {"purchased_on": date(2021, 5, 1), "purchase_store": "Old shop"}
+        source = self._segment(f, 10, box=f.other_box, columns=columns, **facts)
+        read = lambda pid: f.reads.placement_information(pid, **f.scope)
+        def carried(pid):
+            row = read(pid)
+            return [(d["key"], d["value"]) for d in row["details"]], row["purchasedOn"], row["purchaseStore"]
+        expected = ([("length", "3"), ("colour", "white"), ("remark", "Same reel")], "2021-05-01", "Old shop")
+        self.assertEqual(carried(source), expected)
+        # Partial transfer, partial reallocation and identify-one all split.
+        token = sessions.open(f.box, None, **f.scope)["sessionId"]
+        moved = f.stock.transfer_placement(source, {"quantity": 4, "containerId": str(f.box), "packingSessionId": token},
+                                           **f.scope, expected_version=1, idempotency_key="split")
+        target = UUID(moved["destination"]["id"])
+        self.assertEqual(set(moved["destination"]), {"id", "groupId", "version", "itemId", "containerId", "locationId", "locationNote", "quantity", "notes"})
+        allocated = UUID(f.updates.update_stock_details(source, {"action": "allocate", "quantity": 1, "purpose": "sale"},
+                                                        **f.scope, expected_version=2)["placementId"])
+        loose = UUID(f.stock.transfer_placement(source, {"quantity": 1, "locationId": str(f.room)}, **f.scope, expected_version=3)["destination"]["id"])
+        unit = UUID(f.updates.set_placement_asset(source, {"serialNumber": "S1", "modelNumber": None, "identifyOne": True},
+                                                  **f.scope, expected_version=4)["placementId"])
+        for pid in (source, target, allocated, loose, unit):
+            self.assertEqual(carried(pid), expected)
+        # A fresh pair for Undo: an identical half merges back without residue.
+        origin = self._segment(f, 5, box=f.other_box, columns=columns, **facts)
+        f.stock.transfer_placement(origin, {"quantity": 2, "containerId": str(f.box), "packingSessionId": token},
+                                   **f.scope, expected_version=1, idempotency_key="undoable")
+        addition = self._additions(f.group, f.account, UUID(token))[0]
+        undone = self._undo(f.stock, f.group, f.account, token, addition, "undo")
+        self.assertEqual(self._undo(f.stock, f.group, f.account, token, addition, "undo"), undone)
+        self.assertEqual(read(origin)["placement"]["quantity"], 5)
+        self.assertEqual(carried(origin), expected)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            placements = set(session.scalars(select(Placement.id).where(Placement.group_id == f.group)))
+            recorded = session.scalars(select(PlacementDetailValue.placement_id).where(PlacementDetailValue.group_id == f.group)).all()
+        self.assertEqual(placements, {source, target, allocated, loose, unit, origin})
+        self.assertEqual(len(recorded), 3 * len(placements))
+
+    def test_merge_guard_compares_every_stored_attribute(self):
+        from datetime import date
+        from uuid6 import uuid7
+        from services.boxtrack_application.segment_identity import COMPARED, NOT_COMPARED, PLACE, may_merge
+        from services.boxtrack_persistence.models import IndividualAsset, StockLot
+        self.assertEqual(sorted(COMPARED + NOT_COMPARED), sorted(Placement.__table__.columns.keys()))
+        f = self._detail_fixture()
+        lot, asset = uuid7(), uuid7()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add_all([StockLot(group_id=f.group, id=lot, item_id=f.item), IndividualAsset(group_id=f.group, id=asset, item_id=f.item)])
+        def compare(first, second, **options):
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                rows = [session.get(Placement, (f.group, pid)) for pid in (first, second)]
+                results = {may_merge(session, *rows, **options), may_merge(session, *reversed(rows), **options)}
+            self.assertEqual(len(results), 1)
+            return results.pop()
+        plain = self._segment(f, 2)
+        self.assertTrue(compare(plain, self._segment(f, 9)))
+        changes = {"container_id": f.other_box, "location_id": f.room, "location_note": "Top", "notes": "Note", "lot_id": lot,
+                   "purpose": "sale", "purchased_on": date(2021, 5, 1), "purchase_store": "Shop"}
+        self.assertEqual(set(changes) | {"item_id", "quantity_unit"}, set(COMPARED))
+        for column, value in changes.items():
+            with self.subTest(column=column):
+                other = self._segment(f, 1, columns={column: value})
+                self.assertFalse(compare(plain, other))  # null-safe: None never equals a value
+                self.assertEqual(compare(plain, other, restores_place=True), column in PLACE)
+        self.assertFalse(compare(plain, self._segment(f, 1, columns={"asset_id": asset})))
+        self.assertTrue(compare(self._segment(f, colour="red", length=3), self._segment(f, length=3, colour="red")))
+        for values in (dict(colour="red"), dict(colour="white", length=3), dict(colour="red", length=4), dict(colour="red", length=3, note="x")):
+            with self.subTest(values=values):
+                self.assertFalse(compare(self._segment(f, colour="red", length=3), self._segment(f, **values)))
+
+    def test_undo_refuses_to_merge_segments_that_now_differ(self):
+        from datetime import date
+        from sqlalchemy import update
+        from services.boxtrack_application.packing_sessions import PackingSessionService
+        f = self._detail_fixture()
+        sessions = PackingSessionService(self.engine, display_names=lambda ids: {}, check_access=lambda *_: True, check_permission=lambda *_: True)
+        token = sessions.open(f.box, None, **f.scope)["sessionId"]
+        def transferred(key):
+            source = self._segment(f, 5, box=f.other_box, length=3)
+            moved = f.stock.transfer_placement(source, {"quantity": 2, "containerId": str(f.box), "packingSessionId": token},
+                                               **f.scope, expected_version=1, idempotency_key=key)
+            return source, UUID(moved["destination"]["id"])
+        def change_columns(pid, **values):
+            # Bypass versions on purpose: the snapshot check alone would miss this.
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                table = Placement.__table__
+                session.execute(update(table).where(table.c.group_id == f.group, table.c.id == pid).values(**values))
+        for name, change in {
+            "store on the moved part": lambda source, target: change_columns(target, purchase_store="Shop"),
+            "date on the remaining part": lambda source, target: change_columns(source, purchased_on=date(2021, 5, 1)),
+            "purpose": lambda source, target: change_columns(target, purpose="sale"),
+            "changed value": lambda source, target: self._record(f, target, length=4),
+            "extra value": lambda source, target: self._record(f, source, note="Only here"),
+        }.items():
+            with self.subTest(name):
+                source, target = transferred(name)
+                change(source, target)
+                addition = self._additions(f.group, f.account, UUID(token))[0]
+                rows = lambda: [f.reads.placement_information(pid, **f.scope) for pid in (source, target)]
+                before = rows()
+                with self.assertRaisesRegex(StockConflict, "cannot be merged"):
+                    self._undo(f.stock, f.group, f.account, token, addition, "undo " + name)
+                self.assertEqual(rows(), before)
+        # Undoing an addition deletes the segment, so recorded details stop it too.
+        for name, change in {"value": lambda pid: self._record(f, pid, length=3), "store": lambda pid: change_columns(pid, purchase_store="Shop"),
+                             "date": lambda pid: change_columns(pid, purchased_on=date(2021, 5, 1))}.items():
+            with self.subTest(acquired=name):
+                added = UUID(f.stock.create_packed_placement(f.box, {"itemId": str(f.item), "quantity": 1, "packingSessionId": token},
+                                                             **f.scope, idempotency_key="add " + name)["id"])
+                change(added)
+                with self.assertRaisesRegex(StockConflict, "cannot be removed"):
+                    self._undo(f.stock, f.group, f.account, token, self._additions(f.group, f.account, UUID(token))[0], "undo add " + name)
+                self.assertEqual(f.reads.placement_information(added, **f.scope)["placement"]["quantity"], 1)
+
+    def test_paused_cost_paths_carry_details_and_refuse_lossy_merge(self):
+        """The cost candidate stays unmounted; only its split and merge are guarded."""
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_packing import CostPackingService
+        from services.boxtrack_application.cost_reads import CostInventoryReadService
+        from services.boxtrack_application.segment_identity import detail_values
+        from services.boxtrack_application.type_detail_rules import value_fields
+        from services.boxtrack_persistence.database import _cost_candidate_session
+        from services.boxtrack_persistence.models import (CostHouseholdMode, PackingContinuation, PlacementDetailValue,
+                                                          QuantityContractGate, TypeDetailDefinition)
+        f, token = self._detail_fixture(), uuid7()
+        sources = [self._segment(f, 3, box=f.other_box, length=3, columns={"purchase_store": "Shop"}) for _ in range(2)]
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(PackingContinuation(group_id=f.group, account_id=f.account, session_id=token, container_id=f.box))
+        with migration_fixture_session(self.engine, f.group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
+        packing = CostPackingService(self.engine, check_access=lambda *_: True, check_permission=lambda *_: True)
+        active = {**f.scope, "packing_session_id": token}
+        moves = [packing.transfer(source, {"quantity": {"amount": "1", "unit": "count"}, "containerId": str(f.box)}, **active,
+                                  expected_version=1, idempotency_key=str(source)) for source in sources]
+        targets = [UUID(move["destination"]["placementId"]) for move in moves]
+        with _cost_candidate_session(self.engine, authorized_group_id=f.group) as session:
+            for source, target in zip(sources, targets):
+                first, second = (session.get(Placement, (f.group, pid)) for pid in (source, target))
+                self.assertEqual(second.purchase_store, "Shop")
+                self.assertEqual(detail_values(session, first), detail_values(session, second))
+            definition = session.get(TypeDetailDefinition, (f.group, f.length))
+            session.merge(PlacementDetailValue(group_id=f.group, placement_id=targets[1], **value_fields(definition, 4)))
+        packing.undo(UUID(moves[0]["additionId"]), **active, idempotency_key="same")
+        with self.assertRaisesRegex(StockConflict, "Incompatible stock"):
+            packing.undo(UUID(moves[1]["additionId"]), **active, idempotency_key="different")
+        rows = CostInventoryReadService(self.engine, check_access=lambda *_: True).search("cable", **f.scope).items
+        self.assertEqual({tuple(sorted(row)) for row in rows}, {("container", "effectiveLocationId", "item", "placement")})
+
+    def test_details_stay_out_of_history_receipts_and_the_hosted_projection(self):
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_sessions import PackingSessionService
+        from services.boxtrack_application.packing_history import scope_history
+        from services.boxtrack_persistence.models import PackingAddition
+        f, marker = self._detail_fixture(), "Marker-" + uuid7().hex
+        sessions = PackingSessionService(self.engine, display_names=lambda ids: {}, check_access=lambda *_: True, check_permission=lambda *_: True)
+        token = sessions.open(f.box, None, **f.scope)["sessionId"]
+        source = self._segment(f, 5, box=f.other_box, note=marker, columns={"purchase_store": marker})
+        f.stock.transfer_placement(source, {"quantity": 2, "containerId": str(f.box), "packingSessionId": token},
+                                   **f.scope, expected_version=1, idempotency_key="move")
+        self._undo(f.stock, f.group, f.account, token, self._additions(f.group, f.account, UUID(token))[0], "undo")
+        f.stock.consume_placement(source, {"quantity": 1}, **f.scope, expected_version=3, idempotency_key="use")
+        self.assertIn(marker, json.dumps(f.reads.placement_information(source, **f.scope)))  # the marker is real
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            scope_history(session, f.account)
+            stored = [row for model, fields in ((InventoryActivity, ("details",)), (CreationReceipt, ("response",)),
+                                                (PackingAddition, ("source_before", "result")))
+                      for row in session.execute(select(*(getattr(model, name) for name in fields)).where(model.group_id == f.group))]
+        self.assertGreaterEqual(len(stored), 7)
+        self.assertNotIn(marker, repr(stored))
+        # Without the local opt-in, as in the hosted contract, nothing is added.
+        hosted = InventoryReadService(self.engine, check_access=lambda *_: True)
+        self.assertEqual(set(hosted.search("cable", **f.scope).items[0]), {"item", "placement", "container", "effectiveLocationId"})
+        self.assertEqual(set(hosted.catalogue_items(**f.scope).items[0]), {"id", "groupId", "version", "name", "upc", "category"})
+        for page in (hosted.search("cable", **f.scope), hosted.container_placements(f.other_box, **f.scope), f.reads.container_placements(f.other_box, **f.scope),
+                     f.reads.activity(**f.scope), f.reads.item_activity(f.item, **f.scope)):
+            self.assertNotIn(marker, json.dumps(page.items))
+
+    def test_type_details_are_isolated_between_households(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import PlacementDetailValue, TypeBarcode, TypeDetailDefinition
+        ids = tuple(uuid7() for _ in range(4))  # identical IDs expose a missing predicate on MariaDB
+        mine, theirs = self._detail_fixture(ids=ids), self._detail_fixture(ids=ids)
+        with inventory_session(self.engine, authorized_group_id=theirs.group) as session:
+            session.get(TypeDetailDefinition, (theirs.group, theirs.colour)).label = "Foreign label"
+            session.add(TypeBarcode(group_id=theirs.group, type_id=theirs.item, code="4242", position=1))
+        placement = self._segment(mine, 1, length=3)
+        with inventory_session(self.engine, authorized_group_id=theirs.group) as session:
+            session.add(Placement(group_id=theirs.group, id=placement, item_id=theirs.item, container_id=theirs.box, quantity=9))
+        self._record(theirs, placement, length=99, note="Foreign note")
+        self._segment(theirs, 6, length=3)
+        seen = json.dumps([mine.reads.item_information(mine.item, **mine.scope), mine.reads.catalogue_items(**mine.scope).items,
+                           mine.reads.stock_view(**mine.scope).items, mine.reads.container_stock(mine.box, **mine.scope).items,
+                           mine.reads.search("cable", **mine.scope).items, mine.reads.placement_information(placement, **mine.scope)])
+        self.assertNotIn("Foreign", seen)
+        self.assertNotIn("4242", seen)
+        self.assertNotIn(str(theirs.group), seen)
+        row = mine.reads.placement_information(placement, **mine.scope)
+        self.assertEqual([d["value"] for d in row["details"]], ["3"])
+        self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(placement), "quantity": 1}])
+        for read in (mine.reads.catalogue_by_barcode, mine.reads.stock_by_barcode, mine.reads.search):
+            self.assertEqual(read("4242", **mine.scope).total_count, 0)
+        with self.assertRaises(InventoryNotFound):
+            mine.reads.item_information(theirs.item, group_id=theirs.group, account_id=mine.account)
+        if self.postgres:
+            for model in (TypeDetailDefinition, PlacementDetailValue, TypeBarcode):
+                with self.engine.connect() as conn:  # no household selected
+                    self.assertEqual(conn.execute(select(func.count()).select_from(model)).scalar_one(), 0)
+                with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                    self.assertEqual(set(session.scalars(select(model.group_id))), {mine.group})
+
+    def test_household_export_includes_type_details(self):
+        import tempfile
+        import zipfile
+        from datetime import date
+        from services.boxtrack_persistence.inventory_export import capture, write_archive, verify_archive
+        f, other = self._detail_fixture(), self._detail_fixture()
+        self._segment(other, 1, length=5)
+        self._segment(f, 2, length=3, colour="white", note="Keep", columns={"purchased_on": date(2021, 5, 1), "purchase_store": "Shop"})
+        tables = capture(self.engine, f.group)["tables"]
+        self.assertEqual({name: len(tables[name]) for name in ("type_detail_definitions", "placement_detail_values", "type_barcodes")},
+                         {"type_detail_definitions": 3, "placement_detail_values": 3, "type_barcodes": 1})
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_archive(capture(self.engine, f.group), f"{directory}/out")
+            self.assertEqual(verify_archive(path)["tableCounts"]["placement_detail_values"], 3)
+            with zipfile.ZipFile(path) as archive:
+                exported = json.loads(archive.read("tables/placement_detail_values.json"))
+                segment, = json.loads(archive.read("tables/placements.json"))
+        self.assertEqual({(row["kind"], row["text_value"], json.dumps(row["number_value"])) for row in exported},
+                         {("number", None, json.dumps({"$type": "decimal", "value": "3.000000"})), ("choice_single", "white", "null"), ("long_text", "Keep", "null")})
+        self.assertEqual((segment["purchased_on"], segment["purchase_store"]), ({"$type": "date", "value": "2021-05-01"}, "Shop"))

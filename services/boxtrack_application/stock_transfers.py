@@ -24,6 +24,8 @@ from .packing_states import (BOX_NOT_OPEN, PackingSessionConflict, lock_session,
                              stock_added, stock_removed)
 
 from .quantities import MAX_COUNT as MAX_QUANTITY, require_count
+from .segment_identity import (carried_columns, copy_detail_values, delete_detail_values,
+                               has_segment_details, may_merge)
 
 
 from .stock_quantities import (
@@ -225,9 +227,11 @@ class StockTransferService:
                     destination = Placement(group_id=group_id, id=uuid7(), item_id=source.item_id,
                                             container_id=container, location_id=location,
                                             quantity=quantity, quantity_unit=unit, notes=source.notes,
-                                            lot_id=source.lot_id, purpose=source.purpose)
+                                            lot_id=source.lot_id, purpose=source.purpose,
+                                            **carried_columns(source))
                     session.add(destination)
                     session.flush()
+                    copy_detail_values(session, source, destination)
                     append_activity(session, account_id=account_id, kind="move",
                                     subject_type="placement", subject_id=source.id,
                                     details={"itemId": str(source.item_id), "quantity": recorded_quantity,
@@ -352,7 +356,8 @@ class StockTransferService:
                     lost_box = target.container_id
                     subject_id = target.id
                     if row.kind == "acquire":
-                        if target.asset_id is not None or target.lot_id is not None or target.purpose is not None:
+                        if (target.asset_id is not None or target.lot_id is not None or target.purpose is not None
+                                or has_segment_details(session, target)):
                             raise StockConflict("Associated or allocated stock cannot be removed by undo")
                         # Only the unchanged row created by this particular
                         # acquisition is removed. Catalogue and media survive.
@@ -371,9 +376,9 @@ class StockTransferService:
                         restored = restore_quantity(source, target if remaining is not None else None,
                                                     before["quantity"], unit)
                         if remaining is not None:
-                            if (target.asset_id is not None or source.asset_id is not None
-                                    or source.lot_id != target.lot_id or source.purpose != target.purpose):
+                            if not may_merge(session, source, target, restores_place=True):
                                 raise StockConflict("Incompatible stock cannot be merged by undo")
+                            delete_detail_values(session, target)
                             session.delete(target)
                         source.quantity = restored
                         source.container_id = UUID(before["containerId"]) if before["containerId"] else None

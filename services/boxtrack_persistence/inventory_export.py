@@ -19,6 +19,9 @@ Safety rules, mirroring the legacy exporter:
 Owner decision 5 (#215, 2026-12-21): ``container_packing_states`` is exported;
 the packing session tables are excluded as transient.
 
+Phase 6a (#178): ``type_detail_definitions``, ``placement_detail_values`` and
+``type_barcodes`` are household data and are exported.
+
 The database URL comes from the environment, never the command line.
 """
 import argparse
@@ -47,10 +50,12 @@ EXPORTED_TABLES = (
     "asset_purchases", "catalogue_items", "container_number_sequences", "container_packing_states",
     "containers", "cost_household_modes", "individual_assets", "inventory_activity", "item_photos",
     "locations", "material_cost_debits", "material_cost_destinations", "material_cost_operations",
-    "media_assets", "media_links", "placement_cost_components", "placement_cost_states", "placements",
+    "media_assets", "media_links", "placement_cost_components", "placement_cost_states",
+    "placement_detail_values", "placements",
     "production_cost_events", "production_cost_outputs", "production_events", "production_inputs",
     "production_outputs", "production_recipes", "purchase_warranty_snapshots", "quantity_household_modes",
-    "recipe_components", "recipe_revisions", "stock_acquisitions", "stock_lots", "warranty_policies",
+    "recipe_components", "recipe_revisions", "stock_acquisitions", "stock_lots", "type_barcodes",
+    "type_detail_definitions", "warranty_policies",
 )
 
 # Not exported, with the reason recorded in the manifest.

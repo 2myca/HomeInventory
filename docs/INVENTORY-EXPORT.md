@@ -42,7 +42,7 @@ Media bytes live in database columns, so they are included.
 
 | Exported (household inventory data) |
 |---|
-| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, warranty_policies |
+| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, **placement_detail_values**, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, **type_barcodes**, **type_detail_definitions**, warranty_policies |
 
 | Excluded | Reason |
 |---|---|

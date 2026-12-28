@@ -7,6 +7,7 @@ from .quantity_projections import (
     canonical_catalogue, canonical_placement, canonical_match,
     canonical_stock_details, canonical_asset, canonical_activity, wire_amount,
 )
+from .type_details import type_record
 
 
 class CanonicalStockReadService(InventoryReadService):
@@ -19,6 +20,10 @@ class CanonicalStockReadService(InventoryReadService):
     _placement_asset_record = staticmethod(canonical_asset)
     _stock_details_record = staticmethod(canonical_stock_details)
     _activity_record = staticmethod(canonical_activity)
+
+    @staticmethod
+    def _segment_quantity(row):
+        return wire_amount(row.quantity, row.quantity_unit)
 
     def item_information(self, item_id, *, account_id, group_id):
         _require_uuidv7(item_id, "item ID")
@@ -34,6 +39,6 @@ class CanonicalStockReadService(InventoryReadService):
                 if exact > MAX_TOTAL:
                     raise ValueError("Recorded total exceeds aggregate range")
                 amount = format(exact.quantize(Decimal(1) if unit == "count" else Decimal("0.000001")), "f")
-            return {"item": canonical_catalogue(item),
+            return {"item": type_record(self, reader, item),
                     "recordedQuantity": {"amount": amount, "unit": unit},
                     "placementCount": count, "description": item.description, "notes": item.notes}

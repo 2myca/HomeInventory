@@ -455,3 +455,17 @@ isolated catalogue/packing/search/stock/recipe/production screens, then
 real HTTP/browser/device acceptance, old writer exclusion and separately
 approved offline activation with backup/restore. CI pending; no local
 runtime execution. No HA/GroundCore change.
+
+## Local v1 draft.39 and v2 candidate draft.4 — Type details and display groups (#178)
+
+Additive response fields only; no new operation, and request bodies are
+unchanged. The hosted contract stays at draft.8 and does not return them.
+
+| Schema | Used by | Added |
+| --- | --- | --- |
+| `SearchMatch` | Search, stock, stock by barcode, box contents, item placements, exact placement | `details`, `purchasedOn`, `purchaseStore`, `displayGroup` |
+| `TypeRecord` (new) | Catalogue list, catalogue by barcode, item information | `CatalogueItem` plus `barcodes`, `details`, `defaultWarrantyDuration`, `defaultWarrantyUnit` |
+| `CatalogueItem` | Creates, edits, recent views, `SearchMatch.item` | Nothing; `upc` is marked deprecated |
+
+The server always returns the added fields. They are not in `required`, so
+clients typed against the previous draft stay valid until 6c uses them.

@@ -42,7 +42,8 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
 
     for canonical in ((False, True) if enable_candidate_v2 else (False,)):
         reader = CanonicalStockReadService if canonical else InventoryReadService
-        service = reader(inventory_engine, check_access=identity.check_access)
+        # Only this local contract declares the Type and segment details (#178).
+        service = reader(inventory_engine, check_access=identity.check_access, type_details=True)
         permissions = dict(check_access=identity.check_access, check_permission=identity.check_permission,
                            canonical_quantities=canonical)
         personal = dict(canonical_quantities=canonical)

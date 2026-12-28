@@ -21,6 +21,9 @@ class InventoryExportClassificationTests(unittest.TestCase):
         self.assertIn("packing_continuations", EXCLUDED_TABLES)
         self.assertIn("packing_session_boxes", EXCLUDED_TABLES)
 
+    def test_type_details_are_household_data(self):
+        self.assertLessEqual({"type_detail_definitions", "placement_detail_values", "type_barcodes"}, set(EXPORTED_TABLES))
+
     def test_exported_tables_are_household_scoped_and_self_contained(self):
         for name in EXPORTED_TABLES:
             table = Base.metadata.tables[f"{SCHEMA}.{name}"]

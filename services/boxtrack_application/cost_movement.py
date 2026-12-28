@@ -16,6 +16,7 @@ from .inventory_reads import _require_uuidv7
 from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, InventoryVersionMismatch, require_expected_version
 from .material_cost import ALLOCATION_POLICY, debit_cost
 from .quantities import Quantity
+from .segment_identity import carried_columns, copy_detail_values
 from .stock_quantities import StockConflict, storage_amount
 from .stock_transfers import _require_record
 from .write_validation import authorize_write, normalize_idempotency_key, parse_body_uuid
@@ -123,9 +124,10 @@ class CostMovementService:
             destination_row = Placement(group_id=group_id, id=uuid7(), item_id=before.item_id,
                 lot_id=before.lot_id, quantity=storage_amount(requested), quantity_unit=requested.unit,
                 container_id=container, location_id=location, location_note=location_note,
-                notes=row.notes, purpose=purpose)
+                notes=row.notes, purpose=purpose, **carried_columns(row))
             session.add(destination_row)
             session.flush()
+            copy_detail_values(session, row, destination_row)
             if before.recorded:
                 session.add(PlacementCostState(group_id=group_id, placement_id=destination_row.id,
                                                incomplete=int(evidence.taken_cost.incomplete)))

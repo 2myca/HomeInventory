@@ -29,6 +29,7 @@ from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, require_expected_
 from .material_cost import ALLOCATION_POLICY, EMPTY_COST, MaterialCost, combine_costs
 from .packing_history import lock_active_packing, scope_history, record_addition, timestamp
 from .quantities import Quantity
+from .segment_identity import may_merge
 from .stock_acquisition import StockAcquisitionService, normalize_acquisition
 from .stock_quantities import StockConflict, storage_amount, placement_snapshot
 from .stock_transfers import _require_record
@@ -243,7 +244,8 @@ class CostPackingService:
             actual_cost = moved.cost
             if remaining is not None:
                 if (source[3].item_id != moved.item_id or source[3].lot_id != moved.lot_id
-                        or source[3].recorded != moved.recorded or source[0].purpose != target_row.purpose):
+                        or source[3].recorded != moved.recorded
+                        or not may_merge(session, source[0], target_row, restores_place=True)):
                     raise StockConflict("Incompatible stock cannot be restored")
                 actual_quantity = source[3].quantity.add(moved.quantity)
                 actual_cost = combine_costs([source[3].cost, moved.cost])

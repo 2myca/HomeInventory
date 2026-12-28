@@ -16,6 +16,9 @@ from .quantity_projections import (
 
 
 class _CostReadBoundary:
+    # The paused candidate keeps its reviewed shape: no Type or segment details.
+    _type_details = False
+
     def __init__(self, engine, *, check_access):
         if not callable(check_access):
             raise TypeError("Trusted inventory access check required")
