@@ -1449,6 +1449,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 sale, = get(f"/stock?itemId={item}&purpose=sale", "/stock")
                 self.assertEqual(sale["match"]["displayGroup"], listed["displayGroup"])
                 self.assertEqual((exact["purchasedOn"], exact["purchaseStore"]), ("2021-05-01", marker))
+                self.assertEqual((exact["purpose"], sale["match"]["purpose"]), (None, "sale"))
                 self.assertEqual([(d["kind"], d["value"]) for d in exact["details"]],
                                  [("choice_multi", ["a", "b"]), ("yes_no", False), ("number", "6"), ("choice_single", "a"),
                                   ("date", "2020-02-29"), ("short_text", "Short"), ("long_text", marker)])
@@ -1457,6 +1458,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                         rows = [row.get("match", row) for row in get(suffix, template)]
                         self.assertEqual({row["placement"]["id"] for row in rows}, {str(first), str(second)})
                         self.assertIn(listed, rows)
+                        self.assertEqual({row["placement"]["id"]: row["purpose"] for row in rows}, {str(first): None, str(second): "sale"})
                 types = [get(f"/catalogue-items/{item}", "/catalogue-items/{itemId}")["item"],
                          *get("/catalogue-items/by-barcode?q=4711000", "/catalogue-items/by-barcode"), *get("/catalogue-items?q=Detail", "/catalogue-items")]
                 for record in types:

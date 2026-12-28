@@ -12937,11 +12937,23 @@
             "maxLength": 200,
             "description": "Built-in record-only detail; applies to every unit of this segment."
           },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "household",
+              "sale"
+            ],
+            "description": "Intended use of this segment; null is unassigned."
+          },
           "displayGroup": {
             "$ref": "#/components/schemas/DisplayGroup"
           }
         },
-        "description": "This version always returns details, purchasedOn, purchaseStore and displayGroup; they are listed as optional because they are additive."
+        "description": "This version always returns details, purchasedOn, purchaseStore, purpose and displayGroup; they are listed as optional because they are additive."
       },
       "SegmentInformation": {
         "type": "object",
@@ -13000,11 +13012,23 @@
             "maxLength": 200,
             "description": "Built-in record-only detail; applies to every unit of this segment."
           },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "household",
+              "sale"
+            ],
+            "description": "Intended use of this segment; null is unassigned."
+          },
           "displayGroup": {
             "$ref": "#/components/schemas/DisplayGroupInformation"
           }
         },
-        "description": "One exact segment: SearchMatch, with the members of its display group. This version always returns details, purchasedOn, purchaseStore and displayGroup; they are listed as optional because they are additive."
+        "description": "One exact segment: SearchMatch, with the members of its display group. This version always returns details, purchasedOn, purchaseStore, purpose and displayGroup; they are listed as optional because they are additive."
       },
       "Meta": {
         "type": "object",

@@ -2719,6 +2719,20 @@ Reuse the already account-scoped `useHomeRecents` data, per-kind/observed orderi
 
 No API, schema, migration, authorization, GroundCore, costing or HA add-on change.
 
+## 2026-12-28 — Intended use on stock rows (#254)
+
+Follow-up to Phase 6a, below. The item page shows each segment's intended use, but the rows did not carry it, so #256 reads the stock details of every visible row.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where | `purpose` (`household`, `sale` or null) at the top level of the row, next to `purchasedOn` and `purchaseStore` | `placement_record` and the `Placement` schema stay as they are: receipts and Undo compare them exactly (6a, "Receipts") |
+| Which reads | Every read built by `match_records`: item placements, stock, stock by barcode, box contents, Find and the exact placement | One builder, one shape. The exact read has its own closed schema, `SegmentInformation`, so that one has the field too |
+| Whose use | The segment's own, also when it is used up | `displayGroup.byPurpose` describes the whole group and must not be used to guess a row's use |
+| Who gets it | Only readers with the `type_details` opt-in | The hosted contract and the paused cost candidate return the same fields as before |
+| Contract | Optional in local v1 draft.40 and v2 candidate draft.5, although the server always returns it | Same pattern as 6a's fields: clients typed against the previous draft stay valid |
+
+No migration, write path or extra query: the column is already loaded with the segment.
+
 ## 2026-12-28 — Phase 6a: Type details, barcodes and display grouping (#178)
 
 Implements the schema and reads of Proposal v1.1. The model is described in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md).

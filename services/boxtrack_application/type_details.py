@@ -210,7 +210,7 @@ def match_records(service, reader, matches, *, list_members=False) -> tuple[dict
             shown.update(_group_members(service, groups.get(group, ())))
         result.append({**record, "details": [detail_record(*pair) for pair in details.get(row.id, ())],
                        "purchasedOn": row.purchased_on.isoformat() if row.purchased_on else None,
-                       "purchaseStore": row.purchase_store, "displayGroup": shown})
+                       "purchaseStore": row.purchase_store, "purpose": row.purpose, "displayGroup": shown})
     return tuple(result)
 
 

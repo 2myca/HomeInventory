@@ -468,6 +468,10 @@ unchanged. The hosted contract stays at draft.8 and does not return them.
 | `TypeRecord` (new) | Catalogue list, catalogue by barcode, item information | `CatalogueItem` plus `barcodes`, `details`, `defaultWarrantyDuration`, `defaultWarrantyUnit` |
 | `CatalogueItem` | Creates, edits, recent views, `SearchMatch.item` | Nothing; `upc` is marked deprecated |
 
+Local v1 draft.40 and v2 candidate draft.5 add `purpose` to `SearchMatch` and
+`SegmentInformation` (#254): the segment's own intended use, `household`,
+`sale` or null when unassigned.
+
 The server always returns the added fields. They are not in `required`, so
 clients typed against the previous draft stay valid until 6c uses them.
 A paged read that expands a whole display group follows in draft.40.
