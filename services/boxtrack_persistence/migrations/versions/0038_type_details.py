@@ -15,7 +15,7 @@ Additive only. No existing row, version, count or receipt is rewritten.
 """
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects import mysql, postgresql
 
 revision = "0038_type_details"
 down_revision = "0037_packing_sessions"
@@ -25,21 +25,30 @@ SCHEMA = "boxtrack_inventory"
 
 KINDS = "'short_text','long_text','number','choice_single','choice_multi','date','yes_no'"
 # Exactly the value column of its kind is set. Text columns hold a choice_single
-# option key; choice_keys holds the canonical sorted set of a choice_multi.
+# option key; choice_keys holds the JSON array of a choice_multi's option keys.
 VALUE_COLUMNS = {
     "text_value": "'short_text','long_text','choice_single'", "number_value": "'number'",
     "date_value": "'date'", "bool_value": "'yes_no'", "choice_keys": "'choice_multi'",
+}
+# A valid, non-empty JSON array. Unique keys, their order and whether they are
+# options of the definition stay in the service layer. CASE, because PostgreSQL
+# may evaluate both sides of AND and an array length of a non-array is an error;
+# JSON_VALID first, because MariaDB's JSON_TYPE of invalid text is NULL, which a
+# check would let through.
+CHOICE_SET = {
+    "postgresql": "choice_keys IS NULL OR CASE WHEN jsonb_typeof(choice_keys) = 'array' "
+                  "THEN jsonb_array_length(choice_keys) > 0 ELSE false END",
+    "mariadb": "choice_keys IS NULL OR (JSON_VALID(choice_keys) AND JSON_TYPE(choice_keys) = 'ARRAY' "
+               "AND JSON_LENGTH(choice_keys) > 0)",
 }
 BARCODE = ("LENGTH({0}) BETWEEN 1 AND 64 "
            "AND LENGTH(REGEXP_REPLACE({0}, '[^0-9]', '')) = LENGTH({0})")
 
 
-def _ascii(length=None):
+def _ascii(length):
     """Case-sensitive on both engines; MariaDB's default collation is not."""
-    options = dict(charset="ascii", collation="ascii_bin")
-    if length is None:
-        return sa.Text().with_variant(mysql.TEXT(**options), "mysql", "mariadb")
-    return sa.String(length).with_variant(mysql.VARCHAR(length, **options), "mysql", "mariadb")
+    return sa.String(length).with_variant(
+        mysql.VARCHAR(length, charset="ascii", collation="ascii_bin"), "mysql", "mariadb")
 
 
 def _household_rls(table):
@@ -129,7 +138,8 @@ def upgrade():
         sa.Column("number_value", sa.Numeric(18, 6), nullable=True),
         sa.Column("date_value", sa.Date(), nullable=True),
         sa.Column("bool_value", sa.Boolean(), nullable=True),
-        sa.Column("choice_keys", _ascii(), nullable=True),
+        sa.Column("choice_keys", sa.JSON(none_as_null=True).with_variant(
+            postgresql.JSONB(none_as_null=True), "postgresql"), nullable=True),
         # No cascade: neither a definition nor a segment that has values can be
         # deleted by accident. Definitions are archived; Undo removes values itself.
         sa.ForeignKeyConstraint(["group_id", "type_id", "placement_id"],
@@ -144,8 +154,9 @@ def upgrade():
         sa.CheckConstraint("text_value IS NULL OR (CHAR_LENGTH(text_value) >= 1 AND CHAR_LENGTH(text_value) <= "
                            "CASE kind WHEN 'long_text' THEN 2000 WHEN 'choice_single' THEN 64 ELSE 200 END)",
                            name="ck_detail_text_length"),
-        # '[]' is an empty set. Nothing chosen is "not recorded": no row.
-        sa.CheckConstraint("choice_keys IS NULL OR LENGTH(choice_keys) > 2", name="ck_detail_choice_set"),
+        # Nothing chosen is "not recorded": no row, never an empty array.
+        sa.CheckConstraint(CHOICE_SET["postgresql" if op.get_bind().dialect.name == "postgresql" else "mariadb"],
+                           name="ck_detail_choice_set"),
         schema=SCHEMA)
     _household_rls("placement_detail_values")
 

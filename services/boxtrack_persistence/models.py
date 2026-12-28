@@ -468,7 +468,8 @@ class PlacementDetailValue(Base):
         CheckConstraint("(bool_value IS NOT NULL AND kind IN ('yes_no')) OR (bool_value IS NULL AND kind NOT IN ('yes_no'))", name="ck_detail_bool_value"),
         CheckConstraint("(choice_keys IS NOT NULL AND kind IN ('choice_multi')) OR (choice_keys IS NULL AND kind NOT IN ('choice_multi'))", name="ck_detail_choice_keys"),
         CheckConstraint("text_value IS NULL OR (CHAR_LENGTH(text_value) >= 1 AND CHAR_LENGTH(text_value) <= CASE kind WHEN 'long_text' THEN 2000 WHEN 'choice_single' THEN 64 ELSE 200 END)", name="ck_detail_text_length"),
-        CheckConstraint("choice_keys IS NULL OR LENGTH(choice_keys) > 2", name="ck_detail_choice_set"),
+        CheckConstraint("choice_keys IS NULL OR CASE WHEN jsonb_typeof(choice_keys) = 'array' THEN jsonb_array_length(choice_keys) > 0 ELSE false END", name="ck_detail_choice_set").ddl_if(dialect="postgresql"),
+        CheckConstraint("choice_keys IS NULL OR (JSON_VALID(choice_keys) AND JSON_TYPE(choice_keys) = 'ARRAY' AND JSON_LENGTH(choice_keys) > 0)", name="ck_detail_choice_set").ddl_if(dialect=("mysql", "mariadb")),
     )
 
 

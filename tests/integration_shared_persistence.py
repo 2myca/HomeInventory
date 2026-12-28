@@ -4728,7 +4728,7 @@ class PersistenceTests(unittest.TestCase):
     def test_type_detail_value_checks(self):
         from datetime import date
         from decimal import Decimal
-        from sqlalchemy import Text, type_coerce
+        from sqlalchemy import Text, cast
         from uuid6 import uuid7
         from services.boxtrack_application.type_detail_rules import new_definition
         from services.boxtrack_persistence.models import PlacementDetailValue, TypeDetailDefinition
@@ -4775,17 +4775,18 @@ class PersistenceTests(unittest.TestCase):
         self.assert_constraint_violation(value("yes_no", definition_id=foreign, type_id=second, bool_value=True), kind="foreign_key")
         # Lossy or ambiguous values never reach SQL; a set is stored canonically.
         for column, bad in (("number_value", 1.5), ("number_value", Decimal("0.0000001")), ("number_value", Decimal("1e12")),
-                            ("choice_keys", ()), ("choice_keys", "red"), ("choice_keys", ("Not a key",))):
+                            ("choice_keys", ()), ("choice_keys", "red"), ("choice_keys", ("Not a key",)),
+                            ("choice_keys", ("red", "red"))):
             with self.subTest(bad=bad), self.assertRaises(Exception) as caught:
                 value("number" if column == "number_value" else "choice_multi", **{column: bad})()
             self.assertIn("ValueError", repr(caught.exception.__cause__ or caught.exception) + repr(caught.exception))
-        value("choice_multi", choice_keys=("white", "red", "black", "red"))()
+        value("choice_multi", choice_keys=("white", "red", "black"))()
         with inventory_session(self.engine, authorized_group_id=f.group) as session:
             row = session.get(PlacementDetailValue, (f.group, segment, kinds["choice_multi"]))
             self.assertEqual(row.choice_keys, ("black", "red", "white"))
-            raw = session.scalar(select(type_coerce(table.c.choice_keys, Text)).where(
+            raw = session.scalar(select(cast(table.c.choice_keys, Text)).where(
                 table.c.group_id == f.group, table.c.placement_id == segment, table.c.kind == "choice_multi"))
-            self.assertEqual(raw, '["black","red","white"]')
+            self.assertEqual(raw, '["black", "red", "white"]')
         # Archive, never delete: a definition or segment with values stays.
         for model, row_id in ((TypeDetailDefinition, kinds["choice_multi"]), (Placement, segment)):
             with self.subTest(delete=model.__name__), self.assertRaises(IntegrityError) as caught:
@@ -4793,6 +4794,47 @@ class PersistenceTests(unittest.TestCase):
                     session.execute(model.__table__.delete().where(model.__table__.c.group_id == f.group, model.__table__.c.id == row_id))
             code = caught.exception.orig.sqlstate if self.postgres else caught.exception.orig.args[0]
             self.assertEqual(code, "23503" if self.postgres else 1451)
+
+    def test_choice_set_is_checked_by_the_database_itself(self):
+        """Raw SQL, so neither the type decorator nor the service can help (#246 review 1)."""
+        from sqlalchemy.exc import DBAPIError
+        from services.boxtrack_application.type_detail_rules import new_definition, value_fields
+        from services.boxtrack_persistence.models import PlacementDetailValue, TypeDetailDefinition
+        f = self._detail_fixture()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            f.tones = new_definition(session, group_id=f.group, type_id=f.item, key="tones", label="Tones",
+                                     kind="choice_multi", options=self.COLOURS, position=3).id
+        own = lambda key: key if self.postgres else key.hex
+        def raw(stored):
+            segment = self._segment(f)
+            statement = ("INSERT INTO boxtrack_inventory.placement_detail_values "
+                         "(group_id, placement_id, definition_id, type_id, kind, choice_keys) VALUES "
+                         "(:group, :segment, :definition, :type, 'choice_multi', " + ("CAST(:stored AS jsonb))" if self.postgres else ":stored)"))
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                session.execute(text(statement), {"group": own(f.group), "segment": own(segment), "definition": own(f.tones),
+                                                  "type": own(f.item), "stored": stored})
+            return segment
+        for stored in ("[]", "[ ]", " [\n] ", '"red"', '{"red": true}', "{}", "1", "true", "null"):
+            with self.subTest(stored=stored):
+                self.assert_constraint_violation(lambda: raw(stored), kind="check")
+        for stored in ("bad", "", "[", '["red"', "['red']"):
+            with self.subTest(invalid=stored), self.assertRaises(DBAPIError) as caught:
+                raw(stored)
+            # PostgreSQL's jsonb type refuses the text before the check runs.
+            code = caught.exception.orig.sqlstate if self.postgres else caught.exception.orig.args[0]
+            self.assertEqual(code, "22P02" if self.postgres else 4025)
+        segment = raw('["red"]')
+        self.assertEqual(f.reads.placement_information(segment, **f.scope)["details"][0]["value"], ["red"])
+        # Repeats, order and membership are not the database's: the service refuses them.
+        raw('["red","red"]')
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            definition = session.get(TypeDetailDefinition, (f.group, f.tones))
+            for chosen in (["red", "red"], ["red", "blue"], [], "red"):
+                with self.subTest(chosen=chosen), self.assertRaises(ValueError):
+                    value_fields(definition, chosen)
+            self.assertEqual(value_fields(definition, ["white", "red"])["choice_keys"], ("red", "white"))
+            self.assertEqual(session.scalar(select(func.count()).select_from(PlacementDetailValue).where(
+                PlacementDetailValue.group_id == f.group)), 2)
 
     def test_type_detail_service_rules_and_active_limit(self):
         from uuid6 import uuid7

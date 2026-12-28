@@ -90,9 +90,11 @@ def value_fields(definition: TypeDetailDefinition, value) -> dict:
             raise ValueError("Yes or no required")
     else:
         known = {option["key"] for option in definition.options}
-        chosen = {value} if kind == "choice_single" else set(value)
-        if not chosen or not chosen <= known:
+        chosen = [value] if kind == "choice_single" else list(value)
+        if not chosen or not set(chosen) <= known:
             raise ValueError("Choose recorded options")
+        if len(set(chosen)) != len(chosen):
+            raise ValueError("An option can be chosen once")
         if kind == "choice_multi":
             column, value = "choice_keys", tuple(sorted(chosen))
     return {"type_id": definition.type_id, "definition_id": definition.id, "kind": kind, column: value}

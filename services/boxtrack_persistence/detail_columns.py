@@ -1,21 +1,19 @@
 """Exact storage for detail values, rejecting lossy or ambiguous binds before SQL."""
 from decimal import Decimal, localcontext
-import json
 import re
 
-from sqlalchemy import Numeric, String, Text, TypeDecorator
+from sqlalchemy import JSON, Numeric, String, TypeDecorator
 from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects.postgresql import JSONB
 
 MAX_NUMBER = Decimal("999999999999.999999")
 OPTION_KEY = re.compile(r"[a-z0-9_]{1,64}", re.ASCII)
-_ASCII = dict(charset="ascii", collation="ascii_bin")
 
 
-def ascii_text(length=None):
+def ascii_text(length):
     """Case-sensitive on both engines; MariaDB's default collation is not."""
-    if length is None:
-        return Text().with_variant(mysql.TEXT(**_ASCII), "mysql", "mariadb")
-    return String(length).with_variant(mysql.VARCHAR(length, **_ASCII), "mysql", "mariadb")
+    return String(length).with_variant(
+        mysql.VARCHAR(length, charset="ascii", collation="ascii_bin"), "mysql", "mariadb")
 
 
 def is_barcode(value) -> bool:
@@ -45,15 +43,18 @@ class ExactNumberColumn(TypeDecorator):
 
 
 class OptionKeySetColumn(TypeDecorator):
-    """A set of option keys as canonical JSON text: sorted, unique, never empty.
+    """A set of option keys as a JSON array: sorted, unique, never empty.
 
-    Equal sets are therefore equal strings on both engines.
+    The database guarantees a non-empty array. Order and uniqueness are ours,
+    so equal sets are stored equally on both engines. A repeated key is a
+    caller's mistake and is refused, not quietly dropped.
     """
-    impl = Text
+    impl = JSON(none_as_null=True)
     cache_ok = True
 
     def load_dialect_impl(self, dialect):
-        return dialect.type_descriptor(ascii_text().dialect_impl(dialect))
+        return dialect.type_descriptor(
+            JSONB(none_as_null=True) if dialect.name == "postgresql" else JSON(none_as_null=True))
 
     def process_bind_param(self, value, dialect):
         if value is None:
@@ -62,7 +63,9 @@ class OptionKeySetColumn(TypeDecorator):
             raise ValueError("A set of option keys is required")
         if not value:
             raise ValueError("An empty choice is not recorded")
-        return json.dumps(sorted(set(value)), separators=(",", ":"))
+        if len(set(value)) != len(value):
+            raise ValueError("An option can be chosen once")
+        return sorted(value)
 
     def process_result_value(self, value, dialect):
-        return None if value is None else tuple(json.loads(value))
+        return None if value is None else tuple(value)
