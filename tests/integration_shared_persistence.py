@@ -5337,6 +5337,59 @@ class PersistenceTests(unittest.TestCase):
         rows = reads.search("cable", **f.scope).items
         self.assertEqual({tuple(sorted(row)) for row in rows}, {("container", "effectiveLocationId", "item", "placement")})
 
+    def test_paused_cost_acquisition_undo_refuses_recorded_details(self):
+        """As ordinary Undo, although the stock snapshot still matches (#246 review 5)."""
+        from datetime import date
+        from sqlalchemy import update
+        from uuid6 import uuid7
+        from services.boxtrack_application.cost_packing import CostPackingService
+        from services.boxtrack_application.packing_history import scope_history
+        from services.boxtrack_application.type_detail_rules import value_fields
+        from services.boxtrack_persistence.database import _cost_candidate_session
+        from services.boxtrack_persistence.models import (CostHouseholdMode, PackingAddition, PackingContinuation, PlacementCostComponent,
+                                                          PlacementDetailValue, QuantityContractGate, TypeDetailDefinition)
+        f, token = self._detail_fixture(), uuid7()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(PackingContinuation(group_id=f.group, account_id=f.account, session_id=token, container_id=f.box))
+        with migration_fixture_session(self.engine, f.group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
+        packing = CostPackingService(self.engine, check_access=lambda *_: True, check_permission=lambda *_: True)
+        active = {**f.scope, "packing_session_id": token}
+        body = {"itemId": str(f.item), "quantity": {"amount": "3", "unit": "count"}, "containerId": str(f.box), "locationId": None,
+                "purpose": None, "batchCode": None, "producedOn": None, "expiresOn": None, "purchaseDate": None, "store": None,
+                "reference": None, "amount": "6", "currency": "CAD"}
+        table = Placement.__table__
+        def columns(session, pid, **values):  # no version change, so the snapshot still matches
+            session.execute(update(table).where(table.c.group_id == f.group, table.c.id == pid).values(**values))
+        def record(session, pid):
+            definition = session.get(TypeDetailDefinition, (f.group, f.length))
+            session.add(PlacementDetailValue(group_id=f.group, placement_id=pid, **value_fields(definition, 3)))
+        def state(pid):
+            with _cost_candidate_session(self.engine, authorized_group_id=f.group) as session:
+                scope_history(session, f.account)
+                row = session.get(Placement, (f.group, pid))
+                addition = session.scalar(select(PackingAddition).where(PackingAddition.group_id == f.group).order_by(PackingAddition.id.desc()))
+                cost = session.scalars(select(PlacementCostComponent.amount).where(
+                    PlacementCostComponent.group_id == f.group, PlacementCostComponent.placement_id == pid)).all()
+                return row.quantity, row.version, cost, addition.undone_at_ms
+        for name, change in {"value": record, "store": lambda session, pid: columns(session, pid, purchase_store="Shop"),
+                             "date": lambda session, pid: columns(session, pid, purchased_on=date(2021, 5, 1))}.items():
+            with self.subTest(name):
+                bought = packing.acquire(body, **active, idempotency_key="buy " + name)
+                pid = UUID(bought["placementId"])
+                with _cost_candidate_session(self.engine, authorized_group_id=f.group) as session:
+                    change(session, pid)
+                before = state(pid)
+                self.assertEqual((before[0], before[3]), (3, None))
+                with self.assertRaisesRegex(StockConflict, "cannot be removed"):
+                    packing.undo(UUID(bought["additionId"]), **active, idempotency_key="undo " + name)
+                self.assertEqual(state(pid), before)
+        # Without details, Undo works as before.
+        bought = packing.acquire(body, **active, idempotency_key="buy plain")
+        packing.undo(UUID(bought["additionId"]), **active, idempotency_key="undo plain")
+        self.assertEqual(state(UUID(bought["placementId"]))[0], 0)
+
     def test_details_stay_out_of_history_receipts_and_the_hosted_projection(self):
         from uuid6 import uuid7
         from services.boxtrack_application.packing_sessions import PackingSessionService

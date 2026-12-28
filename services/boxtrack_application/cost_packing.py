@@ -29,7 +29,7 @@ from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, require_expected_
 from .material_cost import ALLOCATION_POLICY, EMPTY_COST, MaterialCost, combine_costs
 from .packing_history import lock_active_packing, scope_history, record_addition, timestamp
 from .quantities import Quantity
-from .segment_identity import may_merge
+from .segment_identity import has_segment_details, may_merge
 from .stock_acquisition import StockAcquisitionService, normalize_acquisition
 from .stock_quantities import StockConflict, storage_amount, placement_snapshot
 from .stock_transfers import _require_record
@@ -228,6 +228,9 @@ class CostPackingService:
         if addition.kind == "acquire":
             if before is not None or remaining is not None or history.movement_id is not None:
                 raise StockConflict("Invalid acquisition evidence")
+            # As in ordinary Undo. The snapshot has no details, so it cannot tell.
+            if has_segment_details(session, target_row):
+                raise StockConflict("Associated or allocated stock cannot be removed by undo")
             _set_balance(session, target, Quantity(Decimal(0), moved.quantity.unit), EMPTY_COST)
         elif addition.kind == "transfer":
             if before is None or history.movement_id is None:
