@@ -391,6 +391,31 @@ async function capturePacking(page) {
     await empty.waitFor({ state: 'hidden' })
   }
   console.log('PASS #242: 20 fresh Done sheet openings, including a slowed animation')
+  // #247: the packing Scan action mounts both the sheet and the scanner in
+  // one flush. Visibility alone cannot prove which native dialog is on top.
+  await screen.getByRole('button', { name: 'Scan', exact: true }).click()
+  const scanner = page.locator('dialog.local-modal[open]').filter({ hasText: 'Scan or enter code' })
+  await waitForStableBox(scanner)
+  const scannerOnTop = await scanner.evaluate(dialog => {
+    const { x, y, width, height } = dialog.getBoundingClientRect()
+    const hit = document.elementFromPoint(x + width / 2, y + height / 2)
+    return hit !== null && dialog.contains(hit)
+  })
+  if (!scannerOnTop) throw new Error('Packing scanner must be above the Add item sheet (#247)')
+  await page.screenshot({ path: join(output, 'find-pack-scanner-mobile.png'), animations: 'disabled', fullPage: false })
+  await scanner.getByRole('button', { name: 'Close dialog', exact: true }).click()
+  await scanner.waitFor({ state: 'hidden' })
+  const scanSheet = page.getByRole('dialog', { name: 'Add item', exact: true })
+  const scanWhat = scanSheet.getByRole('combobox', { name: 'What is it?' })
+  await scanWhat.waitFor({ state: 'visible' })
+  await page.waitForFunction(() => document.activeElement?.id === 'capture-what')
+  // Type without clicking/focusing the field first: closing Scan must have
+  // restored real keyboard interaction with the underlying Add item sheet.
+  await page.keyboard.type(term)
+  if (await scanWhat.inputValue() !== term) throw new Error('Add item sheet must be usable after closing the scanner (#247)')
+  await scanSheet.getByRole('button', { name: 'Close dialog', exact: true }).click()
+  await scanSheet.waitFor({ state: 'hidden' })
+  console.log('PASS #247: packing scanner stacks above Add item and restores field focus')
   await add.click()
   const sheet = page.getByRole('region', { name: 'Quick capture' })
   await sheet.waitFor({ state: 'visible' })

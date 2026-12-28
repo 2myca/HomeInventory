@@ -33,6 +33,7 @@ describe('label previews and manual lookup', () => {
     const wrapper = mount(LocalLabelPreview, { props: { kind: 'container', record: box, heading: 'BOX 42', description: box.label } })
     expect(wrapper.find('svg').exists()).toBe(false)
     await wrapper.get('button').trigger('click')
+    await flushPromises()
     expect(wrapper.get('svg path').attributes('d')!.length).toBeGreaterThan(100)
     expect((wrapper.get('input').element as HTMLInputElement).value).toBe(labelCode('container', box))
     expect(wrapper.text()).toContain('BOX 42')
@@ -78,6 +79,7 @@ describe('label previews and manual lookup', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
     try {
       await wrapper.get('button').trigger('click')
+      await flushPromises()
       expect(open).not.toHaveBeenCalled()
       const preview = wrapper.get('dialog[open] [aria-label="QR label preview"]')
       await preview.findAll('button').find(button => button.text() === 'Print label')!.trigger('click')
