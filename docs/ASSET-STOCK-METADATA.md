@@ -473,7 +473,7 @@ Phase 6a of #178: schema and reads. No screen or endpoint writes these yet.
 | `choice_single` | `text_value` | The option's key |
 | `choice_multi` | `choice_keys` | Sorted, unique option keys as JSON text; never empty |
 | `date` | `date_value` | Calendar date |
-| `yes_no` | `bool_value` | "No" is recorded and differs from "not recorded" |
+| `yes_no` | `bool_value` | No answer is assumed "no" for display. A recorded "no" is still stored and never merges with no answer |
 
 Rules:
 

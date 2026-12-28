@@ -15868,7 +15868,7 @@
           "key": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
-            "description": "Equal for segments of the same Type and Place with equal splitting values; not recorded counts as a value. Opaque; changes when a value or the splitting details change. Not an identity to store or link to."
+            "description": "Equal for segments of the same Type and Place with equal splitting values; not recorded counts as a value, except that an unanswered yes_no counts as no. Opaque; changes when a value or the splitting details change. Not an identity to store or link to."
           },
           "label": {
             "type": "string",

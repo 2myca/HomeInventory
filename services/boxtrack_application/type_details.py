@@ -92,9 +92,12 @@ def _group_key(row, definitions, values) -> str:
     """Same Type, Place and splitting values. Hashed: it carries no readable value.
 
     Keyed by definition ID, so reordering or relabelling a detail keeps the key.
+    "Not recorded" counts as a value of its own, except that a yes/no detail
+    without an answer is assumed no. Display only: merging still compares what
+    is stored (segment_identity.py).
     """
     recorded = {value.definition_id: canonical_value(value) for value, _ in values}
-    parts = sorted((str(definition.id), recorded.get(definition.id))  # None: not recorded
+    parts = sorted((str(definition.id), recorded.get(definition.id, False if definition.kind == "yes_no" else None))
                    for definition in definitions)
     encoded = json.dumps([str(row.item_id), _place(row), [list(part) for part in parts]],
                          separators=(",", ":"), ensure_ascii=True)

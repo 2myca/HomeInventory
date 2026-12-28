@@ -4963,6 +4963,7 @@ class PersistenceTests(unittest.TestCase):
 
     def test_display_groups_compare_choice_sets_and_other_kinds(self):
         from datetime import date
+        from services.boxtrack_application.segment_identity import may_merge
         from services.boxtrack_application.type_detail_rules import new_definition
         from services.boxtrack_persistence.models import TypeDetailDefinition
         f = self._detail_fixture()
@@ -4988,7 +4989,19 @@ class PersistenceTests(unittest.TestCase):
         for changed in (dict(braided=True), dict(made=date(2020, 3, 1)), dict(brand="acme"), dict(weight=-2)):
             self.assertNotEqual(group(row)["key"], group(self._segment(f, **{**base, **changed}))["key"], changed)
         no_answer = {name: value for name, value in base.items() if name != "braided"}
-        self.assertNotEqual(group(row)["key"], group(self._segment(f, **no_answer))["key"])  # "No" is recorded
+        # A yes/no detail without an answer is assumed no; other kinds are not guessed.
+        unanswered = self._segment(f, **no_answer)
+        self.assertEqual(group(unanswered), group(row))
+        self.assertEqual([m["placementId"] for m in group(row)["members"]], [str(row), str(unanswered)])
+        self.assertNotEqual(group(row)["key"], group(self._segment(f, **{**no_answer, "braided": True}))["key"])
+        for missing in ("made", "brand", "weight"):
+            partial = {name: value for name, value in base.items() if name != missing}
+            self.assertNotEqual(group(row)["key"], group(self._segment(f, **partial))["key"], missing)
+        # Display only: each row keeps its own answer, and they never merge.
+        answers = lambda pid: [d["value"] for d in f.reads.placement_information(pid, **f.scope)["details"] if d["key"] == "braided"]
+        self.assertEqual((answers(row), answers(unanswered)), ([False], []))
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            self.assertFalse(may_merge(session, session.get(Placement, (f.group, row)), session.get(Placement, (f.group, unanswered))))
         # Renaming an option relabels it; the stored key and grouping hold.
         key = group(first)["key"]
         with inventory_session(self.engine, authorized_group_id=f.group) as session:

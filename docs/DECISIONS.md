@@ -2693,6 +2693,7 @@ Implements the schema and reads of Proposal v1.1. The model is described in [ASS
 | Group members and total | Always the whole group, whatever the page or filter: total, split by intended use (household, sale, unassigned), and each member's use | Owner, 2026-12-28: show the total and how many are assigned to each |
 | Label | Recorded values only, in position order | Owner, 2026-12-28: do not show details without a value. "Not recorded" still separates groups |
 | Yes/no in a label | The detail's own name when yes, nothing when no: `Cable (Braided)` | Owner, 2026-12-28: `Cable (Yes)` means nothing to people, and nobody says `Braided: No`. The value itself stays in `details` |
+| Unanswered yes/no | Assumed no for display, so it shares a row with "no" | Owner, 2026-12-28. Both read the same in a label. Merging still compares what is stored, so a recorded "no" is never lost |
 | Merge guard | One function, `segment_identity.may_merge`, for every merge; splits copy every detail | A test fails when a new `placements` column is not classified there |
 
 - **Opt-in.** `InventoryReadService` also serves the hosted contract, so the new fields need `type_details=True`, which only the HA-local app passes. The hosted contract and the paused cost candidate return exactly what they did.
