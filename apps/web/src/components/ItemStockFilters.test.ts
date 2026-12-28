@@ -76,7 +76,7 @@ describe('item stock filters', () => {
     expect(query.get('expiresBy')).toBe('2027-03-01')
     expect(query.get('q')).toBe('A12')
     expect(query.get('containerId')).toBe(box.id)
-    expect(stock().get('[aria-label="Remove filter: Box: 14"]').exists()).toBe(true)
+    expect(stock().find('[aria-label="Remove filter: Box: 14"]').exists()).toBe(true)
     await stock().get('[aria-label="Remove filter: Search: A12"]').trigger('click')
     expect(wrapper.emitted('stockFilters')?.at(-1)).toEqual([{ expiresBy: '2027-03-01', containerId: box.id }])
     await stock().findAll('button').find(b => b.text() === 'Clear all')!.trigger('click')
