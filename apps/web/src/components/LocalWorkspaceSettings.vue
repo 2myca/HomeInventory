@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import ScannerSettings from './ScannerSettings.vue'
 import { workspaces } from '../workspaces'
 import type { LocalInventory } from '../localApi'
 const props = defineProps<{ preferences: LocalInventory['WorkspacePreferences'] | null; loading: boolean; saving: boolean; error: string }>()
@@ -39,5 +40,6 @@ function save() {
         <button type="submit" class="local-primary">{{ saving ? 'Saving…' : 'Save preferences' }}</button>
       </fieldset>
     </form>
+    <ScannerSettings />
   </section>
 </template>

@@ -34,6 +34,7 @@ export async function readSoftwareBarcodes(pixels: ImageData): Promise<CameraRea
   return cameraRead(rows.map(row => {
     const { topLeft, topRight, bottomLeft, bottomRight } = row.position
     return {
+      corners: [topLeft, topRight, bottomRight, bottomLeft],
       code: softwareProductCode(row), short: row.format === 'UPCE' || row.format === 'EAN8',
       width: row.format === 'Code128' ? Infinity : Math.min(distance(topLeft, topRight), distance(bottomLeft, bottomRight)),
     }

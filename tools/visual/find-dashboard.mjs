@@ -244,12 +244,38 @@ async function checkDecorativeImage(image, name) {
   if (!valid) throw new Error(name + ' must be loaded and decorative')
 }
 
+// Geometry can be fractional while an ancestor is sliding in. Require two
+// consecutive unchanged animation frames and no running finite ancestor animation.
+async function waitForStableBox(locator, timeout = 5000) {
+  await locator.waitFor({ state: 'visible', timeout })
+  return locator.evaluate((element, timeout) => new Promise((resolve, reject) => {
+    let previous = '', stable = 0, frame
+    const timer = setTimeout(() => { cancelAnimationFrame(frame); reject(new Error('Bounding box did not settle')) }, timeout)
+    const sample = () => {
+      const rect = element.getBoundingClientRect()
+      const value = JSON.stringify([rect.x, rect.y, rect.width, rect.height])
+      let animating = false
+      for (let node = element; node; node = node.parentElement) {
+        animating ||= node.getAnimations().some(a => a.playState === 'running' &&
+          Number.isFinite(a.effect?.getComputedTiming().endTime))
+      }
+      stable = !animating && value === previous && rect.width > 0 && rect.height > 0 ? stable + 1 : 0
+      previous = value
+      if (stable >= 2) {
+        clearTimeout(timer)
+        resolve({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })
+      } else frame = requestAnimationFrame(sample)
+    }
+    frame = requestAnimationFrame(sample)
+  }), timeout)
+}
+
 async function checkDoneSheetTargets(sheet) {
-  const targets = await sheet.getByRole('button').evaluateAll(buttons => buttons.every(button => {
-    const rect = button.getBoundingClientRect()
-    return rect.width >= 44 && rect.height >= 44
-  }))
-  if (!targets) throw new Error('Done sheet buttons must be 44px targets')
+  const buttons = await sheet.getByRole('button').all()
+  const targets = await Promise.all(buttons.map(button => waitForStableBox(button)))
+  if (!targets.length || targets.some(rect => rect.width < 44 || rect.height < 44)) {
+    throw new Error('Done sheet buttons must be 44px targets')
+  }
 }
 
 // Phase 3a-1: phone captures of the packing screen and quick capture sheet,
@@ -274,8 +300,8 @@ async function capturePacking(page) {
   await page.getByText('Loading packing status…', { exact: true }).waitFor({ state: 'hidden' })
   const pill = page.getByRole('button', { name: 'Packing, ' + verified.boxes.length + ' boxes open', exact: true })
   await pill.waitFor({ state: 'visible' })
-  const rect = await pill.boundingBox()
-  const bar = await page.locator('main > header.comb-top-bar').boundingBox()
+  const rect = await waitForStableBox(pill)
+  const bar = await waitForStableBox(page.locator('main > header.comb-top-bar'))
   if (!rect || !bar || rect.width < 44 || rect.height < 44 || rect.x < bar.x || rect.y < bar.y ||
       rect.x + rect.width > bar.x + bar.width + 1 || rect.y + rect.height > bar.y + bar.height + 1) {
     throw new Error('Packing pill must be a 44px touch target inside the shared top bar')
@@ -337,6 +363,34 @@ async function capturePacking(page) {
   await page.screenshot({ path: join(output, 'find-pack-empty-mobile.png'), animations: 'disabled', fullPage: false })
   await keep.click()
   await empty.waitFor({ state: 'hidden' })
+  // #242: repeat the real opening/check, not just measurements of an already
+  // settled sheet. Slow the first animation to prove the wait is effective.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await screen.getByRole('button', { name: 'Done with this box', exact: true }).click()
+    await empty.waitFor({ state: 'visible' })
+    if (attempt === 0) {
+      await empty.evaluate(element => {
+        const animation = element.getAnimations().find(a => a.animationName === 'comb-sheet-enter')
+        if (animation) {
+          animation.effect.updateTiming({ duration: 2000 })
+          animation.currentTime = 0
+          animation.play()
+        } else {
+          // If the runner was busy long enough for the original animation to
+          // finish, replay its exact transform with a slower duration.
+          element.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], { duration: 2000, easing: 'ease-out' })
+        }
+      })
+    }
+    await checkDoneSheetTargets(empty)
+    if (await empty.evaluate(element => element.getAnimations().some(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)))) {
+      throw new Error('Done sheet was measured during its opening animation')
+    }
+    await keep.click()
+    await empty.waitFor({ state: 'hidden' })
+  }
+  console.log('PASS #242: 20 fresh Done sheet openings, including a slowed animation')
   await add.click()
   const sheet = page.getByRole('region', { name: 'Quick capture' })
   await sheet.waitFor({ state: 'visible' })
@@ -485,7 +539,7 @@ try {
         const search = page.getByRole('searchbox', { name: 'Search your inventory' })
         const toggle = page.getByRole('button', { name: 'Open search', exact: true })
         if (await search.isVisible()) throw new Error('Phone Home must start with collapsed search')
-        const size = await toggle.boundingBox()
+        const size = await waitForStableBox(toggle)
         if (!size || size.width < 44 || size.height < 44) throw new Error('Phone search requires a 44px touch target')
         await toggle.click()
         await search.waitFor({ state: 'visible' })

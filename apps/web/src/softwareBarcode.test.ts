@@ -55,7 +55,9 @@ describe('real software barcode decoding without native BarcodeDetector', () => 
     expect(raw.some(row => row.isValid)).toBe(true)
     const pixels = renderSymbol(encoded.symbol, true)
     // UPC-E and EAN-8 are recognized for the hint but never accepted (#234).
-    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: accepted ? [code] : [], tooSmall: null, shortSeen: !accepted })
+    const camera = await readSoftwareBarcodes(pixels)
+    expect(camera).toMatchObject({ codes: accepted ? [code] : [], tooSmall: null, shortSeen: !accepted })
+    expect(camera.symbols?.find(symbol => symbol.code === code)?.corners).toHaveLength(4)
     expect(await decodeSoftwareBarcode(pixels)).toBe(accepted ? code : null)
   })
   it('ignores nonnumeric Code 128 and non-product QR', async () => {
@@ -210,7 +212,7 @@ describe('cut or tilted EAN-13 symbols as a camera sees them', () => {
   })
   it('are accepted by their full code even when part of them also reads as a short one', async () => {
     const pixels = photographed('7435228250860', 'right', 125, { degrees: 20 })
-    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: ['7435228250860'], tooSmall: null, shortSeen: true })
+    expect(await readSoftwareBarcodes(pixels)).toMatchObject({ codes: ['7435228250860'], tooSmall: null, shortSeen: true })
   })
   // With bars barely over 1 px wide the decoder misreads digits and still finds a valid
   // full-length code. The minimum width refuses these, right or wrong.
@@ -219,7 +221,7 @@ describe('cut or tilted EAN-13 symbols as a camera sees them', () => {
     ['5912619562549', 1.2, 8, '6225207220219'], ['5311548065914', 1.25, 12, '6311141065914'],
   ])('are not accepted as another full code when very small: %s at %s px per module', async (code, module, degrees, wrong) => {
     const pixels = photographed(code, 'right', 125, { module, degrees })
-    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: [], tooSmall: wrong, shortSeen: false })
+    expect(await readSoftwareBarcodes(pixels)).toMatchObject({ codes: [], tooSmall: wrong, shortSeen: false })
     expect(await decodeSoftwareBarcode(pixels)).toBeNull()
   })
   it('are measured in the decoded picture, whatever its scale or tilt', async () => {

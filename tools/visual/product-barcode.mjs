@@ -3,6 +3,9 @@
 // product barcodes. Synthetic symbols only; nothing is written to inventory.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { mkdir } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { ean8Modules, eanModules } from '../../apps/web/src/test/eanSymbol.mjs'
 
 const base = new URL(process.env.BOXTRACK_VISUAL_URL || 'https://127.0.0.1:58443')
@@ -11,6 +14,8 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
 }
 const password = process.env.BOXTRACK_VISUAL_PASSWORD
 if (!password) throw new Error('Set BOXTRACK_VISUAL_PASSWORD to the disposable fixture password.')
+const output = fileURLToPath(new URL('../../docs/design/screenshots/', import.meta.url))
+await mkdir(output, { recursive: true })
 const symbols = [['UPC-A', '036000291452'], ['EAN-13', '5901234123457']]
 
 const browser = await chromium.launch()
@@ -27,6 +32,7 @@ try {
     }))
     // A synthetic 720p camera. It shows whatever symbol the check chooses.
     globalThis.cameraModules = ''
+    globalThis.cameraSecondModules = ''
     globalThis.cameraModulePixels = 2.4
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement('canvas')
@@ -39,8 +45,13 @@ try {
         context.fillStyle = '#282828'
         // At 2.4 px per module (18% of the frame) a barcode is large enough only in the
         // full-resolution centre crop. The 960 px overview sees it at 1.8 px and refuses it.
-        const module = globalThis.cameraModulePixels, left = (1280 - globalThis.cameraModules.length * module) / 2
-        for (const [index, bit] of [...globalThis.cameraModules].entries()) if (bit === '1') context.fillRect(left + index * module, 320, module, 80)
+        const module = globalThis.cameraModulePixels
+        const drawSymbol = (modules, top) => {
+          const left = (1280 - modules.length * module) / 2
+          for (const [index, bit] of [...modules].entries()) if (bit === '1') context.fillRect(left + index * module, top, module, 80)
+        }
+        drawSymbol(globalThis.cameraModules, globalThis.cameraSecondModules ? 170 : 320)
+        drawSymbol(globalThis.cameraSecondModules, 470)
       }
       draw()
       const timer = setInterval(draw, 50)
@@ -131,16 +142,39 @@ try {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.waitFor({ state: 'visible' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  const guide = page.locator('.scanner-brackets')
+  const acceptedOutline = page.locator('.scanner-overlay[data-state="accepted"] .scanner-outline-colour')
+  const amberOutlines = page.locator('.scanner-overlay[data-state="ambiguous"] .scanner-outline-colour')
   for (const [name, code] of symbols) {
     await navigation.getByRole('button', { name: 'Find', exact: true }).click()
     await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
-    await page.getByText('Point the camera at a Comb QR or product barcode.', { exact: false }).waitFor({ state: 'visible' })
+    await page.getByText('Line the barcode up inside the box', { exact: false }).waitFor({ state: 'visible' })
+    if (name === 'UPC-A') {
+      await guide.waitFor({ state: 'visible' })
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({ path: join(output, 'scanner-guide-mobile.png') })
+      await page.evaluate(([first, second]) => {
+        globalThis.cameraModules = first
+        globalThis.cameraSecondModules = second
+        globalThis.cameraModulePixels = 4
+      }, symbols.map(([, value]) => eanModules(value)))
+      await page.getByText('Two barcodes, aim at one', { exact: true }).waitFor({ state: 'visible' })
+      assert.equal(await amberOutlines.count(), 2, 'Expected both ambiguous outlines')
+      await page.screenshot({ path: join(output, 'scanner-two-codes-mobile.png') })
+      await page.evaluate(() => { globalThis.cameraModules = ''; globalThis.cameraSecondModules = '' })
+      await page.getByText('Two barcodes, aim at one', { exact: true }).waitFor({ state: 'hidden' })
+    }
     // Too far away first: refused with a hint. Then closer: accepted.
     await page.evaluate(modules => { globalThis.cameraModulePixels = 1.8; globalThis.cameraModules = modules }, eanModules(code))
     await page.getByText('Move closer', { exact: true }).waitFor({ state: 'visible' })
     await page.waitForTimeout(1000) // Several more frames: it must stay refused.
     assert.ok(!new URL(page.url()).hash.includes(code), 'The camera accepted a barcode that is too small')
     await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
+    if (name === 'UPC-A') {
+      await acceptedOutline.waitFor({ state: 'visible' })
+      await page.screenshot({ path: join(output, 'scanner-found-mobile.png') })
+    }
     await page.waitForURL(url => url.hash.includes(code))
     await page.evaluate(() => { globalThis.cameraModules = '' })
     console.log('PASS: asked to move closer to a small synthetic ' + name + ', then scanned it and looked up ' + code)
@@ -150,7 +184,7 @@ try {
   const short = '96385074'
   await navigation.getByRole('button', { name: 'Find', exact: true }).click()
   await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
-  await page.getByText('Point the camera at a Comb QR or product barcode.', { exact: false }).waitFor({ state: 'visible' })
+  await page.getByText('Line the barcode up inside the box', { exact: false }).waitFor({ state: 'visible' })
   await page.evaluate(modules => { globalThis.cameraModules = modules }, ean8Modules(short))
   await page.getByText('Short barcode: type it in instead.', { exact: true }).waitFor({ state: 'visible' })
   await page.waitForTimeout(1000) // Several more frames: it must stay refused.

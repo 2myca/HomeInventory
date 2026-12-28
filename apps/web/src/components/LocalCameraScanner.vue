@@ -6,6 +6,9 @@ let decoderFailureReported = false
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import jsQR from 'jsqr'
+import ScannerOverlay from './ScannerOverlay.vue'
+import { toFrameRead, useScanOutline } from '../scanOverlay'
+import { createScannerFeedback, readScannerPrefs } from '../scannerPrefs'
 import { createCameraScanner } from '../cameraScanner'
 import { isLabelCode } from '../labelCode'
 import { cameraRead, decodeProductBarcode, isStoredBarcode, nativeProductDetector, type CameraRead } from '../productBarcode'
@@ -17,7 +20,9 @@ const video = ref<HTMLVideoElement | null>(null)
 const active = ref(false)
 const error = ref('')
 const productCameraAvailable = ref(false)
-const hint = ref<'' | 'Move closer' | 'Short barcode: type it in instead.'>('')
+const outline = useScanOutline()
+const { state, symbols, message } = outline
+let feedback: ReturnType<typeof createScannerFeedback> | null = null
 let scanner: ReturnType<typeof createCameraScanner> | null = null
 let generation = 0
 
@@ -26,10 +31,13 @@ function stop() {
   scanner?.stop()
   scanner = null
   active.value = false
-  hint.value = ''
+  productCameraAvailable.value = false
+  outline.clear()
+  feedback?.close()
+  feedback = null
 }
 
-async function start() {
+async function start(gesture = false) {
   stop()
   error.value = ''
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -37,6 +45,9 @@ async function start() {
     return
   }
   const current = generation
+  feedback = createScannerFeedback(readScannerPrefs())
+  // Auto-start normally follows the parent Scan tap; never arm from a background mount.
+  if (gesture || navigator.userActivation?.isActive) feedback.arm()
   active.value = true
   await nextTick()
   if (current !== generation || !video.value) return
@@ -75,14 +86,27 @@ async function start() {
     return target.getImageData(0, 0, width, height)
   }
   async function readOverview(element: HTMLVideoElement, scale: number): Promise<CameraRead> {
-    const pixels = capture(context!, element, { x: 0, y: 0, width: element.videoWidth, height: element.videoHeight }, scale)
-    const qr = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })?.data
-    if (qr && isLabelCode(qr)) return { codes: [qr], tooSmall: null, shortSeen: false }
-    if (software) return software(pixels)
-    return detector ? decodeProductBarcode(detector, canvas) : cameraRead([])
+    const region = { x: 0, y: 0, width: element.videoWidth, height: element.videoHeight }
+    const pixels = capture(context!, element, region, scale)
+    const qr = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })
+    const location = qr?.location
+    const read = qr && isLabelCode(qr.data)
+      ? { codes: [qr.data], tooSmall: null, shortSeen: false, symbols: location ? [{
+        code: qr.data, corners: [location.topLeftCorner, location.topRightCorner, location.bottomRightCorner, location.bottomLeftCorner],
+      }] : [] }
+      : software ? await software(pixels) : detector ? await decodeProductBarcode(detector, canvas) : cameraRead([])
+    return toFrameRead(read, region, pixels.width, pixels.height)
   }
-  function readCentre(element: HTMLVideoElement): Promise<CameraRead> {
-    return software!(capture(centreContext!, element, centreCrop(element.videoWidth, element.videoHeight), 1))
+  async function readCentre(element: HTMLVideoElement): Promise<CameraRead> {
+    const region = centreCrop(element.videoWidth, element.videoHeight)
+    const pixels = capture(centreContext!, element, region, 1)
+    return toFrameRead(await software!(pixels), region, pixels.width, pixels.height)
+  }
+  async function accept(read: CameraRead, code: string) {
+    outline.observe(read, code)
+    feedback?.play()
+    await outline.holdAccepted()
+    return current === generation ? code : null
   }
   scanner = createCameraScanner(video.value, {
     acceptCode: value => isLabelCode(value) || (!!props.productCodes && isStoredBarcode(value)),
@@ -94,6 +118,7 @@ async function start() {
       const scale = Math.min(1, OVERVIEW_EDGE / Math.max(element.videoWidth, element.videoHeight))
       // The crop only adds detail when the overview had to be downsampled.
       const passes: ScanPass[] = centreContext && scale < 1 ? planner.next() : ['overview']
+      let observed: CameraRead | null = null
       for (const pass of passes) {
         const started = performance.now()
         const read = pass === 'overview' ? await readOverview(element, scale) : await readCentre(element)
@@ -102,14 +127,16 @@ async function start() {
         planner.record(pass, finished - started)
         const code = onlyCode(read.codes)
         // A Comb label has its own strict format; one reading is enough.
-        if (code && isLabelCode(code)) return code
-        if (code) hint.value = ''
-        else if (read.tooSmall) hint.value = 'Move closer'
-        else if (read.shortSeen && !read.codes.length) hint.value = 'Short barcode: type it in instead.'
+        if (code && isLabelCode(code)) return accept(read, code)
         const accepted = confirm(pass, read, started, finished)
+        if (accepted) return accept(read, accepted)
         // Several codes in the overview are ambiguous; do not read this frame's crop.
-        if (accepted || read.codes.length > 1) return accepted
+        if (read.codes.length || read.tooSmall || read.shortSeen) observed = read
+        if (read.codes.length > 1) break
       }
+      // Publish at most one state per frame. Blank passes do not overwrite a
+      // detection immediately (the slow-device planner alternates passes).
+      if (observed) outline.observe(observed, null)
       return null
     },
     schedule: callback => window.setTimeout(callback, FRAME_INTERVAL_MS),
@@ -141,12 +168,15 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="local-camera-scanner">
-    <button v-if="!active" type="button" class="local-scan-action" @click="start">Scan with camera</button>
+    <button v-if="!active" type="button" class="local-scan-action" @click="start(true)">Scan with camera</button>
     <template v-else>
       <button type="button" class="small-action" @click="stop">Stop camera</button>
-      <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
-      <p role="status">{{ productCameraAvailable ? 'Point the camera at a Comb QR or product barcode.' : 'Point the camera at a Comb QR label.' }} The camera stops after one valid code.</p>
-      <p v-if="hint" role="status">{{ hint }}</p>
+      <div class="scanner-preview">
+        <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
+        <ScannerOverlay :video="video" :guide="productCameraAvailable" :state="state" :symbols="symbols" />
+      </div>
+      <p>{{ productCameraAvailable ? 'Line the barcode up inside the box or point at a Comb QR label.' : 'Point the camera at a Comb QR label.' }} The camera stops after one valid code.</p>
+      <p role="status" aria-live="polite" aria-atomic="true">{{ message }}</p>
       <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
     </template>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>

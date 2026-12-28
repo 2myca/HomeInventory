@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## Scanner guide and device feedback (#239, #242), 2026-12-27
+
+Branch `scanner-aiming-feedback-239` on main `cb06887` (#236 merged). The aiming box tracks the actual centre crop with the preview's object-fit and size; detection corners are transformed from decoder pixels to camera pixels. Ambiguity and too-small readings are dashed amber, accepted ones solid green for 300 ms before the existing result flow. Device-only preferences default to no beep and vibration on; Settings placement is temporary until #240. The existing QR format, full-code minimum, two-read confirmation, short-code refusal and pass planner remain in place. #242 now waits for finished animations and stable geometry; the CI visual script repeats 20 openings, including a slowed animation. Screenshots and final-head CI evidence in the PR; physical devices still require owner acceptance. No server, API, database, CSP, costing or GroundCore change.
+
 ## Scanner fix — product barcodes under CSP (#234), 2026-12-27
 
 Branch `fix-234-product-barcode-csp` (PR #236), main merged in at `cdd9ad8` (#235). Cause proven first: the new Chromium check failed on main's code with a `script-src` / `wasm-eval` violation. Adds only `'wasm-unsafe-eval'` to the modern app's policy, from one shared definition; a visible decoder failure; a full-resolution centre-crop pass; and synthetic UPC-A/EAN-13 regressions in unit tests and under the real policy. No API, schema, migration, authorization, HA add-on or GroundCore change.
