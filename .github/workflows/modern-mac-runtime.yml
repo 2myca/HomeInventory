@@ -101,6 +101,11 @@ jobs:
         run: |
           npm install --prefix tools/visual --no-audit --no-fund
           npm exec --prefix tools/visual -- playwright install --with-deps chromium
+      - name: Read product barcodes in Chromium under the served CSP
+        if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
+        env:
+          BOXTRACK_VISUAL_PASSWORD: CI synthetic preview password 123
+        run: npm --prefix tools/visual run barcode
       - name: Capture authenticated Find desktop and mobile
         if: matrix.runner == 'ubuntu-24.04' && github.event_name == 'pull_request'
         env:

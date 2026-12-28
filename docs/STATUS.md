@@ -1,5 +1,11 @@
 # BoxTrack — Status
 
+## Scanner fix — product barcodes under CSP (#234), 2026-12-27
+
+Branch `fix-234-product-barcode-csp` (PR #236), main merged in at `cdd9ad8` (#235). Cause proven first: the new Chromium check failed on main's code with a `script-src` / `wasm-eval` violation. Adds only `'wasm-unsafe-eval'` to the modern app's policy, from one shared definition; a visible decoder failure; a full-resolution centre-crop pass; and synthetic UPC-A/EAN-13 regressions in unit tests and under the real policy. No API, schema, migration, authorization, HA add-on or GroundCore change.
+
+Second review approved the policy as is. Follow-up: the barcode you aim at wins, and the decoder's MIME type is asserted. Owner decision after a time-boxed experiment: the camera refuses UPC-E and EAN-8, with a hint to type them, because part of a tilted or cut EAN-13 can look like one. Product codes now also need two matching readings and at least 2.2 px per module; smaller ones show "Move closer". **Known gap for the owner:** a badly out-of-focus barcode can rarely still be misread at any size; see the 2026-12-27 entry of DECISIONS.md. After merge: owner checks real UPC-A and EAN-13 labels, including tilted and distant ones, on iPhone Safari and Mac Safari; the aiming guide stays in #189.
+
 ## UI/UX workstream — Phase 3b-2 (#190, #215 Amendment 3), 2026-12-23
 
 Branch `phase-3b2-multi-box-screens` on verified main `c3807b6` (#222 merged, no open PR). Multi-box screen, server area migration, separate box state/name chips, category suggestion, close/reopen/finish, outbound guarded Undo, conditional stock/per-box reads and batch polling. Session writes reconcile CAS, not receipt-backed; stock safety remains unchanged. UI only plus docs and synthetic screenshots. GitHub Actions only, no local build or tests; final results in PR. No production change or workflow edits.

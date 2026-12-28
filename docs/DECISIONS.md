@@ -2589,6 +2589,85 @@ Existing test changed: the PostgreSQL RLS inventory count 37 → 39, with the
 two new tables asserted by name. No other existing assertion changed.
 
 
+## 2026-12-27 — WebAssembly under the modern app's CSP (#234)
+
+**Problem.** The camera read Comb QR labels but never product barcodes. QR uses jsQR (plain JavaScript); UPC/EAN uses zxing-wasm. The modern page sent `script-src 'self'`, and browsers refuse to compile WebAssembly under that policy. The scanner swallowed the failure and fell back to `BarcodeDetector`, which Safari and Firefox do not have.
+
+**Decision.** Add `'wasm-unsafe-eval'` to `script-src` and change nothing else in the policy.
+
+| | Policy |
+| --- | --- |
+| Before | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'` |
+| After | `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'` |
+
+- **Permits:** script that already runs on the page may compile WebAssembly.
+- **Still blocked:** `eval()`, `Function()`, inline script and script from any other origin. The browser check asserts each one.
+- **Never `'unsafe-eval'`.** It would also enable WebAssembly, and Chromium's violation message names it, but it enables JavaScript `eval` too.
+- **Residual risk:** script injected by some other flaw could compile WebAssembly. It would already be running as script, and WebAssembly has no DOM or network access of its own, so this adds little.
+- **One definition:** `services/boxtrack_local_api/web_policy.py`. Today only `tools/modern_mac/runtime.py` serves the modern HTML (ordinary and measured previews). The HA add-on still serves only the legacy page, which sends no CSP and is unchanged.
+- **Alternative rejected:** a JavaScript barcode decoder needs no policy change, but the older JavaScript ZXing port was already rejected under #75.
+- **Browser support** (MDN data): Chrome 97, Firefox 102, Safari and iOS 16. Use 16.4 as the acceptance floor. Older browsers keep manual entry and keyboard scanners.
+
+**Failure is visible.** If the decoder cannot load, the scanner logs the reason once per page load with `console.warn` and keeps the existing "not available in this browser" hint.
+
+**Second decoding pass.** A frame is still downsampled to 960 px on its longest side first. Then the middle 60% × 35% is decoded at full camera resolution, to read what the overview cannot and to confirm what it did. If the two passes together take longer than the 150 ms frame interval, they alternate, one per frame. The crop reads product codes only, is skipped when the frame was not downsampled, and is not used with the native fallback.
+
+- **Two matching readings** (owner decision, 2026-12-27). A product code counts only after the same code is read twice in a row, within about a second. Either pass can give either reading, so one frame can be enough when both passes read it. The pair starts again when a different code or several codes appear, when the pass that read the code no longer does, or when the camera stops. A pass that sees nothing does not break a pair that the other pass started, because often only the crop can read a barcode. A Comb QR label still needs one reading: it has its own strict format.
+- **Minimum size** (owner decision, 2026-12-27). An EAN-13 or UPC-A counts only when it is at least 2.2 px per module (207 px) wide in the picture it was decoded from, measured between the decoder's corner positions. This applies the same way to both passes and to the native fallback. Smaller ones show "Move closer" and scanning continues. Code 128 has no fixed number of modules, so it has no minimum.
+- **The barcode you aim at wins** (owner decision, 2026-12-27). When the overview finds no code and the crop finds exactly one, accepting it is intended: the middle is where the user aims. Trade-off: a second barcode outside the middle is ignored, without a message, when the overview could not read it. When the overview reads one code and the crop reads another, neither is accepted until only one is in view.
+- **Two codes in the overview stay ambiguous.** When the overview reads two different codes, the scanner returns nothing and does not read that frame's crop. A code that is too small still counts here.
+- **The camera does not accept UPC-E or EAN-8** (owner decision, 2026-12-27). See below.
+
+**Why short barcodes are refused.** ZXing reads along level lines. When an EAN-13 is cut by the picture's edge, or tilted too far for one line to cross every bar, the part it sees can be a complete UPC-E or EAN-8 with a valid check digit: a whole `7435228250860` turned 25° reads as `14352287`. For bars 69, 40 and 20 modules tall this starts at about 36°, 23° and 12°, and then affects 71 of 600 random EAN-13 codes. An earlier version of this PR projected a 9% margin around short codes and required it to lie inside the image. That was a geometric check, not a test for blank pixels. It took wrong reads from 540 to 0 in a simulation of straight, sharp cuts, but missed tilted, skewed and some straight cuts, so it was removed.
+
+**Experiment.** Time-boxed, on the same 9,000 synthetic pictures of whole and cut EAN-13/UPC-A codes. Rule set in advance by the owner: ship a setting only with 0 wrong codes, at most about 10% of real short-code reads lost and at most about 2% of EAN-13/UPC-A reads lost. Losses are measured on 7,200 pictures of each format (two sizes, two bar heights, six views) against the setting in use. "Two frames" means a short code counts only when two frames in a row read it and neither shows a longer code; the second frame moves slightly, as in a hand.
+
+| Setting | Wrong codes in 9,000 | UPC-E/EAN-8 reads lost | EAN-13/UPC-A reads lost |
+| --- | --- | --- | --- |
+| `minLineCount` 2 (default) | 203 | 0% | 0% |
+| `minLineCount` 3 | 114 | 0.9% | 0.6% |
+| `minLineCount` 4 | 53 | 2.7% | 2.4% |
+| `minLineCount` 5 | 23 | 4.4% | 4.2% |
+| 2, two frames | 186 | 1.2% | 0% |
+| 3, two frames | 100 | 2.9% | 0.6% |
+| 4, two frames | 53 | 5.2% | 2.4% |
+| 5, two frames | 23 | 7.6% | 4.2% |
+| **UPC-E and EAN-8 refused (shipped)** | **0** | 100%, by decision | 0% |
+
+- **No setting met the rule.** With a perfectly still camera, the two-frame rule changed nothing: a tilted barcode gives the same wrong code every time.
+- **Line counts depend on size.** With larger barcodes the same tilt spans more lines, so 5 lines stopped even less (25 of 250 codes still wrong at 6 px per module and 35°).
+- **Decode time did not depend on the setting:** about 5.5 ms for the 960 × 540 overview and 2.6 ms for the 768 × 252 crop, in Node on a server CPU. A phone will be slower and was not measured.
+
+**What ships.** Both camera decoders, WebAssembly and the native fallback, still recognize UPC-E and EAN-8 but never return them (`cameraRead` in `productBarcode.ts`). When one is seen without a full code, the scanner shows "Short barcode: type it in instead." and keeps scanning. Typed and keyboard-scanner entry still accept short codes. A short code no longer makes a full code ambiguous, which raised correct reads in the 9,000 pictures from 1,772 to 1,800. A strongly tilted EAN-13 can briefly show the hint too; straightening it still reads the full code.
+
+**Very small barcodes: why there is a minimum size and a second reading.** With bars barely over 1 px wide, ZXing can misread digits and still find a valid full-length code (`5919759417432` → `5919740411432`). Rule set in advance by the owner: 0 wrong codes in every set, and at most about 5% of right readings lost at about 150 px and up; start at 1.6 px per module and raise to 1.8, then 2.0, until nothing is wrong. The owner then approved 2.2 after the results below. Cells show wrong codes and right readings lost, against one reading without a minimum. The second picture moves slightly, as in a hand.
+
+| Setting | 9,000 whole and cut (228 px) | 115–135 px | 150 px | 170 px | 230 px |
+| --- | --- | --- | --- | --- | --- |
+| One reading, no minimum | 0 | 405 | 2 | 10 | 0 |
+| Two readings, no minimum | 0, 0% | 34, 20.4% | 0, 4.8% | 3, 1.7% | 0, 0% |
+| Two readings, 1.6 px | 0, 0% | 0, 100% | 0, 9.4% | **3**, 1.7% | 0, 0% |
+| Two readings, 1.8 px | 0, 0% | 0, 100% | 0, 100% | **3**, 9.1% | 0, 0% |
+| Two readings, 2.0 px | 0, 0% | 0, 100% | 0, 100% | 0, 100% | 0, 0% |
+| **Two readings, 2.2 px (shipped)** | **0**, 0% | **0**, 100% | **0**, 100% | **0**, 100% | **0**, 0% |
+
+- **No step met both halves of the rule.** From 2.0 up there are no wrong codes in these sets, but every barcode at 150 and 170 px is refused. That was accepted because a refused barcode costs a "Move closer", while a wrong one can point to another product. At 230 px nothing is lost.
+- **With a perfectly still camera** the second picture is the same as the first, so only the minimum helps. 2.2 still gave 0 wrong codes in all five sets.
+- **In use,** a barcode must fill about 16% of a 1280 px wide frame, or 29% of a 720 px wide portrait frame.
+
+**Why 2.2 and not 2.0.** The sets above contain nothing between 170 and 230 px. On 99,560 fresh pictures of 181 to 218 px, with more blur and tilt, a minimum of 2.0 still let 61 wrong codes through (50 of them at 190 px, about 1 in 500 accepted codes at 190–200 px). 2.2 let none through.
+
+**Known gap: badly out-of-focus barcodes.** 2.2 was then tried on another 100,776 new pictures at 2.15 to 2.6 px per module:
+
+| Pictures | Count | Accepted, right | Accepted, wrong |
+| --- | --- | --- | --- |
+| Same kinds of view as before (blur up to 2.5 px) | 62,016 | 46,476 | 0 |
+| Stronger blur, mostly with tilt or skew (2.5 to 3 px) | 38,760 | 26,000 | 16 |
+
+So about 1 in 1,600 accepted codes was wrong in the blurriest pictures. Six of the 16 were at 2.6 px, so a larger minimum alone does not solve it. It is not fixed here. The `KNOWN GAP` test in `softwareBarcode.test.ts` turns red when it is. All numbers in this entry come from synthetic pictures, not real phones; how often a phone produces such frames is for the device check to show.
+
+No API, schema, migration, authorization, GroundCore, costing or HA add-on change. Physical iPhone and Mac camera acceptance remains with the owner.
+
 ## 2026-12-26 — Phase 4d Home visual uplift (#227)
 
 Only session box count and root/descendant counts from already-loaded locations are displayed; no fabricated totals, full-inventory counts, weekly activity or pantry status. Preserve per-kind recents order and existing authorized, revision-matched preview handling. If no current artwork is available, a place with an exact room-gallery name may use decorative system stock art; this is not a custom photo or saved gallery choice. No new production calls, API contracts or server changes. Empty Home uses the greeting-band layout with a welcome headline and two task actions; the existing shell remains the navigation entry point. Packing chip forwards to the existing guarded resume route, and the Done sheet art change is presentational only.

@@ -1,5 +1,5 @@
 import { readBarcodes, type ReadResult } from 'zxing-wasm/reader'
-import { cameraProductCode, expandUpce } from './productBarcode'
+import { cameraProductCode, cameraRead, distance, expandUpce, type CameraRead } from './productBarcode'
 
 const formats = {
   UPCA: 'upc_a', EAN8: 'ean_8', EAN13: 'ean_13', Code128: 'code_128',
@@ -23,7 +23,7 @@ export function softwareProductCode(row: Pick<ReadResult, 'format' | 'isValid' |
 }
 
 /** Decode real RGBA camera pixels locally. Exceptions reach camera cleanup. */
-export async function decodeSoftwareBarcode(pixels: ImageData): Promise<string | null> {
+export async function readSoftwareBarcodes(pixels: ImageData): Promise<CameraRead> {
   if (pixels.width <= 0 || pixels.height <= 0 || pixels.data.length !== pixels.width * pixels.height * 4) {
     throw new Error('Invalid RGBA camera frame')
   }
@@ -31,6 +31,17 @@ export async function decodeSoftwareBarcode(pixels: ImageData): Promise<string |
     formats: ['UPCA', 'UPCE', 'EAN8', 'EAN13', 'Code128'],
     textMode: 'Plain', returnErrors: false, tryHarder: true, maxNumberOfSymbols: 8,
   })
-  const codes = new Set(rows.map(softwareProductCode).filter(code => code !== null))
-  return codes.size === 1 ? [...codes][0]! : null
+  return cameraRead(rows.map(row => {
+    const { topLeft, topRight, bottomLeft, bottomRight } = row.position
+    return {
+      code: softwareProductCode(row), short: row.format === 'UPCE' || row.format === 'EAN8',
+      width: row.format === 'Code128' ? Infinity : Math.min(distance(topLeft, topRight), distance(bottomLeft, bottomRight)),
+    }
+  }))
+}
+
+/** The one accepted product code in the picture, or null when there is none or several. */
+export async function decodeSoftwareBarcode(pixels: ImageData): Promise<string | null> {
+  const { codes } = await readSoftwareBarcodes(pixels)
+  return codes.length === 1 ? codes[0]! : null
 }

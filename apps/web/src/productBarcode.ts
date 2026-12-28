@@ -39,7 +39,42 @@ export function cameraProductCode(value: string, format: string): string | null 
   return format === 'ean_13' && value.startsWith('0') ? value.slice(1) : value
 }
 
-interface DetectedBarcode { rawValue: string; format: string }
+/** Narrowest EAN-13 or UPC-A the camera accepts, in pixels of the picture it was
+ * decoded from: 95 modules of 2.2 px, less 2 px because corner positions are whole
+ * pixels. In smaller ones the decoder can misread digits and still find a valid
+ * check digit (#234). */
+export const MIN_FULL_CODE_WIDTH = 207
+
+interface Point { x: number; y: number }
+export const distance = (from: Point, to: Point) => Math.hypot(from.x - to.x, from.y - to.y)
+
+/** What one camera picture shows. */
+export interface CameraRead {
+  /** Distinct codes that may be accepted. More than one is ambiguous. */
+  codes: string[]
+  /** The only full-length code in the picture, refused because it is too small. */
+  tooSmall: string | null
+  /** A valid UPC-E or EAN-8 was seen. It is never one of the codes. */
+  shortSeen: boolean
+}
+interface CameraRow {
+  code: string | null
+  short: boolean
+  /** Infinity for Code 128, which has no fixed number of modules. */
+  width: number
+}
+
+/** The camera never accepts UPC-E or EAN-8 (#234). Part of a tilted or cut EAN-13
+ * can read as either one with a valid check digit, and no decoder setting that
+ * was tried prevents it. Typed and keyboard-scanner entry still accept them. */
+export function cameraRead(rows: CameraRow[]): CameraRead {
+  const valid = rows.filter(row => row.code !== null), full = valid.filter(row => !row.short)
+  const codes = [...new Set(full.map(row => row.code!))]
+  const tooSmall = codes.length === 1 && full.every(row => row.width < MIN_FULL_CODE_WIDTH) ? codes[0]! : null
+  return { codes: tooSmall === null ? codes : [], tooSmall, shortSeen: full.length < valid.length }
+}
+
+interface DetectedBarcode { rawValue: string; format: string; cornerPoints: Point[] }
 interface NativeBarcodeDetector {
   detect(source: HTMLCanvasElement): Promise<DetectedBarcode[]>
 }
@@ -61,11 +96,14 @@ export async function nativeProductDetector(
   } catch { return null }
 }
 
-/** Multiple different valid codes in a frame are ambiguous; scan one at a time. */
-export async function decodeProductBarcode(detector: NativeBarcodeDetector, canvas: HTMLCanvasElement) {
+/** Native fallback for one picture. A failed frame is an empty one. */
+export async function decodeProductBarcode(detector: NativeBarcodeDetector, canvas: HTMLCanvasElement): Promise<CameraRead> {
   try {
     const rows = await detector.detect(canvas)
-    const codes = new Set(rows.map(row => cameraProductCode(row.rawValue, row.format)).filter(code => code !== null))
-    return codes.size === 1 ? [...codes][0]! : null
-  } catch { return null }
+    return cameraRead(rows.map(({ rawValue, format, cornerPoints: [first, second, third] }) => ({
+      code: cameraProductCode(rawValue, format), short: format === 'upc_e' || format === 'ean_8',
+      // The first corner is the picture's top left, so a sideways symbol starts with its short side.
+      width: format === 'code_128' ? Infinity : Math.max(distance(first!, second!), distance(second!, third!)),
+    })))
+  } catch { return cameraRead([]) }
 }

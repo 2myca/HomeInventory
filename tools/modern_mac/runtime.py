@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import URL
 
 from services.boxtrack_local_api.app import create_local_inventory_app
+from services.boxtrack_local_api.web_policy import MODERN_APP_CSP
 from services.boxtrack_local_auth.administration import owner_status
 from services.boxtrack_local_auth.database import make_local_auth_engine
 from services.boxtrack_persistence.database import make_engine, inventory_session
@@ -73,11 +74,7 @@ def create_app():
     @app.get("/", provide_automatic_options=False)
     def index():
         response = send_from_directory(WEB, page, conditional=False)
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
-            "object-src 'none'; base-uri 'none'; form-action 'self'"
-        )
+        response.headers["Content-Security-Policy"] = MODERN_APP_CSP
         return response
 
     @app.get("/assets/<path:name>", provide_automatic_options=False)
