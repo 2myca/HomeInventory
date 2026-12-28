@@ -5065,6 +5065,65 @@ class PersistenceTests(unittest.TestCase):
         empty = f.reads.placement_information(other, **f.scope)["displayGroup"]
         self.assertEqual((empty["members"], empty["memberCount"], empty["membersTruncated"]), ([], 0, False))
 
+    def _stock_rows(self, reads, f, **page):
+        """Every read that lists stock rows, by name; box contents are those of `f.box`."""
+        pages = {"item": reads.item_placements(f.item, **f.scope, **page), "Find": reads.search("cable", **f.scope, **page),
+                 "stock": reads.stock_view(item_id=f.item, **f.scope, **page),
+                 "barcode": reads.stock_by_barcode("000123", **f.scope, **page),
+                 "box": reads.container_stock(f.box, **f.scope, **page)}
+        return {name: [row.get("match", row) for row in result.items] for name, result in pages.items()}
+
+    def test_every_stock_row_says_its_own_intended_use(self):
+        """The row's own use, not its group's, on every read that lists stock (#254)."""
+        from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
+        f = self._detail_fixture()
+        uses = ("household", "sale", None)
+        add = lambda quantity, purpose, **place: str(self._segment(f, quantity, columns={"purpose": purpose}, **place))
+        boxed = {add(quantity, purpose): purpose for quantity, purpose in zip((2, 3, 4), uses)}  # one display group
+        used_up = {add(0, purpose): purpose for purpose in uses}
+        loose = {add(5, "sale", room=f.room): "sale"}
+        # Find and the item list show used-up segments; stock lists do not.
+        everything, in_stock = {**boxed, **used_up, **loose}, {**boxed, **loose}
+        expected = {"item": everything, "Find": everything, "stock": in_stock, "barcode": in_stock, "box": boxed}
+        for service in (InventoryReadService, CanonicalStockReadService):  # local v1 and the v2 candidate
+            reads = service(self.engine, check_access=lambda *_: True, type_details=True)
+            for name, rows in self._stock_rows(reads, f).items():
+                with self.subTest(read=name, service=service.__name__):
+                    self.assertEqual({row["placement"]["id"]: row["purpose"] for row in rows}, expected[name])
+                    # Receipts and Undo compare this record exactly.
+                    self.assertFalse([row for row in rows if "purpose" in row["placement"]])
+            for pid, purpose in everything.items():
+                self.assertEqual(reads.placement_information(UUID(pid), **f.scope)["purpose"], purpose)
+            for purpose in uses:
+                rows = reads.stock_view(purpose=purpose or "unassigned", **f.scope).items
+                self.assertEqual({row["match"]["placement"]["id"]: row["match"]["purpose"] for row in rows},
+                                 {pid: use for pid, use in in_stock.items() if use == purpose})
+        # A changed use shows on the next read.
+        pid = next(iter(boxed))
+        f.updates.update_stock_details(UUID(pid), {"action": "allocate", "quantity": 2, "purpose": "sale"}, **f.scope, expected_version=1)
+        rows = self._stock_rows(f.reads, f)["item"]
+        self.assertEqual([row["purpose"] for row in rows if row["placement"]["id"] == pid], ["sale"])
+
+    def test_readers_without_opt_in_do_not_return_the_intended_use(self):
+        """Hosted contract and paused cost candidate: the same fields as before (#254)."""
+        from services.boxtrack_application.cost_reads import CostInventoryReadService
+        from services.boxtrack_persistence.models import CostHouseholdMode, QuantityContractGate
+        f = self._detail_fixture()
+        segment = self._segment(f, 2, columns={"purpose": "sale"})
+        def check(service):
+            reads = service(self.engine, check_access=lambda *_: True)
+            rows = {**self._stock_rows(reads, f), "exact": [reads.placement_information(segment, **f.scope)]}
+            for name, found in rows.items():
+                with self.subTest(read=name, service=service.__name__):
+                    self.assertEqual([set(row) for row in found], [{"item", "placement", "container", "effectiveLocationId"}])
+                    self.assertEqual(set(found[0]["placement"]), {"id", "groupId", "version", "itemId", "containerId", "locationId",
+                                                                  "locationNote", "quantity", "notes"})
+        check(InventoryReadService)
+        with migration_fixture_session(self.engine, f.group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
+        check(CostInventoryReadService)
+
     def test_large_groups_stay_small_on_the_wire_and_in_memory(self):
         """No list repeats members, and grouping loads only what it compares (#246 review 4)."""
         from unittest import mock
