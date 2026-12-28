@@ -238,18 +238,33 @@ try {
     await page.getByText('Move closer', { exact: true }).waitFor({ state: 'visible' })
     await page.waitForTimeout(1000) // Several more frames: it must stay refused.
     assert.ok(!new URL(page.url()).hash.includes(code), 'The camera accepted a barcode that is too small')
-    await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
     if (name === 'UPC-A') {
-      // The production accepted hold is only 300 ms. Observe every animation
-      // frame rather than a locator's progressively longer polling intervals.
+      // The actual accepted hold is only 300 ms. Observe the DOM mutation
+      // before resizing the synthetic symbol. Avoid waitForFunction, whose
+      // string evaluation is correctly blocked by the served CSP.
       try {
-        await page.waitForFunction(() => !!document.querySelector('.scanner-overlay[data-state="accepted"] .scanner-outline-colour'))
+        await page.evaluate(() => new Promise((resolve, reject) => {
+          const selector = '.scanner-overlay[data-state="accepted"] .scanner-outline-colour'
+          const observer = new MutationObserver(() => {
+            if (document.querySelector(selector)) {
+              clearTimeout(timeout)
+              observer.disconnect()
+              resolve()
+            }
+          })
+          const timeout = setTimeout(() => {
+            observer.disconnect()
+            reject(new Error('No accepted outline within 15 seconds'))
+          }, 15000)
+          observer.observe(document.body, { subtree: true, childList: true, attributes: true })
+          globalThis.cameraModulePixels = 2.4
+        }))
         await page.screenshot({ path: join(output, 'scanner-found-mobile.png') })
       } catch (cause) {
         throw new Error('Did not capture the real accepted outline. URL: ' + page.url() +
           '; scanner: ' + await dialog.textContent({ timeout: 1000 }).catch(() => '(closed)'), { cause })
       }
-    }
+    } else await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
     await page.waitForURL(url => url.hash.includes(code))
     await page.evaluate(() => { globalThis.cameraModules = '' })
     console.log('PASS: asked to move closer to a small synthetic ' + name + ', then scanned it and looked up ' + code)
