@@ -344,15 +344,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -1488,6 +1488,171 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 scoped(TypeDetailDefinition, TypeDetailDefinition.type_id, item)
                 scoped(CatalogueItem, CatalogueItem.id, item)
                 scoped(Container, Container.id, box)
+
+    def test_type_detail_writes_local_contract(self):
+        """Phase 6b (#178) on v1 and v2: details, barcodes, Item details with Undo, and group members."""
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import CreationReceipt, PlacementDetailValue, SegmentDetailChange, TypeBarcode, TypeDetailDefinition
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        item, box, marker = uuid7(), uuid7(), "Marker-" + uuid7().hex
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=item, name="Write fixture", upc="0004712"), Container(group_id=GROUP, id=box, number=4712)])
+        ITEM_, DETAIL, CODES = "/catalogue-items/{itemId}/details", "/catalogue-items/{itemId}/details/{definitionId}", "/catalogue-items/{itemId}/barcodes"
+        SEGMENT, UNDO, MEMBERS = "/placements/{placementId}/details", "/detail-changes/{changeId}/undo", "/placements/{placementId}/group-members"
+        operations = {"createPackedPlacement", "createTypeDetail", "updateTypeDetail", "changeTypeBarcodes", "setSegmentDetails", "undoSegmentDetails"}
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser, base = app.test_client(), f"{prefix}/groups/{GROUP}"
+                spec, uri, registry = ((self.candidate_spec, self.candidate_uri, self.candidate_registry) if candidate
+                                       else (self.spec, self.spec_uri, self.registry))
+                amount = (lambda n: {"amount": str(n), "unit": "count"}) if candidate else (lambda n: n)
+                def request(method, template, body=None, status=200, *, ids=(), version=None, key="new", query="", headers=HEADERS, valid=True, raw=None, group=GROUP):
+                    path, headers = template, dict(headers)
+                    for value in ids:
+                        path = re.sub(r"\{\w+\}", str(value), path, count=1)
+                    if method == "get":
+                        response = browser.get(f"{prefix}/groups/{group}" + path + query, base_url=ORIGIN)
+                    else:
+                        if key is not None:
+                            headers["Idempotency-Key"] = uuid7().hex if key == "new" else key
+                        if version is not None:
+                            headers["If-Match"] = f'"{version}"'
+                        schema = spec["paths"]["/groups/{groupId}" + template][method]["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+                        accepted = Draft202012Validator({"$ref": uri + schema}, registry=registry, format_checker=FormatChecker()).is_valid(body)
+                        self.assertEqual(accepted, valid, body)  # the contract and the server agree on the body
+                        response = getattr(browser, method)(f"{prefix}/groups/{group}" + path + query, base_url=ORIGIN, headers=headers,
+                                                            **({"data": raw, "content_type": "application/json"} if raw is not None else {"json": body}))
+                    result = self.validate(response, template, status, method=method, candidate=candidate)
+                    if status == 409:
+                        return result.get("reason")
+                    return result["data"] if status in (200, 201) else result
+                name = "v2" if candidate else "v1"
+                kind = {"key": f"length_{name}", "label": "Length", "kind": "number", "unit": "'", "splitsDisplay": True}
+                request("post", ITEM_, kind, 401, ids=(item,))
+                request("get", CODES, status=401, ids=(item,))
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS, json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                for blocked in ({"Origin": ORIGIN}, {"X-CSRF": "1"}, {"Origin": "https://evil.example.com", "X-CSRF": "1"}):
+                    self.assertEqual(browser.post(base + f"/catalogue-items/{item}/details", base_url=ORIGIN, headers=blocked, json=kind).status_code, 403)
+                # Definitions.
+                length = request("post", ITEM_, kind, 201, ids=(item,), key=name + "-create")
+                self.assertEqual(request("post", ITEM_, kind, 201, ids=(item,), key=name + "-create"), length)
+                self.assertIsNone(request("post", ITEM_, {**kind, "label": "Other"}, 409, ids=(item,), key=name + "-create"))
+                self.assertEqual(request("post", ITEM_, kind, 409, ids=(item,)), "detail_key_used")
+                request("post", ITEM_, kind, 400, ids=(item,), key=None)
+                request("post", ITEM_, {**kind, "kind": "colour"}, 400, ids=(item,), valid=False)
+                request("post", ITEM_, kind, 404, ids=(uuid7(),))
+                request("post", ITEM_, kind, 404, ids=(item,), group=OTHER)
+                # 50 options with long labels are far over the ordinary 4096 bytes.
+                many = [{"key": f"o{n}", "label": f"{n} " + "\u00e9" * 96} for n in range(50)]
+                colour = request("post", ITEM_, {"key": f"colour_{name}", "label": "Colour", "kind": "choice_single", "options": many}, 201, ids=(item,))
+                note = request("post", ITEM_, {"key": f"note_{name}", "label": "Note", "kind": "long_text"}, 201, ids=(item,))
+                ids = (item, length["id"])
+                edited = request("patch", DETAIL, {"label": "Size", "position": 7}, ids=ids, version=1, key=name + "-edit")
+                self.assertEqual((edited["label"], edited["position"], edited["version"], edited["archived"]), ("Size", 7, 2, False))
+                self.assertEqual(request("patch", DETAIL, {"label": "Size", "position": 7}, ids=ids, version=1, key=name + "-edit"), edited)
+                request("patch", DETAIL, {"label": "X"}, 428, ids=ids)
+                request("patch", DETAIL, {"label": "X"}, 412, ids=ids, version=1)
+                request("patch", DETAIL, {"label": "X"}, 400, ids=ids, version=2, key=None)
+                request("patch", DETAIL, {"kind": "date"}, 400, ids=ids, version=2, valid=False)
+                request("patch", DETAIL, {}, 400, ids=ids, version=2, valid=False)
+                request("patch", DETAIL, {"label": "X"}, 404, ids=(uuid7(), length["id"]), version=2)
+                self.assertTrue(request("patch", DETAIL, {"archived": True}, ids=ids, version=2)["archived"])
+                listed = request("get", ITEM_, ids=(item,), query="?pageSize=200")
+                self.assertEqual([d["archived"] for d in listed if d["id"] == length["id"]], [True])
+                self.assertEqual(len(request("get", ITEM_, ids=(item,), query="?page=1&pageSize=1")), 1)
+                request("get", ITEM_, status=400, ids=(item,), query="?archived=true")
+                request("get", ITEM_, status=404, ids=(uuid7(),))
+                self.assertFalse(request("patch", DETAIL, {"archived": False}, ids=ids, version=3)["archived"])
+                # Item details: some units, a retry, Undo.
+                placed = browser.post(base + f"/containers/{box}/placements", base_url=ORIGIN, headers={**HEADERS, "Idempotency-Key": uuid7().hex},
+                                      json={"itemId": str(item), "quantity": amount(5)})
+                self.assertEqual(placed.status_code, 201, placed.get_data(as_text=True))
+                source = placed.json["data"]["id"]
+                values = {"details": [{"definitionId": length["id"], "value": "3.5"}, {"definitionId": colour["id"], "value": "o7"}, {"definitionId": note["id"], "value": marker + "\u4e2d" * 1900}],
+                          "purchasedOn": "2021-05-01", "purchaseStore": marker}
+                split = request("patch", SEGMENT, {**values, "quantity": amount(2)}, ids=(source,), version=1, key=name + "-split")
+                part = split["created"]["placementId"]
+                self.assertEqual((split["source"], split["created"]["quantity"]), ({"placementId": source, "version": 2, "quantity": amount(3)}, amount(2)))
+                self.assertEqual(request("patch", SEGMENT, {**values, "quantity": amount(2)}, ids=(source,), version=1, key=name + "-split"), split)
+                exact = request("get", "/placements/{placementId}", ids=(part,))
+                self.assertEqual((exact["purchasedOn"], exact["purchaseStore"], exact["displayGroup"]["label"]), ("2021-05-01", marker, "Write fixture (3.5')"))
+                self.assertEqual({d["definitionId"]: d["value"] for d in exact["details"]}, {d["definitionId"]: d["value"] for d in values["details"]})
+                clear = {"purchaseStore": None}
+                self.assertEqual(request("patch", SEGMENT, {**clear, "quantity": amount(3)}, ids=(source,), version=2)["created"], None)
+                self.assertEqual(request("patch", SEGMENT, {**clear, "quantity": amount(1)}, 409, ids=(source,), version=3), "no_change")
+                self.assertIsNone(request("patch", SEGMENT, {**clear, "quantity": amount(9)}, 409, ids=(source,), version=3))
+                self.assertIsNone(request("patch", SEGMENT, clear, 409, ids=(source,), version=3, key=name + "-split"))  # another request's key
+                request("patch", SEGMENT, clear, 428, ids=(source,))
+                request("patch", SEGMENT, clear, 412, ids=(source,), version=2)
+                request("patch", SEGMENT, clear, 400, ids=(source,), version=3, key=None)
+                request("patch", SEGMENT, {**clear, "quantity": 0}, 400, ids=(source,), version=3, valid=False)
+                request("patch", SEGMENT, {"details": [{"definitionId": length["id"], "value": 3}]}, 400, ids=(source,), version=3, valid=False)
+                request("patch", SEGMENT, {"details": [{"definitionId": str(uuid7()), "value": None}]}, 404, ids=(source,), version=3)
+                request("patch", SEGMENT, clear, 404, ids=(uuid7(),), version=1)
+                request("patch", SEGMENT, clear, 404, ids=(PLACEMENT,), version=1, group=OTHER)
+                request("patch", SEGMENT, clear, 413, ids=(source,), version=3, raw=json.dumps({"purchaseStore": "x" * 262144}).encode())
+                duplicate = b'{"purchaseStore": null, "purchaseStore": "x"}'
+                request("patch", SEGMENT, clear, 400, ids=(source,), version=3, raw=duplicate)
+                change = request("patch", SEGMENT, clear, ids=(part,), version=split["created"]["version"])
+                self.assertIsNone(request("post", UNDO, {}, 409, ids=(split["changeId"],)))  # the part changed since
+                undone = request("post", UNDO, {}, ids=(change["changeId"],), key=name + "-undo")
+                self.assertEqual((undone["changeId"], undone["source"]["placementId"], undone["source"]["quantity"]), (change["changeId"], part, amount(2)))
+                self.assertEqual(request("post", UNDO, {}, ids=(change["changeId"],), key=name + "-undo"), undone)
+                self.assertIsNone(request("post", UNDO, {}, 409, ids=(change["changeId"],)))
+                request("post", UNDO, {}, 404, ids=(uuid7(),))
+                request("post", UNDO, {}, 400, ids=(change["changeId"],), key=None)
+                request("post", UNDO, {"quantity": 1}, 400, ids=(change["changeId"],), valid=False)
+                self.assertEqual(request("get", "/placements/{placementId}", ids=(part,))["purchaseStore"], marker)
+                # Members of the group that the part and another equal split show as.
+                again = request("patch", SEGMENT, {"details": values["details"][:1], "quantity": amount(1)}, ids=(source,), version=3)["created"]
+                third = again["placementId"]
+                rows = [{"placementId": part, "quantity": amount(2), "purpose": None, "version": undone["source"]["version"]},
+                        {"placementId": third, "quantity": amount(1), "purpose": None, "version": again["version"]}]
+                self.assertEqual(request("get", MEMBERS, ids=(third,)), rows)
+                self.assertEqual([request("get", MEMBERS, ids=(part,), query=f"?page={n}&pageSize=1") for n in (1, 2, 3)], [rows[:1], rows[1:], []])
+                request("get", MEMBERS, status=400, ids=(part,), query="?pageSize=201")
+                request("get", MEMBERS, status=404, ids=(uuid7(),))
+                # Barcodes and upc.
+                current = request("get", CODES, ids=(item,))
+                first = current["barcodes"][0]
+                added = request("patch", CODES, {"action": "add", "code": "00" + name[1]}, ids=(item,), version=current["version"], key=name + "-code")
+                self.assertEqual(added, {"itemId": str(item), "version": current["version"] + 1, "barcodeCount": 2})
+                self.assertEqual(request("patch", CODES, {"action": "add", "code": "00" + name[1]}, ids=(item,), version=current["version"], key=name + "-code"), added)
+                self.assertEqual(request("patch", CODES, {"action": "add", "code": first}, 409, ids=(item,), version=added["version"]), "barcode_used")
+                request("patch", CODES, {"action": "add", "code": "12 "}, 400, ids=(item,), version=added["version"], valid=False)
+                request("patch", CODES, {"action": "add", "code": "5"}, 412, ids=(item,), version=current["version"])
+                request("patch", CODES, {"action": "add", "code": "5"}, 428, ids=(item,))
+                request("patch", CODES, {"action": "reorder", "barcodes": [first]}, 400, ids=(item,), version=added["version"])
+                request("patch", CODES, {"action": "reorder", "barcodes": ["00" + name[1], first]}, ids=(item,), version=added["version"])
+                record = request("get", "/catalogue-items/{itemId}", ids=(item,))["item"]
+                self.assertEqual((record["upc"], record["barcodes"]), ("00" + name[1], ["00" + name[1], first]))
+                cleared = browser.patch(base + f"/catalogue-items/{item}", base_url=ORIGIN, headers={**HEADERS, "If-Match": f'"{record["version"]}"'}, json={"upc": None})
+                self.assertEqual((cleared.status_code, cleared.json["data"]["upc"]), (200, first))
+                self.assertEqual(request("get", CODES, ids=(item,)), {"itemId": str(item), "version": record["version"] + 1, "barcodes": [first]})
+                # The other limits stay as they were, and history carries no value.
+                too_long = browser.patch(base + f"/catalogue-items/{item}/barcodes", base_url=ORIGIN, headers={**HEADERS, "If-Match": '"1"', "Idempotency-Key": "x"},
+                                         json={"action": "reorder", "barcodes": ["1" * 64] * 80})
+                self.assertEqual(too_long.status_code, 413)
+                for template, path in (("/catalogue-items/{itemId}/activity", (item,)), ("/recent-views", ())):
+                    self.assertNotIn(marker, json.dumps(request("get", template, ids=path)))
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                events = [row.details for row in session.scalars(select(InventoryActivity).where(InventoryActivity.group_id == GROUP))]
+                receipts = [row.response for row in session.scalars(select(CreationReceipt).where(CreationReceipt.group_id == GROUP))]
+            self.assertNotIn(marker, json.dumps([events, receipts]))
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                scoped = lambda model, column, ids: session.execute(delete(model).where(model.group_id == GROUP, column.in_(ids)))
+                placements = session.scalars(select(Placement.id).where(Placement.group_id == GROUP, Placement.item_id == item)).all()
+                scoped(CreationReceipt, CreationReceipt.operation, operations)
+                scoped(InventoryActivity, InventoryActivity.subject_id, [item, *placements])
+                scoped(SegmentDetailChange, SegmentDetailChange.placement_id, placements)
+                scoped(PlacementDetailValue, PlacementDetailValue.placement_id, placements)
+                scoped(Placement, Placement.id, placements)
+                scoped(TypeDetailDefinition, TypeDetailDefinition.type_id, [item])
+                scoped(TypeBarcode, TypeBarcode.type_id, [item])
+                scoped(CatalogueItem, CatalogueItem.id, [item])
+                scoped(Container, Container.id, [box])
 
     def test_consume_stock_local_contract(self):
         from sqlalchemy import delete
