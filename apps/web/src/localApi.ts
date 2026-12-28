@@ -6,7 +6,7 @@ import createClient from 'openapi-fetch'
 import type { components as Auth, paths as AuthPaths } from './generated/local-auth'
 import type { components as Inventory, paths as InventoryPaths } from './generated/local-inventory'
 
-import { requireSuccess, requireLogout, versionHeader, actionKey, type LocalProblem } from './localTransport'
+import { requireSuccess, requireLogout, versionHeader, actionKey, trackWrites, type LocalProblem } from './localTransport'
 export type LocalSession = Auth['schemas']['Session']
 export { LocalApiError, newActionKey, type LocalProblem } from './localTransport'
 export type LocalInventory = Inventory['schemas']
@@ -16,7 +16,7 @@ export function createLocalApi(fetcher?: typeof fetch) {
   // No caller-supplied origin or cross-origin base. Dedicated HTTPS deployment
   // only; HA ingress path-relative routing needs its own reviewed adapter.
   const options = { credentials: 'same-origin' as const, redirect: 'error' as const,
-    cache: 'no-store' as const, ...(fetcher ? { fetch: fetcher } : {}) }
+    cache: 'no-store' as const, fetch: trackWrites(fetcher) }
   const auth = createClient<AuthPaths>({ ...options, baseUrl: origin + '/api/local-auth/v1' })
   const inventory = createClient<InventoryPaths>({ ...options, baseUrl: origin + '/api/boxtrack/v1' })
   // Origin is browser-controlled. Include the actual same-origin value for

@@ -143,6 +143,35 @@ describe('camera scanner decoder failures', () => {
     await finishAccepted()
     expect(wrapper.emitted('code')).toEqual([[label]])
   })
+  // Only a file that is gone can be fixed by a reload.
+  async function prompts() {
+    const { useToastStore } = await import('../stores/toasts')
+    return useToastStore().current?.message
+  }
+  it('offers a reload when the decoder chunk cannot be imported, with the same fallback and one warning', async () => {
+    const decoder = () => ({ loadSoftwareBarcode, readSoftwareBarcodes })
+    vi.doMock('../softwareBarcodeBrowser', () => { throw new Error('404') })
+    try {
+      const wrapper = await scanner()
+      expect(await prompts()).toBe('Comb was updated.')
+      expect(wrapper.text()).toContain(unavailable)
+      expect(warn).toHaveBeenCalledOnce()
+    } finally { vi.doMock('../softwareBarcodeBrowser', decoder) }
+  })
+  it('offers a reload when the decoder is missing its WebAssembly file', async () => {
+    const { MissingBuildFile } = await import('../missingBuildFile')
+    loadSoftwareBarcode.mockRejectedValue(new MissingBuildFile('gone'))
+    const wrapper = await scanner()
+    expect(await prompts()).toBe('Comb was updated.')
+    expect(wrapper.text()).toContain(unavailable)
+    expect(warn).toHaveBeenCalledOnce()
+  })
+  it('does not offer a reload when the browser refuses the decoder', async () => {
+    loadSoftwareBarcode.mockRejectedValue(new Error("WebAssembly blocked by script-src 'self'"))
+    await scanner()
+    expect(await prompts()).toBeUndefined()
+    expect(warn).toHaveBeenCalledOnce()
+  })
   it('does not load, warn about or mention product codes for label-only scans', async () => {
     const wrapper = await scanner(false)
     await nextFrame()

@@ -12,10 +12,13 @@ import { createScannerFeedback, readScannerPrefs } from '../scannerPrefs'
 import { createCameraScanner } from '../cameraScanner'
 import { isLabelCode } from '../labelCode'
 import { cameraRead, decodeProductBarcode, isStoredBarcode, nativeProductDetector, type CameraRead } from '../productBarcode'
+import { MissingBuildFile } from '../missingBuildFile'
+import { useAppUpdateStore } from '../stores/appUpdate'
 import { centreCrop, createConfirmation, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
 
 const props = defineProps<{ autoStart?: boolean; productCodes?: boolean; phoneLayout?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
+const appUpdate = useAppUpdateStore()
 const video = ref<HTMLVideoElement | null>(null)
 const action = ref<HTMLButtonElement | null>(null)
 function focusAction() { action.value?.focus() }
@@ -69,8 +72,9 @@ async function start(gesture = false) {
   }
   let software: ((pixels: ImageData) => Promise<CameraRead>) | null = null
   if (props.productCodes) {
+    let decoder: typeof import('../softwareBarcodeBrowser') | null = null
     try {
-      const decoder = await import('../softwareBarcodeBrowser')
+      decoder = await import('../softwareBarcodeBrowser')
       await decoder.loadSoftwareBarcode()
       software = decoder.readSoftwareBarcodes
     } catch (cause) {
@@ -79,6 +83,8 @@ async function start(gesture = false) {
         decoderFailureReported = true
         console.warn('The product barcode decoder failed to load. Using the remaining scan options.', cause)
       }
+      // The import itself failed, or the file that it needs is gone.
+      if (!decoder || cause instanceof MissingBuildFile) appUpdate.report()
     }
   }
   if (current !== generation || !video.value) return

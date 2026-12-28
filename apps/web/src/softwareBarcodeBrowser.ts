@@ -1,6 +1,7 @@
 import { prepareZXingModule } from 'zxing-wasm/reader'
 import wasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import { decodeSoftwareBarcode } from './softwareBarcode'
+import { MissingBuildFile } from './missingBuildFile'
 export { readSoftwareBarcodes } from './softwareBarcode'
 
 // Vite emits a matching versioned WASM asset with the application.
@@ -14,6 +15,11 @@ export async function loadSoftwareBarcode() {
     return decodeSoftwareBarcode
   } catch (cause) {
     initialized = null
+    // Only a file that is gone means a newer build. A browser that refuses
+    // WebAssembly also ends up here, and a reload would not help it.
+    if (await fetch(wasmUrl).then(reply => reply.status === 404, () => false)) {
+      throw new MissingBuildFile('The barcode decoder file is no longer on the server.', { cause })
+    }
     throw cause
   }
 }

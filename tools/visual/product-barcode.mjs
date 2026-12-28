@@ -7,6 +7,7 @@ import { mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { ean8Modules, eanModules } from '../../apps/web/src/test/eanSymbol.mjs'
+import { checkUpdatePrompt } from './update-prompt.mjs'
 
 const base = new URL(process.env.BOXTRACK_VISUAL_URL || 'https://127.0.0.1:58443')
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
@@ -293,6 +294,8 @@ try {
   await page.getByRole('button', { name: 'Find label', exact: true }).click()
   await page.waitForURL(url => url.hash.includes(short))
   console.log('PASS: refused synthetic EAN-8 ' + short + ' from the camera with a hint, and accepted it typed')
+
+  await checkUpdatePrompt(context, base, join(output, 'scanner-update-prompt-mobile.png'))
 
   const signedOut = await page.request.post(new URL('/api/local-auth/v1/logout', base).href, {
     data: {}, headers: { Origin: base.origin, 'X-CSRF': '1' },

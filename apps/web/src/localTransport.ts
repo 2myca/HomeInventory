@@ -1,6 +1,22 @@
 /** Shared same-origin local transport validation for v1 and candidate v2. */
+import { computed, ref } from 'vue'
 import type { components as Auth } from './generated/local-auth'
 import type { components as Inventory } from './generated/local-inventory'
+
+const writesInFlight = ref(0)
+/** True while a change is on its way to the server and has no answer yet. */
+export const writeInFlight = computed(() => writesInFlight.value > 0)
+
+/** Count writes around fetch. The request, response and errors pass through as they are. */
+export function trackWrites(send: (request: Request) => Promise<Response> = globalThis.fetch) {
+  return async (request: Request) => {
+    // Every page opened records a recent view. Losing one is harmless, so they do not count.
+    if (request.method === 'GET' || request.url.endsWith('/recent-views')) return send(request)
+    ++writesInFlight.value
+    try { return await send(request) }
+    finally { --writesInFlight.value }
+  }
+}
 
 export type LocalProblem = Inventory['schemas']['Problem'] | Auth['schemas']['Error']
 

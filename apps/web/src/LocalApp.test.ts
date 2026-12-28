@@ -1130,6 +1130,30 @@ describe('modern authenticated Vue entry', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('holds the reload prompt during a box edit, shows it afterwards and leaves the failure to its caller', async () => {
+    const f = fixture()
+    f.signIn()
+    window.history.replaceState(null, '', '#/groups/' + session.groupId + '/boxes/' + box.id)
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'Edit details')!.trigger('click')
+      const failure = new Event('vite:preloadError', { cancelable: true })
+      window.dispatchEvent(failure)
+      await flushPromises()
+      // Prevented, Vite would swallow the error and the scanner could not fall back.
+      expect(failure.defaultPrevented).toBe(false)
+      expect(wrapper.find('.comb-toast').exists()).toBe(false)
+      await wrapper.get('.local-container-form button.small-action').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.comb-toast').text()).toContain('Comb was updated.')
+      expect(wrapper.get('.comb-toast-action').text()).toBe('Reload')
+      window.dispatchEvent(new Event('vite:preloadError'))
+      await wrapper.get('[aria-label="Dismiss notification"]').trigger('click')
+      expect(wrapper.find('.comb-toast').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
   it('requires a session before loading inventory; signs in and shows real page metadata', async () => {
     const f = fixture()
     const wrapper = mount(LocalApp, { props: { api: f.api } })

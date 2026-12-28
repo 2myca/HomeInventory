@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## Cache headers and reload prompt (#248), 2026-12-28
+
+Branch `cache-headers-reload-prompt-248` on main `ecc66fb` (#249 merged; #246 open). Content-hashed build files are cached for a year; the page and everything else stay `no-store`. An open page whose build is gone offers "Comb was updated." with Reload, never by itself. Correction to #248: `main` already sent `no-store` everywhere, so the prompt is the fix for the report, not the headers. The app-wide `no-store` hook in `boxtrack_local_auth/http.py` has one explicit exception for public build files; second review requested on that. CSP, API, schema, migrations, authorization, costing, HA add-on and GroundCore unchanged. Run locally: Python and web unit tests, type check, both production builds, and the Chromium check against the real runtime over TLS. CI results are in the PR. After merge: the owner checks on iPhone and Mac Safari that a tab left open across a rebuild shows the prompt.
+
 ## Scanner guide and device feedback (#239, #242), 2026-12-27
 
 Branch `scanner-aiming-feedback-239` on main `cb06887` (#236 merged). The aiming box tracks the actual centre crop with the preview's object-fit and size; detection corners are transformed from decoder pixels to camera pixels. Ambiguity and too-small readings are dashed amber, accepted ones solid green for 300 ms before the existing result flow. Device-only preferences default to no beep and vibration on; Settings placement is temporary until #240. The existing QR format, full-code minimum, two-read confirmation, short-code refusal and pass planner remain in place. #242 now waits for finished animations and stable geometry; the CI visual script repeats 20 openings, including a slowed animation. Screenshots and final-head CI evidence in the PR; physical devices still require owner acceptance. No server, API, database, CSP, costing or GroundCore change.

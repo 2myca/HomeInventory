@@ -4,6 +4,7 @@ import { createLocalApi, LocalApiError, type LocalSession } from './localApi'
 import type { createCandidateV2Api } from './generated/candidate-local-api'
 import LocalInventoryView from './components/LocalInventoryView.vue'
 import LocalIcon from './components/LocalIcon.vue'
+import { useAppUpdateStore } from './stores/appUpdate'
 import { clearPackingAccount } from './stores/packing'
 
 const props = defineProps<{ api?: ReturnType<typeof createLocalApi> | ReturnType<typeof createCandidateV2Api>; measuredPreview?: boolean }>()
@@ -102,8 +103,17 @@ async function signOut() {
   }
 }
 
+// Vite's event for a build file that did not load. Do not call preventDefault:
+// the code that asked for the file must still see the failure and fall back.
+const appUpdate = useAppUpdateStore()
+window.addEventListener('vite:preloadError', appUpdate.report)
+
 onMounted(checkSession)
-onBeforeUnmount(() => { ++generation; password.value = '' })
+onBeforeUnmount(() => {
+  ++generation
+  password.value = ''
+  window.removeEventListener('vite:preloadError', appUpdate.report)
+})
 </script>
 
 <template>
