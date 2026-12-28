@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centreCrop, createCentreRule, createPassPlanner } from './scanPasses'
+import { centreCrop, createConfirmation, createPassPlanner, type ScanPass } from './scanPasses'
 
 describe('full-resolution centre crop', () => {
   it.each([
@@ -48,33 +48,44 @@ describe('scan pass planning', () => {
   })
 })
 
-describe('centre reading acceptance', () => {
+describe('two matching readings', () => {
   const upc = '036000291452', ean = '5901234123457'
-  it('accepts one aimed-at code when the overview belongs to the same frame', () => {
-    const rule = createCentreRule()
-    rule.overview([])
-    expect(rule.centre([upc], true)).toBe(upc)
-    expect(rule.centre([upc, ean], true)).toBeNull()
-    expect(rule.centre([], true)).toBeNull()
+  type Step = [ScanPass, string[], { small?: string; at?: number }?]
+  /** Feed readings 150 ms apart (or at a given time) and return what each accepts. */
+  function run(steps: Step[]) {
+    const confirm = createConfirmation()
+    return steps.map(([pass, codes, { small = null, at } = {}], index) => {
+      const started = at ?? index * 150
+      return confirm(pass, { codes, tooSmall: small, shortSeen: false }, started, started + 20)
+    })
+  }
+  const lastOf = (...steps: Step[]) => run(steps).at(-1)
+
+  it.each<[string, Step[]]>([
+    ['the overview twice', [['overview', [upc]], ['overview', [upc]]]],
+    ['both passes of one frame', [['overview', [upc]], ['centre', [upc]]]],
+    ['the crop twice, with an overview between that sees nothing', [['centre', [upc]], ['overview', []], ['centre', [upc]]]],
+    ['the crop twice, with an overview between that sees it too small', [['centre', [upc]], ['overview', [], { small: upc }], ['centre', [upc]]]],
+  ])('accept a code read by %s', (_name, steps) => {
+    const results = run(steps)
+    expect(results.at(-1)).toBe(upc)
+    expect(results.slice(0, -1).every(result => result === null)).toBe(true)
   })
-  it.each<[string, string[][], string | null]>([
-    // Alternating passes: centre, overview, centre.
-    ['the same code twice', [[upc], [], [upc]], upc],
-    ['the same code twice and in between', [[upc], [upc], [upc]], upc],
-    ['different codes', [[upc], [], [ean]], null],
-    ['nothing the second time', [[upc], [], []], null],
-    ['several codes the second time', [[upc], [], [upc, ean]], null],
-    ['several codes in the overview between', [[upc], [upc, ean], [upc]], null],
-    ['another code in the overview between', [[upc], [ean], [upc]], null],
-  ])('when alternating, reads %s', (_name, [first, between, second], expected) => {
-    const rule = createCentreRule()
-    expect(rule.centre(first!, false)).toBeNull()
-    rule.overview(between!)
-    expect(rule.centre(second!, false)).toBe(expected)
+  it.each<[string, Step[]]>([
+    ['a different code', [['centre', [ean]]]],
+    ['a different code that is too small', [['overview', [], { small: ean }]]],
+    ['several codes', [['overview', [upc, ean]]]],
+    ['nothing from the same pass', [['overview', []], ['centre', []], ['overview', []]]],
+  ])('start again after %s', (_name, between) => {
+    expect(lastOf(['centre', [upc]], ...between, ['centre', [upc]])).toBeNull()
+    expect(lastOf(['centre', [upc]], ...between, ['centre', [upc]], ['overview', []], ['centre', [upc]])).toBe(upc)
   })
-  it('needs two consecutive centre readings, not any two', () => {
-    const rule = createCentreRule()
-    for (const codes of [[upc], [], [upc], [ean], [upc]]) expect(rule.centre(codes, false)).toBeNull()
-    expect(rule.centre([upc], false)).toBe(upc)
+  it('must arrive within about a second', () => {
+    expect(lastOf(['overview', [upc], { at: 0 }], ['overview', [upc], { at: 1020 }])).toBe(upc)
+    expect(lastOf(['overview', [upc], { at: 0 }], ['overview', [upc], { at: 1021 }])).toBeNull()
+  })
+  it('never count a reading that was refused as too small', () => {
+    expect(lastOf(['overview', [], { small: upc }], ['overview', [], { small: upc }])).toBeNull()
+    expect(lastOf(['overview', [], { small: upc }], ['overview', [upc]])).toBeNull()
   })
 })

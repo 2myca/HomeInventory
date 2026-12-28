@@ -4,8 +4,9 @@ import type { CameraRead } from '../productBarcode'
 
 const loadSoftwareBarcode = vi.fn<() => Promise<unknown>>()
 const readSoftwareBarcodes = vi.fn<(pixels: ImageData) => Promise<CameraRead>>()
-const seen = (...codes: string[]): CameraRead => ({ codes, shortSeen: false })
-const shortSeen: CameraRead = { codes: [], shortSeen: true }
+const seen = (...codes: string[]): CameraRead => ({ codes, tooSmall: null, shortSeen: false })
+const shortSeen: CameraRead = { codes: [], tooSmall: null, shortSeen: true }
+const tooSmall = (code: string): CameraRead => ({ codes: [], tooSmall: code, shortSeen: false })
 vi.mock('../softwareBarcodeBrowser', () => ({ loadSoftwareBarcode, readSoftwareBarcodes }))
 const jsQR = vi.fn()
 vi.mock('jsqr', () => ({ default: jsQR }))
@@ -92,7 +93,7 @@ describe('camera scanner decoder failures', () => {
 
 describe('camera scanner passes', () => {
   it('reads a full-resolution centre crop when the downsampled frame has no code', async () => {
-    readSoftwareBarcodes.mockResolvedValueOnce(seen()).mockResolvedValueOnce(seen('036000291452'))
+    readSoftwareBarcodes.mockImplementation(async pixels => pixels.width === 768 ? seen('036000291452') : seen())
     const wrapper = await scanner()
     expect(wrapper.text()).toContain('Point the camera at a Comb QR or product barcode.')
     expect(wrapper.text()).not.toContain(unavailable)
@@ -101,21 +102,62 @@ describe('camera scanner passes', () => {
       [0, 0, 1280, 720, 0, 0, 960, 540],
       [256, 234, 768, 252, 0, 0, 768, 252],
     ])
+    expect(jsQR).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await nextFrame()
     expect(wrapper.emitted('code')).toEqual([['036000291452']])
     expect(trackStop).toHaveBeenCalledOnce()
-    expect(jsQR).toHaveBeenCalledOnce()
     expect(warn).not.toHaveBeenCalled()
   })
-  it('skips the crop once the overview has a code, or was not downsampled', async () => {
-    frame(960, 540)
+  it('accepts a code that both passes of one frame read', async () => {
+    readSoftwareBarcodes.mockResolvedValue(seen('5901234123457'))
     const wrapper = await scanner()
     await nextFrame()
-    expect(sizes()).toEqual([[960, 540]])
-    frame(1280, 720)
-    readSoftwareBarcodes.mockResolvedValueOnce(seen('5901234123457'))
+    expect(sizes()).toEqual([[960, 540], [768, 252]])
+    expect(wrapper.emitted('code')).toEqual([['5901234123457']])
+  })
+  it('needs two frames and no crop when the picture was not downsampled', async () => {
+    frame(960, 540)
+    readSoftwareBarcodes.mockResolvedValue(seen('5901234123457'))
+    const wrapper = await scanner()
+    await nextFrame()
+    expect(wrapper.emitted('code')).toBeUndefined()
     await nextFrame()
     expect(sizes()).toEqual([[960, 540], [960, 540]])
     expect(wrapper.emitted('code')).toEqual([['5901234123457']])
+  })
+  it('starts again when another code is read in between', async () => {
+    frame(960, 540)
+    const wrapper = await scanner()
+    for (const code of ['036000291452', '5901234123457', '036000291452']) {
+      readSoftwareBarcodes.mockResolvedValueOnce(seen(code))
+      await nextFrame()
+    }
+    expect(wrapper.emitted('code')).toBeUndefined()
+    readSoftwareBarcodes.mockResolvedValueOnce(seen('036000291452'))
+    await nextFrame()
+    expect(wrapper.emitted('code')).toEqual([['036000291452']])
+  })
+  it('does not let a reading from before a stop confirm one after the restart', async () => {
+    frame(960, 540)
+    readSoftwareBarcodes.mockResolvedValue(seen('036000291452'))
+    const wrapper = await scanner()
+    await nextFrame()
+    await wrapper.findAll('button').find(button => button.text() === 'Stop camera')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Scan with camera')!.trigger('click')
+    await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not restarted yet') })
+    await nextFrame()
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await nextFrame()
+    expect(wrapper.emitted('code')).toEqual([['036000291452']])
+  })
+  it('still accepts a Comb QR label on a single reading', async () => {
+    const label = 'boxtrack:v1:018f0000-0000-7000-8000-000000000001:container:018f0000-0000-7000-8000-000000000002'
+    jsQR.mockReturnValueOnce({ data: label })
+    const wrapper = await scanner()
+    await nextFrame()
+    expect(wrapper.emitted('code')).toEqual([[label]])
+    expect(readSoftwareBarcodes).not.toHaveBeenCalled()
   })
   it('never lets the crop choose between two codes in view', async () => {
     readSoftwareBarcodes.mockResolvedValueOnce(seen('036000291452', '5901234123457'))
@@ -221,7 +263,7 @@ describe('short barcodes', () => {
     expect(wrapper.text()).toContain(hint)
     expect(wrapper.emitted('code')).toBeUndefined()
     expect(trackStop).not.toHaveBeenCalled()
-    readSoftwareBarcodes.mockResolvedValueOnce(seen('5901234123457'))
+    readSoftwareBarcodes.mockResolvedValue(seen('5901234123457'))
     await nextFrame()
     expect(wrapper.emitted('code')).toEqual([['5901234123457']])
     expect(wrapper.text()).not.toContain(hint)
@@ -241,12 +283,38 @@ describe('short barcodes', () => {
     loadSoftwareBarcode.mockRejectedValue(new Error('blocked'))
     vi.stubGlobal('BarcodeDetector', class {
       static async getSupportedFormats() { return ['ean_8', 'upc_e', 'upc_a'] }
-      async detect() { return [{ format: 'upc_e', rawValue: '04252614' }] }
+      async detect() { return [{ format: 'upc_e', rawValue: '04252614', cornerPoints: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 60 }, { x: 0, y: 60 }] }] }
     })
     const wrapper = await scanner()
     await nextFrame()
     expect(wrapper.text()).toContain(hint)
     expect(wrapper.text()).not.toContain(unavailable)
     expect(wrapper.emitted('code')).toBeUndefined()
+  })
+})
+
+describe('small barcodes', () => {
+  it('asks to move closer, accepts nothing, and reads the code once it is large enough', async () => {
+    frame(960, 540)
+    readSoftwareBarcodes.mockResolvedValue(tooSmall('036000291452'))
+    const wrapper = await scanner()
+    for (let count = 0; count < 3; count++) await nextFrame()
+    expect(wrapper.text()).toContain('Move closer')
+    expect(wrapper.emitted('code')).toBeUndefined()
+    expect(trackStop).not.toHaveBeenCalled()
+    readSoftwareBarcodes.mockResolvedValue(seen('036000291452'))
+    await nextFrame()
+    expect(wrapper.text()).not.toContain('Move closer')
+    expect(wrapper.emitted('code')).toBeUndefined()
+    await nextFrame()
+    expect(wrapper.emitted('code')).toEqual([['036000291452']])
+  })
+  it('does not ask to move closer when the crop reads what the overview finds too small', async () => {
+    readSoftwareBarcodes.mockImplementation(async pixels => pixels.width === 768 ? seen('036000291452') : tooSmall('036000291452'))
+    const wrapper = await scanner()
+    await nextFrame()
+    expect(wrapper.text()).not.toContain('Move closer')
+    await nextFrame()
+    expect(wrapper.emitted('code')).toEqual([['036000291452']])
   })
 })

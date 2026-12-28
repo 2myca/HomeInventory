@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
 import { prepareZXingModule as prepareWriter, writeBarcode } from 'zxing-wasm/writer'
-import { centreCrop } from './scanPasses'
+import { centreCrop, createConfirmation } from './scanPasses'
 import { decodeSoftwareBarcode, readSoftwareBarcodes, softwareProductCode } from './softwareBarcode'
 import { eanModules } from './test/eanSymbol.mjs'
 
@@ -55,7 +55,7 @@ describe('real software barcode decoding without native BarcodeDetector', () => 
     expect(raw.some(row => row.isValid)).toBe(true)
     const pixels = renderSymbol(encoded.symbol, true)
     // UPC-E and EAN-8 are recognized for the hint but never accepted (#234).
-    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: accepted ? [code] : [], shortSeen: !accepted })
+    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: accepted ? [code] : [], tooSmall: null, shortSeen: !accepted })
     expect(await decodeSoftwareBarcode(pixels)).toBe(accepted ? code : null)
   })
   it('ignores nonnumeric Code 128 and non-product QR', async () => {
@@ -111,12 +111,12 @@ describe('synthetic retail symbols from the encoding tables', () => {
     expect((await readSoftwareBarcodes(both)).codes.sort()).toEqual(['036000291452', '5901234123457'])
     expect(await decodeSoftwareBarcode(both)).toBeNull()
   })
-  it('reads a small barcode in the centre crop that downsampling to 960 px loses', async () => {
-    // 1.8 px modules in a 1280 × 720 frame: about 13% of the frame width.
-    const modules = eanModules('036000291452'), left = (1280 - 95 * 1.8) / 2
+  it('accepts a small barcode in the centre crop that is too small once downsampled to 960 px', async () => {
+    // 2.2 px modules in a 1280 × 720 frame: about 16% of the frame width.
+    const modules = eanModules('036000291452'), left = (1280 - 95 * 2.2) / 2
     const row = Array.from({ length: 1280 }, (_, x) => {
       let light = 0
-      for (let step = 0; step < 32; step++) light += modules[Math.floor((x - 0.5 + step / 16 - left) / 1.8)] === '1' ? 40 : 210
+      for (let step = 0; step < 32; step++) light += modules[Math.floor((x - 0.5 + step / 16 - left) / 2.2)] === '1' ? 40 : 210
       return light / 32 // A two-pixel box: the lens and sensor blur a real camera adds.
     })
     const camera = (x: number, y: number) => y >= 320 && y < 400 ? row[x]! : 210
@@ -210,12 +210,32 @@ describe('cut or tilted EAN-13 symbols as a camera sees them', () => {
   })
   it('are accepted by their full code even when part of them also reads as a short one', async () => {
     const pixels = photographed('7435228250860', 'right', 125, { degrees: 20 })
-    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: ['7435228250860'], shortSeen: true })
+    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: ['7435228250860'], tooSmall: null, shortSeen: true })
   })
-  // KNOWN GAP, reported in PR #236: with bars barely over 1 px wide the decoder can
-  // misread digits and still find a valid full-length code. `fails` turns red once fixed.
-  it.fails('KNOWN GAP: are not accepted as another full code when very small', async () => {
-    const pixels = photographed('5919759417432', 'right', 125, { module: 1.3, degrees: 4 })
-    expect([null, '5919759417432']).toContain(await decodeSoftwareBarcode(pixels)) // Reads 5919740411432.
+  // With bars barely over 1 px wide the decoder misreads digits and still finds a valid
+  // full-length code. The minimum width refuses these, right or wrong.
+  it.each([
+    ['5633464424072', 1.2, 4, '2643164224172'], ['5919759417432', 1.3, 4, '5919740411432'],
+    ['5912619562549', 1.2, 8, '6225207220219'], ['5311548065914', 1.25, 12, '6311141065914'],
+  ])('are not accepted as another full code when very small: %s at %s px per module', async (code, module, degrees, wrong) => {
+    const pixels = photographed(code, 'right', 125, { module, degrees })
+    expect(await readSoftwareBarcodes(pixels)).toEqual({ codes: [], tooSmall: wrong, shortSeen: false })
+    expect(await decodeSoftwareBarcode(pixels)).toBeNull()
+  })
+  it('are measured in the decoded picture, whatever its scale or tilt', async () => {
+    const code = '5901234123457'
+    for (const degrees of [0, 10]) {
+      expect((await readSoftwareBarcodes(photographed(code, 'right', 125, { module: 1.9, degrees }))).tooSmall).toBe(code)
+      expect((await readSoftwareBarcodes(photographed(code, 'right', 125, { module: 2.1, degrees }))).codes).toEqual([code])
+    }
+  })
+  // KNOWN GAP, reported in PR #236: just above the minimum width, a blurred symbol can
+  // give the same wrong code twice. `fails` turns red once this is fixed.
+  it.fails('KNOWN GAP: are not accepted as another full code when blurred at 2 px per module', async () => {
+    const confirm = createConfirmation(), code = '3687470120499'
+    const [first, second] = await Promise.all([2, 2.05].map(module =>
+      readSoftwareBarcodes(photographed(code, 'right', 125, { module, degrees: 8, blur: 2 }))))
+    confirm('centre', first!, 0, 20)
+    expect([null, code]).toContain(confirm('centre', second!, 170, 190)) // Reads 681310120499 twice.
   })
 })

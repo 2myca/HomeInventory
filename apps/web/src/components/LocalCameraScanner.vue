@@ -9,7 +9,7 @@ import jsQR from 'jsqr'
 import { createCameraScanner } from '../cameraScanner'
 import { isLabelCode } from '../labelCode'
 import { cameraRead, decodeProductBarcode, isStoredBarcode, nativeProductDetector, type CameraRead } from '../productBarcode'
-import { centreCrop, createCentreRule, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
+import { centreCrop, createConfirmation, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
 
 const props = defineProps<{ autoStart?: boolean; productCodes?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
@@ -17,7 +17,7 @@ const video = ref<HTMLVideoElement | null>(null)
 const active = ref(false)
 const error = ref('')
 const productCameraAvailable = ref(false)
-const shortCodeSeen = ref(false)
+const hint = ref<'' | 'Move closer' | 'Short barcode: type it in instead.'>('')
 let scanner: ReturnType<typeof createCameraScanner> | null = null
 let generation = 0
 
@@ -26,7 +26,7 @@ function stop() {
   scanner?.stop()
   scanner = null
   active.value = false
-  shortCodeSeen.value = false
+  hint.value = ''
 }
 
 async function start() {
@@ -67,7 +67,7 @@ async function start() {
   productCameraAvailable.value = software !== null || detector !== null
   const centreContext = software && document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   const planner = createPassPlanner(FRAME_INTERVAL_MS)
-  const centreRule = createCentreRule()
+  const confirm = createConfirmation()
   function capture(target: CanvasRenderingContext2D, element: HTMLVideoElement, from: Region, scale: number) {
     const width = target.canvas.width = Math.max(1, Math.round(from.width * scale))
     const height = target.canvas.height = Math.max(1, Math.round(from.height * scale))
@@ -77,7 +77,7 @@ async function start() {
   async function readOverview(element: HTMLVideoElement, scale: number): Promise<CameraRead> {
     const pixels = capture(context!, element, { x: 0, y: 0, width: element.videoWidth, height: element.videoHeight }, scale)
     const qr = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'dontInvert' })?.data
-    if (qr && isLabelCode(qr)) return { codes: [qr], shortSeen: false }
+    if (qr && isLabelCode(qr)) return { codes: [qr], tooSmall: null, shortSeen: false }
     if (software) return software(pixels)
     return detector ? decodeProductBarcode(detector, canvas) : cameraRead([])
   }
@@ -96,14 +96,19 @@ async function start() {
       const passes: ScanPass[] = centreContext && scale < 1 ? planner.next() : ['overview']
       for (const pass of passes) {
         const started = performance.now()
-        const { codes, shortSeen } = pass === 'overview' ? await readOverview(element, scale) : await readCentre(element)
+        const read = pass === 'overview' ? await readOverview(element, scale) : await readCentre(element)
+        const finished = performance.now()
         if (current !== generation) return null
-        planner.record(pass, performance.now() - started)
-        if (shortSeen && !codes.length) shortCodeSeen.value = true
-        if (pass === 'overview') centreRule.overview(codes)
-        const code = pass === 'overview' ? onlyCode(codes) : centreRule.centre(codes, passes.length === 2)
+        planner.record(pass, finished - started)
+        const code = onlyCode(read.codes)
+        // A Comb label has its own strict format; one reading is enough.
+        if (code && isLabelCode(code)) return code
+        if (code) hint.value = ''
+        else if (read.tooSmall) hint.value = 'Move closer'
+        else if (read.shortSeen && !read.codes.length) hint.value = 'Short barcode: type it in instead.'
+        const accepted = confirm(pass, read, started, finished)
         // Several codes in the overview are ambiguous; do not read this frame's crop.
-        if (code || codes.length > 1) return code
+        if (accepted || read.codes.length > 1) return accepted
       }
       return null
     },
@@ -141,7 +146,7 @@ onBeforeUnmount(() => {
       <button type="button" class="small-action" @click="stop">Stop camera</button>
       <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
       <p role="status">{{ productCameraAvailable ? 'Point the camera at a Comb QR or product barcode.' : 'Point the camera at a Comb QR label.' }} The camera stops after one valid code.</p>
-      <p v-if="shortCodeSeen" role="status">Short barcode: type it in instead.</p>
+      <p v-if="hint" role="status">{{ hint }}</p>
       <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
     </template>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>

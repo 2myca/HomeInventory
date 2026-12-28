@@ -1,5 +1,5 @@
 import { readBarcodes, type ReadResult } from 'zxing-wasm/reader'
-import { cameraProductCode, cameraRead, expandUpce, type CameraRead } from './productBarcode'
+import { cameraProductCode, cameraRead, distance, expandUpce, type CameraRead } from './productBarcode'
 
 const formats = {
   UPCA: 'upc_a', EAN8: 'ean_8', EAN13: 'ean_13', Code128: 'code_128',
@@ -31,9 +31,13 @@ export async function readSoftwareBarcodes(pixels: ImageData): Promise<CameraRea
     formats: ['UPCA', 'UPCE', 'EAN8', 'EAN13', 'Code128'],
     textMode: 'Plain', returnErrors: false, tryHarder: true, maxNumberOfSymbols: 8,
   })
-  return cameraRead(rows.map(row => ({
-    code: softwareProductCode(row), short: row.format === 'UPCE' || row.format === 'EAN8',
-  })))
+  return cameraRead(rows.map(row => {
+    const { topLeft, topRight, bottomLeft, bottomRight } = row.position
+    return {
+      code: softwareProductCode(row), short: row.format === 'UPCE' || row.format === 'EAN8',
+      width: row.format === 'Code128' ? Infinity : Math.min(distance(topLeft, topRight), distance(bottomLeft, bottomRight)),
+    }
+  }))
 }
 
 /** The one accepted product code in the picture, or null when there is none or several. */

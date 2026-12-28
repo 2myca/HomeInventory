@@ -27,6 +27,7 @@ try {
     }))
     // A synthetic 720p camera. It shows whatever symbol the check chooses.
     globalThis.cameraModules = ''
+    globalThis.cameraModulePixels = 2.2
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement('canvas')
       canvas.width = 1280
@@ -36,8 +37,9 @@ try {
         context.fillStyle = '#d2d2d2'
         context.fillRect(0, 0, 1280, 720)
         context.fillStyle = '#282828'
-        // 1.8 px modules, 13% of the frame: only the full-resolution centre crop can read this.
-        const module = 1.8, left = (1280 - globalThis.cameraModules.length * module) / 2
+        // At 2.2 px per module (16% of the frame) a barcode is large enough only in the
+        // full-resolution centre crop. The 960 px overview sees it at 1.65 px and refuses it.
+        const module = globalThis.cameraModulePixels, left = (1280 - globalThis.cameraModules.length * module) / 2
         for (const [index, bit] of [...globalThis.cameraModules].entries()) if (bit === '1') context.fillRect(left + index * module, 320, module, 80)
       }
       draw()
@@ -133,10 +135,15 @@ try {
     await navigation.getByRole('button', { name: 'Find', exact: true }).click()
     await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
     await page.getByText('Point the camera at a Comb QR or product barcode.', { exact: false }).waitFor({ state: 'visible' })
-    await page.evaluate(modules => { globalThis.cameraModules = modules }, eanModules(code))
+    // Too far away first: refused with a hint. Then closer: accepted.
+    await page.evaluate(modules => { globalThis.cameraModulePixels = 1.8; globalThis.cameraModules = modules }, eanModules(code))
+    await page.getByText('Move closer', { exact: true }).waitFor({ state: 'visible' })
+    await page.waitForTimeout(1000) // Several more frames: it must stay refused.
+    assert.ok(!new URL(page.url()).hash.includes(code), 'The camera accepted a barcode that is too small')
+    await page.evaluate(() => { globalThis.cameraModulePixels = 2.2 })
     await page.waitForURL(url => url.hash.includes(code))
     await page.evaluate(() => { globalThis.cameraModules = '' })
-    console.log('PASS: scanned a small synthetic ' + name + ' with the camera and looked up ' + code)
+    console.log('PASS: asked to move closer to a small synthetic ' + name + ', then scanned it and looked up ' + code)
   }
   // A genuine short code is recognized but refused, because part of a tilted
   // EAN-13 can look the same. Typing it still works.

@@ -1,3 +1,5 @@
+import type { CameraRead } from './productBarcode'
+
 /** Pause between frames. Also the decode time both passes may share. */
 export const FRAME_INTERVAL_MS = 150
 /** Longest side of the downsampled whole-frame pass. */
@@ -34,23 +36,25 @@ export function createPassPlanner(budgetMs: number) {
 
 export const onlyCode = (codes: string[]): string | null => codes.length === 1 ? codes[0]! : null
 
-/** Which centre-crop reading to accept: the barcode you aim at wins (#234).
- * When the overview of the same frame found nothing, one code in the crop is
- * enough. When the passes alternate, the last overview shows an earlier moment
- * and proves nothing about this one, so two centre passes in a row must read
- * the same code, and an overview between them that saw several codes or another
- * code starts the count again. Create one per camera start: nothing carries over. */
-export function createCentreRule() {
-  let pending: string | null = null
-  return {
-    overview(codes: string[]) {
-      if (codes.some(code => code !== pending)) pending = null
-    },
-    centre(codes: string[], sameFrame: boolean): string | null {
-      const code = onlyCode(codes)
-      const accepted = sameFrame || code === pending ? code : null
-      pending = code
-      return accepted
-    },
+/** How long a first reading waits for the one that confirms it. */
+export const CONFIRM_WITHIN_MS = 1000
+
+/** Accept a product code only after two matching readings in a row (#234). Either
+ * pass can give either reading. A pass that sees nothing does not break the pair
+ * when the other pass gave the first reading: often only the crop can read a
+ * barcode. The pair starts again when the pass that read the code no longer does,
+ * when another code or several codes appear (even one refused as too small), or
+ * after a second. Create one per camera start: nothing carries over. */
+export function createConfirmation() {
+  let pending: { code: string; pass: ScanPass; at: number } | null = null
+  return (pass: ScanPass, { codes, tooSmall }: CameraRead, started: number, finished: number): string | null => {
+    const code = onlyCode(codes)
+    if (code !== null) {
+      if (pending?.code === code && started - pending.at <= CONFIRM_WITHIN_MS) return code
+      pending = { code, pass, at: finished }
+    } else if (tooSmall !== pending?.code && (tooSmall !== null || codes.length > 1 || pass === pending?.pass)) {
+      pending = null
+    }
+    return null
   }
 }

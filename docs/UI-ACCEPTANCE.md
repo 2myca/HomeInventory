@@ -100,6 +100,8 @@ Record unavailable devices as not tested rather than passed.
 - [ ] Real UPC-A, EAN-13 and numeric Code 128 in product-enabled Find
   and packing, also tilted and from further away; typed BoxTrack
   box/location QR.
+- [ ] A real UPC-A or EAN-13 held too far away shows "Move closer" and
+  accepts nothing; bringing it closer reads the right code (#234).
 - [ ] Real UPC-E and EAN-8 (8 digits): the camera shows "Short barcode:
   type it in instead." and accepts nothing; typing the digits works (#234).
 - [ ] Verify correct code with leading zeros and checksum on actual labels.
