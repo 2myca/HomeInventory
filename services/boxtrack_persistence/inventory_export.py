@@ -15,6 +15,8 @@ Safety rules, mirroring the legacy exporter:
   explicit ``group_id`` predicate (and PostgreSQL RLS).
 * The archive is written privately (directory 0700, file 0600) and verified
   on disk (format, table set, row counts, SHA-256 per member) before success.
+* An archive is verified against the tables of the schema revision it records,
+  so one made before a later migration stays verifiable.
 
 Owner decision 5 (#215, 2026-12-21): ``container_packing_states`` is exported;
 the packing session tables are excluded as transient.
@@ -72,6 +74,14 @@ EXCLUDED_TABLES = {
 }
 MIGRATION_TABLE = "alembic_version"
 
+# The export was written at this revision; no archive can be older.
+FIRST_EXPORT_REVISION = "0037_packing_sessions"
+# Exported tables that a later migration created. A unit test compares this
+# with the migrations, so a new exported table cannot be left out.
+TABLES_ADDED_AT = {
+    "0038_type_details": frozenset({"placement_detail_values", "type_barcodes", "type_detail_definitions"}),
+}
+
 
 class InventoryExportError(ValueError):
     """The export cannot be safely created or verified."""
@@ -84,6 +94,16 @@ def classify(table_names) -> None:
     if found != known:
         raise InventoryExportError(
             f"Unclassified inventory tables; unknown={sorted(found - known)}, missing={sorted(known - found)}")
+
+
+def exported_tables_at(revision) -> tuple[str, ...]:
+    """The exported tables of a known schema revision; anything else fails."""
+    from .migrate import known_revisions
+    order = known_revisions()
+    if revision not in order or order.index(revision) < order.index(FIRST_EXPORT_REVISION):
+        raise InventoryExportError(f"Archive schema revision is missing or not known to this version: {revision!r}")
+    later = set().union(*(TABLES_ADDED_AT.get(name, ()) for name in order[order.index(revision) + 1:]))
+    return tuple(name for name in EXPORTED_TABLES if name not in later)
 
 
 def _encode(value):
@@ -169,18 +189,24 @@ def write_archive(snapshot: dict, directory) -> Path:
 
 
 def verify_archive(path) -> dict:
-    """Check format, exact table set, row counts and checksums; return the manifest."""
+    """Check format, exact table set, row counts and checksums; return the manifest.
+
+    The table set is that of the revision in the manifest, not of this code.
+    """
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         manifest = json.loads(archive.read("manifest.json"))
-        expected = {f"tables/{name}.json" for name in EXPORTED_TABLES}
-        if manifest.get("format") != FORMAT or names != expected | {"manifest.json"}:
+        if manifest.get("format") != FORMAT:
             raise InventoryExportError("Archive format or member set mismatch")
-        if set(manifest.get("tableCounts", {})) != set(EXPORTED_TABLES):
+        exported = exported_tables_at(manifest.get("schemaRevision"))
+        expected = {f"tables/{name}.json" for name in exported}
+        if names != expected | {"manifest.json"}:
+            raise InventoryExportError("Archive format or member set mismatch")
+        if set(manifest.get("tableCounts", {})) != set(exported):
             raise InventoryExportError("Archive table set mismatch")
         if set(manifest.get("sha256", {})) != expected:
             raise InventoryExportError("Archive checksum set mismatch")
-        for name in EXPORTED_TABLES:
+        for name in exported:
             member = f"tables/{name}.json"
             data = archive.read(member)
             if hashlib.sha256(data).hexdigest() != manifest["sha256"][member]:

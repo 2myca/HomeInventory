@@ -8,7 +8,7 @@ import unittest
 from contextlib import contextmanager
 from uuid import UUID
 
-from sqlalchemy import event, func, select, text
+from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -166,6 +166,7 @@ class PersistenceTests(unittest.TestCase):
             session.execute(RecipeComponent.__table__.insert().values(group_id=group, recipe_id=identifier(964),
                             recipe_version=1, direction="input", item_id=identifier(961), quantity=2147483647))
         upgrade(cls.engine, revision="0037_packing_sessions")
+        cls.tables_at_0037 = set(inspect(cls.engine).get_table_names(schema="boxtrack_inventory"))
         # Barcodes as they exist before 0038; the same IDs in two households.
         for group, codes in cls.LEGACY_UPC.items():
             with migration_fixture_session(cls.engine, group) as session:
@@ -5470,6 +5471,13 @@ class PersistenceTests(unittest.TestCase):
                     self.assertEqual(conn.execute(select(func.count()).select_from(model)).scalar_one(), 0)
                 with inventory_session(self.engine, authorized_group_id=mine.group) as session:
                     self.assertEqual(set(session.scalars(select(model.group_id))), {mine.group})
+
+    def test_export_knows_the_tables_of_the_earlier_revision(self):
+        """Against the real 0037 schema, not a list (#246 review 6)."""
+        from services.boxtrack_persistence.inventory_export import EXCLUDED_TABLES, EXPORTED_TABLES, exported_tables_at
+        at_0037 = exported_tables_at("0037_packing_sessions")
+        self.assertEqual(set(at_0037) | set(EXCLUDED_TABLES) | {"alembic_version"}, self.tables_at_0037)
+        self.assertEqual(exported_tables_at("0038_type_details"), EXPORTED_TABLES)
 
     def test_household_export_includes_type_details(self):
         import tempfile
