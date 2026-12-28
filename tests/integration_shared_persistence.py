@@ -4887,6 +4887,7 @@ class PersistenceTests(unittest.TestCase):
     def test_display_groups_follow_type_place_and_splitting_values(self):
         from datetime import date
         from decimal import Decimal
+        from services.boxtrack_application.segment_identity import delete_detail_values
         from services.boxtrack_persistence.models import TypeDetailDefinition
         f = self._detail_fixture()
         white = self._segment(f, 2, length=3, colour="white", columns={"purchased_on": date(2021, 5, 1), "purchase_store": "Old shop"})
@@ -4926,9 +4927,25 @@ class PersistenceTests(unittest.TestCase):
         stock = f.reads.stock_view(item_id=f.item, **f.scope)
         self.assertEqual({row["match"]["placement"]["id"]: row["match"] for row in stock.items}, {str(pid): row for pid, row in rows.items()})
         self.assertEqual(f.reads.placement_information(white, **f.scope), rows[white])
-        # A filtered list counts only what it shows; the key stays the same.
-        sale = f.reads.stock_view(purpose="sale", **f.scope).items[0]["match"]["displayGroup"]
-        self.assertEqual((sale["key"], [m["placementId"] for m in sale["members"]]), (key(white), [str(same)]))
+        # A filter never hides part of the total; it is split by intended use.
+        filtered = f.reads.stock_view(purpose="sale", **f.scope).items
+        self.assertEqual([row["match"]["placement"]["id"] for row in filtered], [str(same)])
+        group = filtered[0]["match"]["displayGroup"]
+        self.assertEqual(group, rows[white]["displayGroup"])
+        self.assertEqual((group["quantity"], group["byPurpose"]), (6, {"household": 0, "sale": 4, "unassigned": 2}))
+        self.assertEqual([m["purpose"] for m in group["members"]], [None, "sale"])
+        household = self._segment(f, 3, length=3, colour="white", columns={"purpose": "household"})
+        group = f.reads.stock_view(purpose="sale", **f.scope).items[0]["match"]["displayGroup"]
+        self.assertEqual((group["quantity"], group["byPurpose"]), (9, {"household": 3, "sale": 4, "unassigned": 2}))
+        # A used-up segment that a list still shows is no part of the total.
+        used = self._segment(f, 0, length=3, colour="white")
+        group = f.reads.placement_information(used, **f.scope)["displayGroup"]
+        self.assertEqual((group["quantity"], len(group["members"])), (9, 4))
+        self.assertEqual(len(f.reads.placement_information(white, **f.scope)["displayGroup"]["members"]), 3)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            for pid in (used, household):
+                delete_detail_values(session, session.get(Placement, (f.group, pid)))
+                session.delete(session.get(Placement, (f.group, pid)))
         # Regrouping is display only: no segment, version or value changes.
         before = self._placements(f.group, f.item)
         with inventory_session(self.engine, authorized_group_id=f.group) as session:
@@ -4963,7 +4980,11 @@ class PersistenceTests(unittest.TestCase):
             self.assertNotEqual(group(first)["key"], group(self._segment(f, **other))["key"])
         base = dict(braided=False, made=date(2020, 2, 29), brand="Acme", weight=2)
         row = self._segment(f, **base)
-        self.assertEqual(group(row)["label"], "USB-C cable (No, 2020-02-29, Acme, 2 kg)")
+        # Yes shows the detail's own name; no and "not recorded" show nothing.
+        self.assertEqual(group(row)["label"], "USB-C cable (2020-02-29, Acme, 2 kg)")
+        self.assertEqual(group(self._segment(f, braided=True, weight=2))["label"], "USB-C cable (braided, 2 kg)")
+        self.assertEqual(group(self._segment(f, braided=True))["label"], "USB-C cable (braided)")
+        self.assertEqual(group(self._segment(f, braided=False))["label"], "USB-C cable")
         for changed in (dict(braided=True), dict(made=date(2020, 3, 1)), dict(brand="acme"), dict(weight=-2)):
             self.assertNotEqual(group(row)["key"], group(self._segment(f, **{**base, **changed}))["key"], changed)
         no_answer = {name: value for name, value in base.items() if name != "braided"}
@@ -4992,8 +5013,11 @@ class PersistenceTests(unittest.TestCase):
                              for pid, amount in ((one, Decimal("0.5")), (two, Decimal("12")))])
         reads = CanonicalStockReadService(self.engine, check_access=lambda *_: True, type_details=True)
         row = reads.search("yarn", group_id=group, account_id=uuid7()).items[0]
-        self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(one), "quantity": {"amount": "0.500000", "unit": "g"}},
-                                                          {"placementId": str(two), "quantity": {"amount": "12.000000", "unit": "g"}}])
+        grams = lambda amount: {"amount": amount, "unit": "g"}
+        self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(one), "quantity": grams("0.500000"), "purpose": None},
+                                                          {"placementId": str(two), "quantity": grams("12.000000"), "purpose": None}])
+        self.assertEqual(row["displayGroup"]["quantity"], grams("12.500000"))
+        self.assertEqual(row["displayGroup"]["byPurpose"], {"household": grams("0.000000"), "sale": grams("0.000000"), "unassigned": grams("12.500000")})
         self.assertEqual(reads.item_information(item, group_id=group, account_id=uuid7())["item"]["barcodes"], [])
 
     def test_splits_carry_every_detail_and_undo_restores_them(self):
@@ -5201,7 +5225,12 @@ class PersistenceTests(unittest.TestCase):
         self.assertNotIn(str(theirs.group), seen)
         row = mine.reads.placement_information(placement, **mine.scope)
         self.assertEqual([d["value"] for d in row["details"]], ["3"])
-        self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(placement), "quantity": 1}])
+        self.assertEqual(row["displayGroup"]["members"], [{"placementId": str(placement), "quantity": 1, "purpose": None}])
+        # Same Type, same box and no values on either side: only the household differs.
+        plain = self._segment(mine, 2)
+        self._segment(theirs, 5)
+        group = mine.reads.placement_information(plain, **mine.scope)["displayGroup"]
+        self.assertEqual((group["quantity"], [m["placementId"] for m in group["members"]]), (2, [str(plain)]))
         for read in (mine.reads.catalogue_by_barcode, mine.reads.stock_by_barcode, mine.reads.search):
             self.assertEqual(read("4242", **mine.scope).total_count, 0)
         with self.assertRaises(InventoryNotFound):

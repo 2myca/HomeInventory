@@ -76,7 +76,7 @@ def type_records(service, reader, items) -> tuple[dict, ...]:
 
 
 def type_page(service, reader, page):
-    return replace(page, items=type_records(service, reader, page.items), matching=None)
+    return replace(page, items=type_records(service, reader, page.items))
 
 
 # --- Display grouping: computed on every read, never stored ------------------
@@ -102,15 +102,37 @@ def _group_key(row, definitions, values) -> str:
 
 
 def _group_label(name, definitions, values) -> str:
-    recorded = {value.definition_id: (value, definition) for value, definition in values}
-    shown = [display_value(*recorded[definition.id]) for definition in definitions if definition.id in recorded]
+    """Type name and what is worth saying: Cable (3', White, Braided).
+
+    A detail that is not recorded is left out. A yes/no detail reads as its own
+    name when yes and is left out when no; "Yes" alone would mean nothing.
+    """
+    recorded = {value.definition_id: value for value, _ in values}
+    shown = []
+    for definition in definitions:
+        value = recorded.get(definition.id)
+        if value is None or value.bool_value is False:
+            continue
+        shown.append(definition.label if value.kind == "yes_no" else display_value(value, definition))
     return f"{name} ({', '.join(shown)})" if shown else name
 
 
-def match_records(service, reader, matches, matching=None) -> tuple[dict, ...]:
+def _group_stock(service, rows) -> dict:
+    """The group's total, and how much of it is meant for what."""
+    unit = rows[0].quantity_unit
+    total = lambda chosen: service._total_quantity(sum((row.quantity for row in chosen), 0), unit)
+    return {"quantity": total(rows),
+            "byPurpose": {name: total([row for row in rows if row.purpose == purpose])
+                          for name, purpose in (("household", "household"), ("sale", "sale"), ("unassigned", None))},
+            "members": [{"placementId": str(row.id), "quantity": service._segment_quantity(row),
+                         "purpose": row.purpose} for row in rows]}
+
+
+def match_records(service, reader, matches) -> tuple[dict, ...]:
     """Stock, box-contents and Find rows, with details and their display group.
 
-    A group's members are all segments the same request selects, on any page.
+    A group is always whole: a page or a filter, such as "For sale", never
+    hides part of its total. `byPurpose` says how much is meant for what.
     """
     records = tuple(service._search_record(match) for match in matches)
     if not service._type_details or not matches:
@@ -118,17 +140,18 @@ def match_records(service, reader, matches, matching=None) -> tuple[dict, ...]:
     placements = [match.placement for match in matches]
     splitting = {type_id: [row for row in rows if row.splits_display]
                  for type_id, rows in reader.type_definitions({row.item_id for row in placements}).items()}
-    # Include this page's rows even if one moved between the two statements.
-    segments = {row.id: row for row in (*reader.segments_beside(placements, matching), *placements)}
+    # Always include the rows themselves: some lists show used-up segments, and
+    # one may have moved between the two statements.
+    segments = {row.id: row for row in (*reader.segments_beside(placements), *placements)}
     segments = [segments[key] for key in sorted(segments)]
     # Only Types that split the display need every member's values.
     values = reader.detail_values({row.id for row in placements} | {
         row.id for row in segments if splitting.get(row.item_id)})
-    members = {}
+    groups = {}
     for row in segments:
         key = _group_key(row, splitting.get(row.item_id, ()), values.get(row.id, ()))
-        members.setdefault(key, []).append(
-            {"placementId": str(row.id), "quantity": service._segment_quantity(row)})
+        groups.setdefault(key, []).append(row)
+    stock = {key: _group_stock(service, rows) for key, rows in groups.items()}
     result = []
     for match, record in zip(matches, records):
         row = match.placement
@@ -138,9 +161,9 @@ def match_records(service, reader, matches, matching=None) -> tuple[dict, ...]:
                        "purchasedOn": row.purchased_on.isoformat() if row.purchased_on else None,
                        "purchaseStore": row.purchase_store,
                        "displayGroup": {"key": key, "label": _group_label(match.item.name, definitions, recorded),
-                                        "members": members[key]}})
+                                        **stock[key]}})
     return tuple(result)
 
 
 def match_page(service, reader, page):
-    return replace(page, items=match_records(service, reader, page.items, page.matching), matching=None)
+    return replace(page, items=match_records(service, reader, page.items))

@@ -1417,7 +1417,8 @@ class LocalInventoryHttpTests(unittest.TestCase):
             session.flush()
             session.add(TypeBarcode(group_id=GROUP, type_id=item, code="4711000", position=1))
             session.add_all([Placement(group_id=GROUP, id=pid, item_id=item, container_id=box, quantity=quantity,
-                                       purchased_on=date(2021, 5, 1), purchase_store=marker) for pid, quantity in ((first, 2), (second, 3))])
+                                       purpose=purpose,
+                                       purchased_on=date(2021, 5, 1), purchase_store=marker) for pid, quantity, purpose in ((first, 2, None), (second, 3, "sale"))])
             session.flush()
             for position, (kind, value, fields) in enumerate((
                     ("choice_multi", ("a", "b"), {"options": [{"key": "b", "label": "Bee"}, {"key": "a", "label": "Ay"}], "splits_display": True}),
@@ -1437,9 +1438,13 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     json={"username": "owner", "password": PASSWORD}).status_code, 200)
                 amount = (lambda n: {"amount": str(n), "unit": "count"}) if candidate else (lambda n: n)
                 exact = get(f"/placements/{first}", "/placements/{placementId}")
-                self.assertEqual(exact["displayGroup"]["label"], 'Detail fixture (Bee + Ay, No, 6")')
-                self.assertEqual(exact["displayGroup"]["members"], [{"placementId": str(first), "quantity": amount(2)},
-                                                                    {"placementId": str(second), "quantity": amount(3)}])
+                self.assertEqual(exact["displayGroup"]["label"], 'Detail fixture (Bee + Ay, 6")')
+                self.assertEqual(exact["displayGroup"]["members"], [{"placementId": str(first), "quantity": amount(2), "purpose": None},
+                                                                    {"placementId": str(second), "quantity": amount(3), "purpose": "sale"}])
+                self.assertEqual((exact["displayGroup"]["quantity"], exact["displayGroup"]["byPurpose"]),
+                                 (amount(5), {"household": amount(0), "sale": amount(3), "unassigned": amount(2)}))
+                sale, = get(f"/stock?itemId={item}&purpose=sale", "/stock")
+                self.assertEqual(sale["match"]["displayGroup"], exact["displayGroup"])
                 self.assertEqual((exact["purchasedOn"], exact["purchaseStore"]), ("2021-05-01", marker))
                 self.assertEqual([(d["kind"], d["value"]) for d in exact["details"]],
                                  [("choice_multi", ["a", "b"]), ("yes_no", False), ("number", "6"), ("choice_single", "a"),

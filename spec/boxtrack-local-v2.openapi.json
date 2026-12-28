@@ -15829,7 +15829,8 @@
         "additionalProperties": false,
         "required": [
           "placementId",
-          "quantity"
+          "quantity",
+          "purpose"
         ],
         "properties": {
           "placementId": {
@@ -15838,6 +15839,18 @@
           },
           "quantity": {
             "$ref": "#/components/schemas/CanonicalQuantity"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "household",
+              "sale"
+            ],
+            "description": "Intended use; null is unassigned."
           }
         }
       },
@@ -15847,6 +15860,8 @@
         "required": [
           "key",
           "label",
+          "quantity",
+          "byPurpose",
           "members"
         ],
         "properties": {
@@ -15857,7 +15872,31 @@
           },
           "label": {
             "type": "string",
-            "description": "Type name, then the recorded splitting values in position order, e.g. USB-C cable (3', White)."
+            "description": "Type name, then what is recorded for the splitting details in position order, e.g. USB-C cable (3', White, Braided). A yes/no detail shows its own name when yes. Details that are not recorded or are no are left out."
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/TotalQuantity"
+          },
+          "byPurpose": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "household",
+              "sale",
+              "unassigned"
+            ],
+            "properties": {
+              "household": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "sale": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "unassigned": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              }
+            },
+            "description": "The total split by intended use; the three add up to quantity."
           },
           "members": {
             "type": "array",
@@ -15865,7 +15904,7 @@
             "items": {
               "$ref": "#/components/schemas/DisplayGroupMember"
             },
-            "description": "Every segment of this group that the same request selects, on any page, by ascending ID. The exact placement read lists current stock instead."
+            "description": "Every segment of this group in current stock by ascending ID, whatever the page or filter, plus the returned row itself. Stock the request filtered out is included."
           }
         },
         "description": "Computed on every read, never stored. Segments stay separate records."

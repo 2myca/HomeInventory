@@ -57,6 +57,10 @@ class InventoryReadService:
         return placement_record(row)["quantity"]
 
     @staticmethod
+    def _total_quantity(quantity, _unit):
+        return quantity
+
+    @staticmethod
     def _stock_details_record(placement, lot):
         from .stock_details import stock_details_record
         return stock_details_record(placement, lot)
@@ -210,7 +214,7 @@ class InventoryReadService:
             if result is None:
                 raise InventoryNotFound("Inventory not found")
             matches = match_records(self, reader, [SearchMatch(item, placement, container)
-                                                   for item, placement, container, _ in result.items], result.matching)
+                                                   for item, placement, container, _ in result.items])
             return Page(tuple({"match": match, "details": self._stock_details_record(placement, lot)}
                               for match, (_, placement, _, lot) in zip(matches, result.items)),
                         result.total_count, result.page, result.page_size)

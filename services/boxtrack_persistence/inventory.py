@@ -5,12 +5,12 @@ authorization decisions are accepted here. HTTP envelopes remain the job of
 the future API adapter using the GroundCore package.
 """
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from typing import Generic, TypeVar
 from uuid import UUID
 
-from sqlalchemy import Select, and_, func, or_, select, tuple_
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import Session, undefer
 
 from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot, TypeBarcode, TypeDetailDefinition, PlacementDetailValue
@@ -28,9 +28,6 @@ class Page(Generic[T]):
     total_count: int
     page: int
     page_size: int
-    # The same household-scoped, filtered query without paging. Display groups
-    # use it to find members that fall on another page. Never part of a result.
-    matching: Select | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -198,18 +195,11 @@ class InventoryReader:
                 found[value.placement_id].append((value, definition))
         return {placement_id: tuple(rows) for placement_id, rows in found.items()}
 
-    def segments_beside(self, placements, matching: Select | None = None) -> tuple[Placement, ...]:
-        """Segments with the same Type and the same Place as any of these.
-
-        `matching` keeps a list's own filters, so a group never counts stock
-        the list leaves out. Without it: current stock, plus these segments.
-        """
+    def segments_beside(self, placements) -> tuple[Placement, ...]:
+        """Current stock with the same Type and the same Place as any of these."""
         self._check_scope()
         if not placements:
             return ()
-        if matching is None:
-            matching = select(Placement).where(Placement.group_id == self._group, or_(
-                Placement.quantity > 0, Placement.id.in_({row.id for row in placements})))
         boxed = {(row.item_id, row.container_id) for row in placements if row.container_id is not None}
         loose = {(row.item_id, row.location_id) for row in placements
                  if row.container_id is None and row.location_id is not None}
@@ -224,8 +214,9 @@ class InventoryReader:
         if nowhere:
             places.append(and_(Placement.container_id.is_(None), Placement.location_id.is_(None),
                                Placement.item_id.in_(nowhere)))
-        statement = matching.with_only_columns(Placement).where(or_(*places)).order_by(None).order_by(Placement.id)
-        return tuple(self._session.scalars(statement))
+        return tuple(self._session.scalars(select(Placement).where(
+            Placement.group_id == self._group, Placement.quantity > 0, or_(*places),
+        ).order_by(Placement.id)))
 
     def legacy_media(self, resource_id: UUID, *, item: bool):
         self._check_scope()
@@ -365,7 +356,7 @@ class InventoryReader:
             statement = statement.where(Placement.item_id == item_id)
         count = self._session.scalar(select(func.count()).select_from(statement.subquery()))
         window = statement.order_by(StockLot.expires_on.is_(None), StockLot.expires_on, Placement.id).offset((page - 1) * page_size).limit(page_size)
-        return Page(tuple(self._session.execute(window)), count, page, page_size, matching=statement)
+        return Page(tuple(self._session.execute(window)), count, page, page_size)
 
     def item_placements(self, item_id: UUID, *, page: int = 1,
                         page_size: int = 50) -> Page[SearchMatch] | None:
@@ -566,5 +557,6 @@ class InventoryReader:
         window = statement.offset(offset).limit(page_size)
         if search:
             items = tuple(SearchMatch(*row) for row in self._session.execute(window))
-            return Page(items, count, page, page_size, matching=statement)
-        return Page(tuple(self._session.scalars(window)), count, page, page_size)
+        else:
+            items = tuple(self._session.scalars(window))
+        return Page(items, count, page, page_size)
