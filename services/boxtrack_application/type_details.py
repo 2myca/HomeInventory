@@ -120,9 +120,8 @@ def _group_label(name, definitions, values) -> str:
     return f"{name} ({', '.join(shown)})" if shown else name
 
 
-def _group_stock(service, rows) -> dict:
-    """The group's total, and how much of it is meant for what."""
-    unit = rows[0].quantity_unit
+def _group_stock(service, rows, unit) -> dict:
+    """The group's total, and how much of it is meant for what. May be empty."""
     total = lambda chosen: service._total_quantity(sum((row.quantity for row in chosen), 0), unit)
     return {"quantity": total(rows),
             "byPurpose": {name: total([row for row in rows if row.purpose == purpose])
@@ -143,9 +142,10 @@ def match_records(service, reader, matches) -> tuple[dict, ...]:
     placements = [match.placement for match in matches]
     splitting = {type_id: [row for row in rows if row.splits_display]
                  for type_id, rows in reader.type_definitions({row.item_id for row in placements}).items()}
-    # Always include the rows themselves: some lists show used-up segments, and
-    # one may have moved between the two statements.
-    segments = {row.id: row for row in (*reader.segments_beside(placements), *placements)}
+    # A used-up segment is never a member, not even of the group of its own row,
+    # so members do not depend on the page or filter. The rows' own stock is
+    # included again in case one moved between the two statements.
+    segments = {row.id: row for row in (*reader.segments_beside(placements), *placements) if row.quantity > 0}
     segments = [segments[key] for key in sorted(segments)]
     # Only Types that split the display need every member's values.
     values = reader.detail_values({row.id for row in placements} | {
@@ -154,7 +154,6 @@ def match_records(service, reader, matches) -> tuple[dict, ...]:
     for row in segments:
         key = _group_key(row, splitting.get(row.item_id, ()), values.get(row.id, ()))
         groups.setdefault(key, []).append(row)
-    stock = {key: _group_stock(service, rows) for key, rows in groups.items()}
     result = []
     for match, record in zip(matches, records):
         row = match.placement
@@ -164,7 +163,7 @@ def match_records(service, reader, matches) -> tuple[dict, ...]:
                        "purchasedOn": row.purchased_on.isoformat() if row.purchased_on else None,
                        "purchaseStore": row.purchase_store,
                        "displayGroup": {"key": key, "label": _group_label(match.item.name, definitions, recorded),
-                                        **stock[key]}})
+                                        **_group_stock(service, groups.get(key, ()), row.quantity_unit)}})
     return tuple(result)
 
 

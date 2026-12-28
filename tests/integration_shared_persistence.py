@@ -5006,15 +5006,9 @@ class PersistenceTests(unittest.TestCase):
         household = self._segment(f, 3, length=3, colour="white", columns={"purpose": "household"})
         group = f.reads.stock_view(purpose="sale", **f.scope).items[0]["match"]["displayGroup"]
         self.assertEqual((group["quantity"], group["byPurpose"]), (9, {"household": 3, "sale": 4, "unassigned": 2}))
-        # A used-up segment that a list still shows is no part of the total.
-        used = self._segment(f, 0, length=3, colour="white")
-        group = f.reads.placement_information(used, **f.scope)["displayGroup"]
-        self.assertEqual((group["quantity"], len(group["members"])), (9, 4))
-        self.assertEqual(len(f.reads.placement_information(white, **f.scope)["displayGroup"]["members"]), 3)
         with inventory_session(self.engine, authorized_group_id=f.group) as session:
-            for pid in (used, household):
-                delete_detail_values(session, session.get(Placement, (f.group, pid)))
-                session.delete(session.get(Placement, (f.group, pid)))
+            delete_detail_values(session, session.get(Placement, (f.group, household)))
+            session.delete(session.get(Placement, (f.group, household)))
         # Regrouping is display only: no segment, version or value changes.
         before = self._placements(f.group, f.item)
         with inventory_session(self.engine, authorized_group_id=f.group) as session:
@@ -5029,6 +5023,41 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(len(archived["displayGroup"]["members"]), 6)
         self.assertEqual([(d["key"], d["archived"], d["display"]) for d in archived["details"]], [("length", True, "3'"), ("colour", False, "White")])
         self.assertEqual(self._placements(f.group, f.item), before)
+
+    def test_used_up_segments_are_never_group_members(self):
+        """Same group on every page, filter and exact read: A=5, B=0, C=0 (#246 review 2)."""
+        f = self._detail_fixture()
+        a, b, c = (self._segment(f, quantity, length=3, colour="white") for quantity in (5, 0, 0))
+        other = self._segment(f, 0, length=4)  # used up, and nothing left in its group
+        expected = f.reads.placement_information(a, **f.scope)["displayGroup"]
+        self.assertEqual([m["placementId"] for m in expected["members"]], [str(a)])
+        self.assertEqual((expected["quantity"], expected["byPurpose"]), (5, {"household": 0, "sale": 0, "unassigned": 5}))
+        for used in (b, c):  # an exact read keeps key, label and total
+            self.assertEqual(f.reads.placement_information(used, **f.scope)["displayGroup"], expected)
+        lists = {"Find": lambda **page: f.reads.search("cable", **f.scope, **page),
+                 "item": lambda **page: f.reads.item_placements(f.item, **f.scope, **page),
+                 "stock": lambda **page: f.reads.stock_view(**f.scope, **page),
+                 "unassigned stock": lambda **page: f.reads.stock_view(purpose="unassigned", **f.scope, **page),
+                 "box": lambda **page: f.reads.container_stock(f.box, **f.scope, **page)}
+        listed = None
+        for name, read in lists.items():
+            for size in (1, 2, 3, 50):
+                total = read(page=1, page_size=size).total_count
+                rows = [row.get("match", row) for number in range(1, -(-total // size) + 1)
+                        for row in read(page=number, page_size=size).items]
+                groups = {row["placement"]["id"]: row["displayGroup"] for row in rows}
+                with self.subTest(read=name, page_size=size):
+                    # Find and the item list show used-up segments; stock lists do not.
+                    self.assertEqual(set(groups), {str(pid) for pid in ((a, b, c, other) if name in ("Find", "item") else (a,))})
+                    empty = groups.pop(str(other), None)
+                    listed = listed or groups[str(a)]
+                    self.assertEqual(list(groups.values()), [listed] * len(groups))
+                    self.assertEqual({name: listed[name] for name in ("key", "label", "quantity", "byPurpose")},
+                                     {name: expected[name] for name in ("key", "label", "quantity", "byPurpose")})
+                    if empty is not None:
+                        self.assertEqual((empty["label"], empty["quantity"], empty["byPurpose"]),
+                                         ("USB-C cable (4')", 0, {"household": 0, "sale": 0, "unassigned": 0}))
+        self.assertEqual(f.reads.placement_information(other, **f.scope)["displayGroup"]["members"], [])
 
     def test_display_groups_compare_choice_sets_and_other_kinds(self):
         from datetime import date

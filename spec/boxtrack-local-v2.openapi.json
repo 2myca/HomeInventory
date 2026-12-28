@@ -15900,11 +15900,10 @@
           },
           "members": {
             "type": "array",
-            "minItems": 1,
             "items": {
               "$ref": "#/components/schemas/DisplayGroupMember"
             },
-            "description": "Every segment of this group in current stock by ascending ID, whatever the page or filter, plus the returned row itself. Stock the request filtered out is included."
+            "description": "Every segment of this group in current stock by ascending ID, whatever the page or filter. A used-up segment is never a member, also not of its own row's group."
           }
         },
         "description": "Computed on every read, never stored. Segments stay separate records."
