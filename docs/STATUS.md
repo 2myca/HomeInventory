@@ -1,5 +1,23 @@
 # BoxTrack — Status
 
+## Server workstream — Phase 6b Type detail writes (#178), 2026-12-28
+
+Branch `phase-6b-type-detail-writes` on main `c008ef4` (#246 merged). #256 (item page filters, web only) is open and shares no file with this branch.
+
+| Part | State |
+| --- | --- |
+| Details of a Type: list, create, edit, archive, restore | Done |
+| Details of an Item: set and clear, for all or some units (split), with Undo | Done |
+| Barcodes of a Type: list, add, remove, reorder; `upc` follows the first one | Done |
+| Paged members of one display group | Done |
+| Screens | Not here: 6c |
+| Merging when stock moves next to an equal segment | Not done, by owner decision for 6b |
+
+- Migration 0039 adds only `segment_detail_changes`, which Undo needs. Local v1 draft.40, v2 candidate draft.5; hosted draft.8 and auth 0003 unchanged. No costing, GroundCore, UI, activation, deployment or production migration.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (115 tests each), local HTTP on MariaDB 10.11 (37), local identity (1), unit (196), web typecheck, tests and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Decisions: "Phase 6b" in DECISIONS.md. Behaviour: ASSET-STOCK-METADATA.md. Open questions for the owner are in the PR.
+- Next: a ChatGPT second review of the PR, then 6c (screens). Entry files: `detail_writes.py`, `segment_identity.py`, `type_detail_rules.py`, the barcode mirror in `models.py`.
+
 ## Server workstream — Phase 6a Type details (#178), 2026-12-28
 
 Branch `phase-6a-type-details` on main `b3c498a` (#253 merged). Schema and reads only: migration 0038 (`type_detail_definitions`, `placement_detail_values`, `type_barcodes` with backfill, default warranty, Purchased and Store), additive local read fields with computed display groups, barcode lookups on `type_barcodes`, one merge guard for every split and merge, and export classification. Local v1 draft.39, v2 candidate draft.4, shared 0038; hosted draft.8 and auth 0003 unchanged. No UI, no write endpoint, no activation, no production migration. All six findings of the second review are fixed on the branch (table in DECISIONS). Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (96 tests each), local HTTP on MariaDB 10.11 (36), local identity (1), unit (191), web typecheck, tests and builds; CI uses PostgreSQL 17 and MariaDB 11.4. Next: 6b writes (a paged read of one display group, definition CRUD, detail values through the split primitive, merge on move, barcode CRUD). Entry files: `segment_identity.py`, `type_detail_rules.py`, `stock_transfers.py`. Owner decisions needed are listed in the PR.
