@@ -12446,7 +12446,7 @@
     "/groups/{groupId}/detail-changes/{changeId}/undo": {
       "post": {
         "operationId": "undoSegmentDetails",
-        "description": "Reverse one of your own detail changes exactly; a split is merged back. Refused after 24 hours, when either segment changed since, or when already undone. The replaced values are kept no longer than that. Versions still advance. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. After an uncertain older request, read the current record first.",
+        "description": "Reverse one of your own detail changes exactly; a split is merged back. Refused after 24 hours, when either segment changed since, or when already undone. Versions still advance. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. After an uncertain older request, read the current record first.",
         "parameters": [
           {
             "name": "groupId",

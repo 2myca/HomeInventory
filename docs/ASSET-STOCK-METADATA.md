@@ -518,8 +518,17 @@ Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md)
 | Another account made the change | 404, as for packing history |
 
 - An older packing Undo of the same segment is refused after a detail change, because the version advanced. It stays refused after the detail change is undone.
-- `segment_detail_changes` keeps the replaced values of the named details for at most 24 hours. Undo and the next detail change of either segment erase them sooner; a move or a use does not.
-- There is no background job. Every detail write in the household, also a refused one, first erases what is older than 24 hours. Without any detail write, an expired value stays stored, but Undo no longer uses it, no read returns it and the export leaves it out.
+- `segment_detail_changes` keeps the replaced values of the named details for Undo, for 24 hours. Undo and the next detail change of either segment erase them sooner; a move or a use does not.
+- There is no background job. Every detail write and Undo erases the household's expired values straight after authorization, before the request is validated, in its own transaction. "Detail write" is any write to the details or barcodes of a Type, or to the details of an Item.
+
+| Request | Erases expired values |
+| --- | --- |
+| Succeeds, or is a retry with the same key | Yes |
+| Authorized, then refused: an empty details list, a missing key, an old version, a limit, an Undo that is too late | Yes |
+| Not signed in, or without access or update permission | No |
+| Refused by the HTTP layer before authorization: no valid JSON, too large, a query parameter, a malformed ID or key, or a missing or malformed `If-Match` | No |
+
+- Without any such request, an expired value stays stored, but Undo no longer uses it, no read returns it and the export leaves it out.
 - The item's history shows a change as `details_changed` with the number of units, and its Undo as `details_change_undone`. It never says which details, values or segment.
 - Activity, receipts and that table's other columns hold IDs, versions and counts. The receipt for creating or editing a detail holds the definition, as other creation receipts do.
 

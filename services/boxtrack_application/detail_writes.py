@@ -75,8 +75,15 @@ class DetailWriteService:
         self._canonical_quantities = canonical_quantities
 
     def _authorize(self, account_id, group_id, *record_ids):
-        # The permission that editing a Type or a segment needs.
+        """The start of every write here: the permission that editing a Type or
+        a segment needs, and straight after it the erasing of expired values.
+
+        Before the request is validated and in a transaction of its own, so
+        that a request that is then refused, for whatever reason, erases too.
+        """
         authorize_write(self._check_access, self._check_permission, account_id, group_id, UPDATE_PERMISSION)
+        with self._transaction(group_id) as session:
+            _erase_expired(session, group_id, _now_ms())
         for record_id in record_ids:
             _require_uuidv7(record_id, "resource ID")
 
@@ -88,9 +95,6 @@ class DetailWriteService:
         """One transaction with its receipt. A retry with the same key returns
         the original result before any version is compared."""
         key = _required_key(key)
-        # First and on its own, so that it is saved also when the write is refused.
-        with self._transaction(group_id) as session:
-            _erase_expired(session, group_id, _now_ms())
         try:
             with self._transaction(group_id) as session:
                 return create_once(session, account_id=account_id, operation=operation, key=key,
@@ -422,8 +426,8 @@ def _forget_superseded(session, segment) -> None:
 
 
 def _erase_expired(session, group_id, now) -> None:
-    """Erase what Undo kept for more than 24 hours, for the whole household.
-    There is no background job, so every detail write does this.
+    """Erase what Undo kept for 24 hours or more, for the whole household.
+    There is no background job: every authorized detail write does this first.
 
     By primary key in ascending order, as other writers update these rows, so
     that two of them never wait for each other and MariaDB locks no range.

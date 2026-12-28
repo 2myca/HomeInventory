@@ -6266,6 +6266,48 @@ class PersistenceTests(unittest.TestCase):
                 self.assertFalse(set(expired) & set(kept()))
                 self.assertIn(fresh, kept())  # one millisecond younger
         self.assertEqual(kept(other), {other_change["changeId"]: start + day})  # not this household's to erase
+        # An authorized request erases before anything in it is checked (#257 review 2).
+        no_uuidv7, detail = UUID(int=1), {"key": "k", "label": "K", "kind": "date"}
+        undo_id = UUID(changed(start + 1)["changeId"])
+        send = lambda operation, *arguments, **options: getattr(f.writes, operation)(*arguments, **{**f.scope, "idempotency_key": "x", **options})
+        invalid = {
+            "no details": lambda: send("set_segment_details", target, {"details": []}, expected_version=3),
+            "nothing to change": lambda: send("set_segment_details", target, {}, expected_version=3),
+            "quantity alone": lambda: send("set_segment_details", target, {"quantity": 1}, expected_version=3),
+            "bad quantity": lambda: send("set_segment_details", target, {"purchaseStore": None, "quantity": 0}, expected_version=3),
+            "no body": lambda: send("set_segment_details", target, None, expected_version=3),
+            "no version": lambda: send("set_segment_details", target, {"purchaseStore": None}),
+            "no key": lambda: send("set_segment_details", target, {"purchaseStore": None}, expected_version=3, idempotency_key=None),
+            "bad segment ID": lambda: send("set_segment_details", no_uuidv7, {"purchaseStore": None}, expected_version=3),
+            "undo with fields": lambda: send("undo_segment_details", undo_id, {"quantity": 1}),
+            "undo without a key": lambda: send("undo_segment_details", undo_id, {}, idempotency_key=None),
+            "undo of a bad ID": lambda: send("undo_segment_details", no_uuidv7, {}),
+            "empty definition": lambda: send("create_definition", f.item, {}),
+            "definition without a key": lambda: send("create_definition", f.item, detail, idempotency_key=None),
+            "definition of a bad ID": lambda: send("create_definition", no_uuidv7, detail),
+            "empty edit": lambda: send("update_definition", f.item, f.note, {}, expected_version=2),
+            "edit without a version": lambda: send("update_definition", f.item, f.note, {"label": "X"}),
+            "edit of a bad ID": lambda: send("update_definition", f.item, no_uuidv7, {"label": "X"}, expected_version=2),
+            "no barcode action": lambda: send("change_barcodes", f.item, {}, expected_version=version + 1),
+            "bad barcode": lambda: send("change_barcodes", f.item, {"action": "add", "code": "x"}, expected_version=version + 1),
+            "barcodes without a version": lambda: send("change_barcodes", f.item, {"action": "add", "code": "6"})}
+        for name, write in invalid.items():
+            with self.subTest(invalid=name):
+                expired, fresh = changed(start)["changeId"], changed(start + 1)["changeId"]
+                stored = self._stored(f)
+                with at(start + day), self.assertRaises(ValueError):
+                    write()
+                self.assertEqual((expired in kept(), fresh in kept(), self._stored(f)), (False, True, stored))
+        # Without permission nothing happens at all, whether the request is valid or not.
+        waiting = changed(start)["changeId"]
+        denied = {"no permission": (InventoryWriteForbidden, dict(check_access=lambda *_: True, check_permission=lambda *_: False)),
+                  "no access": (InventoryNotFound, dict(check_access=lambda *_: False, check_permission=lambda *_: True))}
+        for name, (error, checks) in denied.items():
+            service = detail_writes.DetailWriteService(self.engine, **checks)
+            for body in ({"purchaseStore": None}, {}):
+                with self.subTest(denied=name, body=body), at(start + day), self.assertRaises(error):
+                    service.set_segment_details(target, body, **f.scope, expected_version=3, idempotency_key="x")
+                self.assertIn(waiting, kept())
         # Also when another household has a change with the same ID.
         mine = changed(start)["changeId"]
         with inventory_session(self.engine, authorized_group_id=other.group) as session:
