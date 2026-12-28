@@ -28,6 +28,7 @@ it('maps the guide and outlines to the actual cover or contain video fit on resi
   Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 } })
   video.getBoundingClientRect = () => ({ width: 360, height: 504 }) as DOMRect
   video.style.objectFit = 'cover'
+  document.body.append(video)
   const symbols = [{ code: '036000291452', corners: [{ x: 540, y: 320 }, { x: 740, y: 320 }, { x: 740, y: 400 }, { x: 540, y: 400 }] }]
   const wrapper = mount(ScannerOverlay, { props: { video, guide: true, state: 'accepted', symbols } })
   try {
@@ -46,5 +47,5 @@ it('maps the guide and outlines to the actual cover or contain video fit on resi
     expect(Number(guide().attributes('width'))).toBeCloseTo(216)
     expect(Number(guide().attributes('x'))).toBeCloseTo(72)
     expect(points()[0]).toBeCloseTo(151.875)
-  } finally { wrapper.unmount() }
+  } finally { wrapper.unmount(); video.remove() }
 })

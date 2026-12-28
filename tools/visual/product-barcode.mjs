@@ -34,27 +34,30 @@ try {
     globalThis.cameraModules = ''
     globalThis.cameraSecondModules = ''
     globalThis.cameraModulePixels = 2.4
+    globalThis.cameraPortrait = false
     globalThis.cameraStarts = 0
     globalThis.cameraStops = 0
     navigator.mediaDevices.getUserMedia = async () => {
       globalThis.cameraStarts++
       const canvas = document.createElement('canvas')
-      canvas.width = 1280
-      canvas.height = 720
+      // Keep the same 720p pixels in either orientation.
+      canvas.width = globalThis.cameraPortrait ? 720 : 1280
+      canvas.height = globalThis.cameraPortrait ? 1280 : 720
       const context = canvas.getContext('2d')
       const draw = () => {
         context.fillStyle = '#d2d2d2'
-        context.fillRect(0, 0, 1280, 720)
+        context.fillRect(0, 0, canvas.width, canvas.height)
         context.fillStyle = '#282828'
         // At 2.4 px per module (18% of the frame) a barcode is large enough only in the
         // full-resolution centre crop. The 960 px overview sees it at 1.8 px and refuses it.
         const module = globalThis.cameraModulePixels
         const drawSymbol = (modules, top) => {
-          const left = (1280 - modules.length * module) / 2
+          const left = (canvas.width - modules.length * module) / 2
           for (const [index, bit] of [...modules].entries()) if (bit === '1') context.fillRect(left + index * module, top, module, 80)
         }
-        drawSymbol(globalThis.cameraModules, globalThis.cameraSecondModules ? 170 : 320)
-        drawSymbol(globalThis.cameraSecondModules, 470)
+        const middle = canvas.height / 2 - 40
+        drawSymbol(globalThis.cameraModules, globalThis.cameraSecondModules ? middle - 150 : middle)
+        drawSymbol(globalThis.cameraSecondModules, middle + 150)
       }
       draw()
       const timer = setInterval(draw, 50)
@@ -207,7 +210,9 @@ try {
   assert.ok(await focused(camera), 'Use camera should return focus to the camera action')
   await close.click()
   assert.ok(await focused(navScan), 'Phone scanner should restore focus to the nav Scan button')
-  const acceptedOutline = page.locator('.scanner-overlay[data-state="accepted"] .scanner-outline-colour')
+  // The landscape source above checks clipped cover geometry. Use a portrait
+  // camera for the phone screenshots, showing all four actual crop corners.
+  await page.evaluate(() => { globalThis.cameraPortrait = true })
   const amberOutlines = page.locator('.scanner-overlay[data-state="ambiguous"] .scanner-outline-colour')
   for (const [name, code] of symbols) {
     await navigation.getByRole('button', { name: 'Find', exact: true }).click()
@@ -235,8 +240,15 @@ try {
     assert.ok(!new URL(page.url()).hash.includes(code), 'The camera accepted a barcode that is too small')
     await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
     if (name === 'UPC-A') {
-      await acceptedOutline.waitFor({ state: 'visible' })
-      await page.screenshot({ path: join(output, 'scanner-found-mobile.png') })
+      // The production accepted hold is only 300 ms. Observe every animation
+      // frame rather than a locator's progressively longer polling intervals.
+      try {
+        await page.waitForFunction(() => !!document.querySelector('.scanner-overlay[data-state="accepted"] .scanner-outline-colour'))
+        await page.screenshot({ path: join(output, 'scanner-found-mobile.png') })
+      } catch (cause) {
+        throw new Error('Did not capture the real accepted outline. URL: ' + page.url() +
+          '; scanner: ' + await dialog.textContent({ timeout: 1000 }).catch(() => '(closed)'), { cause })
+      }
     }
     await page.waitForURL(url => url.hash.includes(code))
     await page.evaluate(() => { globalThis.cameraModules = '' })

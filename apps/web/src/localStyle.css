@@ -675,7 +675,8 @@
     display: flex; flex-direction: column; overflow: hidden;
   }
   .local-modal--fullscreen-on-phone > header { flex: none; margin: 0 4px 8px; }
-  .local-modal--fullscreen-on-phone > header button { flex: none; min-height: 44px; min-width: 44px; }
+  .local-modal--fullscreen-on-phone .small-action { font-size: 14px; }
+  .local-modal--fullscreen-on-phone > header > .small-action { flex: none; min-height: 44px; min-width: 44px; font-size: 24px; line-height: 1; }
   .local-modal--fullscreen-on-phone > .local-modal-content { display: block; flex: 1; min-height: 0; overflow: auto; padding: 4px; }
   .local-modal--fullscreen-on-phone .local-camera-scanner { display: flex; flex-direction: column; align-items: flex-start; margin: 0; }
   .local-modal--fullscreen-on-phone .scanner-preview { order: -2; width: 100%; margin: 0; }
@@ -684,6 +685,7 @@
   .local-modal--fullscreen-on-phone .local-camera-scanner > p:empty { margin: 0; }
   .local-modal--fullscreen-on-phone .scanner-mode-action { min-height: 44px; min-width: 44px; }
   .local-modal--fullscreen-on-phone .scanner-mode-action.text-button { text-decoration: underline; font-size: inherit; }
+  .local-modal--fullscreen-on-phone .local-form-actions { margin: 12px 0; }
   .local-modal--fullscreen-on-phone .local-form-actions input,
   .local-modal--fullscreen-on-phone .local-form-actions button { min-height: 44px; }
 }
