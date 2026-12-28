@@ -1666,6 +1666,90 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 scoped(CatalogueItem, CatalogueItem.id, [item])
                 scoped(Container, Container.id, [box])
 
+    def test_detail_request_schemas_refuse_what_the_server_refuses(self):
+        """Every new request body on v1 and v2: valid for the contract exactly when the server takes it (#257 review 3)."""
+        from sqlalchemy import delete, update
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import new_definition
+        from services.boxtrack_persistence.models import CreationReceipt, PlacementDetailValue, TypeBarcode, TypeDetailDefinition
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        item, place, option = uuid7(), uuid7(), [{"key": "a", "label": "A"}]
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=item, name="Schema fixture"), Placement(group_id=GROUP, id=place, item_id=item, quantity=5)])
+            session.flush()
+            define = lambda key, kind, **fields: str(new_definition(session, group_id=GROUP, type_id=item, key=key, label=key, kind=kind, **fields).id)
+            text_, long, many = define("text", "short_text"), define("long", "long_text"), define("many", "choice_multi", options=option + [{"key": "b", "label": "B"}])
+        detail = lambda definition, value: {"details": [{"definitionId": definition, "value": value}]}
+        new = lambda kind, **fields: {"key": "k" + uuid7().hex, "label": "L", "kind": kind, **fields}
+        clear = {"purchaseStore": None}
+        # Path and schema, then the bodies that are fine and those that are not.
+        cases = lambda amount: (
+            ("SetSegmentDetails", "patch", f"/placements/{place}/details",
+             (clear, {"purchasedOn": None}, {"purchasedOn": "2021-05-01"}, {"purchaseStore": "Shop"}, detail(text_, "x"), detail(text_, None), detail(many, ["a"]),
+              detail(long, "x" * 2000), {**detail(text_, "y"), "quantity": amount(5)}, {**clear, "quantity": amount(5)}),
+             ({}, {"quantity": amount(1)}, {"details": []}, {"details": [], "quantity": amount(1)}, {"details": None}, {"details": [{}]},
+              {"details": [{"definitionId": text_}]}, {"details": [{"value": "x"}]}, detail(text_, ""), detail(text_, 3), detail(long, "x" * 2001), detail(many, []),
+              detail(many, ["a", "a"]), detail(many, ["No key"]), {"purchaseStore": ""}, {"purchaseStore": "a\nb"}, {"purchaseStore": "x" * 201}, {"purchasedOn": "May"},
+              {**clear, "quantity": amount(0)}, {**clear, "quantity": None}, {**clear, "purpose": "sale"})),
+            ("CreateTypeDetail", "post", f"/catalogue-items/{item}/details",
+             (new("short_text"), new("date", unit=None, options=None), new("number", unit="cm"), new("number"), new("choice_single", options=option),
+              new("choice_multi", options=option, splitsDisplay=True), new("long_text", splitsDisplay=False), new("long_text", splitsDisplay=None, position=None), new("yes_no", splitsDisplay=True, position=0)),
+             ({}, {"key": "k", "label": "L"}, new("colour"), new("choice_single"), new("choice_multi", options=None), new("choice_single", options=[]), new("date", options=option),
+              new("short_text", unit="cm"), new("choice_single", options=option, unit="cm"), new("long_text", splitsDisplay=True), new("date", position=-1), new("date", position=10000), new("date", splitsDisplay=1),
+              new("date", archived=True), {**new("date"), "key": "Not a key"}, {**new("date"), "label": ""})),
+            ("UpdateTypeDetail", "patch", f"/catalogue-items/{item}/details/{text_}",
+             ({"label": "New"}, {"position": 3}, {"splitsDisplay": True}, {"unit": None}, {"archived": True}, {"archived": False, "label": "Back"}),
+             ({}, {"kind": "date"}, {"key": "new"}, {"label": None}, {"label": ""}, {"options": []}, {"options": None}, {"splitsDisplay": None}, {"position": -1}, {"archived": None})),
+            ("ChangeTypeBarcodes", "patch", f"/catalogue-items/{item}/barcodes",
+             ({"action": "add", "code": "001"}, {"action": "add", "code": "2"}, {"action": "reorder", "barcodes": ["2", "001"]}, {"action": "remove", "code": "2"}, {"action": "remove", "code": "001"}),
+             ({}, {"action": "add"}, {"action": "add", "code": ""}, {"action": "add", "code": "12a"}, {"action": "add", "code": 5}, {"action": "clear"}, {"code": "5"}, {"action": "reorder"},
+              {"action": "reorder", "barcodes": ["5", "5"]}, {"action": "reorder", "barcodes": ["x"]}, {"action": "remove", "barcodes": ["5"]}, {"action": "add", "code": "5", "barcodes": []})),
+            ("UndoSegmentDetails", "post", "/detail-changes/{change}/undo", ({},), ({"quantity": amount(1)}, {"changeId": str(uuid7())})))
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser, base = app.test_client(), f"{prefix}/groups/{GROUP}"
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS, json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                uri, registry = (self.candidate_uri, self.candidate_registry) if candidate else (self.spec_uri, self.registry)
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:  # room below the limit of 20
+                    session.execute(update(TypeDetailDefinition).where(TypeDetailDefinition.group_id == GROUP, TypeDetailDefinition.type_id == item,
+                        TypeDetailDefinition.key.like("k%")).values(archived_at_ms=1))
+                amount = (lambda n: {"amount": str(n), "unit": "count"}) if candidate else (lambda n: n)
+                def version(path):
+                    if "/details/" in path:
+                        rows = browser.get(base + f"/catalogue-items/{item}/details?pageSize=200", base_url=ORIGIN).json["data"]
+                        return next(row["version"] for row in rows if row["id"] == text_)
+                    if path.endswith("/barcodes"):
+                        return browser.get(base + path, base_url=ORIGIN).json["data"]["version"]
+                    return browser.get(base + f"/placements/{place}", base_url=ORIGIN).json["data"]["placement"]["version"]
+                def send(method, path, body):
+                    headers = {**HEADERS, "Idempotency-Key": uuid7().hex}
+                    if method == "patch":
+                        headers["If-Match"] = f'"{version(path)}"'
+                    return getattr(browser, method)(base + path, base_url=ORIGIN, headers=headers, json=body)
+                for name, method, path, right, wrong in cases(amount):
+                    schema = Draft202012Validator({"$ref": f"{uri}#/components/schemas/{name}"}, registry=registry, format_checker=FormatChecker())
+                    for body, valid in [(body, True) for body in right] + [(body, False) for body in wrong]:
+                        with self.subTest(schema=name, candidate=candidate, body=body):
+                            self.assertEqual(schema.is_valid(body), valid)
+                            target = path
+                            if "{change}" in path:
+                                change = send("patch", f"/placements/{place}/details", clear)
+                                target = path.replace("{change}", change.json["data"]["changeId"])
+                            response = send(method, target, body)
+                            self.assertEqual(response.status_code // 100 == 2, valid, response.get_data(as_text=True))
+                            if not valid:
+                                self.assertEqual(response.status_code, 400)
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                scoped = lambda model, column, *ids: session.execute(delete(model).where(model.group_id == GROUP, column.in_(ids)))
+                scoped(CreationReceipt, CreationReceipt.operation, "createTypeDetail", "updateTypeDetail", "changeTypeBarcodes", "setSegmentDetails", "undoSegmentDetails")
+                scoped(InventoryActivity, InventoryActivity.subject_id, item, place)
+                scoped(PlacementDetailValue, PlacementDetailValue.placement_id, place)
+                scoped(Placement, Placement.id, place)
+                scoped(TypeDetailDefinition, TypeDetailDefinition.type_id, item)
+                scoped(TypeBarcode, TypeBarcode.type_id, item)
+                scoped(CatalogueItem, CatalogueItem.id, item)
+
     def test_consume_stock_local_contract(self):
         from sqlalchemy import delete
         from uuid6 import uuid7

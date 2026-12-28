@@ -15,9 +15,10 @@ Branch `phase-6b-type-detail-writes`, started on main `c008ef4` (#246 merged), w
 | Merging when stock moves next to an equal segment | Not done, by owner decision for 6b |
 
 - Migration 0039 adds only `segment_detail_changes`, which Undo needs. Local v1 draft.41, v2 candidate draft.6, because #258 took draft.40 and draft.5; hosted draft.8 and auth 0003 unchanged. No costing, GroundCore, activation, deployment or production migration, and no screen: the history panel only got two labels.
-- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (116 tests each), local HTTP on MariaDB 10.11 (37), local identity (1), unit (196), web typecheck, tests and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (118 tests each), local HTTP on MariaDB 10.11 (38), local identity (1), unit (196), web typecheck, tests and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
 - Decisions: "Phase 6b" in DECISIONS.md. Behaviour: ASSET-STOCK-METADATA.md. The owner answered the PR's four questions on 2026-12-28; the answers are in both.
-- Next: a ChatGPT second review of the PR, then 6c (screens). Entry files: `detail_writes.py`, `segment_identity.py`, `type_detail_rules.py`, the barcode mirror in `models.py`.
+- All three findings of the second review are fixed on the branch (table in DECISIONS).
+- Next: the owner's merge, then 6c (screens). Entry files: `detail_writes.py`, `segment_identity.py`, `type_detail_rules.py`, the barcode mirror in `models.py`.
 
 ## Server workstream — Phase 6a Type details (#178), 2026-12-28
 

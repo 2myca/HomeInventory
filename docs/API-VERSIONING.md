@@ -508,5 +508,10 @@ no `reason`: they keep the existing conflict shape. `upc` stays deprecated; how 
 barcodes is in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md).
 `GET /catalogue-items/{itemId}/activity` has two more kinds, `details_changed`
 and `details_change_undone`. Only these have `quantity`, the number of units.
+The request schemas refuse what the server refuses: a detail change needs at
+least one of `details`, `purchasedOn` and `purchaseStore`, choice kinds need
+`options`, and only a number has a `unit`. Rules that depend on stored records,
+such as the kind of an edited detail, and text of spaces only are checked by
+the server alone.
 Bodies of the three writes with long text or option lists may be up to 262144
 bytes; the others keep the 4096-byte limit.

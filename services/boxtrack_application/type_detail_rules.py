@@ -135,6 +135,8 @@ def edit_definition(session, row: TypeDetailDefinition, changes: Mapping) -> Non
     """
     if not changes or set(changes) - {"label", "unit", "options", "splits_display", "position", "archived"}:
         raise ValueError("Invalid detail change")
+    if "options" in changes and changes["options"] is None:
+        raise ValueError("An edit gives the complete list of options")
     columns = _checked(row.kind, **{name: changes.get(name, getattr(row, name))
                                     for name in ("unit", "options", "splits_display", "position")})
     if "label" in changes:

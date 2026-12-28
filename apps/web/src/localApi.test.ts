@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createLocalApi, LocalApiError, type LocalSession, type LocalInventory } from './localApi'
+import type { LocalInventory as V2 } from './generated/candidate-local-api'
 
 const session: LocalSession = {
   accountId: '018f0000-0000-7000-8000-000000000001',
@@ -173,6 +174,19 @@ describe('multi-box transport (Amendment 3)', () => {
     }
   })
 
+  it('keeps "at least one change" in the generated types of both versions', () => {
+    // Fails the type check when a schema change makes the generated type looser, such as unknown.
+    // @ts-expect-error a detail change names something to change
+    const empty: [LocalInventory['SetSegmentDetails'], V2['SetSegmentDetails']] = [{}, {}]
+    // @ts-expect-error a quantity alone changes nothing
+    const alone: LocalInventory['SetSegmentDetails'] = { quantity: 1 }
+    // @ts-expect-error the same for v2
+    const aloneV2: V2['SetSegmentDetails'] = { quantity: { amount: '1', unit: 'count' } }
+    // @ts-expect-error dates are text
+    const wrong: LocalInventory['SetSegmentDetails'] = { purchasedOn: 2021 }
+    const right: LocalInventory['SetSegmentDetails'][] = [{ purchasedOn: null }, { purchaseStore: 'Shop', quantity: 1 }, { details: [{ definitionId: room.id, value: 'x' }] }]
+    expect([empty, alone, aloneV2, wrong, right]).toHaveLength(5)
+  })
   it('sends detail and barcode writes with their version and receipt key, and Undo with a key alone', async () => {
     const { fetcher, api, last } = transport()
     const client = api.forSession(session)

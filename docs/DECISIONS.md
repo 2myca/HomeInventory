@@ -2804,3 +2804,13 @@ Implements the write side of Proposal v1.1 on the 6a schema. How it behaves is d
 
 Existing tests changed: the PostgreSQL RLS table count 42 → 43; the schema head in the downgrade test; the excluded tables of the 0037 export check, which now allow for one added later; and two parameter names in the HTTP route parity check.
 
+Second review of #257, decided by the owner on 2026-12-28:
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | #258 merged first and uses the same draft numbers | Main merged in; this change takes local v1 draft.41 and v2 candidate draft.6. The `purpose` field of #258 is unchanged |
+| 2 | An authorized request refused by early validation did not erase expired values | Erase straight after authorization, before the request is validated, in its own transaction, for every detail write and Undo |
+| 3 | The contract accepted a detail change without any change | `SetSegmentDetails` requires `details`, `purchasedOn` or `purchaseStore`. The other new request schemas had the same kind of gap: options for choice kinds, unit only for numbers, long text never splits, no repeated barcodes in a new order, one-line Store, and no empty text or malformed option key as a value |
+
+- **Two places where the server was looser than its contract.** An edit with `options: null` is now refused. Creating a detail accepts null for `splitsDisplay` and `position`, as other creations do, and the contract now says so.
+- **Why the requirement sits inside `allOf`.** With `anyOf` directly on the schema, the client generator turns the whole body into `unknown`, and 6c would get no type checking. The nested form validates the same. A type test in `localApi.test.ts` keeps it that way for both versions.

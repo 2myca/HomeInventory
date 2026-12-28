@@ -17536,16 +17536,92 @@
             "description": "Required for the choice kinds only, in display order."
           },
           "splitsDisplay": {
-            "type": "boolean",
-            "description": "Different values show as separate rows. Never for long_text. Display only; stock is unchanged. Omitted: false."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Different values show as separate rows. Never for long_text. Display only; stock is unchanged. Omitted or null: false."
           },
           "position": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0,
             "maximum": 9999,
-            "description": "Display order; equal positions are ordered by key. Omitted: after the last active detail."
+            "description": "Display order; equal positions are ordered by key. Omitted or null: after the last active detail."
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "choice_single",
+                    "choice_multi"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "options"
+              ],
+              "properties": {
+                "options": {
+                  "type": "array"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "options": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "unit": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "long_text"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "splitsDisplay": {
+                  "enum": [
+                    false,
+                    null
+                  ]
+                }
+              }
+            }
+          }
+        ]
       },
       "UpdateTypeDetail": {
         "type": "object",
@@ -17697,7 +17773,8 @@
                   "type": "string",
                   "pattern": "^[0-9]{1,64}$"
                 },
-                "description": "Exactly the current barcodes in their new order."
+                "description": "Exactly the current barcodes in their new order.",
+                "uniqueItems": true
               }
             }
           }
@@ -17760,7 +17837,9 @@
           "value": {
             "oneOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
               },
               {
                 "type": "boolean"
@@ -17770,8 +17849,10 @@
                 "minItems": 1,
                 "uniqueItems": true,
                 "items": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]{1,64}$"
+                },
+                "maxItems": 50
               },
               {
                 "type": "null"
@@ -17810,7 +17891,8 @@
             ],
             "minLength": 1,
             "maxLength": 200,
-            "description": "One line of text. null clears."
+            "description": "One line of text. null clears.",
+            "pattern": "^[^\\r\\n]*$"
           },
           "quantity": {
             "allOf": [
@@ -17821,7 +17903,40 @@
             "description": "How much of the segment the change applies to. Omitted: all. Fewer counted units split off into a new segment. Measured stock can only be changed as a whole."
           }
         },
-        "description": "At least one of details, purchasedOn and purchaseStore is required."
+        "description": "At least one of details, purchasedOn and purchaseStore is required.",
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "details"
+                ],
+                "properties": {
+                  "details": {}
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "purchasedOn"
+                ],
+                "properties": {
+                  "purchasedOn": {}
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "purchaseStore"
+                ],
+                "properties": {
+                  "purchaseStore": {}
+                }
+              }
+            ]
+          }
+        ]
       },
       "ChangedSegment": {
         "type": "object",
