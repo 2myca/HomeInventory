@@ -747,14 +747,33 @@ try {
         await page.screenshot({ path: join(output, 'stock-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
         // #254: real item-page read, shareable filter, desktop popover and phone sheet.
         // The runtime is an isolated synthetic fixture; select one current stock record.
-        const allStock = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/stock?pageSize=1', base).href)
-        const sample = (await allStock.json()).data?.[0]
+        const allStock = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/stock?pageSize=50', base).href)
+        const sample = (await allStock.json()).data?.find(row => !row.details.assetId && Number.isSafeInteger(row.details.quantity) && row.details.quantity > 0)
         if (!allStock.ok() || !sample) throw new Error('Expected current synthetic stock for item filter screenshots')
+        // Mark the full quantity on the isolated synthetic fixture, exercise both
+        // marker colours, then restore its original intended use before packing.
+        const purpose = name === 'desktop' ? 'sale' : 'household'
+        const originalPurpose = sample.details.purpose
+        const detailUrl = new URL('/api/boxtrack/v1/groups/' + groupId + '/placements/' + sample.details.placementId + '/stock-details', base).href
+        let version = sample.details.version
+        async function allocate(nextPurpose) {
+          const response = await page.request.patch(detailUrl, {
+            headers: { Origin: new URL(base).origin, 'X-CSRF': '1', 'If-Match': '"' + version + '"' },
+            data: { action: 'allocate', quantity: sample.details.quantity, purpose: nextPurpose },
+          })
+          if (!response.ok()) throw new Error('Synthetic allocation failed: ' + response.status())
+          const { data } = await response.json()
+          if (data.placementId !== sample.details.placementId || data.purpose !== nextPurpose || data.quantity !== sample.details.quantity)
+            throw new Error('Unexpected synthetic allocation result')
+          version = data.version
+        }
+        if (originalPurpose !== purpose) await allocate(purpose)
+        const useName = purpose === 'sale' ? 'For sale' : 'Household'
         const itemPath = '/#/groups/' + groupId + '/items/' + sample.match.item.id
         await page.goto(new URL(itemPath, base).href)
         const itemStock = page.getByRole('region', { name: 'Item stock locations' })
         const filter = itemStock.getByRole('button', { name: 'Filter', exact: true })
-        await itemStock.locator('.item-stock-row').first().waitFor()
+        await itemStock.locator('.item-use-pill').filter({ hasText: useName }).first().waitFor()
         await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
         await page.screenshot({ path: join(output, 'stock-item-unfiltered-' + name + '.png'), animations: 'disabled', fullPage: false })
         await filter.click()
@@ -762,11 +781,14 @@ try {
         await filterPanel.waitFor({ state: 'visible' })
         const panelTag = await filterPanel.evaluate(el => el.tagName)
         if (panelTag !== (name === 'mobile' ? 'DIALOG' : 'DIV')) throw new Error('Wrong item filter surface: ' + name)
-        const purpose = sample.details.purpose ?? 'unassigned'
         const response = page.waitForResponse(r => r.url().includes('/stock?') && r.url().includes('purpose=' + purpose) && r.ok())
         await Promise.all([response, filterPanel.getByLabel('Use', { exact: true }).selectOption(purpose)])
         await itemStock.getByText('Current stock only', { exact: true }).waitFor()
         await itemStock.locator('.item-stock-row').first().waitFor()
+        const panelBounds = await waitForStableBox(filterPanel)
+        const viewport = page.viewportSize()
+        if (!panelBounds || !viewport || panelBounds.y < -1 || panelBounds.y + panelBounds.height > viewport.height + 1)
+          throw new Error('Item filter panel extends outside viewport: ' + name)
         await page.screenshot({ path: join(output, 'stock-item-filter-panel-' + name + '.png'), animations: 'disabled', fullPage: false })
         await page.keyboard.press('Escape')
         await filterPanel.waitFor({ state: 'hidden' })
@@ -776,11 +798,11 @@ try {
         if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error(name + ': item stock filter overflows')
         await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
         await page.screenshot({ path: join(output, 'stock-item-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
-        const useName = purpose === 'sale' ? 'For sale' : purpose === 'household' ? 'Household' : 'Unassigned'
-        if (purpose !== 'unassigned' && await itemStock.locator('.item-use-pill').first().textContent() !== useName) throw new Error('Wrong row use marker')
+        if (await itemStock.locator('.item-use-pill').first().textContent() !== useName) throw new Error('Wrong row use marker')
         await itemStock.getByRole('button', { name: 'Remove filter: ' + useName, exact: true }).click()
         await itemStock.getByText('Current stock only', { exact: true }).waitFor({ state: 'hidden' })
         if (page.url().includes('purpose=')) throw new Error('Item filter still in URL after removal')
+        if (originalPurpose !== purpose) await allocate(originalPurpose)
         if (name === 'mobile') await capturePacking(page)
       }
     } finally {

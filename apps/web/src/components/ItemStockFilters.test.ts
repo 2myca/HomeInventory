@@ -98,10 +98,12 @@ describe('item stock filters', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
       const wrapper = mount(ItemStockFilters, { props: { filters: {}, boxes: [box], boxesLoading: false, boxesError: false }, attachTo: document.body })
       const trigger = wrapper.get('.item-filter-trigger')
+      if (!phone) vi.spyOn(wrapper.get('.item-filter-anchor').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 650, 90, 44))
       await trigger.trigger('click')
       await flushPromises()
       expect(trigger.attributes('aria-expanded')).toBe('true')
       expect(wrapper.find(phone ? 'dialog[open]' : '.item-filter-popover[role="dialog"]').exists()).toBe(true)
+      if (!phone) expect(wrapper.find('.item-filter-popover.item-filter-above').exists()).toBe(true)
       const field = (label: string) => {
         const labelId = wrapper.findAll('label').find(l => l.text() === label)!.attributes('for')
         return wrapper.get('[id="' + labelId + '"]')

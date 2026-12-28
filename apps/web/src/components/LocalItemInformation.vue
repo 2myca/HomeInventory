@@ -614,7 +614,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
           <template #count>
             <span class="subtle" aria-live="polite" aria-atomic="true">{{ placements ? filtered
               ? currentStockTotal !== null ? placements.meta.totalCount + ' of ' + currentStockTotal : placements.meta.totalCount + ' matches'
-              : placements.meta.totalCount + ' records' : '' }}</span>
+              : placements.meta.totalCount + (placements.meta.totalCount === 1 ? ' record' : ' records') : '' }}</span>
           </template>
         </ItemStockFilterPanel>
         <p v-if="filtered && countError" role="status" class="subtle">Total unavailable <button type="button" class="small-action" @click="loadTotal">Retry</button></p>

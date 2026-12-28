@@ -13,6 +13,8 @@ const panelId = useId()
 const useIdLabel = useId(), expiryId = useId(), dateId = useId(), searchId = useId(), boxId = useId()
 const open = ref(false)
 const phone = ref(false)
+const above = ref(false)
+const panelHeight = ref(420)
 let media: MediaQueryList | undefined
 const search = ref(props.filters.q ?? '')
 watch(() => props.filters.q, q => { if (search.value.trim() !== (q ?? '')) search.value = q ?? '' })
@@ -63,9 +65,18 @@ function close() {
   open.value = false
   void nextTick(() => trigger.value?.focus())
 }
+function positionPanel() {
+  if (phone.value || !anchor.value) return
+  const bounds = anchor.value.getBoundingClientRect()
+  const below = window.innerHeight - bounds.bottom - 12
+  const upper = bounds.top - 12
+  above.value = below < 420 && upper > below
+  panelHeight.value = Math.max(80, Math.floor(above.value ? upper : below))
+}
 function toggle() {
   if (open.value) { close(); return }
   trigger.value?.focus()
+  positionPanel()
   open.value = true
   emit('open')
   if (!phone.value) void nextTick(() => document.getElementById(useIdLabel)?.focus())
@@ -86,11 +97,13 @@ onMounted(() => {
   media?.addEventListener?.('change', syncPhone)
   document.addEventListener('pointerdown', outside)
   document.addEventListener('keydown', escape)
+  window.addEventListener('resize', positionPanel)
 })
 onBeforeUnmount(() => {
   media?.removeEventListener?.('change', syncPhone)
   document.removeEventListener('pointerdown', outside)
   document.removeEventListener('keydown', escape)
+  window.removeEventListener('resize', positionPanel)
 })
 </script>
 <template>
@@ -102,7 +115,7 @@ onBeforeUnmount(() => {
         <button ref="trigger" type="button" class="small-action item-filter-trigger" :aria-expanded="open"
           :aria-controls="panelId" aria-haspopup="dialog" @click="toggle"><LocalIcon name="filter" /> Filter</button>
         <component :is="phone ? BottomSheet : 'div'" v-show="phone || open"
-          v-bind="phone ? { open, title: 'Filter stock' } : { role: 'dialog', 'aria-label': 'Filter stock', class: 'item-filter-popover' }"
+          v-bind="phone ? { open, title: 'Filter stock' } : { role: 'dialog', 'aria-label': 'Filter stock', class: ['item-filter-popover', { 'item-filter-above': above }], style: { maxHeight: panelHeight + 'px' } }"
           :id="panelId" @close="close">
           <div v-if="open" class="item-filter-fields">
             <label :for="useIdLabel">Use</label>
@@ -148,10 +161,11 @@ onBeforeUnmount(() => {
 .item-filter-anchor { position: relative; }
 .item-filter-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .item-filter-popover { position: absolute; inset: calc(100% + 6px) 0 auto auto; width: min(320px, 80vw); z-index: 10; box-sizing: border-box;
-  padding: 16px; border: 1px solid var(--color-border); background: var(--color-card); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+  padding: 16px; border: 1px solid var(--color-border); background: var(--color-card); border-radius: var(--radius-md); box-shadow: var(--shadow-card); overflow: auto; overscroll-behavior: contain; }
+.item-filter-popover.item-filter-above { inset: auto 0 calc(100% + 6px) auto; }
 .item-filter-fields { display: grid; gap: 7px; }
 .item-filter-fields label { font-weight: 600; margin-top: 5px; }
-.item-filter-fields :is(select, input) { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; }
+.item-filter-fields :is(select, input) { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; border: 1px solid var(--color-secondary); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--color-card); color: var(--color-ink); font: inherit; }
 .item-filter-fields .local-primary { margin-top: 8px; min-height: 44px; }
 .item-filter-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .item-filter-pill { border-radius: 999px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }
