@@ -38,9 +38,15 @@ class SearchMatch:
 
 
 class InventoryReader:
-    """Internal read operations scoped by an already authorized household."""
+    """Internal read operations scoped by an already authorized household.
 
-    def __init__(self, session: Session):
+    `all_barcodes` lets barcode and number searches find a Type by any of its
+    barcodes. Off by default: readers that never opted in to the Type details
+    (hosted contract, paused costing) search upc alone, as before 0038.
+    """
+
+    def __init__(self, session: Session, *, all_barcodes: bool = False):
+        self._all_barcodes = all_barcodes
         self._session = session
         self._group = session.info.get("boxtrack_group_id")
         if self._group is None or not session.in_transaction():
@@ -90,9 +96,11 @@ class InventoryReader:
         return self._page(statement, page, page_size)
 
     def _barcode_predicate(self, code: str):
-        """Any of a Type's barcodes, matched exactly; several Types may share one."""
+        """An exact barcode; several Types may share one."""
         if not is_barcode(code):
             raise ValueError("Barcode must be 1 to 64 ASCII digits")
+        if not self._all_barcodes:
+            return and_(CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code))
         return self._has_barcode(TypeBarcode.code == code)
 
     def _has_barcode(self, predicate):
@@ -100,10 +108,10 @@ class InventoryReader:
             TypeBarcode.group_id == self._group, predicate))
 
     def _text_matches(self, query: str, fields):
-        """Literal substring search. A digits-only query also finds a Type by any
-        of its barcodes; upc stays searchable for text that is not a barcode."""
+        """Literal substring search. With `all_barcodes`, a digits-only query also
+        finds a Type by any of its barcodes; upc still finds other text."""
         found = [field.icontains(query, autoescape=True, escape="!") for field in fields]
-        if is_barcode(query):
+        if self._all_barcodes and is_barcode(query):
             found.append(self._has_barcode(TypeBarcode.code.contains(query)))
         return or_(*found)
 
@@ -349,7 +357,8 @@ class InventoryReader:
             fields = (CatalogueItem.name, CatalogueItem.category, StockLot.batch_code, Container.label)
             statement = statement.where(or_(*(field.icontains(query.strip(), autoescape=True, escape="!") for field in fields)))
         if barcode is not None:
-            statement = statement.where(self._barcode_predicate(barcode))
+            statement = statement.where(self._has_barcode(TypeBarcode.code == barcode)
+                                        if self._all_barcodes else CatalogueItem.upc == barcode)
         if container_id is not None:
             statement = statement.where(Placement.container_id == container_id)
         if item_id is not None:

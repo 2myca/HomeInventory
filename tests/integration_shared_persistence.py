@@ -8,7 +8,7 @@ import unittest
 from contextlib import contextmanager
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -4797,7 +4797,6 @@ class PersistenceTests(unittest.TestCase):
 
     def test_choice_set_is_checked_by_the_database_itself(self):
         """Raw SQL, so neither the type decorator nor the service can help (#246 review 1)."""
-        from sqlalchemy.exc import DBAPIError
         from services.boxtrack_application.type_detail_rules import new_definition, value_fields
         from services.boxtrack_persistence.models import PlacementDetailValue, TypeDetailDefinition
         f = self._detail_fixture()
@@ -4925,6 +4924,34 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(InventoryVersionMismatch):
             f.updates.update_catalogue_item(f.item, {"upc": "1"}, **f.scope, expected_version=1)
         self.assertEqual(f.reads.catalogue_by_barcode("1", **f.scope).total_count, 0)
+
+    def test_readers_without_opt_in_search_only_the_primary_barcode(self):
+        """Hosted contract: same rows as before 0038, not only the same fields (#246 review 3)."""
+        from services.boxtrack_persistence.models import TypeBarcode
+        f = self._detail_fixture()
+        self._segment(f, 2)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(TypeBarcode(group_id=f.group, type_id=f.item, code="777", position=1))
+        hosted = InventoryReadService(self.engine, check_access=lambda *_: True)
+        def totals(reads, code, part):
+            return [reads.catalogue_by_barcode(code, **f.scope).total_count, reads.stock_by_barcode(code, **f.scope).total_count,
+                    reads.stock_view(barcode=code, **f.scope).total_count, reads.search(code, **f.scope).total_count,
+                    reads.search(part, **f.scope).total_count, reads.catalogue_items(query=code, **f.scope).total_count,
+                    reads.catalogue_items(query=part, **f.scope).total_count]
+        statements = []
+        listener = lambda _c, _cursor, statement, *_: statements.append(statement)
+        event.listen(self.engine, "before_cursor_execute", listener)
+        try:
+            self.assertEqual(totals(hosted, "000123", "0012"), [1] * 7)
+            self.assertEqual(totals(hosted, "777", "77"), [0] * 7)
+        finally:
+            event.remove(self.engine, "before_cursor_execute", listener)
+        self.assertTrue(statements)
+        for table in ("type_barcodes", "type_detail_definitions", "placement_detail_values"):
+            self.assertNotIn(table, " ".join(statements))
+        # The opted-in local reader finds the Type by either barcode.
+        self.assertEqual(totals(f.reads, "000123", "0012"), [1] * 7)
+        self.assertEqual(totals(f.reads, "777", "77"), [1] * 7)
 
     def test_display_groups_follow_type_place_and_splitting_values(self):
         from datetime import date
@@ -5204,11 +5231,12 @@ class PersistenceTests(unittest.TestCase):
         from services.boxtrack_application.type_detail_rules import value_fields
         from services.boxtrack_persistence.database import _cost_candidate_session
         from services.boxtrack_persistence.models import (CostHouseholdMode, PackingContinuation, PlacementDetailValue,
-                                                          QuantityContractGate, TypeDetailDefinition)
+                                                          QuantityContractGate, TypeBarcode, TypeDetailDefinition)
         f, token = self._detail_fixture(), uuid7()
         sources = [self._segment(f, 3, box=f.other_box, length=3, columns={"purchase_store": "Shop"}) for _ in range(2)]
         with inventory_session(self.engine, authorized_group_id=f.group) as session:
             session.add(PackingContinuation(group_id=f.group, account_id=f.account, session_id=token, container_id=f.box))
+            session.add(TypeBarcode(group_id=f.group, type_id=f.item, code="777", position=1))
         with migration_fixture_session(self.engine, f.group) as session:
             session.scalar(select(QuantityContractGate.singleton).with_for_update())
             session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
@@ -5227,7 +5255,13 @@ class PersistenceTests(unittest.TestCase):
         packing.undo(UUID(moves[0]["additionId"]), **active, idempotency_key="same")
         with self.assertRaisesRegex(StockConflict, "Incompatible stock"):
             packing.undo(UUID(moves[1]["additionId"]), **active, idempotency_key="different")
-        rows = CostInventoryReadService(self.engine, check_access=lambda *_: True).search("cable", **f.scope).items
+        reads = CostInventoryReadService(self.engine, check_access=lambda *_: True)
+        # Only the primary barcode finds a Type here, as before (#246 review 3).
+        for find in (reads.catalogue_by_barcode, reads.stock_by_barcode, reads.search,
+                     lambda code, **scope: reads.stock_view(barcode=code, **scope), lambda code, **scope: reads.catalogue_items(query=code, **scope)):
+            self.assertGreater(find("000123", **f.scope).total_count, 0)
+            self.assertEqual(find("777", **f.scope).total_count, 0)
+        rows = reads.search("cable", **f.scope).items
         self.assertEqual({tuple(sorted(row)) for row in rows}, {("container", "effectiveLocationId", "item", "placement")})
 
     def test_details_stay_out_of_history_receipts_and_the_hosted_projection(self):

@@ -66,10 +66,11 @@ class InventoryReadService:
         return stock_details_record(placement, lot)
 
     def __init__(self, engine: Engine, *, check_access: ReadAccessCheck, type_details: bool = False):
-        """`type_details` adds the reviewed local Type and stock fields (#178).
+        """`type_details` adds the reviewed local Type and stock fields (#178)
+        and lets every barcode of a Type find it.
 
         Off by default, so the hosted contract, which shares these methods,
-        does not return fields it never declared.
+        returns the fields and finds the rows it always did.
         """
         if not callable(check_access):
             raise TypeError("A trusted inventory access check is required")
@@ -94,7 +95,7 @@ class InventoryReadService:
         if self._check_access(account_id, group_id) is not True:
             raise InventoryNotFound("Inventory not found")
         with self._read_transaction(group_id) as session:
-            yield InventoryReader(session)
+            yield InventoryReader(session, all_barcodes=self._type_details)
 
     def warranty_policies(self, *, account_id: UUID, group_id: UUID,
                           page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:

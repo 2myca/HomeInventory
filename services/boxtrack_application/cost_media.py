@@ -27,6 +27,7 @@ class CostLegacyMediaService(_CostMetadataBoundary):
     set_custom_location_image = InventoryUpdateService.set_custom_location_image
     set_item_photo = InventoryUpdateService.set_item_photo
 
+    _type_details = False
     _reader = InventoryReadService._reader
     _read_transaction = _CostReadBoundary._read_transaction
     location_gallery = InventoryReadService.location_gallery
