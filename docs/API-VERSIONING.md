@@ -463,9 +463,11 @@ unchanged. The hosted contract stays at draft.8 and does not return them.
 
 | Schema | Used by | Added |
 | --- | --- | --- |
-| `SearchMatch` | Search, stock, stock by barcode, box contents, item placements, exact placement | `details`, `purchasedOn`, `purchaseStore`, `displayGroup` |
+| `SearchMatch` | Search, stock, stock by barcode, box contents, item placements | `details`, `purchasedOn`, `purchaseStore`, `displayGroup` (`key`, `label`, `quantity`, `byPurpose`) |
+| `SegmentInformation` (new) | Exact placement | `SearchMatch`, whose `displayGroup` also has `members` (at most 50), `memberCount` and `membersTruncated` |
 | `TypeRecord` (new) | Catalogue list, catalogue by barcode, item information | `CatalogueItem` plus `barcodes`, `details`, `defaultWarrantyDuration`, `defaultWarrantyUnit` |
 | `CatalogueItem` | Creates, edits, recent views, `SearchMatch.item` | Nothing; `upc` is marked deprecated |
 
 The server always returns the added fields. They are not in `required`, so
 clients typed against the previous draft stay valid until 6c uses them.
+A paged read that expands a whole display group follows in 6b.
