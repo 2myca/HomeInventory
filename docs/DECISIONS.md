@@ -2703,7 +2703,14 @@ Reuse the already account-scoped `useHomeRecents` data, per-kind/observed orderi
 
 - Vite's `vite:preloadError` event, a failed import of the decoder chunk, or a 404 for the decoder's WebAssembly file. A browser that refuses WebAssembly gets no prompt, because a reload would not help it.
 - It never reloads by itself. One prompt per page load, and it stays until it is used or dismissed.
-- It is hidden while `navigationLocked` is set, while packing is busy or has an unconfirmed change, and while any write is on its way to the server. `trackWrites` in `localTransport.ts` counts writes for this, because some, such as adding a photo after packing, run without a lock. Recording a recent view does not count.
+- It is hidden while `navigationLocked` is set, while packing is busy or has an unconfirmed change, and while anything is being saved. Two counters cover saves that run without a lock:
+
+  | | Covers | Used by |
+  | --- | --- | --- |
+  | `trackWrites` (`localTransport.ts`) | One write, from the request until its response body has been read | Every inventory write except recording a recent view |
+  | Work in progress (`stores/workInProgress.ts`) | A whole save, with the reads and pauses between its requests | Packing with a photo, from the stock save until the photo's receipt has been read, and Retry photo |
+
+  The photo of a packed item is sent last, after several reads, and until then exists only in the page. Counting single requests alone would have offered Reload in between and lost it (found in the second review). A piece of work ends when it succeeds, when it fails, or when its screen is left.
 - Timed toasts go first, so the prompt never hides an Undo.
 - The scanner keeps its fallback and its single console warning. The scanner is a modal dialog, so the prompt can be used once it is closed.
 

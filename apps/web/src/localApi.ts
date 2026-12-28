@@ -16,9 +16,9 @@ export function createLocalApi(fetcher?: typeof fetch) {
   // No caller-supplied origin or cross-origin base. Dedicated HTTPS deployment
   // only; HA ingress path-relative routing needs its own reviewed adapter.
   const options = { credentials: 'same-origin' as const, redirect: 'error' as const,
-    cache: 'no-store' as const, fetch: trackWrites(fetcher) }
+    cache: 'no-store' as const, ...(fetcher ? { fetch: fetcher } : {}) }
   const auth = createClient<AuthPaths>({ ...options, baseUrl: origin + '/api/local-auth/v1' })
-  const inventory = createClient<InventoryPaths>({ ...options, baseUrl: origin + '/api/boxtrack/v1' })
+  const inventory = trackWrites(createClient<InventoryPaths>({ ...options, baseUrl: origin + '/api/boxtrack/v1' }))
   // Origin is browser-controlled. Include the actual same-origin value for
   // generated header typing; browser Fetch supplies its own Origin on writes.
   const csrf = { Origin: origin, 'X-CSRF': '1' as const }

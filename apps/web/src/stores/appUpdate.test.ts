@@ -1,13 +1,14 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ToastHost from '../components/ui/ToastHost.vue'
-import { trackWrites } from '../localTransport'
+import { createLocalApi } from '../localApi'
 import type { PackingRequest } from '../packingRequest'
 import { useAppUpdateStore } from './appUpdate'
 import { usePackingStore } from './packing'
 import { useRouteStore } from './route'
 import { useToastStore } from './toasts'
+import { useWorkStore } from './workInProgress'
 
 describe('reload prompt after an update', () => {
   const lock = reactive({ form: null as unknown, movement: null, scanPlacement: null, boxItemEditor: null,
@@ -23,6 +24,8 @@ describe('reload prompt after an update', () => {
   })
   afterEach(() => { useRouteStore().stop(); wrapper.unmount(); vi.useRealTimers() })
 
+  const client = (send: typeof fetch) => createLocalApi(send).forSession({
+    accountId: 'a', groupId: 'g', username: 'owner', idleExpiresAt: 1, absoluteExpiresAt: 2 })
   async function shown() {
     await nextTick()
     return wrapper.find('.comb-toast').exists() && wrapper.get('.comb-toast').text().includes('Comb was updated.')
@@ -57,26 +60,46 @@ describe('reload prompt after an update', () => {
     expect(useToastStore().current).toBeUndefined()
   })
 
-  it('waits for a write in flight, whether it succeeds or fails', async () => {
+  it.each([200, 503])('waits for a write until its response body has been read (HTTP %i)', async status => {
+    let finish!: () => void
+    const body = new ReadableStream({ start(controller) {
+      finish = () => { controller.enqueue(new TextEncoder().encode('{"data":{}}')); controller.close() }
+    } })
+    const inventory = client(async () => new Response(body, { status, headers: { 'Content-Type': 'application/json' } }))
     update.report()
-    for (const outcome of ['answered', 'failed'] as const) {
-      let settle!: () => void
-      const send = trackWrites(() => new Promise((resolve, reject) => {
-        settle = () => outcome === 'answered' ? resolve(new Response()) : reject(new TypeError('offline'))
-      }))
-      const write = send(new Request('https://comb.example.com/api/x', { method: 'PATCH' })).catch(() => undefined)
-      expect(await shown(), outcome).toBe(false)
-      settle()
-      await write
-      expect(await shown(), outcome).toBe(true)
-    }
+    const write = inventory.setPackingContinuation({ containerId: null } as never).catch(() => undefined)
+    await flushPromises() // The headers have arrived by now, the body has not.
+    expect(await shown()).toBe(false)
+    finish()
+    await write
+    expect(await shown()).toBe(true)
+  })
+
+  it('stops waiting when the connection is lost', async () => {
+    let lose!: () => void
+    const inventory = client(() => new Promise((_resolve, reject) => { lose = () => reject(new TypeError('offline')) }))
+    update.report()
+    const write = inventory.setPackingContinuation({ containerId: null } as never)
+    expect(await shown()).toBe(false)
+    lose()
+    await expect(write).rejects.toThrow('offline')
+    expect(await shown()).toBe(true)
   })
 
   it('does not wait for reads or for recording a recent view', async () => {
+    const inventory = client(() => new Promise(() => undefined))
     update.report()
-    const send = trackWrites(() => new Promise(() => undefined))
-    void send(new Request('https://comb.example.com/api/x'))
-    void send(new Request('https://comb.example.com/api/groups/g/recent-views', { method: 'POST' }))
+    void inventory.locations()
+    void inventory.recordRecentView({} as never)
+    expect(await shown()).toBe(true)
+  })
+
+  it('waits for a save that is between requests', async () => {
+    const work = useWorkStore()
+    update.report()
+    const token = work.begin()
+    expect(await shown()).toBe(false)
+    work.end(token)
     expect(await shown()).toBe(true)
   })
 

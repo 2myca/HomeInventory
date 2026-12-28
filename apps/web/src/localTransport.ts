@@ -4,18 +4,29 @@ import type { components as Auth } from './generated/local-auth'
 import type { components as Inventory } from './generated/local-inventory'
 
 const writesInFlight = ref(0)
-/** True while a change is on its way to the server and has no answer yet. */
+/** True while a change is on its way to the server or its answer is being read. */
 export const writeInFlight = computed(() => writesInFlight.value > 0)
 
-/** Count writes around fetch. The request, response and errors pass through as they are. */
-export function trackWrites(send: (request: Request) => Promise<Response> = globalThis.fetch) {
-  return async (request: Request) => {
-    // Every page opened records a recent view. Losing one is harmless, so they do not count.
-    if (request.method === 'GET' || request.url.endsWith('/recent-views')) return send(request)
-    ++writesInFlight.value
-    try { return await send(request) }
-    finally { --writesInFlight.value }
+type Call = (path: string, ...options: unknown[]) => Promise<unknown>
+const writeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'] as const
+
+/** Count the writes of a generated client. Its calls settle only after they have
+ * read the response body, so a write counts until its receipt is in hand, not
+ * just until the headers arrive. Requests, results and errors are unchanged. */
+export function trackWrites<Client extends Record<typeof writeMethods[number], unknown>>(client: Client): Client {
+  const tracked = { ...client }
+  for (const method of writeMethods) {
+    const send = client[method] as Call
+    const counted: Call = async (path, ...options) => {
+      // Every page opened records a recent view. Losing one is harmless, so they do not count.
+      if (path.endsWith('/recent-views')) return send(path, ...options)
+      ++writesInFlight.value
+      try { return await send(path, ...options) }
+      finally { --writesInFlight.value }
+    }
+    tracked[method] = counted as Client[typeof method]
   }
+  return tracked
 }
 
 export type LocalProblem = Inventory['schemas']['Problem'] | Auth['schemas']['Error']
