@@ -14,7 +14,7 @@ const rows = (['sale', 'household', null, null] as const).map((purpose, index) =
     id: id(10 + index), groupId: session.groupId, itemId: item.id, version: 1,
     containerId: index < 2 ? box.id : null, locationId: null, locationNote: null, notes: null, quantity: index === 3 ? 0 : 2,
   }
-  const match: LocalInventory['SearchMatch'] = { item, placement, container: index < 2 ? box : null, effectiveLocationId: null }
+  const match: LocalInventory['SearchMatch'] = { item, placement, container: index < 2 ? box : null, effectiveLocationId: null, purpose }
   const details: LocalInventory['StockDetailsState'] = { placementId: placement.id, itemId: item.id, version: 1,
     quantity: placement.quantity, purpose, assetId: null,
     lot: index === 0 ? { id: id(50), version: 1, batchCode: 'A12', producedOn: null, expiresOn: '2027-03-01' } : null }
@@ -23,12 +23,11 @@ const rows = (['sale', 'household', null, null] as const).map((purpose, index) =
 const json = (data: unknown, meta: unknown = { requestId: 'fixture' }) => new Response(JSON.stringify({ data, meta }), {
   headers: { 'Content-Type': 'application/json' },
 })
-function fixture() {
+function fixture(stockResponse = (data: typeof rows, _params: URLSearchParams) => data) {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
     const url = new URL((request as Request).url)
     const p = url.searchParams
     const page = (data: unknown[]) => json(data, { requestId: 'fixture', page: Number(p.get('page') ?? 1), pageSize: Number(p.get('pageSize') ?? 24), totalCount: data.length })
-    if (url.pathname.endsWith('/stock-details')) return json(rows.find(row => url.pathname.includes(row.details.placementId))!.details)
     if (url.pathname.endsWith('/placements')) return page(rows.map(row => row.match))
     if (url.pathname.endsWith('/catalogue-items/' + item.id)) return json({ item, recordedQuantity: 6, placementCount: 4, description: null, notes: null })
     if (url.pathname.endsWith('/stock')) {
@@ -38,7 +37,7 @@ function fixture() {
         (!p.has('expiresBy') || (details.lot?.expiresOn && details.lot.expiresOn <= p.get('expiresBy')!)) &&
         (!p.has('q') || details.lot?.batchCode === p.get('q')) &&
         (!p.has('containerId') || match.container?.id === p.get('containerId')))
-      return page(filtered)
+      return page(stockResponse(filtered, p))
     }
     throw Error('Unexpected request ' + url.pathname)
   })
@@ -52,12 +51,16 @@ describe('item stock filters', () => {
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
       global: { stubs: { LocalMediaGallery: true } }, attachTo: document.body })
     const stock = () => wrapper.get('[aria-label="Item stock locations"]')
-    const urls = () => f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url)).filter(url => url.pathname.endsWith('/stock'))
+    const requests = () => f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url))
+    const urls = () => requests().filter(url => url.pathname.endsWith('/stock'))
+    const detailReads = () => requests().filter(url => url.pathname.endsWith('/stock-details'))
     const apply = async (filters: Filters) => { await wrapper.setProps({ stockFilters: filters }); await flushPromises() }
     await flushPromises()
     expect(urls()).toHaveLength(0)
     expect(stock().findAll('.item-stock-row')).toHaveLength(4)
     expect(stock().findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale', 'Household'])
+    expect(stock().findAll('.item-stock-row').map(row => row.find('.item-use-pill').exists())).toEqual([true, true, false, false])
+    expect(detailReads()).toHaveLength(0)
     await apply({ purpose: 'sale' })
     expect(stock().text()).toContain('1 of 3')
     expect(stock().text()).toContain('Current stock only')
@@ -90,8 +93,33 @@ describe('item stock filters', () => {
     expect(urls().filter(url => !['purpose', 'expiresBy', 'expiry', 'q', 'containerId'].some(key => url.searchParams.has(key)))).toHaveLength(1)
     await apply({})
     expect(stock().findAll('.item-stock-row')).toHaveLength(4)
+    expect(stock().findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale', 'Household'])
+    expect(detailReads()).toHaveLength(0)
     wrapper.unmount()
   })
+
+  for (const read of ['filtered', 'total'] as const) {
+    it('rejects a purpose mismatch in the ' + read + ' stock read even when details agree with the filter', async () => {
+      const f = fixture((data, params) => {
+        const isTotal = params.get('pageSize') === '1'
+        if (isTotal !== (read === 'total')) return data
+        return data.map(row => ({ ...row, match: { ...row.match, purpose: row.details.purpose === 'sale' ? null : 'sale' } }))
+      })
+      const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [],
+        locationWarning: false, stockFilters: { purpose: 'sale' } }, global: { stubs: { LocalMediaGallery: true } } })
+      await flushPromises()
+      const stock = wrapper.get('[aria-label="Item stock locations"]')
+      if (read === 'filtered') {
+        expect(stock.get('[role="alert"]').text()).toContain('Stock locations could not be loaded.')
+        expect(stock.find('.item-stock-row').exists()).toBe(false)
+      } else {
+        expect(stock.text()).toContain('Total unavailable')
+        expect(stock.get('[aria-live="polite"]').text()).toContain('1')
+        expect(stock.findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale'])
+      }
+      wrapper.unmount()
+    })
+  }
 
   for (const phone of [false, true]) {
     it('opens the ' + (phone ? 'phone sheet' : 'desktop popover') + ', applies controls immediately and restores focus', async () => {

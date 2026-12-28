@@ -770,7 +770,19 @@ try {
         if (originalPurpose !== purpose) await allocate(purpose)
         const useName = purpose === 'sale' ? 'For sale' : 'Household'
         const itemPath = '/#/groups/' + groupId + '/items/' + sample.match.item.id
-        await page.goto(new URL(itemPath, base).href)
+        const detailReads = []
+        const trackDetailRead = request => {
+          if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/stock-details')) detailReads.push(request.url())
+        }
+        page.on('request', trackDetailRead)
+        const itemPlacements = response => response.ok() && new URL(response.url()).pathname.endsWith('/catalogue-items/' + sample.match.item.id + '/placements')
+        const [placementResponse] = await Promise.all([
+          page.waitForResponse(itemPlacements),
+          page.goto(new URL(itemPath, base).href),
+        ])
+        const placementRows = (await placementResponse.json()).data
+        if (placementRows.find(row => row.placement.id === sample.details.placementId)?.purpose !== purpose)
+          throw new Error('Item placement response missing top-level purpose')
         const itemStock = page.getByRole('region', { name: 'Item stock locations' })
         const filter = itemStock.getByRole('button', { name: 'Filter', exact: true })
         await itemStock.locator('.item-use-pill').filter({ hasText: useName }).first().waitFor()
@@ -782,7 +794,11 @@ try {
         const panelTag = await filterPanel.evaluate(el => el.tagName)
         if (panelTag !== (name === 'mobile' ? 'DIALOG' : 'DIV')) throw new Error('Wrong item filter surface: ' + name)
         const response = page.waitForResponse(r => r.url().includes('/stock?') && r.url().includes('purpose=' + purpose) && r.ok())
-        await Promise.all([response, filterPanel.getByLabel('Use', { exact: true }).selectOption(purpose)])
+        const [filteredResponse] = await Promise.all([response, filterPanel.getByLabel('Use', { exact: true }).selectOption(purpose)])
+        const filteredRows = (await filteredResponse.json()).data
+        if (!filteredRows.some(row => row.match.placement.id === sample.details.placementId) ||
+            filteredRows.some(row => row.match.purpose !== purpose || row.match.purpose !== row.details.purpose))
+          throw new Error('Filtered stock response missing or inconsistent top-level purpose')
         await itemStock.getByText('Current stock only', { exact: true }).waitFor()
         await itemStock.locator('.item-stock-row').first().waitFor()
         const panelBounds = await waitForStableBox(filterPanel)
@@ -799,9 +815,15 @@ try {
         await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
         await page.screenshot({ path: join(output, 'stock-item-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
         if (await itemStock.locator('.item-use-pill').first().textContent() !== useName) throw new Error('Wrong row use marker')
-        await itemStock.getByRole('button', { name: 'Remove filter: ' + useName, exact: true }).click()
+        await Promise.all([
+          page.waitForResponse(itemPlacements),
+          itemStock.getByRole('button', { name: 'Remove filter: ' + useName, exact: true }).click(),
+        ])
         await itemStock.getByText('Current stock only', { exact: true }).waitFor({ state: 'hidden' })
+        await itemStock.locator('.item-use-pill').filter({ hasText: useName }).first().waitFor()
         if (page.url().includes('purpose=')) throw new Error('Item filter still in URL after removal')
+        page.off('request', trackDetailRead)
+        if (detailReads.length) throw new Error('Item stock list made per-row stock-details reads: ' + detailReads.length)
         if (originalPurpose !== purpose) await allocate(originalPurpose)
         if (name === 'mobile') await capturePacking(page)
       }

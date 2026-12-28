@@ -28,9 +28,6 @@ const artwork = inject(findArtworkKey, null)
 const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: []; stockFilters: [ItemStockFilters] }>()
 const information = shallowRef<ItemInformation | null>(null)
 const placements = shallowRef<{ data: Match[]; meta: LocalInventory['SearchMatchPage']['meta'] } | null>(null)
-type Purpose = StockDetails['purpose']
-const rowPurposes = shallowRef<Record<string, Purpose>>({})
-const purposeUnavailable = ref(false)
 const filters = computed(() => itemStockFilters(props.stockFilters ?? {}))
 const filterKey = computed(() => JSON.stringify(itemStockFilterKeys.map(key => filters.value[key] ?? null)))
 const filtered = computed(() => Object.keys(filters.value).length > 0)
@@ -104,7 +101,7 @@ function expired(cause: unknown) {
 function validateDetails(row: Match, details: StockDetails) {
   if (details.placementId !== row.placement.id || details.itemId !== props.itemId ||
       details.version !== row.placement.version || !sameQuantity(details.quantity, row.placement.quantity) ||
-      ![null, 'household', 'sale'].includes(details.purpose)) throw new Error('Unexpected stock details')
+      ![null, 'household', 'sale'].includes(details.purpose) || row.purpose !== details.purpose) throw new Error('Unexpected stock details')
 }
 function resetCount() {
   ++countGeneration
@@ -151,37 +148,11 @@ async function loadBoxes() {
     if (active && request === boxesGeneration && !expired(cause)) boxesError.value = true
   } finally { if (request === boxesGeneration) boxesLoading.value = false }
 }
-async function loadRowPurposes(rows: Match[], request: number) {
-  // SearchMatch has no per-placement purpose; group summaries cannot identify
-  // individual members. Enrich only the visible unfiltered page, never replace
-  // its itemPlacements read or infer purpose from another stock record.
-  const purposes: Record<string, Purpose> = {}
-  let unavailable = false
-  // Bound concurrent reads; stop on navigation or a changed filter/page.
-  for (let start = 0; start < rows.length; start += 6) {
-    if (!active || request !== generation) return
-    await Promise.all(rows.slice(start, start + 6).map(async row => {
-      try {
-        const result = await props.inventory.stockDetails(row.placement.id)
-        if (!active || request !== generation) return
-        validateDetails(row, result.data)
-        purposes[row.placement.id] = result.data.purpose
-      } catch (cause) {
-        if (active && request === generation && !expired(cause)) unavailable = true
-      }
-    }))
-    if (!active || request !== generation) return
-    rowPurposes.value = { ...purposes }
-    purposeUnavailable.value = unavailable
-  }
-}
 function changeFilters(value: ItemStockFilters) { emit('stockFilters', value) }
 async function loadPage(page = 1) {
   const request = ++generation
   pageLoading.value = true
   placements.value = null
-  rowPurposes.value = {}
-  purposeUnavailable.value = false
   const scope = filters.value
   const isFiltered = filtered.value
   if (!isFiltered) artwork?.forgetItemPlace(props.itemId)
@@ -192,7 +163,6 @@ async function loadPage(page = 1) {
       if (scope.containerId) void loadBoxes()
       const response = await props.inventory.stockView({ itemId: props.itemId, ...scope, page, pageSize: 24 })
       if (!active || request !== generation) return
-      const purposes: Record<string, Purpose> = {}
       for (const { match, details } of response.data) {
         validateMatch(match)
         validateDetails(match, details)
@@ -202,9 +172,7 @@ async function loadPage(page = 1) {
             (scope.expiry && details.lot?.expiresOn != null) ||
             (scope.expiresBy && (!details.lot?.expiresOn || details.lot.expiresOn > scope.expiresBy)))
           throw new Error('Unexpected filtered stock response')
-        purposes[match.placement.id] = details.purpose
       }
-      rowPurposes.value = purposes
       placements.value = { data: response.data.map(row => row.match), meta: response.meta }
     } else {
       const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
@@ -212,7 +180,6 @@ async function loadPage(page = 1) {
       for (const row of response.data) validateMatch(row)
       placements.value = response
       if (item.value) artwork?.rememberItemPlace(item.value, response)
-      if (tab.value === 'stock' && !selectedStockId.value) void loadRowPurposes(response.data, request)
     }
   } catch (cause) {
     if (active && !expired(cause) && request === generation) pageError.value = 'Stock locations could not be loaded.'
@@ -284,7 +251,6 @@ function selectStock(id: string) {
   tab.value = 'stock'
   emit('stockSelection', id)
   void loadSelectedStock()
-  if (!id && !filtered.value && placements.value) void loadRowPurposes(placements.value.data, generation)
 }
 function selectSection(section: ItemSection) {
   if (section === tab.value && !selectedStockId.value) return
@@ -293,7 +259,6 @@ function selectSection(section: ItemSection) {
   tab.value = section
   emit('sectionSelection', section)
   void loadSelectedStock()
-  if (section === 'stock' && !filtered.value && placements.value) void loadRowPurposes(placements.value.data, generation)
 }
 async function load(recordView = false) {
   loading.value = true
@@ -618,7 +583,6 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
           </template>
         </ItemStockFilterPanel>
         <p v-if="filtered && countError" role="status" class="subtle">Total unavailable <button type="button" class="small-action" @click="loadTotal">Retry</button></p>
-        <p v-if="purposeUnavailable" role="status" class="subtle">Some intended uses unavailable</p>
         <p v-if="pageLoading" role="status">Loading stock locations…</p>
         <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
         <div v-if="filtered && placements && !placements.meta.totalCount" class="empty-note">
@@ -630,8 +594,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
             <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
             <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
             <strong class="item-stock-row-quantity">{{ stockQuantityText(row.placement.quantity) }}</strong>
-            <span v-if="rowPurposes[row.placement.id] === 'sale'" class="item-use-pill item-use-sale">For sale</span>
-            <span v-else-if="rowPurposes[row.placement.id] === 'household'" class="item-use-pill item-use-household">Household</span>
+            <span v-if="row.purpose === 'sale'" class="item-use-pill item-use-sale">For sale</span>
+            <span v-else-if="row.purpose === 'household'" class="item-use-pill item-use-household">Household</span>
             <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View</button>
           </div>
           <div class="item-stock-row-actions">

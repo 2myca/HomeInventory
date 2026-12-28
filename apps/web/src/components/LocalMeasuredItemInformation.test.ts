@@ -14,7 +14,7 @@ const item: V2['CatalogueItem'] = { id: id(3), groupId: session.groupId, version
 const placement: V2['Placement'] = { id: id(4), groupId: session.groupId, itemId: item.id,
   version: 7, containerId: null, locationId: id(5), locationNote: null, notes: null,
   quantity: { amount: '1.000000', unit: 'g' } }
-const match: V2['SearchMatch'] = { item, placement, container: null, effectiveLocationId: id(5) }
+const match: V2['SearchMatch'] = { item, placement, container: null, effectiveLocationId: id(5), purpose: 'household' }
 const details: V2['StockDetailsState'] = { placementId: placement.id, itemId: item.id,
   version: placement.version, quantity: { ...placement.quantity }, purpose: 'household', assetId: null, lot: null }
 const info: V2['ItemInformation'] = { item, recordedQuantity: { amount: '9007199254740993.000001', unit: 'g' },
@@ -75,9 +75,12 @@ describe('candidate catalogue and stock views', () => {
     await flushPromises()
     expect(wrapper.get('h1').text()).toContain('9007199254740993.000001 g')
     expect(wrapper.get('.item-stock-row-quantity').text()).toBe('1 g')
+    expect(wrapper.get('.item-use-pill').text()).toBe('Household')
+    expect(fetcher.mock.calls.filter(([req]) => new URL((req as Request).url).pathname.endsWith('/stock-details'))).toHaveLength(0)
     await wrapper.get('[aria-label="View stock record"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('h1').text()).toContain('1 g recorded')
+    expect(fetcher.mock.calls.filter(([req]) => new URL((req as Request).url).pathname.endsWith('/stock-details'))).toHaveLength(1)
     expect(wrapper.text()).toContain('Measured stock does not have individual serial or warranty records.')
     expect(wrapper.find('[aria-label="Details for this unit"]').exists()).toBe(false)
     expect(wrapper.findAll('button').some(b => b.text() === 'Consume stock')).toBe(true)
