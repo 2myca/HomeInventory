@@ -5090,9 +5090,9 @@ class PersistenceTests(unittest.TestCase):
         for row in page.items:
             self.assertEqual(row["displayGroup"], {"key": exact["key"], "label": "USB-C cable (3')", "quantity": 106,
                                                    "byPurpose": {"household": 0, "sale": 0, "unassigned": 106}})
+        self.assertEqual(set(splitting.call_args.args[1]), set(ids[2:]))  # the rest of the group
         with inventory_session(self.engine, authorized_group_id=f.group) as session:
-            row = session.get(Placement, (f.group, ids[0]))
-            found = InventoryReader(session).splitting_values([row], {f.length, f.colour})
+            found = InventoryReader(session).splitting_values(ids, {f.length, f.colour})
             self.assertEqual({(value.definition_id, value.kind) for values in found.values() for value in values}, {(f.length, "number")})
             self.assertEqual(len(found), 53)
         # One member fewer than the limit, and exactly the limit, are complete.

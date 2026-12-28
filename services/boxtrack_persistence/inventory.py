@@ -213,8 +213,10 @@ class InventoryReader:
             found[value.placement_id].append((value, definition))
         return {placement_id: tuple(rows) for placement_id, rows in found.items()}
 
-    def _beside(self, placements):
-        """Current stock with the same Type and the same Place as any of these."""
+    def segments_beside(self, placements) -> tuple[GroupSegment, ...]:
+        """Current stock with the same Type and the same Place as any of these.
+        Only what grouping needs of each, because a group has no size limit."""
+        self._check_scope()
         boxed = {(row.item_id, row.container_id) for row in placements if row.container_id is not None}
         loose = {(row.item_id, row.location_id) for row in placements
                  if row.container_id is None and row.location_id is not None}
@@ -229,30 +231,27 @@ class InventoryReader:
         if nowhere:
             places.append(and_(Placement.container_id.is_(None), Placement.location_id.is_(None),
                                Placement.item_id.in_(nowhere)))
-        return and_(Placement.group_id == self._group, Placement.quantity > 0, or_(*places))
-
-    def segments_beside(self, placements) -> tuple[GroupSegment, ...]:
-        """What grouping needs of every such segment; a group has no size limit."""
-        self._check_scope()
         rows = self._session.execute(select(
             Placement.id, Placement.item_id, Placement.container_id, Placement.location_id,
-            Placement.quantity, Placement.quantity_unit, Placement.purpose).where(self._beside(placements)))
+            Placement.quantity, Placement.quantity_unit, Placement.purpose,
+        ).where(Placement.group_id == self._group, Placement.quantity > 0, or_(*places)))
         return tuple(GroupSegment(row_id, item, box, room, project_storage_amount(amount, unit), unit, purpose)
                      for row_id, item, box, room, amount, unit, purpose in rows)
 
-    def splitting_values(self, placements, definition_ids) -> dict[UUID, tuple]:
-        """Values of these definitions alone, for the same segments: never the
-        long text or archived values that grouping does not use."""
+    def splitting_values(self, placement_ids, definition_ids) -> dict[UUID, tuple]:
+        """Values of these definitions alone: never the long text or archived
+        values that grouping does not use."""
         self._check_scope()
         if not definition_ids:
             return {}
-        found, value = defaultdict(list), PlacementDetailValue
-        for row in self._session.execute(select(
-            value.placement_id, value.definition_id, value.kind, value.text_value, value.number_value,
-            value.date_value, value.bool_value, value.choice_keys,
-        ).join(Placement, and_(Placement.group_id == value.group_id, Placement.id == value.placement_id)).where(
-            value.group_id == self._group, value.definition_id.in_(definition_ids), self._beside(placements))):
-            found[row.placement_id].append(row)
+        found, value, ids = defaultdict(list), PlacementDetailValue, list(placement_ids)
+        for start in range(0, len(ids), 1000):  # bounded IN lists
+            for row in self._session.execute(select(
+                value.placement_id, value.definition_id, value.kind, value.text_value, value.number_value,
+                value.date_value, value.bool_value, value.choice_keys,
+            ).where(value.group_id == self._group, value.definition_id.in_(definition_ids),
+                    value.placement_id.in_(ids[start:start + 1000]))):
+                found[row.placement_id].append(row)
         return {placement_id: tuple(rows) for placement_id, rows in found.items()}
 
     def legacy_media(self, resource_id: UUID, *, item: bool):

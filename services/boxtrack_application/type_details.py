@@ -158,14 +158,15 @@ def match_records(service, reader, matches, *, list_members=False) -> tuple[dict
     splitting = {type_id: [row for row in rows if row.splits_display]
                  for type_id, rows in reader.type_definitions({row.item_id for row in placements}).items()}
     split_ids = {definition.id for rows in splitting.values() for definition in rows}
-    values = {**reader.splitting_values(placements, split_ids),
-              **{row_id: [value for value, _ in pairs if value.definition_id in split_ids]
-                 for row_id, pairs in details.items()}}
-    group_of = lambda row: _group_values(row, splitting.get(row.item_id, ()), values.get(row.id, ()))
     # A used-up segment is never a member, not even of the group of its own row,
     # so members do not depend on the page or filter. The rows' own stock is
     # included again in case one moved between the two statements.
     segments = {row.id: row for row in (*reader.segments_beside(placements), *placements) if row.quantity > 0}
+    values = {row_id: [value for value, _ in pairs if value.definition_id in split_ids]
+              for row_id, pairs in details.items()}
+    values.update(reader.splitting_values(
+        [row.id for row in segments.values() if row.id not in values and splitting.get(row.item_id)], split_ids))
+    group_of = lambda row: _group_values(row, splitting.get(row.item_id, ()), values.get(row.id, ()))
     groups = {}
     for row in segments.values():
         groups.setdefault(group_of(row), []).append(row)
