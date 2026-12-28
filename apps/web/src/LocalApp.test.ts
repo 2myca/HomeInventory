@@ -2362,6 +2362,41 @@ describe('first Mac feedback', () => {
     second.unmount()
   })
 
+  it('redirects old item-scoped stock links and changes filters in place with browser history', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    const legacy = '#/groups/' + session.groupId + '/stock-view/all?itemId=' + item.id + '&purpose=household&expiresBy=2027-06-01'
+    window.history.replaceState(null, '', legacy)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + '?purpose=household&expiresBy=2027-06-01')
+    const detail = wrapper.get('[aria-label="Item information"]')
+    expect(detail.text()).toContain('1 of 1')
+    expect(detail.text()).toContain('Current stock only')
+    const original = detail.element
+    await detail.get('[aria-label="Remove filter: Expires by 2027-06-01"]').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + '?purpose=household')
+    expect(wrapper.get('[aria-label="Item information"]').element).toBe(original)
+    expect(f.fetcher.mock.calls.filter(([r]) => {
+      const url = new URL((r as Request).url)
+      return url.pathname === base + '/stock' && url.searchParams.get('itemId') === item.id && !url.searchParams.has('purpose')
+    })).toHaveLength(1)
+    window.history.replaceState(null, '', parent + '?purpose=sale')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Item information"]').element).toBe(original)
+    expect(detail.text()).toContain('0 of 1')
+    expect(detail.text()).toContain('No stock matches')
+    await detail.findAll('button').find(b => b.text() === 'Clear filters')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent)
+    expect(detail.find('.item-stock-row').exists()).toBe(true)
+    expect(detail.text()).not.toContain('Current stock only')
+    wrapper.unmount()
+  })
+
   it('opens implemented stock workspaces, filters expiry and returns from an exact stock record', async () => {
     const f = fixture()
     f.individualPlacement()

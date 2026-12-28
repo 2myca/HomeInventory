@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LocalInventory } from '../../localApi'
 import type { InventoryClient, PackingItem } from '../../packingQuantity'
-import type { ItemSection, ReferenceAction, StockAction, StockViewRoute } from '../../localRoutes'
+import type { ItemSection, ItemStockFilters, ReferenceAction, StockAction, StockViewRoute } from '../../localRoutes'
 import LocalReferenceManager from '../LocalReferenceManager.vue'
 import LocalStockView from '../LocalStockView.vue'
 
@@ -18,12 +18,14 @@ defineProps<{
   returnLabel?: string
   initialStockAction?: StockAction
   initialItemSection?: ItemSection
+  stockFilters?: ItemStockFilters
   initialAction?: ReferenceAction
   initialCreate?: boolean
   stockViewRoute?: StockViewRoute | null
 }>()
 const emit = defineEmits<{
   itemSection: [string, ItemSection]
+  stockFilters: [string, ItemStockFilters]
   stockSelection: [string, string]
   stockAction: [string, string, StockAction]
   routeCreate: ['locations' | 'catalogue']
@@ -52,7 +54,8 @@ const emit = defineEmits<{
   <LocalReferenceManager v-else :key="managerInstance" kind="catalogue" :inventory="inventory"
     :locations="locations" :location-warning="locationWarning ?? false"
     :initial-item="initialItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId"
-    :return-label="returnLabel" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection"
+    :return-label="returnLabel" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" :stock-filters="stockFilters"
+    @stock-filters="(itemId, filters) => emit('stockFilters', itemId, filters)"
     @item-section="(itemId, section) => emit('itemSection', itemId, section)"
     @stock-selection="(itemId, placementId) => emit('stockSelection', itemId, placementId)"
     @stock-action="(itemId, placementId, operation) => emit('stockAction', itemId, placementId, operation)"

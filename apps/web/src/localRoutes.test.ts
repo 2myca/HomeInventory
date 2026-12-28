@@ -29,6 +29,20 @@ describe('local shareable routes', () => {
     for (const bad of ['?purpose=sale', '?expiry=unknown&expiresBy=2027-01-01', '?page=0', '?barcode=abc', '?q=a&q=b', '?save=true'])
       expect(parseLocalRoute(prefix + bad)).toBeNull()
   })
+  it('round trips item stock filter URLs and rejects ambiguous or unscoped queries', () => {
+    const parent = '#/groups/' + groupId + '/items/' + id
+    for (const filters of [
+      { purpose: 'sale', expiresBy: '2027-03-01', q: 'A12 & %', containerId: id },
+      { purpose: 'household', expiry: 'unknown' }, { purpose: 'unassigned' },
+      { barcode: '000123' },
+    ] as const) {
+      const route = { kind: 'resource', groupId, resource: 'items', id, ...filters } as const
+      expect(parseLocalRoute(localRouteHash(route))).toEqual(route)
+    }
+    for (const invalid of ['?purpose=other', '?expiry=unknown&expiresBy=2027-03-01', '?q=a&q=b', '?q=+', '?containerId=42',
+      '?page=1', '?itemId=' + id, '?save=true', '/history?purpose=sale']) expect(parseLocalRoute(parent + invalid)).toBeNull()
+    expect(parseLocalRoute('#/groups/' + groupId + '/boxes/' + id + '?purpose=sale')).toBeNull()
+  })
   it('round trips production lists, exact records, revisions and explicit recipe editors', () => {
     for (const route of [
       { kind: 'production', groupId, view: 'recipes' },

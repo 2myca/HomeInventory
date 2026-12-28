@@ -745,6 +745,42 @@ try {
         })
         auditResults.push({ viewport: 'stock-' + name, width, height, ...result })
         await page.screenshot({ path: join(output, 'stock-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
+        // #254: real item-page read, shareable filter, desktop popover and phone sheet.
+        // The runtime is an isolated synthetic fixture; select one current stock record.
+        const allStock = await page.request.get(new URL('/api/boxtrack/v1/groups/' + groupId + '/stock?pageSize=1', base).href)
+        const sample = (await allStock.json()).data?.[0]
+        if (!allStock.ok() || !sample) throw new Error('Expected current synthetic stock for item filter screenshots')
+        const itemPath = '/#/groups/' + groupId + '/items/' + sample.match.item.id
+        await page.goto(new URL(itemPath, base).href)
+        const itemStock = page.getByRole('region', { name: 'Item stock locations' })
+        const filter = itemStock.getByRole('button', { name: 'Filter', exact: true })
+        await itemStock.locator('.item-stock-row').first().waitFor()
+        await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
+        await page.screenshot({ path: join(output, 'stock-item-unfiltered-' + name + '.png'), animations: 'disabled', fullPage: false })
+        await filter.click()
+        const filterPanel = page.getByRole('dialog', { name: 'Filter stock' })
+        await filterPanel.waitFor({ state: 'visible' })
+        const panelTag = await filterPanel.evaluate(el => el.tagName)
+        if (panelTag !== (name === 'mobile' ? 'DIALOG' : 'DIV')) throw new Error('Wrong item filter surface: ' + name)
+        const purpose = sample.details.purpose ?? 'unassigned'
+        const response = page.waitForResponse(r => r.url().includes('/stock?') && r.url().includes('purpose=' + purpose) && r.ok())
+        await Promise.all([response, filterPanel.getByLabel('Use', { exact: true }).selectOption(purpose)])
+        await itemStock.getByText('Current stock only', { exact: true }).waitFor()
+        await itemStock.locator('.item-stock-row').first().waitFor()
+        await page.screenshot({ path: join(output, 'stock-item-filter-panel-' + name + '.png'), animations: 'disabled', fullPage: false })
+        await page.keyboard.press('Escape')
+        await filterPanel.waitFor({ state: 'hidden' })
+        if (await filter.evaluate(el => document.activeElement === el) !== true) throw new Error('Item filter focus not restored')
+        await itemStock.locator('.item-stock-row').first().waitFor()
+        if (!page.url().includes('purpose=' + purpose)) throw new Error('Item filter missing from URL')
+        if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error(name + ': item stock filter overflows')
+        await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
+        await page.screenshot({ path: join(output, 'stock-item-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
+        const useName = purpose === 'sale' ? 'For sale' : purpose === 'household' ? 'Household' : 'Unassigned'
+        if (purpose !== 'unassigned' && await itemStock.locator('.item-use-pill').first().textContent() !== useName) throw new Error('Wrong row use marker')
+        await itemStock.getByRole('button', { name: 'Remove filter: ' + useName, exact: true }).click()
+        await itemStock.getByText('Current stock only', { exact: true }).waitFor({ state: 'hidden' })
+        if (page.url().includes('purpose=')) throw new Error('Item filter still in URL after removal')
         if (name === 'mobile') await capturePacking(page)
       }
     } finally {

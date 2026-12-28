@@ -18,6 +18,16 @@ export type LocalTaskRoute =
   | { kind: 'task'; action: 'item-action'; operation: ItemAction; groupId: string; id: string }
   | { kind: 'task'; action: PlacementTask; groupId: string }
 export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; policyId?: string; operation?: 'new' | 'edit' }
+export type ItemStockFilters = Pick<StockViewRoute, 'purpose' | 'expiry' | 'expiresBy' | 'q' | 'containerId' | 'barcode'>
+export const itemStockFilterKeys = ['purpose', 'expiry', 'expiresBy', 'q', 'containerId', 'barcode'] as const
+export function itemStockFilters(route: ItemStockFilters): ItemStockFilters {
+  const filters: ItemStockFilters = {}
+  for (const key of itemStockFilterKeys) {
+    const value = route[key]
+    if (value !== undefined) Object.assign(filters, { [key]: value })
+  }
+  return filters
+}
 export type StockViewRoute = { kind: 'stock-view'; groupId: string; view: 'all' | 'pantry' | 'make-sell'; purpose?: 'household' | 'sale' | 'unassigned'; expiry?: 'unknown'; expiresBy?: string; q?: string; barcode?: string; containerId?: string; itemId?: string; page?: number }
 export type ProductionRoute =
   | { kind: 'production'; groupId: string; view: 'recipes'; recipeId?: string; operation?: 'new' | 'edit'; revision?: number }
@@ -27,7 +37,7 @@ export type LocalRoute =
   | StockViewRoute
   | WarrantyPolicyRoute
   | { kind: 'workspace'; page: Workspace }
-  | { kind: 'resource'; resource: Resource; groupId: string; id: string }
+  | ({ kind: 'resource'; resource: Resource; groupId: string; id: string } & ItemStockFilters)
   | { kind: 'create'; resource: Resource; groupId: string }
   | { kind: 'section'; resource: 'items'; groupId: string; id: string; section: Exclude<ItemSection, 'stock'> }
   | { kind: 'section'; resource: 'boxes'; groupId: string; id: string; section: 'activity' }
@@ -56,6 +66,16 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (/\s/.test(hash)) return null
   const workspace = /^#\/(home|find|pack|locations|items|labels|settings)$/.exec(hash)
   if (workspace) return { kind: 'workspace', page: workspace[1] as Workspace }
+  const itemQuery = new RegExp('^#/groups/(' + uuid7 + ')/items/(' + uuid7 + ')\\?([^#]+)$').exec(hash)
+  if (itemQuery) {
+    const params = new URLSearchParams(itemQuery[3])
+    if (!params.toString()) return null
+    for (const key of params.keys()) if (!(itemStockFilterKeys as readonly string[]).includes(key)) return null
+    // Use the existing stock-view grammar for the shared filters, including legacy exact barcode scope.
+    const parsed = parseLocalRoute('#/groups/' + itemQuery[1] + '/stock-view/all?' + itemQuery[3])
+    if (!parsed || parsed.kind !== 'stock-view') return null
+    return { kind: 'resource', resource: 'items', groupId: itemQuery[1]!, id: itemQuery[2]!, ...itemStockFilters(parsed) }
+  }
   const stockView = new RegExp('^#/groups/(' + uuid7 + ')/stock-view/(all|pantry|make-sell)(?:\\?([^#]+))?$').exec(hash)
   if (stockView) {
     const params = new URLSearchParams(stockView[3] ?? '')
@@ -157,7 +177,15 @@ export function localRouteHash(route: LocalRoute): string {
   if (route.kind === 'barcode') return prefix + '/find/barcode/' + route.code + (route.create ? '/new' : '')
   if (route.kind === 'scanner') return prefix + '/' + route.page + '/scan'
   if (route.kind === 'create') return prefix + '/' + route.resource + '/new'
-  if (route.kind === 'resource') return prefix + '/' + route.resource + '/' + route.id
+  if (route.kind === 'resource') {
+    const params = new URLSearchParams()
+    if (route.resource === 'items') for (const key of itemStockFilterKeys) {
+      const value = route[key]
+      if (value !== undefined) params.set(key, value)
+    }
+    const query = params.toString()
+    return prefix + '/' + route.resource + '/' + route.id + (query ? '?' + query : '')
+  }
   if (route.kind === 'stock') return prefix + '/items/' + route.itemId + '/stock/' + route.placementId +
     (route.operation ? '/' + route.operation : '')
   if (route.action === 'box-action') return prefix + '/boxes/' + route.id + '/' + route.operation
