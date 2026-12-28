@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
 import LocalIcon from './LocalIcon.vue'
+import ItemStockFilterPanel from './ItemStockFilters.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemActivity from './LocalItemActivity.vue'
 import LocalItemTextForm from './LocalItemTextForm.vue'
@@ -12,7 +13,7 @@ import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
 import { locationPath } from '../locationPath'
 import { findArtworkKey } from '../findArtwork'
-import type { ItemAction, ItemSection, StockAction } from '../localRoutes'
+import { itemStockFilters, itemStockFilterKeys, type ItemStockFilters, type ItemAction, type ItemSection, type StockAction } from '../localRoutes'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
@@ -22,11 +23,23 @@ import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis,
 type Item = PackingItem
 type Match = PackingMatch
 type Location = LocalInventory['Location']
-const props = defineProps<{ itemId: string; inventory: InventoryClient; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string }>()
+const props = defineProps<{ itemId: string; inventory: InventoryClient; locations: Location[]; locationWarning: boolean; refreshKey?: number; initialAction?: ItemAction; groupId?: string; initialStockId?: string; initialStockAction?: StockAction; initialSection?: ItemSection; backLabel?: string; stockFilters?: ItemStockFilters }>()
 const artwork = inject(findArtworkKey, null)
-const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: []; stockList: [string] }>()
+const emit = defineEmits<{ back: []; edit: [Item]; box: [string]; viewed: [Item]; expired: []; changed: []; editing: [boolean]; textOpen: [boolean]; stockSelection: [string]; sectionSelection: [ItemSection]; stockAction: [string, StockAction]; stockActionClosed: []; stockFilters: [ItemStockFilters] }>()
 const information = shallowRef<ItemInformation | null>(null)
-const placements = shallowRef<LocalInventory['SearchMatchPage'] | V2['SearchMatchPage'] | null>(null)
+const placements = shallowRef<{ data: Match[]; meta: LocalInventory['SearchMatchPage']['meta'] } | null>(null)
+const filters = computed(() => itemStockFilters(props.stockFilters ?? {}))
+const filterKey = computed(() => JSON.stringify(itemStockFilterKeys.map(key => filters.value[key] ?? null)))
+const filtered = computed(() => Object.keys(filters.value).length > 0)
+const currentStockTotal = ref<number | null>(null)
+const countError = ref(false)
+let countGeneration = 0
+let countPending = false
+const boxes = shallowRef<{ id: string; number: number; label?: string | null }[]>([])
+const boxesLoading = ref(false)
+const boxesError = ref(false)
+let boxesGeneration = 0
+let boxesLoaded = false
 const loading = ref(false)
 const pageLoading = ref(false)
 const error = ref('')
@@ -85,15 +98,85 @@ function expired(cause: unknown) {
   }
   return false
 }
+function validateDetails(row: Match, details: StockDetails) {
+  if (details.placementId !== row.placement.id || details.itemId !== props.itemId ||
+      details.version !== row.placement.version || !sameQuantity(details.quantity, row.placement.quantity) ||
+      ![null, 'household', 'sale'].includes(details.purpose) || row.purpose !== details.purpose) throw new Error('Unexpected stock details')
+}
+function resetCount() {
+  ++countGeneration
+  countPending = false
+  currentStockTotal.value = null
+  countError.value = false
+}
+async function loadTotal() {
+  if (!filtered.value || currentStockTotal.value !== null || countPending) return
+  const request = ++countGeneration
+  countPending = true
+  countError.value = false
+  try {
+    const result = await props.inventory.stockView({ itemId: props.itemId, page: 1, pageSize: 1 })
+    if (!active || request !== countGeneration) return
+    for (const row of result.data) { validateMatch(row.match); validateDetails(row.match, row.details) }
+    currentStockTotal.value = result.meta.totalCount
+  } catch (cause) {
+    if (active && request === countGeneration && !expired(cause)) countError.value = true
+  } finally {
+    if (request === countGeneration) countPending = false
+  }
+}
+async function loadBoxes() {
+  if (boxesLoaded || boxesLoading.value) return
+  const request = ++boxesGeneration
+  boxesLoading.value = true
+  boxesError.value = false
+  try {
+    const found = new Map<string, typeof boxes.value[number]>()
+    for (let page = 1; ; ++page) {
+      // Only boxes actually holding this item, including boxes beyond the visible page.
+      const result = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 200 })
+      if (!active || request !== boxesGeneration) return
+      for (const row of result.data) {
+        validateMatch(row)
+        if (row.container && positivePackingAmount(row.placement.quantity)) found.set(row.container.id, row.container)
+      }
+      if (!result.data.length || page * result.meta.pageSize >= result.meta.totalCount) break
+    }
+    boxes.value = [...found.values()].sort((a, b) => a.number - b.number)
+    boxesLoaded = true
+  } catch (cause) {
+    if (active && request === boxesGeneration && !expired(cause)) boxesError.value = true
+  } finally { if (request === boxesGeneration) boxesLoading.value = false }
+}
+function changeFilters(value: ItemStockFilters) { emit('stockFilters', value) }
 async function loadPage(page = 1) {
   const request = ++generation
   pageLoading.value = true
   placements.value = null
-  artwork?.forgetItemPlace(props.itemId)
+  const scope = filters.value
+  const isFiltered = filtered.value
+  if (!isFiltered) artwork?.forgetItemPlace(props.itemId)
   pageError.value = ''
   try {
-    const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
-    if (active && request === generation) {
+    if (isFiltered) {
+      void loadTotal()
+      if (scope.containerId) void loadBoxes()
+      const response = await props.inventory.stockView({ itemId: props.itemId, ...scope, page, pageSize: 24 })
+      if (!active || request !== generation) return
+      for (const { match, details } of response.data) {
+        validateMatch(match)
+        validateDetails(match, details)
+        if (!positivePackingAmount(details.quantity) ||
+            (scope.containerId && match.placement.containerId !== scope.containerId) ||
+            (scope.purpose && details.purpose !== (scope.purpose === 'unassigned' ? null : scope.purpose)) ||
+            (scope.expiry && details.lot?.expiresOn != null) ||
+            (scope.expiresBy && (!details.lot?.expiresOn || details.lot.expiresOn > scope.expiresBy)))
+          throw new Error('Unexpected filtered stock response')
+      }
+      placements.value = { data: response.data.map(row => row.match), meta: response.meta }
+    } else {
+      const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
+      if (!active || request !== generation) return
       for (const row of response.data) validateMatch(row)
       placements.value = response
       if (item.value) artwork?.rememberItemPlace(item.value, response)
@@ -182,6 +265,12 @@ async function load(recordView = false) {
   error.value = ''
   information.value = null
   placements.value = null
+  ++generation
+  resetCount()
+  ++boxesGeneration
+  boxesLoaded = false
+  boxesLoading.value = false
+  boxes.value = []
   try {
     const result = await props.inventory.itemInformation(props.itemId)
     if (!active) return
@@ -357,9 +446,13 @@ function moved() {
   emit('changed')
   void load()
 }
+watch(filterKey, () => {
+  if (!filtered.value) resetCount()
+  if (information.value) void loadPage()
+})
 watch(() => props.refreshKey, () => void load())
 onMounted(() => void load(true))
-onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
+onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++countGeneration; ++boxesGeneration })
 </script>
 <template>
   <section class="item-information" aria-label="Item information">
@@ -481,16 +574,29 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
         <button type="button" :aria-pressed="tab === 'details'" @click="selectSection('details')">Details</button>
       </div>
       <section v-if="tab === 'stock' && !selectedStockId" aria-label="Item stock locations" class="item-detail-section">
-        <div class="section-heading"><h2>Where it is stored</h2><button type="button" class="small-action" @click="emit('stockList', itemId)">Filter stock by batch or intended use</button></div>
+        <ItemStockFilterPanel :filters="filters" :boxes="boxes" :boxes-loading="boxesLoading" :boxes-error="boxesError"
+          @open="loadBoxes" @change="changeFilters">
+          <template #count>
+            <span class="subtle" aria-live="polite" aria-atomic="true">{{ placements ? filtered
+              ? currentStockTotal !== null ? placements.meta.totalCount + ' of ' + currentStockTotal : placements.meta.totalCount + ' matches'
+              : placements.meta.totalCount + (placements.meta.totalCount === 1 ? ' record' : ' records') : '' }}</span>
+          </template>
+        </ItemStockFilterPanel>
+        <p v-if="filtered && countError" role="status" class="subtle">Total unavailable <button type="button" class="small-action" @click="loadTotal">Retry</button></p>
         <p v-if="pageLoading" role="status">Loading stock locations…</p>
         <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
-        <p v-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
+        <div v-if="filtered && placements && !placements.meta.totalCount" class="empty-note">
+          <p>No stock matches</p><button type="button" class="small-action" @click="changeFilters({})">Clear filters</button>
+        </div>
+        <p v-else-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
         <div v-for="row in placements?.data ?? []" :key="row.placement.id" class="item-stock-row">
           <div class="item-stock-row-main">
             <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
             <div class="item-stock-context"><strong>{{ placeName(row) }}</strong><small v-if="row.placement.notes">{{ row.placement.notes }}</small></div>
             <strong class="item-stock-row-quantity">{{ stockQuantityText(row.placement.quantity) }}</strong>
-            <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View item here</button>
+            <span v-if="row.purpose === 'sale'" class="item-use-pill item-use-sale">For sale</span>
+            <span v-else-if="row.purpose === 'household'" class="item-use-pill item-use-household">Household</span>
+            <button type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View</button>
           </div>
           <div class="item-stock-row-actions">
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
@@ -518,5 +624,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration })
 </template>
 
 <style scoped>
+.item-use-pill { display: inline-flex; border-radius: 999px; padding: 4px 10px; font-size: .85rem; font-weight: 600; color: var(--color-ink); white-space: nowrap; }
+.item-use-sale { background: var(--color-pack); }
+.item-use-household { background: var(--color-scan); }
 .item-catalogue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

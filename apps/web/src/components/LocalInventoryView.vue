@@ -30,7 +30,7 @@ import { useBoxPackingStates } from '../composables/useBoxPackingStates'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
+import { itemStockFilters, type ItemStockFilters, localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
 
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
@@ -165,6 +165,7 @@ const editingItem = shallowRef<CatalogueItem | null>(null)
 const boxItemEditor = shallowRef<CatalogueItem | null>(null)
 const initialItemDetails = ref(false)
 const initialItemId = ref('')
+const stockFilters = shallowRef<ItemStockFilters>({})
 const initialStockId = ref('')
 const initialItemSection = ref<ItemSection>('stock')
 const initialStockAction = ref<StockAction | undefined>()
@@ -217,7 +218,7 @@ function workspace(page: Workspace) {
   routeLoading.value = false
   setRoute({ kind: 'workspace', page })
 }
-function resource(kind: Resource, id: string) {
+function resource(kind: Resource, id: string, filters: ItemStockFilters = {}) {
   activityOpen.value = false
   referenceReturn = null
   boxAction.value = null
@@ -225,7 +226,7 @@ function resource(kind: Resource, id: string) {
   routeStore.invalidate()
   routeError.value = ''
   routeLoading.value = false
-  setRoute({ kind: 'resource', groupId: props.groupId, resource: kind, id })
+  setRoute({ kind: 'resource', groupId: props.groupId, resource: kind, id, ...(kind === 'items' ? filters : {}) })
 }
 function packingLink(id: string) {
   return localRouteHash({ kind: 'task', action: 'pack-box', groupId: props.groupId, id })
@@ -309,7 +310,13 @@ function stockActionRoute(itemId: string, placementId: string, operation: StockA
   }
   setRoute(route)
 }
+function changeItemStockFilters(itemId: string, filters: ItemStockFilters) {
+  if (manager.value !== 'catalogue' || initialItemId.value !== itemId || !routeStore.allowNavigation()) return
+  stockFilters.value = itemStockFilters(filters)
+  setRoute({ kind: 'resource', resource: 'items', groupId: props.groupId, id: itemId, ...stockFilters.value })
+}
 function itemSectionRoute(itemId: string, section: ItemSection) {
+  stockFilters.value = {}
   initialItemSection.value = section
   initialStockId.value = ''
   initialStockAction.value = undefined
@@ -338,10 +345,11 @@ async function refreshBoxInSection(id: string, activity: boolean) {
 }
 function stockRoute(itemId: string, placementId: string) {
   initialItemSection.value = 'stock'
+  initialStockId.value = placementId
   if (placementId) setRoute({ kind: 'stock', groupId: props.groupId, itemId, placementId })
   else {
     initialStockId.value = ''
-    resource('items', itemId)
+    resource('items', itemId, stockFilters.value)
   }
 }
 function managerRoute(id: string) {
@@ -350,6 +358,8 @@ function managerRoute(id: string) {
   initialStockId.value = ''
   initialReferenceAction.value = undefined
   if (manager.value === 'catalogue') {
+    initialItemId.value = id
+    stockFilters.value = {}
     if (id) resource('items', id)
     else workspace('items')
   } else if (manager.value === 'locations') {
@@ -358,6 +368,20 @@ function managerRoute(id: string) {
   }
 }
 async function applyRoute(route: LocalRoute | null, request: number, hash: string) {
+  // Replace the obsolete item-scoped stock URL rather than adding a
+  // redirect entry to browser history. Never canonicalize another household.
+  if (route?.kind === 'stock-view' && route.groupId === props.groupId && route.view === 'all' && route.itemId) {
+    route = { kind: 'resource', resource: 'items', groupId: route.groupId, id: route.itemId, ...itemStockFilters(route) }
+    setRoute(route, true)
+  }
+  // Back/Forward between filters on the same open list must not remount the
+  // item, discard its return context, or refetch its definition.
+  if (route?.kind === 'resource' && route.resource === 'items' && route.groupId === props.groupId &&
+      manager.value === 'catalogue' && initialItemId.value === route.id && !initialStockId.value &&
+      initialItemSection.value === 'stock' && !initialReferenceAction.value) {
+    stockFilters.value = itemStockFilters(route)
+    return
+  }
   const resume = routeChanged(route)
   if (movement.value?.kind === 'pack') movement.value = null
   referenceReturn = null
@@ -488,6 +512,7 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
   if (route.resource === 'boxes') { void openBox(route.id, 1, false); return }
   if (route.resource === 'items') {
     openManager('catalogue', null, null, true, false, route.id)
+    stockFilters.value = itemStockFilters(route)
     return
   }
   // Resolve the exact location using the existing authorized identity
@@ -642,6 +667,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   loading.value = false
   if (location) rememberLocation(location)
   editingItem.value = item
+  stockFilters.value = {}
   initialItemDetails.value = details
   initialItemId.value = details ? item?.id ?? detailId : ''
   initialStockId.value = stockId
@@ -709,6 +735,7 @@ function closeManager(restore = true, refresh = true) {
   const code = returnBarcode.value
   manager.value = null
   editingItem.value = null
+  stockFilters.value = {}
   initialItemDetails.value = false
   initialItemId.value = ''
   initialStockId.value = ''
@@ -1106,8 +1133,8 @@ onBeforeUnmount(() => {
         :location-warning="lookupLoading || lookupLimited || !!lookupError" :manager-instance="managerInstance"
         :initial-item="editingItem" :initial-item-details="initialItemDetails" :initial-item-id="initialItemId" :initial-stock-id="initialStockId"
         :return-label="returnStockView ? 'Back to stock list' : returnBoxId ? 'Back to box' : returnSearch ? 'Back to search results' : undefined"
-        :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" :initial-action="initialReferenceAction" :initial-create="initialCreate"
-        @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" @route-create="referenceCreate" @route-action="referenceActionRoute"
+        :stock-filters="stockFilters" :initial-stock-action="initialStockAction" :initial-item-section="initialItemSection" :initial-action="initialReferenceAction" :initial-create="initialCreate"
+        @stock-filters="changeItemStockFilters" @item-section="itemSectionRoute" @stock-selection="stockRoute" @stock-action="stockActionRoute" @route-create="referenceCreate" @route-action="referenceActionRoute"
         @action-closed="closeReferenceAction" @route-selection="managerRoute" @item-viewed="queueRecent({ kind: 'catalogue', resourceId: $event.id })" @box="openLocationBox"
         @editing="managerEditing = $event" @stock-list="openStockView('all', $event)" @close="task = 'find'; closeManager()" @changed="loadLookups" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LocalProductionWorkspace v-else-if="productionRoute" :key="localRouteHash(productionRoute)" :route="productionRoute" :inventory="inventory" :locations="locations"

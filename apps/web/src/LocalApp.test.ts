@@ -285,7 +285,7 @@ function fixture() {
       const details: LocalInventory['StockDetailsState'] = { placementId: current.id, itemId: item.id, version: current.version,
         quantity: current.quantity, assetId: null, purpose: 'household', lot: { id: '018f0000-0000-7000-8000-000000000991', version: 1,
           batchCode: 'TEST-BATCH', producedOn: '2026-12-01', expiresOn: '2027-06-01' } }
-      const match = { item, placement: current, container: currentBox, effectiveLocationId: room.id }
+      const match: LocalInventory['SearchMatch'] = { item, placement: current, container: currentBox, effectiveLocationId: room.id, purpose: details.purpose }
       const rows = purpose === 'sale' || purpose === 'unassigned' || url.searchParams.get('expiry') === 'unknown' ||
         (url.searchParams.has('expiresBy') && url.searchParams.get('expiresBy')! < '2027-06-01') ? [] : [{ match, details }]
       return json(page(rows, url))
@@ -387,7 +387,7 @@ function fixture() {
       if (id !== placement.id) return json({ code: 'NOT_FOUND' }, 404)
       return json({ data: { placementId: id, itemId: item.id, version: groupedIdentification ? groupedVersion : individualPlacement ? assetState.version : placement.version,
         quantity: exactStockQuantity ?? (groupedIdentification ? (isolatedUnit ? 2 : 3) : individualPlacement ? 1 : placement.quantity),
-        assetId: assetState.asset?.id ?? null, lot: null, purpose: null }, meta: { requestId: 'fixture' } })
+        assetId: assetState.asset?.id ?? null, lot: null, purpose: 'household' }, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/placements/' + placement.id + '/warranty-policy' && individualPlacement) {
       if (request.method === 'PATCH') {
@@ -448,12 +448,12 @@ function fixture() {
         path.startsWith(base + '/placements/')) {
       const id = path.split('/').at(-1)
       if (id === isolatedId && isolatedUnit) return json({ data: { item: items.find(value => value.id === item.id)!,
-        placement: { ...placement, id: isolatedId, quantity: 1, version: isolatedUnit.version }, container: currentBox, effectiveLocationId: room.id }, meta: { requestId: 'fixture' } })
+        placement: { ...placement, id: isolatedId, quantity: 1, version: isolatedUnit.version }, container: currentBox, effectiveLocationId: room.id, purpose: null }, meta: { requestId: 'fixture' } })
       if (id !== placement.id) return json({ code: 'NOT_FOUND' }, 404)
       const record = items.find(value => value.id === item.id)!
       const row: LocalInventory['SearchMatch'] = { item: record,
         placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement,
-        container: currentBox, effectiveLocationId: room.id }
+        container: currentBox, effectiveLocationId: room.id, purpose: 'household' }
       if (groupedIdentification) row.placement = { ...row.placement, quantity: isolatedUnit ? 2 : 3, version: groupedVersion }
       if (exactStockQuantity !== undefined) row.placement = { ...row.placement, quantity: exactStockQuantity }
       if (mismatchedStockItem) row.placement = { ...row.placement, itemId: room.id }
@@ -464,13 +464,13 @@ function fixture() {
       const id = path.split('/').at(isPlacements ? -2 : -1)
       const record = items.find(value => value.id === id)
       if (!record) return json({ code: 'NOT_FOUND' }, 404)
-      const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement, container: currentBox, effectiveLocationId: room.id }] : []
+      const rows: LocalInventory['SearchMatch'][] = id === item.id ? [{ item: record, placement: individualPlacement ? { ...placement, quantity: 1, version: assetState.version } : placement, container: currentBox, effectiveLocationId: room.id, purpose: 'household' }] : []
       if (groupedIdentification && rows[0]) {
         rows[0].placement = { ...rows[0].placement, quantity: isolatedUnit ? 2 : 3, version: groupedVersion }
-        if (isolatedUnit) rows.push({ item: record, placement: { ...placement, id: isolatedId, quantity: 1, version: isolatedUnit.version }, container: currentBox, effectiveLocationId: room.id })
+        if (isolatedUnit) rows.push({ item: record, placement: { ...placement, id: isolatedId, quantity: 1, version: isolatedUnit.version }, container: currentBox, effectiveLocationId: room.id, purpose: null })
       }
-      if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id })
-      for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id })
+      if (looseStock && looseStock.itemId === id) rows.push({ item: record, placement: looseStock, container: null, effectiveLocationId: room.id, purpose: null })
+      for (const packed of packedStock.filter(row => row.itemId === id)) rows.push({ item: record, placement: packed, container: currentBox, effectiveLocationId: room.id, purpose: null })
       if (isPlacements) return json(page(omitStockPage ? rows.filter(row => row.placement.id !== placement.id) : rows, url, rows.length))
       return json({ data: { item: record, recordedQuantity: rows.reduce((total, row) => total + row.placement.quantity, 0),
         placementCount: rows.length, ...(itemText.get(record.id) ?? { description: null, notes: null }) }, meta: { requestId: 'fixture' } })
@@ -2360,6 +2360,44 @@ describe('first Mac feedback', () => {
     expect(second.find('.comb-packing-pill').exists()).toBe(false)
     expect(f.fetcher.mock.calls.map(([request]) => request as Request).filter(request => request.method === 'POST' && new URL(request.url).pathname.endsWith('/placements'))).toHaveLength(0)
     second.unmount()
+  })
+
+  it('redirects old item-scoped stock links and changes filters in place with browser history', async () => {
+    const f = fixture()
+    f.signIn()
+    const parent = '#/groups/' + session.groupId + '/items/' + item.id
+    const legacy = '#/groups/' + session.groupId + '/stock-view/all?itemId=' + item.id + '&purpose=household&expiresBy=2027-06-01'
+    window.history.replaceState(null, '', legacy)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + '?purpose=household&expiresBy=2027-06-01')
+    const detail = wrapper.get('[aria-label="Item information"]')
+    expect(detail.text()).toContain('1 of 1')
+    expect(detail.text()).toContain('Current stock only')
+    expect(detail.get('.item-use-pill').text()).toBe('Household')
+    const original = detail.element
+    await detail.get('[aria-label="Remove filter: Expires by 2027-06-01"]').trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent + '?purpose=household')
+    expect(wrapper.get('[aria-label="Item information"]').element).toBe(original)
+    expect(f.fetcher.mock.calls.filter(([r]) => {
+      const url = new URL((r as Request).url)
+      return url.pathname === base + '/stock' && url.searchParams.get('itemId') === item.id && !url.searchParams.has('purpose')
+    })).toHaveLength(1)
+    window.history.replaceState(null, '', parent + '?purpose=sale')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Item information"]').element).toBe(original)
+    expect(detail.text()).toContain('0 of 1')
+    expect(detail.text()).toContain('No stock matches')
+    await detail.findAll('button').find(b => b.text() === 'Clear filters')!.trigger('click')
+    await flushPromises()
+    expect(window.location.hash).toBe(parent)
+    expect(detail.find('.item-stock-row').exists()).toBe(true)
+    expect(detail.text()).not.toContain('Current stock only')
+    expect(detail.get('.item-use-pill').text()).toBe('Household')
+    expect(f.fetcher.mock.calls.filter(([r]) => new URL((r as Request).url).pathname.endsWith('/stock-details'))).toHaveLength(0)
+    wrapper.unmount()
   })
 
   it('opens implemented stock workspaces, filters expiry and returns from an exact stock record', async () => {
