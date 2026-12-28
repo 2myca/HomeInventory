@@ -34,7 +34,10 @@ try {
     globalThis.cameraModules = ''
     globalThis.cameraSecondModules = ''
     globalThis.cameraModulePixels = 2.4
+    globalThis.cameraStarts = 0
+    globalThis.cameraStops = 0
     navigator.mediaDevices.getUserMedia = async () => {
+      globalThis.cameraStarts++
       const canvas = document.createElement('canvas')
       canvas.width = 1280
       canvas.height = 720
@@ -57,7 +60,7 @@ try {
       const timer = setInterval(draw, 50)
       const stream = canvas.captureStream(20)
       const [track] = stream.getTracks(), stop = track.stop.bind(track)
-      track.stop = () => { clearInterval(timer); stop() }
+      track.stop = () => { if (track.readyState === 'live') globalThis.cameraStops++; clearInterval(timer); stop() }
       return stream
     }
   })
@@ -142,8 +145,68 @@ try {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.waitFor({ state: 'visible' })
-  await page.setViewportSize({ width: 390, height: 844 })
+  const scan = page.getByRole('button', { name: 'Scan QR to search', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Scan QR or product barcode' })
+  const close = dialog.getByRole('button', { name: 'Close dialog' })
+  const camera = dialog.getByRole('button', { name: 'Stop camera' })
+  const manual = dialog.getByLabel('Paste or scan a QR code or product barcode', { exact: true })
+  const typeCode = dialog.getByRole('button', { name: 'Type a code instead' })
+  const useCamera = dialog.getByRole('button', { name: 'Use camera', exact: true })
   const guide = page.locator('.scanner-brackets')
+  const focused = locator => locator.evaluate(el => document.activeElement === el)
+  await navigation.getByRole('button', { name: 'Find', exact: true }).click()
+  await scan.click()
+  await guide.waitFor({ state: 'visible' })
+  assert.ok(await focused(close), 'Desktop scanner should focus Close when opened')
+  assert.ok(await manual.isVisible(), 'Desktop manual input remains visible')
+  assert.ok(!(await typeCode.isVisible()), 'Desktop should not show the mode toggle')
+  assert.ok((await dialog.boundingBox()).width < 1280, 'Desktop dialog must not be full screen')
+  assert.equal(await dialog.locator('video').evaluate(el => getComputedStyle(el).objectFit), 'contain')
+  assert.ok((await manual.boundingBox()).y < (await dialog.locator('video').boundingBox()).y)
+  await close.click()
+  assert.ok(await focused(scan), 'Desktop scanner should restore focus')
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // The phone dialog takes the entire viewport, but the header never scrolls
+  // with its contents. Test the navigation opener, not just the search icon.
+  const navScan = navigation.getByRole('button', { name: 'Scan', exact: true })
+  await navScan.click()
+  await guide.waitFor({ state: 'visible' })
+  assert.ok(await focused(close), 'Phone scanner should focus Close when opened')
+  assert.deepEqual(await dialog.boundingBox(), { x: 0, y: 0, width: 390, height: 844 })
+  assert.equal(await dialog.locator('.local-modal-content').evaluate(el => getComputedStyle(el).overflowY), 'auto')
+  const preview = dialog.locator('video')
+  const hint = dialog.getByText('Line the barcode up inside the box', { exact: false })
+  const videoBox = await preview.boundingBox()
+  assert.ok(Math.abs(videoBox.height - 844 * .6) < 1, 'Phone video height should be 60vh')
+  assert.equal(await preview.evaluate(el => getComputedStyle(el).objectFit), 'cover')
+  assert.ok(videoBox.y + videoBox.height <= (await hint.boundingBox()).y, 'Preview should be above the hint')
+  assert.ok((await hint.boundingBox()).y < (await typeCode.boundingBox()).y, 'Manual link should follow the camera')
+  assert.ok(!(await manual.isVisible()), 'Phone manual input starts collapsed')
+  // The guide must map the same 60% x 35% centre crop under cover, including
+  // when its edges extend beyond the visible portrait preview.
+  const rect = await dialog.locator('.scanner-overlay > g > svg').evaluate(el =>
+    ['x', 'y', 'width', 'height'].map(key => Number(el.getAttribute(key))))
+  const scale = Math.max(videoBox.width / 1280, videoBox.height / 720)
+  const expected = [(videoBox.width - 1280 * scale) / 2 + 256 * scale,
+    (videoBox.height - 720 * scale) / 2 + 234 * scale, 768 * scale, 252 * scale]
+  rect.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1, 'Cover guide rect must match centre crop'))
+  const starts = await page.evaluate(() => globalThis.cameraStarts)
+  const stops = await page.evaluate(() => globalThis.cameraStops)
+  await typeCode.click()
+  await manual.waitFor({ state: 'visible' })
+  assert.ok(await focused(manual), 'Manual entry should focus the input')
+  assert.equal(await dialog.locator('video').count(), 0, 'Manual entry should remove the camera preview')
+  assert.equal(await page.evaluate(() => globalThis.cameraStops), stops + 1, 'Manual entry should release the track')
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: join(output, 'scanner-manual-mobile.png') })
+  await useCamera.click()
+  await guide.waitFor({ state: 'visible' })
+  assert.ok(!(await manual.isVisible()), 'Use camera should collapse the manual form again')
+  assert.equal(await page.evaluate(() => globalThis.cameraStarts), starts + 1, 'Use camera should acquire a new track')
+  assert.ok(await focused(camera), 'Use camera should return focus to the camera action')
+  await close.click()
+  assert.ok(await focused(navScan), 'Phone scanner should restore focus to the nav Scan button')
   const acceptedOutline = page.locator('.scanner-overlay[data-state="accepted"] .scanner-outline-colour')
   const amberOutlines = page.locator('.scanner-overlay[data-state="ambiguous"] .scanner-outline-colour')
   for (const [name, code] of symbols) {
@@ -189,7 +252,8 @@ try {
   await page.getByText('Short barcode: type it in instead.', { exact: true }).waitFor({ state: 'visible' })
   await page.waitForTimeout(1000) // Several more frames: it must stay refused.
   assert.ok(!new URL(page.url()).hash.includes(short), 'The camera accepted a short barcode')
-  await page.getByLabel('Paste or scan a QR code or product barcode', { exact: true }).fill(short)
+  await typeCode.click()
+  await manual.fill(short)
   await page.getByRole('button', { name: 'Find label', exact: true }).click()
   await page.waitForURL(url => url.hash.includes(short))
   console.log('PASS: refused synthetic EAN-8 ' + short + ' from the camera with a hint, and accepted it typed')

@@ -662,3 +662,28 @@
 .comb-box-chip > span:first-child { max-width: 100%; overflow-wrap: anywhere; }
 .comb-box-sheet-list { display: grid; gap: 8px; }
 .comb-box-sheet-list .comb-box-chip { max-width: none; }
+
+.local-modal-content { display: contents; }
+
+/* Only the Find/Pack scanner opts into a full-screen phone dialog. */
+@media (max-width: 700px) {
+  .local-modal--fullscreen-on-phone[open] {
+    position: fixed; inset: 0; margin: 0; width: 100%; max-width: none;
+    height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; box-shadow: none;
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .local-modal--fullscreen-on-phone > header { flex: none; margin: 0 4px 8px; }
+  .local-modal--fullscreen-on-phone > header button { flex: none; min-height: 44px; min-width: 44px; }
+  .local-modal--fullscreen-on-phone > .local-modal-content { display: block; flex: 1; min-height: 0; overflow: auto; padding: 4px; }
+  .local-modal--fullscreen-on-phone .local-camera-scanner { display: flex; flex-direction: column; align-items: flex-start; margin: 0; }
+  .local-modal--fullscreen-on-phone .scanner-preview { order: -2; width: 100%; margin: 0; }
+  .local-modal--fullscreen-on-phone .scanner-preview video { height: min(60vh, 520px); max-height: none; object-fit: cover; }
+  .local-modal--fullscreen-on-phone .local-camera-scanner > p { order: -1; margin: 8px 0; }
+  .local-modal--fullscreen-on-phone .local-camera-scanner > p:empty { margin: 0; }
+  .local-modal--fullscreen-on-phone .scanner-mode-action { min-height: 44px; min-width: 44px; }
+  .local-modal--fullscreen-on-phone .scanner-mode-action.text-button { text-decoration: underline; font-size: inherit; }
+  .local-modal--fullscreen-on-phone .local-form-actions input,
+  .local-modal--fullscreen-on-phone .local-form-actions button { min-height: 44px; }
+}

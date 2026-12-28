@@ -90,11 +90,14 @@ const navItems = computed(() => phone.value ? mobileDestinations : destinations)
 function current(page: Workspace | 'scan' | 'more') {
   return page === 'more' ? moreActive.value && !moreOpen.value : page === activeNav.value
 }
-function select(page: Workspace | 'scan' | 'more') {
+function select(page: Workspace | 'scan' | 'more', event: MouseEvent) {
   if (!routeStore.allowNavigation()) return
   if (page === 'more') { moreOpen.value = true; return }
   moreOpen.value = false
-  if (page === 'scan') emit('scan')
+  if (page === 'scan') {
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+    emit('scan')
+  }
   else if (page === 'home') routeStore.requestNavigation(homeRoute)
   else emit('navigate', page === 'find' ? 'search' : page === 'pack' ? 'boxes' : page === 'items' ? 'catalogue' : page)
 }
@@ -120,7 +123,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
           :aria-current="current(entry.page) ? 'page' : undefined"
           :aria-haspopup="entry.page === 'more' ? 'dialog' : undefined"
           :aria-expanded="entry.page === 'more' ? moreOpen : undefined"
-          :disabled="routeStore.navigationLocked" type="button" @click="select(entry.page)">
+          :disabled="routeStore.navigationLocked" type="button" @click="select(entry.page, $event)">
           <LocalIcon :name="entry.icon" /> {{ entry.label }}
         </button>
       </nav>
@@ -129,7 +132,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
           <button v-for="entry in moreDestinations" :key="entry.page" type="button" class="comb-more-link"
             :class="{ active: activeNav === entry.page && moreOpen }"
             :aria-current="activeNav === entry.page && moreOpen ? 'page' : undefined"
-            :disabled="routeStore.navigationLocked" @click="select(entry.page)">
+            :disabled="routeStore.navigationLocked" @click="select(entry.page, $event)">
             <LocalIcon :name="entry.icon" /> {{ entry.label }}
           </button>
         </nav>

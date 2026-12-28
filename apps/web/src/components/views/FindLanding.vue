@@ -13,6 +13,10 @@ const props = defineProps<{
   loading: boolean; unavailable: boolean; packingBusy?: boolean; packingError?: string
 }>()
 const emit = defineEmits<{ box: [string]; location: [Location]; item: [PackingItem]; locations: []; scan: []; retry: []; expired: [] }>()
+function scan(event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+  emit('scan')
+}
 const places = computed(() => props.allLocations.filter(location => location.parentId === null))
 </script>
 
@@ -23,7 +27,7 @@ const places = computed(() => props.allLocations.filter(location => location.par
       <div class="comb-find-copy">
         <h2>Find anything</h2>
         <p>Type a name, scan a label, or paste a barcode.</p>
-        <button type="button" class="local-scan-action" :disabled="disabled" @click="emit('scan')">Scan a code</button>
+        <button type="button" class="local-scan-action" :disabled="disabled" @click="scan">Scan a code</button>
       </div>
     </div>
     <RecentRecords v-bind="props" heading="Recently viewed" :limit="5"

@@ -95,10 +95,9 @@ const searchScanner = ref(false)
 const scannerAutoStart = ref(false)
 const shell = ref<InstanceType<typeof AppShell> | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
-const searchTrigger = ref<HTMLButtonElement | null>(null)
-function openSearchScanner() {
+function openSearchScanner(event?: MouseEvent) {
   if (!routeStore.allowNavigation()) return
-  searchTrigger.value?.focus()
+  if (event?.currentTarget instanceof HTMLElement) event.currentTarget.focus()
   if (selected.value || movement.value || manager.value || stockViewRoute.value || productionRoute.value || routeLoading.value || routeError.value || (task.value !== 'find' && task.value !== 'pack')) {
     routeStore.requestNavigation({ kind: 'scanner', groupId: props.groupId, page: searchForBoxes.value ? 'pack' : 'find' }); scannerAutoStart.value = true; return
   }
@@ -1087,7 +1086,7 @@ onBeforeUnmount(() => {
         <input ref="searchInput" id="modern-search" v-model="searchTerm" type="search" maxlength="200" autocomplete="off"
           :placeholder="searchForBoxes ? 'Search boxes' : 'Search everything'" />
         <button type="button" class="search-shortcut" aria-label="Focus search" @click="searchInput?.focus()">⌘ K</button>
-        <button ref="searchTrigger" type="button" class="search-qr" :disabled="routeStore.navigationLocked" aria-label="Scan QR to search" :title="searchForBoxes ? 'Scan box QR' : 'Scan QR or product barcode'" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
+        <button type="button" class="search-qr" :disabled="routeStore.navigationLocked" aria-label="Scan QR to search" :title="searchForBoxes ? 'Scan box QR' : 'Scan QR or product barcode'" :aria-expanded="searchScanner" @click="openSearchScanner"><LocalIcon name="qr" /></button>
       </form>
     </template>
       <p v-if="routeNotice" role="status">{{ routeNotice }}</p>
@@ -1124,7 +1123,7 @@ onBeforeUnmount(() => {
       <template v-else>
       <h1 class="comb-visually-hidden">{{ isHome ? 'Home' : movement?.kind === 'pack' || selected || task === 'pack' ? 'Pack' : 'Find' }}</h1>
       <template v-if="movement?.kind !== 'pack'">
-      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
+      <LocalModal v-if="searchScanner && (task === 'find' || task === 'pack') && !selected && !detailLoading" fullscreen-on-phone :title="task === 'pack' ? 'Scan box QR code' : 'Scan QR or product barcode'" @close="closeSearchScanner">
         <LocalLabelLookup :inventory="inventory" :locations="locations" search-mode hide-close :auto-start-camera="scannerAutoStart" :selection-kind="task === 'pack' ? 'container' : undefined" :product-codes="task === 'find'" @barcode="barcodeScanned" @selected="searchResolved" @close="closeSearchScanner" @expired="failed(new LocalApiError(401, undefined, null))" />
       </LocalModal>
       <HomeView v-if="isHome && !submitted && !selected && !detailLoading" v-bind="landingBindings" :preferences="preferences" :lookup-loading="lookupLoading" :lookup-error="lookupError"

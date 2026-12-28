@@ -173,3 +173,55 @@ describe('label previews and manual lookup', () => {
     wrapper.unmount()
   })
 })
+
+describe('scanner dialog layout', () => {
+  it.each([700, 701])('shows the right entry controls at %dpx', async width => {
+    const original = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    const wrapper = mount(LocalLabelLookup, { attachTo: document.body, props: {
+      inventory: createLocalApi(vi.fn<typeof fetch>()).forSession(session), locations: [room],
+      searchMode: true, hideClose: true, autoStartCamera: false, productCodes: true,
+    } })
+    try {
+      const scanner = () => wrapper.getComponent(LocalCameraScanner)
+      expect(scanner().props('autoStart')).toBe(false)
+      if (width <= 700) {
+        expect(wrapper.find('form').exists()).toBe(false)
+        expect(wrapper.get('.local-camera-scanner').element.nextElementSibling?.textContent).toBe('Type a code instead')
+        await wrapper.get('.scanner-mode-action').trigger('click')
+        expect(scannerExists()).toBe(false)
+        expect(document.activeElement).toBe(wrapper.get('input').element)
+        await wrapper.get('input').setValue('04252614')
+        await wrapper.get('form').trigger('submit')
+        expect(wrapper.emitted('barcode')).toEqual([['04252614']])
+        await wrapper.get('.scanner-mode-action').trigger('click')
+        expect(scanner().props('autoStart')).toBe(true)
+        expect(wrapper.find('form').exists()).toBe(false)
+        await flushPromises()
+        expect(wrapper.get('.local-camera-scanner').element.contains(document.activeElement)).toBe(true)
+      } else {
+        expect(wrapper.get('form').element.nextElementSibling).toBe(scanner().element)
+        expect(wrapper.find('.scanner-mode-action').exists()).toBe(false)
+      }
+    } finally {
+      wrapper.unmount()
+      Object.defineProperty(window, 'innerWidth', original)
+    }
+    function scannerExists() { return wrapper.findComponent(LocalCameraScanner).exists() }
+  })
+
+  it('keeps inline label lookup unchanged on phone', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const { wrapper } = fixture()
+    try {
+      await wrapper.get('button').trigger('click')
+      expect(wrapper.find('form').exists()).toBe(true)
+      expect(wrapper.findComponent(LocalCameraScanner).exists()).toBe(true)
+      expect(wrapper.find('.scanner-mode-action').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      Object.defineProperty(window, 'innerWidth', original)
+    }
+  })
+})

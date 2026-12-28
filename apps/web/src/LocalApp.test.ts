@@ -1004,11 +1004,21 @@ describe('modern authenticated Vue entry', () => {
           expect(window.location.hash).toBe('#/pack')
           await wrapper.get('a[aria-label="Comb home"]').trigger('click')
           await flushPromises()
-          if (size > 700) await wrapper.get('[aria-label="Scan QR to search"]').trigger('click')
-          else await wrapper.get('.comb-nav-scan').trigger('click')
+          const scan = wrapper.get(size > 700 ? '[aria-label="Scan QR to search"]' : '.comb-nav-scan')
+          await scan.trigger('click')
           await flushPromises()
           expect(window.location.hash).toBe('#/groups/' + session.groupId + '/find/scan')
           expect(wrapper.find('dialog[open] .local-label-lookup').exists()).toBe(true)
+          expect(wrapper.find('dialog[open].local-modal--fullscreen-on-phone').exists()).toBe(true)
+          expect(document.activeElement).toBe(wrapper.get('dialog [aria-label="Close dialog"]').element)
+          expect(wrapper.find('#local-qr-code').exists()).toBe(size > 700)
+          await wrapper.get('dialog [aria-label="Close dialog"]').trigger('click')
+          await flushPromises()
+          expect(document.activeElement).toBe(scan.element)
+          const landingScan = wrapper.get('.comb-find-intro button')
+          await landingScan.trigger('click')
+          await wrapper.get('dialog').trigger('cancel')
+          expect(document.activeElement).toBe(landingScan.element)
         } finally { wrapper.unmount() }
       }
     } finally { Object.defineProperty(window, 'innerWidth', width) }

@@ -17,6 +17,9 @@ import { centreCrop, createConfirmation, createPassPlanner, FRAME_INTERVAL_MS, o
 const props = defineProps<{ autoStart?: boolean; productCodes?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
 const video = ref<HTMLVideoElement | null>(null)
+const action = ref<HTMLButtonElement | null>(null)
+function focusAction() { action.value?.focus() }
+defineExpose({ focusAction })
 const active = ref(false)
 const error = ref('')
 const productCameraAvailable = ref(false)
@@ -168,9 +171,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="local-camera-scanner">
-    <button v-if="!active" type="button" class="local-scan-action" @click="start(true)">Scan with camera</button>
+    <button v-if="!active" ref="action" type="button" class="local-scan-action" @click="start(true)">Scan with camera</button>
     <template v-else>
-      <button type="button" class="small-action" @click="stop">Stop camera</button>
+      <button ref="action" type="button" class="small-action" @click="stop">Stop camera</button>
       <div class="scanner-preview">
         <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
         <ScannerOverlay :video="video" :guide="productCameraAvailable" :state="state" :symbols="symbols" />
