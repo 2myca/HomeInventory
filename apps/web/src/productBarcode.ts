@@ -40,10 +40,10 @@ export function cameraProductCode(value: string, format: string): string | null 
 }
 
 /** Narrowest EAN-13 or UPC-A the camera accepts, in pixels of the picture it was
- * decoded from: 95 modules of 2 px, less 2 px because corner positions are whole
+ * decoded from: 95 modules of 2.2 px, less 2 px because corner positions are whole
  * pixels. In smaller ones the decoder can misread digits and still find a valid
  * check digit (#234). */
-export const MIN_FULL_CODE_WIDTH = 95 * 2 - 2
+export const MIN_FULL_CODE_WIDTH = 207
 
 interface Point { x: number; y: number }
 export const distance = (from: Point, to: Point) => Math.hypot(from.x - to.x, from.y - to.y)

@@ -283,7 +283,7 @@ describe('short barcodes', () => {
     loadSoftwareBarcode.mockRejectedValue(new Error('blocked'))
     vi.stubGlobal('BarcodeDetector', class {
       static async getSupportedFormats() { return ['ean_8', 'upc_e', 'upc_a'] }
-      async detect() { return [{ format: 'upc_e', rawValue: '04252614', cornerPoints: [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 60 }, { x: 0, y: 60 }] }] }
+      async detect() { return [{ format: 'upc_e', rawValue: '04252614', cornerPoints: [{ x: 0, y: 0 }, { x: 240, y: 0 }, { x: 240, y: 60 }, { x: 0, y: 60 }] }] }
     })
     const wrapper = await scanner()
     await nextFrame()

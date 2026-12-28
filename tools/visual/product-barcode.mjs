@@ -27,7 +27,7 @@ try {
     }))
     // A synthetic 720p camera. It shows whatever symbol the check chooses.
     globalThis.cameraModules = ''
-    globalThis.cameraModulePixels = 2.2
+    globalThis.cameraModulePixels = 2.4
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement('canvas')
       canvas.width = 1280
@@ -37,8 +37,8 @@ try {
         context.fillStyle = '#d2d2d2'
         context.fillRect(0, 0, 1280, 720)
         context.fillStyle = '#282828'
-        // At 2.2 px per module (16% of the frame) a barcode is large enough only in the
-        // full-resolution centre crop. The 960 px overview sees it at 1.65 px and refuses it.
+        // At 2.4 px per module (18% of the frame) a barcode is large enough only in the
+        // full-resolution centre crop. The 960 px overview sees it at 1.8 px and refuses it.
         const module = globalThis.cameraModulePixels, left = (1280 - globalThis.cameraModules.length * module) / 2
         for (const [index, bit] of [...globalThis.cameraModules].entries()) if (bit === '1') context.fillRect(left + index * module, 320, module, 80)
       }
@@ -140,7 +140,7 @@ try {
     await page.getByText('Move closer', { exact: true }).waitFor({ state: 'visible' })
     await page.waitForTimeout(1000) // Several more frames: it must stay refused.
     assert.ok(!new URL(page.url()).hash.includes(code), 'The camera accepted a barcode that is too small')
-    await page.evaluate(() => { globalThis.cameraModulePixels = 2.2 })
+    await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
     await page.waitForURL(url => url.hash.includes(code))
     await page.evaluate(() => { globalThis.cameraModules = '' })
     console.log('PASS: asked to move closer to a small synthetic ' + name + ', then scanned it and looked up ' + code)

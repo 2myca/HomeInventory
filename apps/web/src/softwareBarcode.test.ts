@@ -112,11 +112,11 @@ describe('synthetic retail symbols from the encoding tables', () => {
     expect(await decodeSoftwareBarcode(both)).toBeNull()
   })
   it('accepts a small barcode in the centre crop that is too small once downsampled to 960 px', async () => {
-    // 2.2 px modules in a 1280 × 720 frame: about 16% of the frame width.
-    const modules = eanModules('036000291452'), left = (1280 - 95 * 2.2) / 2
+    // 2.4 px modules in a 1280 × 720 frame: about 18% of the frame width.
+    const modules = eanModules('036000291452'), left = (1280 - 95 * 2.4) / 2
     const row = Array.from({ length: 1280 }, (_, x) => {
       let light = 0
-      for (let step = 0; step < 32; step++) light += modules[Math.floor((x - 0.5 + step / 16 - left) / 2.2)] === '1' ? 40 : 210
+      for (let step = 0; step < 32; step++) light += modules[Math.floor((x - 0.5 + step / 16 - left) / 2.4)] === '1' ? 40 : 210
       return light / 32 // A two-pixel box: the lens and sensor blur a real camera adds.
     })
     const camera = (x: number, y: number) => y >= 320 && y < 400 ? row[x]! : 210
@@ -225,17 +225,27 @@ describe('cut or tilted EAN-13 symbols as a camera sees them', () => {
   it('are measured in the decoded picture, whatever its scale or tilt', async () => {
     const code = '5901234123457'
     for (const degrees of [0, 10]) {
-      expect((await readSoftwareBarcodes(photographed(code, 'right', 125, { module: 1.9, degrees }))).tooSmall).toBe(code)
-      expect((await readSoftwareBarcodes(photographed(code, 'right', 125, { module: 2.1, degrees }))).codes).toEqual([code])
+      expect((await readSoftwareBarcodes(photographed(code, 'right', 125, { module: 2.1, degrees }))).tooSmall).toBe(code)
+      expect((await readSoftwareBarcodes(photographed(code, 'right', 125, { module: 2.3, degrees }))).codes).toEqual([code])
     }
   })
-  // KNOWN GAP, reported in PR #236: just above the minimum width, a blurred symbol can
-  // give the same wrong code twice. `fails` turns red once this is fixed.
-  it.fails('KNOWN GAP: are not accepted as another full code when blurred at 2 px per module', async () => {
+  it('are not accepted when a blurred symbol gives the same wrong code twice', async () => {
+    // Two matching readings are not enough here: at a minimum of 2 px per module this
+    // passed. The 2.2 px minimum refuses both.
     const confirm = createConfirmation(), code = '3687470120499'
     const [first, second] = await Promise.all([2, 2.05].map(module =>
       readSoftwareBarcodes(photographed(code, 'right', 125, { module, degrees: 8, blur: 2 }))))
+    expect([first!.tooSmall, second!.tooSmall]).toEqual(['681310120499', '681310120499'])
+    expect(confirm('centre', first!, 0, 20)).toBeNull()
+    expect(confirm('centre', second!, 170, 190)).toBeNull()
+  })
+  // KNOWN GAP, reported in PR #236: a badly out-of-focus symbol can rarely give the same
+  // wrong code twice at any size. `fails` turns red once this is fixed.
+  it.fails('KNOWN GAP: are not accepted as another full code when badly out of focus', async () => {
+    const confirm = createConfirmation(), code = '2738685828678'
+    const [first, second] = await Promise.all([14.5, 15].map(degrees =>
+      readSoftwareBarcodes(photographed(code, 'right', 125, { module: 2.6, degrees, blur: 2.5 }))))
     confirm('centre', first!, 0, 20)
-    expect([null, code]).toContain(confirm('centre', second!, 170, 190)) // Reads 681310120499 twice.
+    expect([null, code]).toContain(confirm('centre', second!, 170, 190)) // Reads 730087828678 twice.
   })
 })

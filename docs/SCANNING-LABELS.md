@@ -191,7 +191,7 @@ keyboard-scanner entry accept all of them. This replaces the camera support
 for UPC-E and EAN-8 described above.
 
 A product code also needs two matching readings, and a UPC-A or EAN-13 must
-be at least 2 px per module (188 px) wide in the decoded picture. Smaller
+be at least 2.2 px per module (207 px) wide in the decoded picture. Smaller
 ones show "Move closer". Comb QR labels still need one reading. See the 2026-12-27 entry in
 [DECISIONS.md](DECISIONS.md) for the experiment.
 
