@@ -160,8 +160,8 @@ let submitted = ''
 let lastPage = 1
 
 function policyTerms(row: Policy | SavedPolicy) {
-  const extension = row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + row.fixedDuration + ' ' + row.fixedUnit
-  return extension + (row.capBasis ? ' · Maximum ' + row.capDuration + ' ' + row.capUnit + ' ' + row.capBasis : ' · No cap recorded')
+  const extension = row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + row.fixedDuration + ' ' + (row.fixedDuration === 1 ? row.fixedUnit?.slice(0, -1) : row.fixedUnit)
+  return extension + (row.capBasis ? ' · Maximum ' + row.capDuration + ' ' + (row.capDuration === 1 ? row.capUnit?.slice(0, -1) : row.capUnit) + ' ' + row.capBasis : ' · No cap recorded')
 }
 const policyOptions = computed(() => (policyPage.value?.data ?? []).map(row => ({
   id: row.id, label: row.name, detail: policyTerms(row) + ' · v' + row.version,
@@ -595,7 +595,7 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
               <div class="local-form-actions purchase-policy-actions">
                 <button v-if="state.policy && !clearing" type="button" class="small-action" aria-label="Clear policy" :disabled="policyDisabled" @click="clearPolicy">Clear</button>
                 <button v-if="policyDirty" type="button" class="small-action" aria-label="Cancel policy change" :disabled="policyDisabled" @click="browsePolicies">Cancel</button>
-                <button ref="policySave" type="button" class="local-primary" :aria-label="clearing ? 'Confirm removal' : 'Save warranty policy'"
+                <button ref="policySave" type="button" class="local-primary" :aria-label="clearing ? 'Confirm removal' : state.policy ? 'Replace warranty policy' : 'Attach warranty policy'"
                   :disabled="policyDisabled || !policyDirty" @click="savePolicy">{{ clearing ? 'Confirm' : state.policy ? 'Replace' : 'Attach' }}</button>
               </div>
             </template>

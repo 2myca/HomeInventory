@@ -499,7 +499,7 @@ async function capturePurchaseOverlay(page, groupId, name) {
   await policySearch.press('ArrowDown')
   await policySearch.press('Enter')
   await extended.getByText('Selected:', { exact: true }).waitFor()
-  await extended.getByRole('button', { name: 'Save warranty policy' }).click()
+  await extended.getByRole('button', { name: 'Attach warranty policy' }).click()
   await extended.getByText('Saved version 1', { exact: false }).waitFor()
   await extended.getByText('Estimated extension ends 28 Dec 2028', { exact: true }).waitFor()
   await dialog.evaluate(el => { el.scrollTop = 0 })
