@@ -327,7 +327,7 @@ async function captureTypeEditors(page, groupId, name) {
   await page.screenshot({ path: join(output, 'find-type-options-' + name + '.png'), animations: 'disabled' })
   await options.getByRole('button', { name: 'Save', exact: true }).click()
   await options.waitFor({ state: 'hidden' })
-  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Edit Colour')
+  await details.locator('[aria-label="Edit Colour"]:focus').waitFor({ state: 'visible' })
   await barcodes.getByRole('heading', { name: 'Barcodes' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
   await page.screenshot({ path: join(output, 'find-type-barcodes-' + name + '.png'), animations: 'disabled' })
   await barcodes.getByRole('button', { name: 'Add', exact: true }).click()
