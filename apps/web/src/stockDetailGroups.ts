@@ -5,7 +5,9 @@ import { assertPackingMatch, isCandidate, isCounted, positivePackingAmount, quan
 import { addQuantities } from './quantity'
 
 export type Group = V1['DisplayGroup'] | V2['DisplayGroup']
-export type Member = (V1['DisplayGroupMember'] | V2['DisplayGroupMember']) & { version?: number }
+export type Member = Omit<V1['GroupMember'], 'quantity' | 'version'> & {
+  quantity: V1['GroupMember']['quantity'] | V2['GroupMember']['quantity']; version?: V1['GroupMember']['version']
+}
 export type Exact = V1['SegmentInformation'] | V2['SegmentInformation']
 export type Change = Omit<V1['SetSegmentDetails'], 'quantity'>
 export type Value = V1['SegmentDetailInput']['value']
@@ -55,6 +57,14 @@ export function detailPatch(row: PackingMatch, change: Change): Change {
   return patch
 }
 
+// The OpenAPI request requires at least one named change. Preserve that
+// requirement in the generated union instead of asserting a looser type.
+export function nonemptyChange(change: Change) {
+  if (change.details?.length) return { ...change, details: change.details }
+  if (change.purchasedOn !== undefined) return { ...change, purchasedOn: change.purchasedOn }
+  if (change.purchaseStore !== undefined) return { ...change, purchaseStore: change.purchaseStore }
+  throw new Error('No detail changes')
+}
 export class GroupChanged extends Error {}
 function requireCurrent(test: unknown): asserts test {
   if (!test) throw new GroupChanged('Stock group changed')

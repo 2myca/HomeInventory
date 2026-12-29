@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 import { LocalApiError } from '../localApi'
-import type { InventoryClient, PackingMatch } from '../packingQuantity'
+import { isCounted, quantityText, type InventoryClient, type PackingMatch } from '../packingQuantity'
 import { countAmount, exactAnchor, initialMembers, moreMembers, unitRows, type Member } from '../stockDetailGroups'
 const props = defineProps<{ row: PackingMatch; inventory: InventoryClient; disabled?: boolean }>()
-const emit = defineEmits<{ edit: [Member, number]; view: [string]; expired: []; review: [] }>()
+const emit = defineEmits<{ edit: [Member, number?]; view: [string]; expired: []; review: [] }>()
 const listId = useId()
 const open = ref(false)
 const busy = ref(false)
@@ -12,9 +12,11 @@ const error = ref('')
 const members = shallowRef<Member[]>([])
 const total = ref(0)
 const limit = ref(50)
-const units = computed(() => unitRows(members.value, limit.value))
-const more = computed(() => members.value.length < total.value ||
-  members.value.reduce((sum, member) => sum + countAmount(member.quantity), 0) > limit.value)
+const counted = computed(() => isCounted(props.row.placement.quantity))
+const available = computed(() => counted.value ? members.value.reduce((sum, member) => sum + countAmount(member.quantity), 0) : members.value.length)
+const units = computed(() => counted.value ? unitRows(members.value, limit.value) :
+  members.value.slice(0, limit.value).map((member, index) => ({ member, number: index + 1 })))
+const more = computed(() => members.value.length < total.value || available.value > limit.value)
 let active = true
 onBeforeUnmount(() => { active = false })
 async function toggle() {
@@ -38,7 +40,7 @@ async function showMore() {
   busy.value = true
   error.value = ''
   try {
-    if (units.value.length >= members.value.reduce((sum, member) => sum + countAmount(member.quantity), 0) && members.value.length < total.value) {
+    if (units.value.length >= available.value && members.value.length < total.value) {
       const next = await moreMembers(props.row, props.inventory, members.value, total.value)
       if (!active) return
       members.value = next
@@ -54,20 +56,20 @@ async function showMore() {
 <template>
   <div class="stock-group-units">
     <button type="button" class="small-action" :aria-expanded="open" :aria-controls="listId"
-      :aria-label="(open ? 'Hide units, ' : 'Show units, ') + row.displayGroup?.label" :disabled="disabled || busy" @click="toggle">
-      {{ open ? 'Hide units' : 'Show units' }}
+      :aria-label="(open ? 'Hide ' : 'Show ') + (counted ? 'units, ' : 'records, ') + row.displayGroup?.label" :disabled="disabled || busy" @click="toggle">
+      {{ (open ? 'Hide ' : 'Show ') + (counted ? 'units' : 'records') }}
     </button>
     <div v-show="open" :id="listId">
       <p v-if="busy" role="status">Loading units…</p>
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="emit('review')">Reload</button></p>
-      <ol v-if="units.length" class="stock-unit-list" :aria-label="'Units, ' + row.displayGroup?.label">
+      <ol v-if="units.length" class="stock-unit-list" :aria-label="(counted ? 'Units, ' : 'Records, ') + row.displayGroup?.label">
         <li v-for="unit in units" :key="unit.number">
-          <span>Unit {{ unit.number }}</span>
+          <span>{{ counted ? 'Unit ' + unit.number : quantityText(unit.member.quantity) }}</span>
           <span v-if="unit.member.purpose" class="item-use-pill" :class="'item-use-' + unit.member.purpose">{{ unit.member.purpose === 'sale' ? 'For sale' : 'Household' }}</span>
           <button type="button" class="small-action" :disabled="disabled || !!error"
-            :aria-label="'Edit details, ' + row.displayGroup?.label + ', unit ' + unit.number" @click="emit('edit', unit.member, unit.number)">Edit details</button>
+            :aria-label="'Edit details, ' + row.displayGroup?.label + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('edit', unit.member, counted ? unit.number : undefined)">Edit details</button>
           <button type="button" class="small-action" :disabled="disabled || !!error"
-            :aria-label="'View stock record, unit ' + unit.number" @click="emit('view', unit.member.placementId)">View</button>
+            :aria-label="'View stock record, ' + (counted ? 'unit ' : 'record ') + unit.number" @click="emit('view', unit.member.placementId)">View</button>
         </li>
       </ol>
       <button v-if="more && !error" type="button" class="small-action" :disabled="disabled || busy"

@@ -3,7 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory as V1 } from '../localApi'
 import { isCandidate, isCounted, countedOne, quantityText, sameQuantity, type InventoryClient, type PackingMatch } from '../packingQuantity'
 import { GroupChanged, countAmount, exactAnchor, initialMembers, moreMembers, checkCompleteMembers, validateExact,
-  detailPatch, equalValue, valueOf, type Member, type Exact, type Change, type Value } from '../stockDetailGroups'
+  detailPatch, nonemptyChange, equalValue, valueOf, type Member, type Exact, type Change, type Value } from '../stockDetailGroups'
 import BottomSheet from './ui/BottomSheet.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
 import LocalChoiceButtons from './LocalChoiceButtons.vue'
@@ -48,7 +48,7 @@ function normalize(field: Field, value: Value): Value {
   if (typeof value !== 'string' || field.kind === 'choice_single') return value
   const text = value.trim()
   if (!text) return null
-  if (field.kind === 'number' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text)) {
+  if (field.kind === 'number' && /^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?$/.test(text)) {
     const result = text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text
     return result === '-0' ? '0' : result
   }
@@ -59,8 +59,8 @@ function validate(field: Field, value: Value) {
   if (field.kind === 'number') return typeof value === 'string' && /^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,6})?$/.test(value)
   if (field.kind === 'date') return typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) &&
     !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
-  if (field.kind === 'short_text') return typeof value === 'string' && !/[\r\n]/.test(value) && value.length <= 200
-  if (field.kind === 'long_text') return typeof value === 'string' && value.length <= 2000
+  if (field.kind === 'short_text') return typeof value === 'string' && !/[\r\n\x00]/.test(value) && value.length <= 200
+  if (field.kind === 'long_text') return typeof value === 'string' && !value.includes('\x00') && value.length <= 2000
   if (field.kind === 'yes_no') return typeof value === 'boolean'
   const values = Array.isArray(value) ? value : [value]
   return values.length > 0 && values.every(key => field.options?.some(option => option.key === key))
@@ -228,9 +228,9 @@ async function save() {
       const key = newActionKey()
       const partial = units !== undefined && units < countAmount(row.placement.quantity)
       const result = isCandidate(props.inventory)
-        ? await props.inventory.setSegmentDetails(row.placement.id, { ...changes,
+        ? await props.inventory.setSegmentDetails(row.placement.id, { ...nonemptyChange(changes),
           ...(partial ? { quantity: { unit: 'count', amount: String(units) } } : {}) }, row.placement.version, key)
-        : await props.inventory.setSegmentDetails(row.placement.id, { ...changes,
+        : await props.inventory.setSegmentDetails(row.placement.id, { ...nonemptyChange(changes),
           ...(partial ? { quantity: units } : {}) }, row.placement.version, key)
       if (!active) return
       if (result.data.source.placementId !== row.placement.id || !result.data.changeId) throw new Error('Unexpected receipt')
@@ -257,7 +257,7 @@ onMounted(load)
         <LocalNumberStepper id="apply-detail-count" v-model="count" label="quantity" :max="maximum" :disabled="saving" />
         <p class="subtle">{{ count === String(maximum) ? 'All ' + maximum + ' units' : 'First ' + count + ' of ' + maximum + ' units in group order' }}</p>
       </template>
-      <p v-else-if="measured" class="subtle">Whole row · {{ quantityText(segmentOnly ? row.placement.quantity : row.displayGroup?.quantity ?? row.placement.quantity, true) }}</p>
+      <p v-else-if="measured" class="subtle">Whole row · {{ quantityText(member?.quantity ?? (segmentOnly ? row.placement.quantity : row.displayGroup?.quantity ?? row.placement.quantity), true) }}</p>
       <div v-for="field in fields" :key="field.id" class="segment-field">
         <component :is="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' ? 'span' : 'label'" :for="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' ? undefined : 'segment-' + field.id" class="segment-field-label">{{ field.label }}<span v-if="field.unit"> ({{ field.unit }})</span><span v-if="field.archived"> · Archived</span></component>
         <p v-if="field.archived" :id="'segment-' + field.id" class="segment-recorded">{{ touched.has(field.id) ? 'Not recorded' : archivedValues(field.id) }}</p>

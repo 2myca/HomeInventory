@@ -387,14 +387,16 @@ async function undoDetails(ids: string[]) {
   if (!active || undoBusy.value || detailTarget.value) return
   undoBusy.value = true
   emit('editing', true)
-  let refused = false
+  let restored = 0
+  let failure = ''
   try {
     for (const id of [...ids].reverse()) {
       if (!active) return
-      try { await props.inventory.undoSegmentDetails(id, newActionKey()) }
+      try { await props.inventory.undoSegmentDetails(id, newActionKey()); ++restored }
       catch (cause) {
         if (expired(cause)) return
-        refused = true
+        failure = cause instanceof LocalApiError && [404, 409, 412].includes(cause.status)
+          ? "Can't undo. Changed since." : 'Undo not confirmed. Reloaded.'
         // Do not retry an uncertain receipt or continue modifying records.
         break
       }
@@ -402,7 +404,7 @@ async function undoDetails(ids: string[]) {
     await load()
     if (active) {
       emit('changed')
-      toasts.show({ message: refused ? "Can't undo. Changed since." : 'Details restored' })
+      toasts.show({ message: failure ? (restored ? 'Some details restored. ' : '') + failure : 'Details restored' })
     }
   } finally { if (active) { undoBusy.value = false; emit('editing', false) } }
 }
@@ -718,11 +720,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
               <button v-if="positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="move(row)">Move items</button>
             </template>
           </div>
-          <LocalStockGroupUnits v-if="groupFor(row) && countedMultiple(groupQuantity(row))" :row="row" :inventory="inventory" :disabled="undoBusy"
+          <LocalStockGroupUnits v-if="groupFor(row) && (!wholeSegment(row) || countedMultiple(groupQuantity(row)))" :row="row" :inventory="inventory" :disabled="undoBusy"
             @edit="(member, unit) => editDetails(row, member, unit)" @view="selectStock" @expired="emit('expired')" @review="completeDetails([], 'Changed elsewhere. Reloaded.')" />
-          <template v-else-if="groupFor(row) && !wholeSegment(row)">
-            <button type="button" class="small-action" :aria-label="'View stock record, ' + groupLabel(row)" @click="selectStock(row.placement.id)">View</button>
-          </template>
         </div>
         <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
       </section>
