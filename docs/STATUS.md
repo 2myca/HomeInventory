@@ -7,6 +7,12 @@ Branch `phase-6c1-type-editors`, based on verified main `2ac3834` (#257 merged, 
 Details and barcode writes save independently of the name/category form; on cancellation the parent still refreshes if a child write occurred. Reordering details uses versioned single-definition writes (the transport has no multi-row operation); a partial/uncertain outcome reloads current order before another write. Legacy text removal uses the ordinary versioned upc edit, preserving the barcode list. Test coverage in `LocalTypeEditors.test.ts` and real synthetic desktop/phone screenshots in `tools/visual/find-dashboard.mjs`; Actions results and screenshot artifact in the PR. Next: phase 6c-2 Item detail values/group expansion and quantity-scoped edit/Undo; do not change the costing gate.
 
 
+## UI workstream — Phase 6c-2 stock row details (#178), 2026-12-29
+
+Branch `phase-6c2-stock-details`, based on verified main `2892e12` (#259 merged; all four PR workflows successful). Front end only: uses the existing server group label/key, totals and purpose breakdown; exact group read plus explicit 50-member paging; count-limited detail changes, archived-value clearing, measured whole-row edits and receipt Undo. Filtered lists retain their existing segment-level server counts, but show whole group totals as decided in Phase 6a. A repeated key collapses within each server page; the next page can still contain that group.
+
+An edit spanning several real segments uses distinct versioned, receipt-backed writes in the same member order as the expanded units. Mixed values stay untouched unless explicitly edited. Only the changed fields on each selected segment are sent. The existing API has no atomic multi-segment edit/Undo, so a partial or unconfirmed result stops further writes, reloads, and offers Undo for confirmed receipts only; the user may choose a particular unit instead. No server, API, generated types, migration, costing or deployment changes. Synthetic desktop/phone visual states and test results are tracked in the PR; CI is required before merge. Next: review 6c-2 and follow the approved roadmap.
+
 ## Server workstream — Phase 6b Type detail writes (#178), 2026-12-28
 
 Branch `phase-6b-type-detail-writes`, started on main `c008ef4` (#246 merged), with main `293ad34` (#258, below) merged in. #256 (item page filters, web only) is open and shares no file with this branch.
