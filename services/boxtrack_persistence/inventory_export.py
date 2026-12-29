@@ -26,6 +26,9 @@ Phase 6a (#178): ``type_detail_definitions``, ``placement_detail_values`` and
 ``segment_detail_changes`` only serves Undo and is excluded: the current values
 are exported, and an archive should not bring back values that were replaced.
 
+``household_settings`` (#251) is exported. No row means that the household never
+changed its settings. ``household_settings.restore_household_settings`` puts them back.
+
 The database URL comes from the environment, never the command line.
 """
 import argparse
@@ -33,6 +36,7 @@ import base64
 from datetime import date, datetime, time
 from decimal import Decimal
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -52,7 +56,7 @@ URL_VARIABLE = "BOXTRACK_INVENTORY_EXPORT_DATABASE_URL"
 # Household inventory data. Every table here has a group_id column.
 EXPORTED_TABLES = (
     "asset_purchases", "catalogue_items", "container_number_sequences", "container_packing_states",
-    "containers", "cost_household_modes", "individual_assets", "inventory_activity", "item_photos",
+    "containers", "cost_household_modes", "household_settings", "individual_assets", "inventory_activity", "item_photos",
     "locations", "material_cost_debits", "material_cost_destinations", "material_cost_operations",
     "media_assets", "media_links", "placement_cost_components", "placement_cost_states",
     "placement_detail_values", "placements",
@@ -83,6 +87,7 @@ FIRST_EXPORT_REVISION = "0037_packing_sessions"
 # with the migrations, so a new exported table cannot be left out.
 TABLES_ADDED_AT = {
     "0038_type_details": frozenset({"placement_detail_values", "type_barcodes", "type_detail_definitions"}),
+    "0040_household_settings": frozenset({"household_settings"}),
 }
 
 
@@ -191,12 +196,21 @@ def write_archive(snapshot: dict, directory) -> Path:
     return path
 
 
-def verify_archive(path) -> dict:
+def open_archive(source) -> zipfile.ZipFile:
+    """An archive for reading, from its path or from its bytes."""
+    return zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
+
+
+def verify_archive(source) -> dict:
     """Check format, exact table set, row counts and checksums; return the manifest.
 
     The table set is that of the revision in the manifest, not of this code.
+
+    ``source`` is a path or the archive's bytes. The result holds only for what was
+    read here. To import anything, read the file once and use the same bytes for
+    this and for the rows: a file can be replaced between two reads.
     """
-    with zipfile.ZipFile(path) as archive:
+    with open_archive(source) as archive:
         names = set(archive.namelist())
         manifest = json.loads(archive.read("manifest.json"))
         if manifest.get("format") != FORMAT:

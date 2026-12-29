@@ -2814,3 +2814,28 @@ Second review of #257, decided by the owner on 2026-12-28:
 
 - **Two places where the server was looser than its contract.** An edit with `options: null` is now refused. Creating a detail accepts null for `splitsDisplay` and `position`, as other creations do, and the contract now says so.
 - **Why the requirement sits inside `allOf`.** With `anyOf` directly on the schema, the client generator turns the whole body into `unknown`, and 6c would get no type checking. The nested form validates the same. A type test in `localApi.test.ts` keeps it that way for both versions.
+
+## 2026-12-29 — Household default currency (#251)
+
+Each household has one default currency. It only prefills new money entries (screens: #240, #250). Every stored amount keeps its own currency.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Existing households | No backfill. A household without a row in `household_settings` (0040) reads as CAD at version 1 | The inventory database has no list of households. They would have to be collected from every table, one without records would be missed, and PostgreSQL's forced row-level security would have to be lifted for it. The result for users is the same |
+| First change | Adds the row at version 1 and changes it to version 2, in one transaction | `If-Match: "1"` works with and without a row, and two first changes at once cannot overwrite each other |
+| Who can change it | New permission `boxtrack.household.manage`, granted to the HA-local owner | There was no owner or admin permission, only `add` and `update`, and in the hosted plan adults who are not the owner have `update` too |
+| What it covers | Every action that only the household owner may do: household settings (#251, #240), turning workspaces on and off (#255), and later members and billing. New owner-only actions use it instead of adding a permission each | Owner, 2026-12-29. The name follows the existing pattern: what it is about, then the verb, as in `boxtrack.inventory.add` |
+| Hosted, later | GroundCore's staged registration gets the permission before the hosted app has these actions. Proposal: guardians only. Household membership itself stays with GroundCore (DESIGN.md) | Until then a hosted caller is refused. The name is not stored in any record |
+| Who can read it | Every member with access to the household | It prefills everyone's entries |
+| Initial value | Provisioning takes an optional `--currency`. Without it nothing is stored, so it is CAD. This replaces the browser region hint of #251 | On HA-local an operator creates the household, without a browser |
+| Two databases | The owner is in the auth database and the currency in the inventory database. The currency is saved first and the owner last | They cannot commit together. If either fails there is no owner, and running it again is safe |
+| Household that already has a currency | Provisioning and import refuse another one instead of overwriting it | It can come from a restored export or from the owner |
+| Region table | `currency_for_region`, for creating households in the app later. Every region gets its own currency, such as SEK for Sweden. CAD is for Canada, and for a region that is missing or unknown. Nothing calls it, and the region is never stored | Owner, 2026-12-29. The table is a copy of the current tender of 255 regions in Unicode CLDR 49.1.0, with its source, version and license, in `region_currencies.py`. It agrees with the owner's first table |
+| Allowed codes | The 155 codes of ISO 4217 list one (published 2026-09-17) that people pay with. Funds, metals, units of account and test codes are left out | A fixed list, as decided. Both local OpenAPI files list the codes, and a test compares them with the server |
+| Withdrawn codes | Cannot be chosen, but a saved one stays readable and importable | Codes are withdrawn over time, such as BGN in 2026. The database checks only the form: three capitals |
+| Activity | `metadata_changed` on subject `household`, with the old and the new code | Codes are not personal data |
+
+- **Import.** There is no household importer yet, only the export; it is #261. This change adds the part for this setting, `restore_household_settings`, for that importer to call. It checks the archive and the household, and restores code and version.
+- **Costing.** A household with the paused costing marker refuses this read and this change, like every ordinary one.
+
+Existing tests changed: the PostgreSQL RLS table count 43 → 44, the head revision, and the table sets of exports made before 0040.

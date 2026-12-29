@@ -4070,7 +4070,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 43)
+            self.assertEqual(len(protected), 44)
+            self.assertIn("household_settings", protected)  # 0040
             self.assertIn("segment_detail_changes", protected)  # 0039
             self.assertTrue({"type_detail_definitions", "placement_detail_values", "type_barcodes"} <= protected)  # 0038
             self.assertTrue({"packing_session_boxes", "container_packing_states"} <= protected)  # 0037
@@ -4676,7 +4677,7 @@ class PersistenceTests(unittest.TestCase):
                 command.downgrade(config, "0037_packing_sessions")
         with self.engine.connect() as connection:
             self.assertEqual(connection.execute(text("SELECT version_num FROM boxtrack_inventory.alembic_version")).scalar_one(),
-                             "0039_segment_detail_changes")
+                             "0040_household_settings")
 
     def test_type_detail_definition_checks(self):
         from uuid6 import uuid7
@@ -5541,7 +5542,8 @@ class PersistenceTests(unittest.TestCase):
         excluded_later = {"segment_detail_changes"}  # 0039
         self.assertEqual(set(at_0037) | set(EXCLUDED_TABLES) - excluded_later | {"alembic_version"}, self.tables_at_0037)
         for revision in ("0038_type_details", "0039_segment_detail_changes"):
-            self.assertEqual(exported_tables_at(revision), EXPORTED_TABLES)
+            self.assertEqual(set(exported_tables_at(revision)), set(EXPORTED_TABLES) - {"household_settings"})
+        self.assertEqual(exported_tables_at("0040_household_settings"), EXPORTED_TABLES)
 
     def test_household_export_includes_type_details(self):
         import tempfile
@@ -6639,3 +6641,339 @@ class PersistenceTests(unittest.TestCase):
                           lambda: f.reads.display_group_members(segment, **f.scope)):
             with self.assertRaises(QuantityContractRequired):
                 operation()
+
+    # --- Household default currency (#251) ----------------------------------------
+
+    def _currency_household(self, group=None):
+        """An owner, a member who may add and edit inventory, and the settings service."""
+        from types import SimpleNamespace
+        from uuid6 import uuid7
+        from services.boxtrack_application.household_settings import HouseholdSettingsService
+        f = SimpleNamespace(group=group or uuid7(), owner=uuid7(), member=uuid7())
+        member = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+        granted = {f.owner: member | {"boxtrack.household.manage"}, f.member: member}
+        f.allow = dict(check_access=lambda a, g: g == f.group and a in granted,
+                       check_permission=lambda a, g, p: g == f.group and p in granted.get(a, ()))
+        f.settings = HouseholdSettingsService(self.engine, **f.allow)
+        f.as_owner, f.as_member = ({"group_id": f.group, "account_id": account} for account in (f.owner, f.member))
+        def change(code, version, key=None, **scope):
+            return f.settings.update({"defaultCurrency": code}, **{**f.as_owner, **scope}, expected_version=version,
+                                     idempotency_key=key or uuid7().hex)
+        f.change = change
+        return f
+
+    def _currency_rows(self, group):
+        """Stored settings, and what a change writes next to them."""
+        from services.boxtrack_persistence.models import HouseholdSettings
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            row = session.execute(select(HouseholdSettings.default_currency, HouseholdSettings.version).where(
+                HouseholdSettings.group_id == group)).one_or_none()
+            count = lambda model: session.scalar(select(func.count()).select_from(model).where(model.group_id == group))
+            return tuple(row) if row else None, count(InventoryActivity), count(CreationReceipt)
+
+    def test_household_currency_is_read_by_members_and_changed_by_the_owner(self):
+        from uuid6 import uuid7
+        f = self._currency_household()
+        for scope in (f.as_owner, f.as_member):
+            self.assertEqual(f.settings.get(**scope), {"defaultCurrency": "CAD", "version": 1})
+        self.assertEqual(self._currency_rows(f.group), (None, 0, 0))  # reading stores nothing
+        for refused, error in ((f.as_member, InventoryWriteForbidden), ({"account_id": uuid7()}, InventoryNotFound)):
+            with self.assertRaises(error):
+                f.change("USD", 1, **refused)
+        for refused in ({**f.as_owner, "account_id": uuid7()}, {**f.as_owner, "group_id": uuid7()}):
+            with self.assertRaises(InventoryNotFound):
+                f.settings.get(**refused)
+        for code in ("usd", "Usd", "USD ", "ZZZ", "BGN", "XAU", "", None):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                f.change(code, 1)
+        with self.assertRaises(InventoryPreconditionRequired):
+            f.change("USD", None)
+        with self.assertRaises(InventoryVersionMismatch):
+            f.change("USD", 2)
+        self.assertEqual(self._currency_rows(f.group), (None, 0, 0))  # and so does every refusal
+
+        self.assertEqual(f.change("USD", 1), {"defaultCurrency": "USD", "version": 2})
+        self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "USD", "version": 2})
+        with self.assertRaises(InventoryVersionMismatch):
+            f.change("EUR", 1)
+        self.assertEqual(f.change("CAD", 2)["version"], 3)  # changing it back is the same edit
+        self.assertEqual(f.change("CAD", 3)["version"], 4)  # the same code is an accepted edit too
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            events = session.scalars(select(InventoryActivity).where(InventoryActivity.group_id == f.group)
+                                     .order_by(InventoryActivity.id)).all()
+        self.assertEqual({(e.kind, e.subject_type, e.subject_id, e.actor_id) for e in events},
+                         {("metadata_changed", "household", f.group, f.owner)})
+        self.assertEqual([e.details for e in events], [
+            {"fields": ["defaultCurrency"], "previousCurrency": old, "defaultCurrency": new, "version": version}
+            for old, new, version in (("CAD", "USD", 2), ("USD", "CAD", 3), ("CAD", "CAD", 4))])
+
+    def test_existing_households_read_cad_without_a_backfill(self):
+        from services.boxtrack_persistence.models import HouseholdSettings
+        for group in (A, B, *self.LEGACY_UPC):  # households with records from before 0040
+            f = self._currency_household(group)
+            self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "CAD", "version": 1})
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                self.assertIsNone(session.get(HouseholdSettings, group))
+
+    def test_household_currency_change_is_saved_once_per_key(self):
+        f = self._currency_household()
+        first = f.change("USD", 1, "same")
+        self.assertEqual(f.change("USD", 1, "same"), first)
+        self.assertEqual(self._currency_rows(f.group), (("USD", 2), 1, 1))
+        f.change("EUR", 2)
+        # Still the original answer, although the household has moved on.
+        self.assertEqual(f.change("USD", 1, "same"), first)
+        for other in (("GBP", 1), ("USD", 3)):
+            with self.assertRaises(CreationConflict):
+                f.change(*other, "same")
+        with self.assertRaises(InventoryWriteForbidden):  # a retry is authorized again
+            f.change("USD", 1, "same", **f.as_member)
+        self.assertEqual(self._currency_rows(f.group), (("EUR", 3), 2, 2))
+        with patch("services.boxtrack_application.household_settings.append_activity", side_effect=RuntimeError("fixture")):
+            with self.assertRaises(RuntimeError):
+                f.change("JPY", 3, "failed")
+        self.assertEqual(self._currency_rows(f.group), (("EUR", 3), 2, 2))
+        self.assertEqual(f.change("JPY", 3, "failed"), {"defaultCurrency": "JPY", "version": 4})
+
+    def test_household_currency_changes_at_once(self):
+        """Also the first change ever, when there is no row to lock yet."""
+        f = self._currency_household()
+        for version in range(1, 7):
+            barrier = Barrier(2, timeout=10)
+            def attempt(code):
+                barrier.wait()
+                try:
+                    return f.change(code, version)["defaultCurrency"]
+                except InventoryVersionMismatch:
+                    return "stale"
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(attempt, ("USD", "EUR")))
+            self.assertEqual(results.count("stale"), 1, results)
+            winner, = set(results) - {"stale"}
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": winner, "version": version + 1})
+        def retry(_):
+            return f.change("CHF", 7, "one key")
+        with ThreadPoolExecutor(3) as pool:
+            self.assertEqual(list(pool.map(retry, range(3))), [{"defaultCurrency": "CHF", "version": 8}] * 3)
+        self.assertEqual(self._currency_rows(f.group), (("CHF", 8), 7, 7))
+
+    def test_household_currency_is_isolated_between_households(self):
+        from services.boxtrack_persistence.models import HouseholdSettings
+        mine, theirs = self._currency_household(), self._currency_household()
+        theirs.change("JPY", 1, "key")
+        self.assertEqual(mine.settings.get(**mine.as_owner), {"defaultCurrency": "CAD", "version": 1})
+        # The same key and version belong to my household alone.
+        self.assertEqual(mine.change("USD", 1, "key"), {"defaultCurrency": "USD", "version": 2})
+        self.assertEqual(theirs.settings.get(**theirs.as_owner), {"defaultCurrency": "JPY", "version": 2})
+        for call in (lambda: mine.settings.get(**{**mine.as_owner, "group_id": theirs.group}),
+                     lambda: mine.change("EUR", 2, group_id=theirs.group)):
+            with self.assertRaises(InventoryNotFound):
+                call()
+        self.assertEqual(self._currency_rows(theirs.group), (("JPY", 2), 1, 1))
+        if self.postgres:
+            table = HouseholdSettings.__table__
+            with self.engine.connect() as conn:  # no household selected
+                self.assertEqual(conn.execute(select(func.count()).select_from(table)).scalar_one(), 0)
+            with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                self.assertEqual(session.scalars(select(table.c.group_id)).all(), [mine.group])
+                self.assertEqual(session.execute(table.update().values(default_currency="EUR").where(
+                    table.c.group_id == theirs.group)).rowcount, 0)
+            with self.assertRaises(DBAPIError):
+                with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                    session.execute(table.insert().values(group_id=self._currency_household().group, default_currency="EUR"))
+
+    def test_household_currency_database_checks(self):
+        from services.boxtrack_persistence.models import HouseholdSettings
+        table, group = HouseholdSettings.__table__, self._currency_household().group
+        def insert(**values):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.execute(table.insert().values(group_id=group, **values))
+        # Core inserts skip the service, so the database itself must refuse.
+        for values in (dict(default_currency="cad"), dict(default_currency="CAd"), dict(default_currency="CA"), dict(default_currency="CA "),
+                       dict(default_currency="C4D"), dict(default_currency=""), dict(default_currency="CAD", version=0)):
+            with self.subTest(values=values):
+                self.assert_constraint_violation(lambda: insert(**values), kind="check")
+        with self.assertRaises((IntegrityError, OperationalError)):
+            insert(default_currency=None)
+        insert(default_currency="CAD")
+        self.assertEqual(self._currency_rows(group)[0], ("CAD", 1))
+        self.assert_constraint_violation(lambda: insert(default_currency="USD"), kind="unique")
+
+    def test_household_currency_changes_no_recorded_amount(self):
+        from decimal import Decimal
+        from datetime import date
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        from services.boxtrack_persistence.inventory_export import capture
+        from services.boxtrack_persistence.models import (AssetPurchase, CostHouseholdMode, IndividualAsset, PlacementCostComponent,
+                                                          PlacementCostState, QuantityContractGate, StockAcquisition, StockLot)
+        f = self._currency_household()
+        item, purchased = uuid7(), {}
+        updates = InventoryUpdateService(self.engine, **f.allow)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(CatalogueItem(group_id=f.group, id=item, name="Priced"))
+            session.flush()
+            # Recorded in the default, in another currency, without a price, and imported as it was.
+            for amount, currency in (("12.5000", "CAD"), ("99.0000", "USD"), (None, None), ("0.0000", "DEM")):
+                asset, placement = uuid7(), uuid7()
+                session.add(IndividualAsset(group_id=f.group, id=asset, item_id=item))
+                session.flush()
+                session.add_all([
+                    AssetPurchase(group_id=f.group, id=uuid7(), asset_id=asset, purchase_date=date(2024, 2, 3), store="Shop",
+                                  amount=None if amount is None else Decimal(amount), currency=currency),
+                    Placement(group_id=f.group, id=placement, item_id=item, asset_id=asset, quantity=1)])
+                purchased[placement] = currency
+        def recorded():
+            tables = capture(self.engine, f.group)["tables"]
+            return {name: rows for name, rows in tables.items() if name not in ("household_settings", "inventory_activity")}
+        before = recorded()
+        self.assertEqual(len(before["asset_purchases"]), 4)
+        for version, code in enumerate(("USD", "JPY", "CAD"), 1):
+            f.change(code, version)
+            self.assertEqual(recorded(), before)
+        # Nor does the server fill in the default when an amount is saved without a currency.
+        placement = next(key for key, currency in purchased.items() if currency is None)
+        body = {"purchaseDate": None, "amount": "5", "currency": None, "store": None, "warrantyDuration": None, "warrantyUnit": None}
+        with self.assertRaisesRegex(ValueError, "Amount and currency"):
+            updates.set_asset_purchase(placement, body, **f.as_owner, expected_version=1)
+        self.assertEqual(recorded(), before)
+
+        # A household with costs stays closed to current services, so its amounts cannot change either.
+        lot, stock = uuid7(), uuid7()
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(StockLot(group_id=f.group, id=lot, item_id=item))
+            session.flush()
+            session.add(Placement(group_id=f.group, id=stock, item_id=item, lot_id=lot, quantity=3))
+        with migration_fixture_session(self.engine, f.group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
+            session.flush()
+            session.add(StockAcquisition(group_id=f.group, lot_id=lot, item_id=item, quantity=Decimal(3), quantity_unit="count",
+                                         amount=Decimal("7.5"), currency="GBP"))
+            session.add(PlacementCostState(group_id=f.group, placement_id=stock, incomplete=0))
+            session.flush()
+            session.add(PlacementCostComponent(group_id=f.group, placement_id=stock, currency="GBP", amount=Decimal("7.5")))
+        before = capture(self.engine, f.group)["tables"]
+        for call in (lambda: f.change("USD", 4), lambda: f.settings.get(**f.as_owner)):
+            with self.assertRaises(QuantityContractRequired):
+                call()
+        self.assertEqual(capture(self.engine, f.group)["tables"], before)
+
+    def test_provisioned_household_currency(self):
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, initialize_default_currency
+        def provision(f, code):
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                initialize_default_currency(session, code)
+        without, chosen = self._currency_household(), self._currency_household()
+        self.assertEqual(without.settings.get(**without.as_owner), {"defaultCurrency": "CAD", "version": 1})
+        for code in ("usd", "ZZZ", None):
+            with self.assertRaises(ValueError):
+                provision(chosen, code)
+        provision(chosen, "USD")
+        provision(chosen, "USD")  # a repeated run is harmless
+        self.assertEqual(self._currency_rows(chosen.group), (("USD", 1), 0, 0))
+        with self.assertRaises(HouseholdSettingsConflict):
+            provision(chosen, "EUR")
+        self.assertEqual(chosen.settings.get(**chosen.as_owner), {"defaultCurrency": "USD", "version": 1})
+        # The owner's first change works the same with and without a stored row.
+        for f in (without, chosen):
+            self.assertEqual(f.change("GBP", 1), {"defaultCurrency": "GBP", "version": 2})
+            with self.assertRaises(HouseholdSettingsConflict):
+                provision(f, "USD")
+            self.assertEqual(self._currency_rows(f.group)[0], ("GBP", 2))
+
+    def test_household_currency_export_and_import(self):
+        import tempfile
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, restore_household_settings
+        from services.boxtrack_persistence.inventory_export import InventoryExportError, capture, verify_archive, write_archive
+        from services.boxtrack_persistence.models import HouseholdSettings
+        f, untouched = self._currency_household(), self._currency_household()
+        f.change("USD", 1)
+        f.change("EUR", 2)
+        def restore(path, group=f.group):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                return restore_household_settings(session, path)
+        def forget():
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                session.delete(session.get(HouseholdSettings, f.group))
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = capture(self.engine, f.group)
+            path = write_archive(snapshot, f"{directory}/new")
+            self.assertEqual(verify_archive(path)["tableCounts"]["household_settings"], 1)
+            forget()
+            self.assertEqual(f.settings.get(**f.as_owner)["defaultCurrency"], "CAD")
+            self.assertTrue(restore(path))
+            self.assertTrue(restore(path.read_bytes()))  # or its bytes; again changes nothing
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "EUR", "version": 3})
+            self.assertEqual(capture(self.engine, f.group)["tables"], snapshot["tables"])
+            self.assertEqual(f.change("JPY", 3)["version"], 4)  # the version goes on from there
+            with self.assertRaises(HouseholdSettingsConflict):  # never overwrites a later choice
+                restore(path)
+            self.assertEqual(self._currency_rows(f.group)[0], ("JPY", 4))
+            with self.assertRaisesRegex(InventoryExportError, "another household"):
+                restore(path, untouched.group)
+
+            # Never changed: no row to export, and CAD again after an import.
+            path = write_archive(capture(self.engine, untouched.group), f"{directory}/untouched")
+            self.assertEqual(verify_archive(path)["tableCounts"]["household_settings"], 0)
+            self.assertFalse(restore(path, untouched.group))
+            self.assertEqual(untouched.settings.get(**untouched.as_owner), {"defaultCurrency": "CAD", "version": 1})
+            # An export from before 0040 has no such table.
+            older = {**snapshot, "schemaRevision": "0039_segment_detail_changes",
+                     "tables": {name: rows for name, rows in snapshot["tables"].items() if name != "household_settings"}}
+            self.assertFalse(restore(write_archive(older, f"{directory}/older")))
+            self.assertEqual(self._currency_rows(f.group)[0], ("JPY", 4))
+
+            forget()
+            def altered(name, **values):
+                row, = snapshot["tables"]["household_settings"]
+                return write_archive({**snapshot, "tables": {**snapshot["tables"], "household_settings": [{**row, **values}]}}, f"{directory}/{name}")
+            for number, values in enumerate((dict(default_currency="eur"), dict(default_currency=None), dict(version=0), dict(version="3"))):
+                with self.subTest(values=values), self.assertRaises(InventoryExportError):
+                    restore(altered(f"bad{number}", **values))
+            self.assertIsNone(self._currency_rows(f.group)[0])
+            # A code that was active when it was saved comes back, even if it has been withdrawn since.
+            self.assertTrue(restore(altered("withdrawn", default_currency="BGN")))
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "BGN", "version": 3})
+            self.assertEqual(f.change("EUR", 3), {"defaultCurrency": "EUR", "version": 4})
+
+    def test_an_archive_replaced_after_verification_is_not_imported(self):
+        """Second review of #260: the settings must come from the bytes that were verified."""
+        import os
+        import tempfile
+        from pathlib import Path
+        from services.boxtrack_persistence import inventory_export
+        from services.boxtrack_persistence.household_settings import restore_household_settings
+        from services.boxtrack_persistence.models import HouseholdSettings
+        verify = inventory_export.verify_archive
+        def overwrite(path, data):
+            path.write_bytes(data)
+        def swap(path, data):
+            other = path.with_suffix(".other")
+            other.write_bytes(data)
+            os.replace(other, path)
+        for replace in (overwrite, swap):
+            with self.subTest(replace.__name__), tempfile.TemporaryDirectory() as directory:
+                mine, theirs = self._currency_household(), self._currency_household()
+                mine.change("USD", 1)
+                theirs.change("JPY", 1)
+                theirs.change("EUR", 2)
+                path, other = (inventory_export.write_archive(inventory_export.capture(self.engine, f.group), f"{directory}/{name}")
+                               for name, f in (("mine", mine), ("theirs", theirs)))
+                with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                    session.delete(session.get(HouseholdSettings, mine.group))
+                def verify_then_replace(archive):
+                    manifest = verify(archive)
+                    replace(Path(path), other.read_bytes())
+                    return manifest
+                def restore():
+                    with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                        return restore_household_settings(session, path)
+                with patch.object(inventory_export, "verify_archive", side_effect=verify_then_replace) as verified:
+                    self.assertTrue(restore())
+                verified.assert_called_once()
+                self.assertEqual(path.read_bytes(), other.read_bytes())  # it really was replaced
+                self.assertEqual(self._currency_rows(mine.group)[0], ("USD", 2))  # not their EUR, version 3
+                with self.assertRaisesRegex(inventory_export.InventoryExportError, "another household"):
+                    restore()  # the other archive, now that it is verified itself
+                self.assertEqual(self._currency_rows(mine.group)[0], ("USD", 2))

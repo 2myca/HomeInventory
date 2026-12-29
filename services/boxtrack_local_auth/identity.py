@@ -12,12 +12,18 @@ from uuid6 import uuid7
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, _require_uuidv7
+from services.boxtrack_persistence.currencies import require_currency
+from services.boxtrack_persistence.database import inventory_session
+from services.boxtrack_persistence.household_settings import initialize_default_currency
 from .database import require_local_auth_engine
 from .models import LocalOwner
 
 # Werkzeug implements the KDF; benchmark on actual HA hardware before activation.
 PASSWORD_METHOD = "scrypt:32768:8:3"
-OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update"})
+# household.manage is for everything that only the household owner may do: settings today
+# (#251), later also workspaces, members and billing. GroundCore's registration does not
+# have it yet, so a hosted caller never gets it.
+OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update", "boxtrack.household.manage"})
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}", re.ASCII)
 
 
@@ -56,11 +62,33 @@ def validate_password(value):
     return value
 
 
+def _store_first_currency(inventory_engine, group_id, currency):
+    try:
+        with inventory_session(inventory_engine, authorized_group_id=group_id) as session:
+            initialize_default_currency(session, currency)
+    except SQLAlchemyError:
+        raise InventoryAccessUnavailable("Inventory database unavailable") from None
+
+
 def bootstrap_owner(engine: Engine, *, group_id: UUID, username: str, password: str,
-                    environ=None) -> LocalPrincipal:
-    """Operator-only initialization, not self-registration or account recovery."""
+                    environ=None, currency: str | None = None,
+                    inventory_engine: Engine | None = None) -> LocalPrincipal:
+    """Operator-only initialization, not self-registration or account recovery.
+
+    `currency` is the household's first default currency (#251). It is stored in
+    the inventory database, so it needs `inventory_engine`. Without it nothing is
+    stored there, and the household has CAD, or what a restored export says.
+
+    The two databases cannot commit together. The currency is saved first and the
+    owner last: if either fails there is no owner, and running it again is safe.
+    """
     require_local_auth_engine(engine, environ=environ)
     _require_uuidv7(group_id, "verified local household ID")
+    if currency is not None:
+        require_currency(currency)
+        if (inventory_engine is None or inventory_engine.url.drivername != "mariadb+pymysql"
+                or inventory_engine.url.database != "boxtrack_inventory"):
+            raise ValueError("A default currency requires the separate MariaDB inventory database")
     username = normalize_username(username)
     password_hash = generate_password_hash(validate_password(password), method=PASSWORD_METHOD)
     account_id = uuid7()
@@ -71,6 +99,8 @@ def bootstrap_owner(engine: Engine, *, group_id: UUID, username: str, password: 
             session.add(LocalOwner(singleton=1, account_id=account_id, group_id=group_id,
                                    username=username, password_hash=password_hash, enabled=True))
             session.flush()
+            if currency is not None:
+                _store_first_currency(inventory_engine, group_id, currency)
     except IntegrityError as error:
         # A competing operator bootstrap can win the singleton PK race.
         if getattr(error.orig, "args", (None,))[0] == 1062:

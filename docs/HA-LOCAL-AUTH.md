@@ -57,6 +57,20 @@ argument or default. Bootstrap is one-time (singleton primary key);
 re-running cannot replace identity or passwords. No automatic migrations
 at startup. Do not run against the current HA installation yet.
 
+`bootstrap-owner` also takes an optional default currency for the household (#251):
+
+| Option | Result |
+| --- | --- |
+| None | Nothing is stored: the household has CAD, or what a restored export says. The inventory database is not needed |
+| `--currency USD` | Stored in the inventory database. Needs `BOXTRACK_INVENTORY_DATABASE_URL` and a migrated `boxtrack_inventory` (0040) |
+| An unknown or lowercase code | Refused before the password prompt |
+| Another code than the household already has | Refused, and no owner is created. Run it again without `--currency` |
+
+The owner also has `boxtrack.household.manage`, for every action that only the
+household owner may do. Today that is the default currency (#251). Household
+settings (#240), turning workspaces on and off (#255), and later members and
+billing use the same permission.
+
 The local adapter implements check_access(account_id, group_id) and
 check_permission(account_id, group_id, permission) already consumed by
 inventory. Both read current enabled owner state; wrong household or

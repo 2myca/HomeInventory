@@ -1,5 +1,21 @@
 # BoxTrack — Status
 
+## Server workstream — Household default currency (#251), 2026-12-29
+
+Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged), with main `2892e12` (#259) and `b496016` (#262), both below, merged in.
+
+| Part | State |
+| --- | --- |
+| Stored setting (0040), read for members, change for the owner | Done |
+| Optional currency when provisioning; region table for later | Done |
+| Household export, and the import step for this setting | Done. An importer for a whole household is #261 |
+| Transport methods in `localApi.ts` | Done |
+| Screens | Not here: Settings → Household is #240, prefilling is #250 |
+
+- Local v1 draft.42, v2 candidate draft.7, shared 0040; hosted draft.8 and auth 0003 unchanged. New local permission `boxtrack.household.manage`. No costing, GroundCore, HA add-on, activation, deployment or production migration.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (128 tests each), local HTTP on MariaDB 10.11 (40), local identity (1), unit (208), web typecheck, tests (546) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Decisions: "Household default currency" in DECISIONS.md. The second review's finding (restore integrity) is fixed; see "Review follow-up" in the PR. Next: the owner's merge.
+
 ## UI workstream — Phase 6c-1 Type details, barcodes and category (#178), 2026-12-29
 
 Branch `phase-6c1-type-editors`, based on verified main `2ac3834` (#257 merged, all ten triggered workflows green; no open PRs at branch start). Local v1 draft.41, v2 candidate draft.6 and migration 0039 unchanged. Candidate awaiting review: Type edit route uses existing definition and barcode transports, fixed Purchased/Store rows, all seven kinds, stable option keys, archived details, keyboard ordering, barcode-only scanner entry, and the standard SearchField category picker with household suggestions. Type reads show the full barcode list; exact scan results verify secondary codes against Type reads, retaining scope/version checks. No server, API, generated type, migration, costing, or production change.

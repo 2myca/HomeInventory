@@ -4,6 +4,7 @@ from services.boxtrack_application.measured_stock_reads import CanonicalStockRea
 from services.boxtrack_application.shared_media import SharedMediaService
 from services.boxtrack_application.recent_views import RecentViewService
 from services.boxtrack_application.workspace_preferences import WorkspacePreferenceService
+from services.boxtrack_application.household_settings import HouseholdSettingsService
 from services.boxtrack_application.packing_continuation import PackingContinuationService
 from services.boxtrack_application.inventory_creates import InventoryCreateService
 from services.boxtrack_application.inventory_updates import InventoryUpdateService
@@ -56,7 +57,8 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
         production_events = ProductionEventService(inventory_engine, **permissions)
         packing_session = PackingSessionService(inventory_engine, display_names=identity.display_names,
                                                 **permissions)
-        common = dict(recent_views=recent_views, workspace_preferences=workspace_preferences,
+        household_settings = HouseholdSettingsService(inventory_engine, **permissions)
+        common = dict(household_settings=household_settings, recent_views=recent_views, workspace_preferences=workspace_preferences,
                       packing_continuation=packing_continuation, shared_media=shared_media,
                       production_recipes=production_recipes, production_events=production_events,
                       packing_session=packing_session, canonical_quantities=canonical)

@@ -59,7 +59,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -456,6 +456,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def get_packing_continuation(group_id):
             _query(protocol, paging=False)
             return jsonify(protocol.detail_body(packing_continuation.get(**scope(group_id)), g.boxtrack_request_id))
+
+    if household_settings is not None:
+        @blueprint.get("/groups/<group_id>/household-settings", provide_automatic_options=False)
+        def get_household_settings(group_id):
+            _query(protocol, paging=False)
+            return jsonify(protocol.detail_body(household_settings.get(**scope(group_id)), g.boxtrack_request_id))
 
     if workspace_preferences is not None:
         @blueprint.get("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)

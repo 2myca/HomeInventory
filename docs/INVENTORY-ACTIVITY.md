@@ -178,3 +178,9 @@ individual identification in this slice.
 - The answer never says which details changed, their values, the segment, the change ID or the person. The stored event has IDs and counts, and no value either.
 - Every other kind keeps exactly `kind` and `occurredAt`. Other segment edits, such as intended use or serial number, still do not appear.
 - Only readers that opted in to the Type details return these kinds.
+
+## Household settings (#251, local draft.42)
+
+A change of the default currency is a `metadata_changed` event on the subject
+`household`, whose ID is the household's. It has the old and the new code and
+the version. No HTTP read returns it yet.

@@ -44,6 +44,23 @@ class QuantityHouseholdMode(Base):
     )
 
 
+class HouseholdSettings(Base):
+    """Settings of one household (0040). No row means CAD at version 1.
+
+    The default currency prefills new money entries; it says nothing about an
+    amount that is already stored. Read and lock it with household_settings.py.
+    """
+    __tablename__ = "household_settings"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    __mapper_args__ = {"version_id_col": version}
+    default_currency: Mapped[str] = mapped_column(String(3))
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_household_settings_version"),
+        CheckConstraint("LENGTH(default_currency) = 3 AND ASCII(SUBSTRING(default_currency, 1, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(default_currency, 2, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(default_currency, 3, 1)) BETWEEN 65 AND 90", name="ck_household_default_currency"),
+    )
+
+
 def _unit_amount_property(attribute):
     """One physical exact column; explicit row basis selects Python projection.
 

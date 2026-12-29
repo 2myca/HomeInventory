@@ -57,8 +57,10 @@ class InventoryExportClassificationTests(unittest.TestCase):
 class ArchiveRevisionTests(unittest.TestCase):
     """An archive is verified against the revision it records (#246 review 6)."""
     GROUP = "018f0000-0000-7000-8000-000000000001"
-    OLD, NEW = "0037_packing_sessions", "0038_type_details"
+    OLD, NEW, SETTINGS = "0037_packing_sessions", "0038_type_details", "0040_household_settings"
     ADDED = {"placement_detail_values", "type_barcodes", "type_detail_definitions"}
+    AT_OLD = set(EXPORTED_TABLES) - ADDED - {"household_settings"}
+    AT_NEW = AT_OLD | ADDED
 
     def write(self, revision, tables, *, group=None):
         row = {"group_id": {"$type": "uuid", "value": group or self.GROUP}, "quantity": 1}
@@ -68,18 +70,18 @@ class ArchiveRevisionTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         return write_archive(snapshot, directory.name)
 
-    def test_archives_of_both_revisions_verify(self):
-        old = set(EXPORTED_TABLES) - self.ADDED
-        self.assertEqual(len(old), 31)
-        for revision, tables in ((self.OLD, old), (self.NEW, set(EXPORTED_TABLES))):
+    def test_archives_of_every_table_set_verify(self):
+        self.assertEqual((len(self.AT_OLD), len(self.AT_NEW), len(EXPORTED_TABLES)), (31, 34, 35))
+        for revision, tables in ((self.OLD, self.AT_OLD), (self.NEW, self.AT_NEW), (self.SETTINGS, set(EXPORTED_TABLES))):
             with self.subTest(revision=revision):
                 manifest = verify_archive(self.write(revision, tables))
                 self.assertEqual((manifest["schemaRevision"], set(manifest["tableCounts"])), (revision, tables))
 
     def test_table_set_must_match_the_recorded_revision(self):
-        old = set(EXPORTED_TABLES) - self.ADDED
-        for revision, tables in ((self.OLD, set(EXPORTED_TABLES)), (self.OLD, old | {"type_barcodes"}),
-                                 (self.OLD, old - {"placements"}), (self.NEW, old)):
+        old = self.AT_OLD
+        for revision, tables in ((self.OLD, self.AT_NEW), (self.OLD, old | {"type_barcodes"}),
+                                 (self.OLD, old - {"placements"}), (self.NEW, old),
+                                 (self.NEW, set(EXPORTED_TABLES)), (self.SETTINGS, self.AT_NEW)):
             with self.subTest(revision=revision, tables=len(tables)), self.assertRaisesRegex(InventoryExportError, "member set mismatch"):
                 self.write(revision, tables)
 
@@ -89,7 +91,7 @@ class ArchiveRevisionTests(unittest.TestCase):
                 self.write(revision, EXPORTED_TABLES)
 
     def test_older_archives_keep_every_other_check(self):
-        old = set(EXPORTED_TABLES) - self.ADDED
+        old = self.AT_OLD
         with self.assertRaisesRegex(InventoryExportError, "Foreign household"):
             self.write(self.OLD, old, group="018f0000-0000-7000-8000-000000000002")
         path = self.write(self.OLD, old)
@@ -102,6 +104,21 @@ class ArchiveRevisionTests(unittest.TestCase):
                     archive.writestr(name, data)
             with self.subTest(message), self.assertRaisesRegex(InventoryExportError, message):
                 verify_archive(path)
+
+    def test_the_bytes_of_an_archive_verify_like_its_file(self):
+        path = self.write(self.SETTINGS, set(EXPORTED_TABLES))
+        data = path.read_bytes()
+        self.assertEqual(verify_archive(data), verify_archive(path))
+        path.unlink()  # nothing is read from disk again
+        self.assertEqual(verify_archive(data)["schemaRevision"], self.SETTINGS)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        changed = io.BytesIO()
+        with zipfile.ZipFile(changed, "w") as archive:
+            for name, member in {**members, "tables/household_settings.json": b"[{}]\n"}.items():
+                archive.writestr(name, member)
+        with self.assertRaisesRegex(InventoryExportError, "Checksum mismatch"):
+            verify_archive(changed.getvalue())
 
     def test_every_later_exported_table_names_its_migration(self):
         versions = Path(migrate.__file__).with_name("migrations") / "versions"

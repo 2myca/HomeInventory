@@ -11,6 +11,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [DECISIONS.md](DECISIONS.md) | Decisions, rationale, and clearly marked proposals |
 | [STATUS.md](STATUS.md) | What exists, next work, risks, and verification |
 | [PLAYBOOK.md](PLAYBOOK.md) | GroundCore-style, test-first implementation sequence and checkpoints |
+| [REVIEW-WORKFLOW.md](REVIEW-WORKFLOW.md) | Who reviews what, how findings are posted and answered (owner rule, required) |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and nonfunctional requirements |
 | [UX.md](UX.md) | Task-first responsive UI and adaptive item presentation |
 | [UI-DESIGN.md](UI-DESIGN.md) | Original mockup direction, owner feedback, deferred visual redesign |
