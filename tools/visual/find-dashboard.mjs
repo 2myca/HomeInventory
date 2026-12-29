@@ -337,15 +337,16 @@ async function captureTypeEditors(page, groupId, name) {
   await codePicker.waitFor({ state: 'hidden' })
   await barcodes.getByText('000111222333', { exact: true }).waitFor()
   const category = editor.getByRole('combobox', { name: 'Category (optional)' })
-  await category.fill('Visual cables')
-  await editor.getByRole('option', { name: "Create 'Visual cables'" }).waitFor()
+  const categoryName = 'Visual cables ' + name
+  await category.fill(categoryName)
+  await editor.getByRole('option', { name: "Create '" + categoryName + "'" }).waitFor()
   await category.press('ArrowDown')
   await category.press('Enter')
   await editor.getByRole('button', { name: 'Save', exact: true }).click()
   await editor.waitFor({ state: 'hidden' })
   const current = await page.request.get(new URL(typeUrl, base).href)
   const saved = (await current.json()).data.item
-  if (!current.ok() || saved.category !== 'Visual cables' || saved.upc !== 'ABC-123' || !saved.barcodes.includes('000111222333') ||
+  if (!current.ok() || saved.category !== categoryName || saved.upc !== 'ABC-123' || !saved.barcodes.includes('000111222333') ||
       saved.details.find(detail => detail.key === 'colour')?.options[0]?.key !== 'black' ||
       saved.details.find(detail => detail.key === 'colour')?.options[0]?.label !== 'Charcoal')
     throw new Error('Type edit did not preserve stable keys, legacy text and leading zeros')
