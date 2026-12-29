@@ -2853,12 +2853,13 @@ Parts A and B of #263. A row `×N` can be several segments, and 6b's write chang
 | Undo with a missing row | Refused | The first row lists the others, so an incomplete change is noticed and never undone in part |
 | Superseded group change | A detail change of any touched segment erases the old values of all of them | The group change can never be undone again, so there is no reason to keep them (owner rule of 2026-12-28) |
 | Segments that already have the values | Counted as units, but not touched: no new version, no split, no history, not part of Undo. If nothing is left, 409 `no_change` | 6c-2's sheet does the same. Undo is then not refused because of a segment that was never changed. The write of one whole segment still accepts a change that changes nothing, as in 6b |
-| Limit of 200 segments | For the read as well, with the same 409 `group_limit` | The sheet says so before someone fills it in, and the read stays small. Single segments of such a group can still be changed |
+| Limit of 200 segments | For the read as well, with the same 409 `group_limit` | Confirmed by the owner, 2026-12-29. The sheet says so before someone fills it in, and the read stays small. Single segments of such a group can still be changed |
 | Limit and retry | A retry with the same key is answered first | A split can itself take the group over the limit |
-| Archived details in the read | Included while a member has a value | 6b lets an archived value be cleared, and the sheet offers that today. #263 only names active details |
+| Archived details in the read | Included while a member has a value | Confirmed by the owner, 2026-12-29. 6b lets an archived value be cleared, and the sheet offers that today. #263 only names active details |
 | "Not recorded" and a recorded "no" | Mixed, although both show as one row | The read compares what is stored, as merging does |
 | Definitions in the read | Complete, with options and position | The sheet needs no second request |
 | Read-only records | The values for a single unit; always the number of members that have each | #263. Never a value of one of several |
+| Item history | One entry for each touched segment, so a change of 12 segments shows as 12 lines. The history read does not return the change ID | #263. The owner leaves it as it is for now, 2026-12-29 |
 | Undo answer | `source` as before, the first segment for a group; `sources` lists all, only for a change of several segments | The answer for a change of one segment stays exactly the same |
 | Shared code | Both writes use one function that splits, writes and records | Two versions of the same rules would drift apart. 6b's tests pass unchanged |
 
