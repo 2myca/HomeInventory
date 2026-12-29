@@ -327,7 +327,7 @@ onBeforeUnmount(() => { active = false })
 </script>
 
 <template>
-  <LocalModal title="Purchase &amp; warranty" :close-blocked="busy || blocked" @close="close">
+  <LocalModal class="purchase-warranty-dialog" title="Purchase &amp; warranty" :close-blocked="busy || blocked" @close="close">
     <section class="detail local-container-form purchase-overlay">
       <p class="purchase-subtitle">{{ itemName }}</p>
       <p v-if="busy && !state" role="status">Loading…</p>
@@ -373,7 +373,7 @@ onBeforeUnmount(() => { active = false })
                 <SearchField id="purchase-currency-search" ref="currencyPicker" label="Search currencies" :query="currencyQuery"
                   :options="moreOptions" :selected-id="currency" placeholder="Code or currency name"
                   @query="currencyQuery = $event" @choose="chooseCurrency" />
-                <button type="button" class="small-action" @click="closeCurrencyPicker">Cancel</button>
+                <button type="button" class="small-action" aria-label="Cancel currency search" @click="closeCurrencyPicker">Cancel</button>
               </div>
               <div class="purchase-field">
                 <label for="purchase-store">Store</label>
@@ -429,7 +429,7 @@ onBeforeUnmount(() => { active = false })
       </template>
       <button v-if="blocked" type="button" class="small-action purchase-close" :disabled="busy" @click="emit('review')">Review current stock</button>
       <button v-else type="button" class="small-action purchase-close" :disabled="busy" @click="close">{{ wrote ? 'Done' : 'Cancel' }}</button>
-      <LocalModal v-if="pending" title="Unsaved changes" @close="keepEditing">
+      <LocalModal v-if="pending" class="purchase-warranty-dialog" title="Unsaved changes" @close="keepEditing">
         <p>Keep editing or discard your changes?</p>
         <div class="purchase-prompt-actions">
           <button type="button" class="small-action" @click="keepEditing">Keep editing</button>
@@ -441,6 +441,7 @@ onBeforeUnmount(() => { active = false })
 </template>
 
 <style scoped>
+.purchase-warranty-dialog > :deep(header > button) { min-width: 44px; min-height: 44px; flex: none; font-size: 22px; }
 .purchase-overlay { display: grid; gap: 12px; }
 .purchase-overlay p { margin: 0; }
 .purchase-subtitle { color: var(--muted); font-size: 1rem; overflow-wrap: anywhere; }
@@ -460,13 +461,13 @@ onBeforeUnmount(() => { active = false })
 .purchase-money-field input:focus-visible { outline: none; }
 .purchase-money-field:has([aria-invalid="true"]) { border-color: var(--color-danger, #a32626); }
 .purchase-field-error { color: var(--color-danger, #a32626); font-size: .875rem; }
-.purchase-currency-search { display: grid; gap: 8px; }
-.purchase-currency-search > button { justify-self: start; }
+.purchase-currency-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.purchase-currency-search > button { min-height: 44px; }
 .purchase-hints { display: grid; gap: 4px; }
 .purchase-warranty-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .purchase-warranty-row select { width: auto; min-width: 110px; }
 .purchase-coverage { display: flex; align-items: center; gap: 8px; }
-.purchase-coverage p { flex: 1; }
+.purchase-coverage p { flex: 1; font-size: .875rem; }
 .purchase-info { flex: none; min-width: 44px; min-height: 44px; font-size: 20px; }
 .purchase-save { width: 100%; min-height: 44px; position: sticky; bottom: 0; z-index: 1; }
 .purchase-estimate-tip { font-size: .875rem; }
