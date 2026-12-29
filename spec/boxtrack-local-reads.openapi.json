@@ -12839,7 +12839,7 @@
       },
       "patch": {
         "operationId": "updateHouseholdSettings",
-        "description": "Change the default currency. Household owner only: live boxtrack.householdSettings.manage permission. It prefills new money entries and changes no recorded or imported amount. There is no Undo: changing it back is the same edit. Every accepted change advances the version, also with the same code. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison.",
+        "description": "Change the default currency. Household owner only: live boxtrack.household.manage permission. It prefills new money entries and changes no recorded or imported amount. There is no Undo: changing it back is the same edit. Every accepted change advances the version, also with the same code. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison.",
         "parameters": [
           {
             "name": "groupId",

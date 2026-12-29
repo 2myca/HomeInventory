@@ -20,9 +20,10 @@ from .models import LocalOwner
 
 # Werkzeug implements the KDF; benchmark on actual HA hardware before activation.
 PASSWORD_METHOD = "scrypt:32768:8:3"
-# householdSettings.manage is for settings that only the household owner may change
-# (#251). GroundCore's registration does not have it yet, so a hosted caller never gets it.
-OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update", "boxtrack.householdSettings.manage"})
+# household.manage is for everything that only the household owner may do: settings today
+# (#251), later also workspaces, members and billing. GroundCore's registration does not
+# have it yet, so a hosted caller never gets it.
+OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update", "boxtrack.household.manage"})
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}", re.ASCII)
 
 

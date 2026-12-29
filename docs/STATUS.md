@@ -12,7 +12,7 @@ Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged)
 | Transport methods in `localApi.ts` | Done |
 | Screens | Not here: Settings → Household is #240, prefilling is #250 |
 
-- Local v1 draft.42, v2 candidate draft.7, shared 0040; hosted draft.8 and auth 0003 unchanged. New local permission `boxtrack.householdSettings.manage`. No costing, GroundCore, HA add-on, activation, deployment or production migration.
+- Local v1 draft.42, v2 candidate draft.7, shared 0040; hosted draft.8 and auth 0003 unchanged. New local permission `boxtrack.household.manage`. No costing, GroundCore, HA add-on, activation, deployment or production migration.
 - Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (127 tests each), local HTTP on MariaDB 10.11 (40), local identity (1), unit (207), web typecheck, tests (535) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
 - Decisions: "Household default currency" in DECISIONS.md. Next: the second review and the owner's merge.
 
