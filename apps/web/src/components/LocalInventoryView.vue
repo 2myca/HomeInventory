@@ -12,7 +12,7 @@ import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
 import AppShell from './AppShell.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
-import { isStoredBarcode } from '../productBarcode'
+import { isStoredBarcode, hasTypeBarcode } from '../productBarcode'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import HomeView from './views/HomeView.vue'
 import FindLanding from './views/FindLanding.vue'
@@ -1009,11 +1009,28 @@ async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, cr
         for (const row of definitions.data) validateItem(row)
         for (const row of stock.data) validateMatch(row)
       }
-      if (definitions.data.some(row => row.groupId !== props.groupId || row.upc !== code) ||
-          stock.data.some(row => row.item.groupId !== props.groupId || row.item.upc !== code ||
+      if (definitions.data.some(row => row.groupId !== props.groupId || !hasTypeBarcode(row, code)) ||
+          stock.data.some(row => row.item.groupId !== props.groupId ||
             row.placement.groupId !== props.groupId || row.placement.itemId !== row.item.id ||
             !positivePackingAmount(row.placement.quantity) || (row.container && row.container.groupId !== props.groupId))) {
         throw new Error('Unexpected barcode matches')
+      }
+      // SearchMatch carries only CatalogueItem, not TypeRecord. Verify
+      // secondary codes using the matching Type (or its exact barcode read
+      // if that Type is outside this page), retaining scope/version checks.
+      const verified = new Map<string, number>()
+      for (const row of stock.data) {
+        if (hasTypeBarcode(row.item, code) || verified.get(row.item.id) === row.item.version) continue
+        const definition = definitions.data.find(item => item.id === row.item.id && item.version === row.item.version)
+        if (definition) {
+          if (!hasTypeBarcode(definition, code)) throw new Error('Unexpected barcode match')
+        } else {
+          const { data } = await props.inventory.typeBarcodes(row.item.id)
+          if (!active || request !== viewGeneration) return
+          if (data.itemId !== row.item.id || data.version !== row.item.version || !data.barcodes.includes(code))
+            throw new Error('Unexpected barcode match')
+        }
+        verified.set(row.item.id, row.item.version)
       }
       matches.value = stock
       barcodeDefinitions.value = definitions
@@ -1242,3 +1259,4 @@ onBeforeUnmount(() => {
       </template>
   </AppShell>
 </template>
+

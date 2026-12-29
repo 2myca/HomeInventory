@@ -15,6 +15,10 @@ import LocalLabelPreview from './LocalLabelPreview.vue'
 import LocalLocationGallery from './LocalLocationGallery.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
 import LocalItemInformation from './LocalItemInformation.vue'
+import LocalTypeDetails from './LocalTypeDetails.vue'
+import LocalTypeBarcodes from './LocalTypeBarcodes.vue'
+import LocalCategoryPicker from './LocalCategoryPicker.vue'
+import { isStoredBarcode } from '../productBarcode'
 import LocalLocationContents from './LocalLocationContents.vue'
 import type { ItemSection, ItemStockFilters, ReferenceAction, StockAction } from '../localRoutes'
 
@@ -71,7 +75,11 @@ const blocked = ref(false)
 // The closure captures the exact original body and action key. No mutable
 // form values are read during replay, and nothing is persisted to storage.
 const pending = shallowRef<{ send: () => Promise<unknown>; started: number } | null>(null)
-const locked = computed(() => busy.value || !!pending.value || blocked.value)
+const detailsWorking = ref(false)
+const barcodesWorking = ref(false)
+const typeChanged = ref(false)
+const formLocked = computed(() => busy.value || !!pending.value || blocked.value)
+const locked = computed(() => formLocked.value || detailsWorking.value || barcodesWorking.value)
 const title = computed(() => props.kind === 'locations' ? 'Storage locations' : 'Item catalogue')
 let active = true
 let generation = 0
@@ -131,6 +139,9 @@ function begin(record: Location | Item | null) {
   category.value = record && 'category' in record ? record.category ?? '' : ''
   pending.value = null
   blocked.value = false
+  typeChanged.value = false
+  detailsWorking.value = false
+  barcodesWorking.value = false
   error.value = ''
   notice.value = ''
   if (record) emit('routeAction', props.kind, record.id, 'edit')
@@ -153,8 +164,29 @@ function cancel() {
   editor.value = null
   error.value = ''
   if (hadEditor) emit('actionClosed')
-  if (props.editorOnly) emit('close')
+  if (typeChanged.value) {
+    ++refreshKey.value
+    emit('changed')
+  } else if (props.editorOnly) emit('close')
 }
+
+// Barcode changes advance the Type version; definition changes do not.
+// Preserve the draft only if its original metadata has not changed.
+function barcodeRefreshed(item: Item) {
+  const current = editor.value
+  if (current?.kind !== 'catalogue' || !current.original || item.id !== current.original.id ||
+      item.groupId !== props.inventory.groupId || item.version < current.original.version) return
+  const previous = current.original
+  if (item.version !== previous.version) typeChanged.value = true
+  if (item.name !== previous.name || item.category !== previous.category) {
+    name.value = item.name
+    category.value = item.category ?? ''
+    error.value = 'Changed elsewhere. Reloaded.'
+  }
+  editor.value = { kind: 'catalogue', original: item }
+}
+function typeWriteChanged() { typeChanged.value = true }
+
 
 async function refreshExactLocation(original: Location) {
   if (exactLocation.value?.id !== original.id) return
@@ -198,7 +230,7 @@ async function locationCreated() {
 }
 async function save() {
   const current = editor.value
-  if (!current || busy.value || blocked.value) return
+  if (!current || busy.value || blocked.value || detailsWorking.value || barcodesWorking.value) return
   const priorUncertain = !!pending.value
   const elapsed = pending.value ? Date.now() - pending.value.started : 0
   if (pending.value && (elapsed < 0 || elapsed >= 23 * 60 * 60 * 1000)) {
@@ -221,9 +253,11 @@ async function save() {
         const body: LocalInventory['UpdateCatalogueItem'] = {}
         if (trimmed !== original.name.trim()) body.name = trimmed
         const clean = (value: string | null | undefined) => value?.trim() || null
-        if (clean(upc.value) !== clean(original.upc)) body.upc = clean(upc.value)
         if (clean(category.value) !== clean(original.category)) body.category = clean(category.value)
-        if (!Object.keys(body).length) { error.value = 'No changes to save.'; return }
+        if (!Object.keys(body).length) {
+          if (typeChanged.value) { busy.value = false; cancel(); return }
+          error.value = 'No changes to save.'; return
+        }
         const { data } = await props.inventory.updateCatalogueItem(original.id, body, original.version)
         if (candidate.value && (data.id !== original.id || data.groupId !== props.inventory.groupId ||
             catalogueBasis(data) !== catalogueBasis(original))) throw new Error('Unexpected catalogue update')
@@ -232,6 +266,7 @@ async function save() {
       if (!pending.value) {
         const key = newActionKey()
         if (current.kind !== 'catalogue') throw new Error('Use the location creation form.')
+        if (upc.value && !isStoredBarcode(upc.value)) { error.value = 'Enter 1–64 digits'; return }
         const body: LocalInventory['CreateCatalogueItem'] = {
           name: trimmed, upc: upc.value.trim() || null, category: category.value.trim() || null,
         }
@@ -383,10 +418,11 @@ onBeforeUnmount(() => { active = false; ++generation })
             <p class="subtle">Renaming does not move the location or its contents.</p>
           </template>
           <template v-else>
-            <label for="reference-upc">UPC / barcode (optional)</label>
-            <input id="reference-upc" v-model="upc" maxlength="64" autocomplete="off" />
-            <label for="reference-category">Category (optional)</label>
-            <input id="reference-category" v-model="category" maxlength="200" />
+            <template v-if="!editor.original">
+              <label for="reference-upc">Barcode (optional)</label>
+              <input id="reference-upc" v-model="upc" maxlength="64" inputmode="numeric" autocomplete="off" />
+            </template>
+            <LocalCategoryPicker id="reference-category" v-model="category" :inventory="inventory" :disabled="locked" @expired="emit('expired')" />
             <LocalQuantityBasis v-if="candidate && !editor.original" v-model="basis" :disabled="locked" />
             <p v-else-if="candidate" class="subtle">Inventory measurement: {{ basis === 'count' ? 'Count' : basis }} (fixed after creation).</p>
             <p class="subtle">Changes to this item definition apply wherever the item is recorded. To change its location, use Move items.</p>
@@ -395,12 +431,20 @@ onBeforeUnmount(() => { active = false; ++generation })
         <p v-if="error" role="alert" class="alert">{{ error }}</p>
         <div class="local-form-actions">
           <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Saving…' : pending ? 'Retry same request' : 'Save' }}</button>
-          <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy" @click="cancel">Cancel</button>
+          <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy" @click="cancel">{{ typeChanged ? 'Close' : 'Cancel' }}</button>
           <button v-else type="button" class="small-action" :disabled="busy" @click="review">Review existing records</button>
         </div>
         <p v-if="pending || blocked" class="subtle">Leaving loses the in-memory draft and retry key. Review existing records before repeating an uncertain action.</p>
       </form>
+      <template v-if="editor.kind === 'catalogue' && editor.original">
+        <p class="subtle">Details and barcodes save separately.</p>
+        <LocalTypeDetails :item-id="editor.original.id" :inventory="inventory" :disabled="formLocked || barcodesWorking"
+          @working="detailsWorking = $event" @changed="typeWriteChanged" @expired="emit('expired')" />
+        <LocalTypeBarcodes :item="editor.original" :inventory="inventory" :disabled="formLocked || detailsWorking"
+          @working="barcodesWorking = $event" @refreshed="barcodeRefreshed" @changed="typeWriteChanged" @expired="emit('expired')" />
+      </template>
     </section>
     </LocalModal>
   </section>
 </template>
+
