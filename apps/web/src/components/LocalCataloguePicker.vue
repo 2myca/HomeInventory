@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertPackingItem, catalogueBasis, type InventoryClient, type PackingItem } from '../packingQuantity'
-import { isStoredBarcode } from '../productBarcode'
+import { isStoredBarcode, hasTypeBarcode } from '../productBarcode'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
 
@@ -27,7 +27,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const eligible = (row: Item) => {
   try { assertPackingItem(row, isCandidate(props.inventory)) }
   catch { return false }
-  return row.groupId === props.inventory.groupId && (!exact.value || row.upc === exact.value)
+  return row.groupId === props.inventory.groupId && (!exact.value || hasTypeBarcode(row, exact.value))
 }
 const rows = computed(() => (page.value?.data ?? (submitted.value || exact.value || error.value || loading.value ? [] : props.catalogue)).filter(eligible))
 const options = computed(() => {
@@ -139,3 +139,4 @@ defineExpose({ select, validSelection, scanBarcode, reviewCreation })
     </template>
   </LocalRecordPicker>
 </template>
+

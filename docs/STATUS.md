@@ -2,7 +2,7 @@
 
 ## Server workstream — Household default currency (#251), 2026-12-29
 
-Branch `household-default-currency-251` on main `2ac3834` (#257 merged). #259 (6c-1 screens, web only) is open and shares only this file.
+Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged), with main `2892e12` (#259, below) merged in.
 
 | Part | State |
 | --- | --- |
@@ -13,8 +13,14 @@ Branch `household-default-currency-251` on main `2ac3834` (#257 merged). #259 (6
 | Screens | Not here: Settings → Household is #240, prefilling is #250 |
 
 - Local v1 draft.42, v2 candidate draft.7, shared 0040; hosted draft.8 and auth 0003 unchanged. New local permission `boxtrack.householdSettings.manage`. No costing, GroundCore, HA add-on, activation, deployment or production migration.
-- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (127 tests each), local HTTP on MariaDB 10.11 (40), local identity (1), unit (207), web typecheck, tests (518) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (127 tests each), local HTTP on MariaDB 10.11 (40), local identity (1), unit (207), web typecheck, tests (535) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
 - Decisions: "Household default currency" in DECISIONS.md. Next: the second review and the owner's merge.
+
+## UI workstream — Phase 6c-1 Type details, barcodes and category (#178), 2026-12-29
+
+Branch `phase-6c1-type-editors`, based on verified main `2ac3834` (#257 merged, all ten triggered workflows green; no open PRs at branch start). Local v1 draft.41, v2 candidate draft.6 and migration 0039 unchanged. Candidate awaiting review: Type edit route uses existing definition and barcode transports, fixed Purchased/Store rows, all seven kinds, stable option keys, archived details, keyboard ordering, barcode-only scanner entry, and the standard SearchField category picker with household suggestions. Type reads show the full barcode list; exact scan results verify secondary codes against Type reads, retaining scope/version checks. No server, API, generated type, migration, costing, or production change.
+
+Details and barcode writes save independently of the name/category form; on cancellation the parent still refreshes if a child write occurred. Reordering details uses versioned single-definition writes (the transport has no multi-row operation); a partial/uncertain outcome reloads current order before another write. Legacy text removal uses the ordinary versioned upc edit, preserving the barcode list. Test coverage in `LocalTypeEditors.test.ts` and real synthetic desktop/phone screenshots in `tools/visual/find-dashboard.mjs`; Actions results and screenshot artifact in the PR. Next: phase 6c-2 Item detail values/group expansion and quantity-scoped edit/Undo; do not change the costing gate.
 
 ## Server workstream — Phase 6b Type detail writes (#178), 2026-12-28
 
@@ -457,3 +463,4 @@ Home visual uplift on main `59d166f` (bee art #232, Done sheets #231 and box tab
 
 ### UI/UX Phase 5 Find empty state (part of #192)
 Small front-end slice on main `7c89946` (#233 merged; no open PRs at start). Shared RecentRecords, Find intro/scan and recent/place cards, and Home welcome lookup-state guard. LocalInventoryView remains 1,218 lines. Existing functional and wider Phase 5 roadmap is unchanged. GitHub Actions only for acceptance, with final results and links to both synthetic Find landing screenshots recorded in PR #235. No production, server, API, persistence, data, packing safety or workflow changes.
+
