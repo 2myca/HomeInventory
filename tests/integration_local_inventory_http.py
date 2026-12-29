@@ -13,7 +13,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 from sqlalchemy.exc import OperationalError
 
-from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable
+from services.boxtrack_application.inventory_reads import InventoryAccessUnavailable, InventoryNotFound
 from services.boxtrack_http.read_routes import PREFIX, V2_PREFIX
 from services.boxtrack_local_api.app import create_local_inventory_app
 from services.boxtrack_local_auth.database import make_local_auth_engine
@@ -633,6 +633,164 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual(other.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
             json={"username": "owner", "password": PASSWORD}).status_code, 200)
         self.assertEqual(read(other)["data"], chosen)
+
+    def test_household_settings_local_contract(self):
+        """The default currency (#251) on v1 and v2: one stored setting, one receipt namespace."""
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import CreationReceipt, HouseholdSettings
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        path, granted = "/household-settings", "services.boxtrack_local_auth.identity.OWNER_PERMISSIONS"
+        version = 1
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser = app.test_client()
+                uri, registry = ((self.candidate_uri, self.candidate_registry) if candidate else (self.spec_uri, self.registry))
+                accepts = Draft202012Validator({"$ref": uri + "#/components/schemas/SetHouseholdSettings"}, registry=registry).is_valid
+                def read(status=200, group=GROUP, query=""):
+                    return self.validate(browser.get(f"{prefix}/groups/{group}{path}{query}", base_url=ORIGIN), path, status, candidate=candidate)
+                def save(body, status=200, *, expected=None, key="new", headers=HEADERS, group=GROUP, media=None, query="", valid=True):
+                    self.assertEqual(accepts(body), valid, body)  # the contract and the server agree on the body
+                    headers = dict(headers)
+                    if key is not None:
+                        headers["Idempotency-Key"] = uuid7().hex if key == "new" else key
+                    if expected is not None:
+                        headers["If-Match"] = expected if isinstance(expected, str) else f'"{expected}"'
+                    return self.validate(browser.patch(f"{prefix}/groups/{group}{path}{query}", base_url=ORIGIN, headers=headers, json=body),
+                                         path, status, media, method="patch", candidate=candidate)
+                usd, eur = {"defaultCurrency": "USD"}, {"defaultCurrency": "EUR"}
+                read(401)
+                save(usd, 401, expected=version)
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                                              json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                start = read()["data"]
+                self.assertEqual(start, {"defaultCurrency": "EUR" if candidate else "CAD", "version": version})
+                read(404, group=OTHER)
+                read(400, query="?region=US")
+                # Every refusal, and that none of them changed anything.
+                for headers in ({"Origin": ORIGIN}, {"X-CSRF": "1"}, {**HEADERS, "Origin": "https://evil.example.test"}):
+                    save(usd, 403, expected=version, headers=headers, media="application/json")
+                with patch(granted, frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update"})):
+                    save(usd, 403, expected=version)  # add and update are not enough
+                    self.assertEqual(read()["data"], start)  # but reading needs no permission
+                save(usd, 404, expected=version, group=OTHER)
+                save(usd, 428)
+                save(usd, 412, expected=version + 1)
+                for tag in ("1", 'W/"1"', "*", '"0"', '"1","2"'):
+                    save(usd, 400, expected=tag)
+                save(usd, 400, expected=version, key=None)
+                save(usd, 400, expected=version, key="a,b")
+                save(usd, 400, expected=version, query="?region=US")
+                for body in ({"defaultCurrency": "usd"}, {"defaultCurrency": "ZZZ"}, {"defaultCurrency": "BGN"}, {"defaultCurrency": None},
+                             {"defaultCurrency": 840}, {}, {**usd, "region": "US"}, {**usd, "version": 9}):
+                    save(body, 400, expected=version, valid=False)
+                self.assertEqual(read()["data"], start)
+
+                key = uuid7().hex
+                saved = save(usd, expected=version, key=key)["data"]
+                self.assertEqual(saved, {"defaultCurrency": "USD", "version": version + 1})
+                self.assertEqual(read()["data"], saved)
+                save(eur, 412, expected=version)
+                self.assertEqual(save(eur, expected=version + 1)["data"], {"defaultCurrency": "EUR", "version": version + 2})
+                self.assertEqual(save(usd, expected=version, key=key)["data"], saved)  # an exact retry, after a later change
+                save(eur, 409, expected=version, key=key)
+                version += 2
+                self.assertEqual(read()["data"], {"defaultCurrency": "EUR", "version": version})
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                events = session.scalars(select(InventoryActivity).where(
+                    InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household")).all()
+                self.assertEqual({(event.kind, event.subject_id, event.actor_id) for event in events},
+                                 {("metadata_changed", GROUP, self.owner.account_id)})
+                self.assertEqual(sorted((event.details["version"], event.details["previousCurrency"], event.details["defaultCurrency"])
+                                        for event in events),
+                                 [(2, "CAD", "USD"), (3, "USD", "EUR"), (4, "EUR", "USD"), (5, "USD", "EUR")])
+            with inventory_session(self.inventory, authorized_group_id=OTHER) as session:
+                self.assertIsNone(session.get(HouseholdSettings, OTHER))
+        finally:  # the household is shared with the other tests
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(HouseholdSettings).where(HouseholdSettings.group_id == GROUP))
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
+                session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation == "updateHouseholdSettings"))
+
+    def test_provisioning_with_and_without_a_currency(self):
+        from sqlalchemy import delete, insert
+        from sqlalchemy.orm import Session
+        from uuid6 import uuid7
+        from services.boxtrack_application.household_settings import HouseholdSettingsService
+        from services.boxtrack_local_auth.identity import AlreadyProvisioned, LocalIdentityStore
+        from services.boxtrack_local_auth.models import LocalOwner
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict
+        from services.boxtrack_persistence.models import HouseholdSettings
+        table = LocalOwner.__table__
+        def owners():
+            with self.auth.connect() as connection:
+                return [dict(row) for row in connection.execute(select(table)).mappings()]
+        def remove():
+            with Session(self.auth) as session, session.begin():
+                session.execute(delete(LocalOwner))
+        def stored(group):
+            with inventory_session(self.inventory, authorized_group_id=group) as session:
+                row = session.get(HouseholdSettings, group)
+                return row and (row.default_currency, row.version)
+        original, = owners()
+        def restore():
+            remove()
+            with Session(self.auth) as session, session.begin():
+                session.execute(insert(table).inline().values(**original))
+        self.addCleanup(restore)
+        identity = LocalIdentityStore(self.auth, environ=MODE)
+        settings = HouseholdSettingsService(self.inventory, check_access=identity.check_access, check_permission=identity.check_permission)
+        def provision(group, currency=None, engine=self.inventory):
+            return bootstrap_owner(self.auth, group_id=group, username="owner", password=PASSWORD, environ=MODE,
+                                   currency=currency, inventory_engine=engine)
+        plain, chosen, failed = uuid7(), uuid7(), uuid7()
+
+        with self.assertRaises(AlreadyProvisioned):  # the existing owner wins, and nothing is stored for the new household
+            provision(chosen, "USD")
+        self.assertIsNone(stored(chosen))
+        remove()
+        for currency in ("usd", "ZZZ", ""):
+            with self.assertRaises(ValueError):
+                provision(chosen, currency)
+        self.assertEqual((owners(), stored(chosen)), ([], None))
+
+        # Without a currency, and without the inventory database, as before.
+        owner = provision(plain, engine=None)
+        scope = {"account_id": owner.account_id, "group_id": plain}
+        self.assertIsNone(stored(plain))
+        self.assertEqual(settings.get(**scope), {"defaultCurrency": "CAD", "version": 1})
+        remove()
+
+        # With one. The new owner can change it, and nobody else can.
+        owner = provision(chosen, "USD")
+        scope = {"account_id": owner.account_id, "group_id": chosen}
+        self.assertEqual(stored(chosen), ("USD", 1))
+        self.assertEqual(settings.get(**scope), {"defaultCurrency": "USD", "version": 1})
+        with self.assertRaises(InventoryNotFound):
+            settings.update({"defaultCurrency": "EUR"}, **{**scope, "account_id": uuid7()}, expected_version=1, idempotency_key="k")
+        self.assertEqual(settings.update({"defaultCurrency": "EUR"}, **scope, expected_version=1, idempotency_key="k"),
+                         {"defaultCurrency": "EUR", "version": 2})
+        remove()
+
+        # A household that already has settings keeps them, and a refusal creates no owner.
+        with self.assertRaises(HouseholdSettingsConflict):
+            provision(chosen, "USD")
+        self.assertEqual((owners(), stored(chosen)), ([], ("EUR", 2)))
+        provision(chosen)
+        self.assertEqual(stored(chosen), ("EUR", 2))
+        remove()
+
+        # No owner when the inventory database fails.
+        with patch("services.boxtrack_local_auth.identity.initialize_default_currency",
+                   side_effect=OperationalError("private statement", {}, Exception("private host"))):
+            with self.assertRaisesRegex(InventoryAccessUnavailable, "^Inventory database unavailable$"):
+                provision(failed, "USD")
+        self.assertEqual((owners(), stored(failed)), ([], None))
+        # When only the owner could not be saved, running it again completes it.
+        with inventory_session(self.inventory, authorized_group_id=failed) as session:
+            session.add(HouseholdSettings(group_id=failed, default_currency="USD"))
+        provision(failed, "USD")
+        self.assertEqual((len(owners()), stored(failed)), (1, ("USD", 1)))
 
     def test_packing_additions_are_persistent_and_receipt_atomic(self):
         from sqlalchemy import delete

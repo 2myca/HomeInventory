@@ -104,6 +104,13 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async saveWorkspacePreferences(body: LocalInventory['WorkspacePreferences']) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/workspace-preferences', { params: { path: { groupId }, header: csrf }, body }))
         },
+        // Household default currency (#251). Transport only; the settings screen follows in #240.
+        async householdSettings() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/household-settings', { params: { path: { groupId } } }))
+        },
+        async updateHouseholdSettings(body: LocalInventory['SetHouseholdSettings'], version: number, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/household-settings', { params: { path: { groupId }, header: moveHeaders(version, key) }, body }))
+        },
         async findArtwork() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/find-artwork', { params: { path: { groupId } } }))
         },

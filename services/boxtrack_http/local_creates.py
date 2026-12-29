@@ -87,7 +87,7 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None,
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None,
                                  details: DetailWriteService | None = None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
@@ -175,13 +175,14 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
              invalid="Invalid movement request."):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
-        resource_id = _path_id(resource_id, field, protocol)
+        # Household settings have no ID besides the household's own.
+        target = () if resource_id is None else (_path_id(resource_id, field, protocol),)
         if request.args:
             raise LocalValidation("query", "Unsupported query parameter.")
         version = _expected_version()
         payload, key = _body(limit=body_limit), _key()
         try:
-            result = operation(resource_id, payload, **scope, expected_version=version,
+            result = operation(*target, payload, **scope, expected_version=version,
                                idempotency_key=key)
         except (InventoryPreconditionRequired, InventoryVersionMismatch, CreationConflict,
                 StockConflict, ContainerRelocationConflict):
@@ -320,6 +321,11 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         def finish_packing_session(group_id):
             scope, body = session_body(group_id, {"expectedSessionId": "uuid?", "closeBoxes": "bool"})
             return session_result(packing_session.finish(body["expectedSessionId"], body["closeBoxes"], **scope))
+
+    if household_settings is not None:
+        @blueprint.patch("/groups/<group_id>/household-settings", provide_automatic_options=False)
+        def update_household_settings(group_id):
+            return move(group_id, None, None, household_settings.update, invalid="Invalid household settings request.")
 
     if workspace_preferences is not None:
         @blueprint.post("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)

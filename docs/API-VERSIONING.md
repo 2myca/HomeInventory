@@ -515,3 +515,25 @@ such as the kind of an edited detail, and text of spaces only are checked by
 the server alone.
 Bodies of the three writes with long text or option lists may be up to 262144
 bytes; the others keep the 4096-byte limit.
+
+## Local v1 draft.42 and v2 candidate draft.7 — Household default currency (#251)
+
+Additive. The same in both versions. The hosted contract stays at draft.8 and
+local auth at draft.1.
+
+| Operation | Who | Request | Answer |
+| --- | --- | --- | --- |
+| `GET /household-settings` | Any member | | `defaultCurrency`, `version` |
+| `PATCH /household-settings` | Owner (`boxtrack.inventory.manage`) | If-Match, key, `{"defaultCurrency": "USD"}` | The new `defaultCurrency` and `version` |
+
+| Status | When |
+| --- | --- |
+| 400 | Not an active code in capitals, another field, or no key |
+| 403 | Not the owner |
+| 404 | Not a member |
+| 409 | The key was used for another change |
+| 412, 428 | Outdated or missing If-Match |
+
+A household that never changed it has CAD at version 1, so the first change
+sends `If-Match: "1"`. `CurrencyCode` lists the codes that can be chosen. The
+answer allows any three capitals, because a saved code can be withdrawn later.

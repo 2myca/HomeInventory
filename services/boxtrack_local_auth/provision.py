@@ -11,6 +11,9 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import Engine
 
+from services.boxtrack_persistence.currencies import require_currency
+from services.boxtrack_persistence.database import make_engine
+from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict
 from .administration import owner_status, reset_owner_password
 from .database import make_local_auth_engine, require_local_auth_engine
 from .identity import bootstrap_owner, validate_password
@@ -35,6 +38,31 @@ class PasswordInputError(ValueError):
             "invalid": "Password must contain 15 to 128 characters, with no invalid Unicode or NUL characters.",
         }
         super().__init__(messages[reason])
+
+
+class CurrencyInputError(ValueError):
+    """Expected operator input rejection, with only fixed public messages."""
+
+    def __init__(self, reason):
+        messages = {
+            "invalid": "Currency must be an active ISO 4217 code in capitals, such as CAD.",
+            "database": "--currency also needs BOXTRACK_INVENTORY_DATABASE_URL.",
+            "conflict": "This household already has another default currency. No owner was created. "
+                        "Run it again without --currency to keep that one.",
+        }
+        super().__init__(messages[reason])
+
+
+def _currency_store(currency):
+    """The inventory database for an explicit currency, checked before any password prompt."""
+    try:
+        require_currency(currency)
+    except ValueError:
+        raise CurrencyInputError("invalid") from None
+    url = os.environ.get("BOXTRACK_INVENTORY_DATABASE_URL")
+    if not url:
+        raise CurrencyInputError("database")
+    return make_engine(url)
 
 
 def _prompt_password():
@@ -66,8 +94,9 @@ def main():
     owner = sub.add_parser("bootstrap-owner")
     owner.add_argument("--group-id", required=True, type=UUID)
     owner.add_argument("--username", required=True)
+    owner.add_argument("--currency", help="Default currency for new money entries, such as USD. Default: CAD")
     args = parser.parse_args()
-    engine = None
+    engine = inventory = None
     try:
         engine = make_local_auth_engine(os.environ["BOXTRACK_LOCAL_AUTH_DATABASE_URL"])
         if args.command == "migrate":
@@ -86,11 +115,17 @@ def main():
             manage_owner_sessions(engine, enabled=enabled)
             print("Local sessions revoked.")
         else:
-            principal = bootstrap_owner(engine, group_id=args.group_id,
-                                        username=args.username, password=_prompt_password())
+            if args.currency is not None:
+                inventory = _currency_store(args.currency)
+            principal = bootstrap_owner(engine, group_id=args.group_id, username=args.username,
+                                        password=_prompt_password(), currency=args.currency,
+                                        inventory_engine=inventory)
             print(f"Local owner provisioned: account={principal.account_id}, group={principal.group_id}")
         return 0
-    except PasswordInputError as error:
+    except HouseholdSettingsConflict:
+        print(str(CurrencyInputError("conflict")), file=sys.stderr)
+        return 1
+    except (PasswordInputError, CurrencyInputError) as error:
         print(str(error), file=sys.stderr)
         return 1
     except Exception:
@@ -99,8 +134,9 @@ def main():
               "existing owner and input; no fallback.", file=sys.stderr)
         return 1
     finally:
-        if engine is not None:
-            engine.dispose()
+        for opened in (engine, inventory):
+            if opened is not None:
+                opened.dispose()
 
 
 if __name__ == "__main__":

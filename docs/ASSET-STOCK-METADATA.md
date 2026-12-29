@@ -542,3 +542,17 @@ Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md)
 | Text that is no barcode, such as `ABC-123` | `upc` is not touched | Removes that text and no barcode; the first barcode moves into `upc` | Replaces that text; a barcode becomes the first one |
 
 So barcodes can exist beside such text, and `upc` is then not the first barcode. The text is still returned as `upc` and still found by text search.
+
+## 2026-12-29 — Household default currency (0040, local draft.42, #251)
+
+The rule above stays: never assign a currency to a recorded or imported amount
+from locale alone. The default currency of a household follows it:
+
+| It does | It never does |
+| --- | --- |
+| Prefill the currency of a new money entry, which the user can change before saving | Fill in the currency of an amount that was saved or imported without one |
+| Apply to entries made after it was changed | Change, convert or relabel a stored amount |
+
+The server does not apply it either: a purchase still needs an amount and a
+currency together. A region is only used for the first default of a new
+household, and is not stored.

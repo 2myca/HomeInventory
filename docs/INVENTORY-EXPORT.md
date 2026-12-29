@@ -42,7 +42,7 @@ Media bytes live in database columns, so they are included.
 
 | Exported (household inventory data) |
 |---|
-| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, **placement_detail_values**, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, **type_barcodes**, **type_detail_definitions**, warranty_policies |
+| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, **household_settings**, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, **placement_detail_values**, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, **type_barcodes**, **type_detail_definitions**, warranty_policies |
 
 | Excluded | Reason |
 |---|---|
@@ -64,11 +64,19 @@ tables of that revision, so an archive stays verifiable after later migrations.
 
 | Archive | Result |
 |---|---|
-| Made at 0037 (31 tables), or at 0038 or 0039 (34 tables) | Verified with this version |
+| Made at 0037 (31 tables), at 0038 or 0039 (34), or at 0040 (35) | Verified with this version |
 | Made at a revision this version does not know, or without one | Refused. Use the BoxTrack version that made it, or a later one |
 
 A migration that creates an exported table adds it to `TABLES_ADDED_AT`; a unit
 test fails otherwise.
 
-There is no importer yet; the format is designed so one can be written
-without loss.
+## Import
+
+There is no importer for a whole household yet; the format is designed so one
+can be written without loss. One part exists, for it to call:
+
+| Function | Restores | Rules |
+|---|---|---|
+| `household_settings.restore_household_settings(session, archive)` | The default currency and its version (#251) | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings. An archive without the table or the row changes nothing, and the household reads as CAD |
+
+It is not wired to a command or an HTTP route.

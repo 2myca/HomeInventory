@@ -26,6 +26,9 @@ Phase 6a (#178): ``type_detail_definitions``, ``placement_detail_values`` and
 ``segment_detail_changes`` only serves Undo and is excluded: the current values
 are exported, and an archive should not bring back values that were replaced.
 
+``household_settings`` (#251) is exported. No row means that the household never
+changed its settings. ``household_settings.restore_household_settings`` puts them back.
+
 The database URL comes from the environment, never the command line.
 """
 import argparse
@@ -52,7 +55,7 @@ URL_VARIABLE = "BOXTRACK_INVENTORY_EXPORT_DATABASE_URL"
 # Household inventory data. Every table here has a group_id column.
 EXPORTED_TABLES = (
     "asset_purchases", "catalogue_items", "container_number_sequences", "container_packing_states",
-    "containers", "cost_household_modes", "individual_assets", "inventory_activity", "item_photos",
+    "containers", "cost_household_modes", "household_settings", "individual_assets", "inventory_activity", "item_photos",
     "locations", "material_cost_debits", "material_cost_destinations", "material_cost_operations",
     "media_assets", "media_links", "placement_cost_components", "placement_cost_states",
     "placement_detail_values", "placements",
@@ -83,6 +86,7 @@ FIRST_EXPORT_REVISION = "0037_packing_sessions"
 # with the migrations, so a new exported table cannot be left out.
 TABLES_ADDED_AT = {
     "0038_type_details": frozenset({"placement_detail_values", "type_barcodes", "type_detail_definitions"}),
+    "0040_household_settings": frozenset({"household_settings"}),
 }
 
 

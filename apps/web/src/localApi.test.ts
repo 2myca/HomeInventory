@@ -208,6 +208,22 @@ describe('multi-box transport (Amendment 3)', () => {
       expect(await request.json()).toEqual(body)
     }
   })
+  it('reads the household settings and changes them with their version and receipt key', async () => {
+    const { fetcher, api, last } = transport()
+    const client = api.forSession(session)
+    const path = '/api/boxtrack/v1/groups/' + session.groupId + '/household-settings'
+    fetcher.mockResolvedValueOnce(json({ data: { defaultCurrency: 'CAD', version: 1 }, meta: { requestId: 'fixture' } }))
+    expect((await client.householdSettings()).data).toEqual({ defaultCurrency: 'CAD', version: 1 })
+    expect([last().method, new URL(last().url).pathname]).toEqual(['GET', path])
+    fetcher.mockResolvedValueOnce(json({ data: { defaultCurrency: 'USD', version: 2 }, meta: { requestId: 'fixture' } }))
+    await client.updateHouseholdSettings({ defaultCurrency: 'USD' }, 1, 'k')
+    expect([last().method, new URL(last().url).pathname]).toEqual(['PATCH', path])
+    expect(['If-Match', 'Idempotency-Key', 'X-CSRF'].map(name => last().headers.get(name))).toEqual(['"1"', 'k', '1'])
+    expect(await last().json()).toEqual({ defaultCurrency: 'USD' })
+    // @ts-expect-error only listed codes, in capitals
+    const wrong: [LocalInventory['SetHouseholdSettings'], V2['SetHouseholdSettings']] = [{ defaultCurrency: 'usd' }, { defaultCurrency: 'usd' }]
+    expect(wrong).toHaveLength(2)
+  })
   it('retains stock and per-box state on 304, isolates cache keys, and leaves batch reads unconditional', async () => {
     const { fetcher, api, last } = transport()
     const inventory = api.forSession(session)
