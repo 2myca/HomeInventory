@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
-import type { InventoryClient } from '../packingQuantity'
+import { quantityText, type InventoryClient } from '../packingQuantity'
 import LocalPageNav from './LocalPageNav.vue'
 
 const props = defineProps<{
@@ -67,7 +67,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <ol v-else class="local-activity-timeline">
         <li v-for="(event, index) in page.data" :key="event.occurredAt + ':' + index">
           <span class="activity-marker" :class="event.kind" aria-hidden="true">{{ event.kind === 'stock_moved' ? '↔' : event.kind === 'created' || event.kind === 'stock_added' ? '+' : event.kind === 'stock_addition_undone' || event.kind === 'stock_move_undone' ? '↶' : '·' }}</span>
-          <div><strong>{{ labels[event.kind] }}</strong><time :datetime="event.occurredAt">{{ date(event.occurredAt) }}</time></div>
+          <div><strong>{{ labels[event.kind] }}<template v-if="event.quantity !== undefined"> · {{ quantityText(event.quantity) }}</template></strong><time :datetime="event.occurredAt">{{ date(event.occurredAt) }}</time></div>
         </li>
       </ol>
       <LocalPageNav :meta="page.meta" label="Item activity" @page="load" />

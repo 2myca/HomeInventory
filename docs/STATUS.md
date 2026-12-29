@@ -2,7 +2,7 @@
 
 ## Server workstream — Household default currency (#251), 2026-12-29
 
-Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged), with main `2892e12` (#259, below) merged in.
+Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged), with main `2892e12` (#259) and `b496016` (#262), both below, merged in.
 
 | Part | State |
 | --- | --- |
@@ -13,14 +13,21 @@ Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged)
 | Screens | Not here: Settings → Household is #240, prefilling is #250 |
 
 - Local v1 draft.42, v2 candidate draft.7, shared 0040; hosted draft.8 and auth 0003 unchanged. New local permission `boxtrack.household.manage`. No costing, GroundCore, HA add-on, activation, deployment or production migration.
-- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (127 tests each), local HTTP on MariaDB 10.11 (40), local identity (1), unit (207), web typecheck, tests (535) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
-- Decisions: "Household default currency" in DECISIONS.md. Next: the second review and the owner's merge.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (128 tests each), local HTTP on MariaDB 10.11 (40), local identity (1), unit (208), web typecheck, tests (546) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Decisions: "Household default currency" in DECISIONS.md. The second review's finding (restore integrity) is fixed; see "Review follow-up" in the PR. Next: the owner's merge.
 
 ## UI workstream — Phase 6c-1 Type details, barcodes and category (#178), 2026-12-29
 
 Branch `phase-6c1-type-editors`, based on verified main `2ac3834` (#257 merged, all ten triggered workflows green; no open PRs at branch start). Local v1 draft.41, v2 candidate draft.6 and migration 0039 unchanged. Candidate awaiting review: Type edit route uses existing definition and barcode transports, fixed Purchased/Store rows, all seven kinds, stable option keys, archived details, keyboard ordering, barcode-only scanner entry, and the standard SearchField category picker with household suggestions. Type reads show the full barcode list; exact scan results verify secondary codes against Type reads, retaining scope/version checks. No server, API, generated type, migration, costing, or production change.
 
 Details and barcode writes save independently of the name/category form; on cancellation the parent still refreshes if a child write occurred. Reordering details uses versioned single-definition writes (the transport has no multi-row operation); a partial/uncertain outcome reloads current order before another write. Legacy text removal uses the ordinary versioned upc edit, preserving the barcode list. Test coverage in `LocalTypeEditors.test.ts` and real synthetic desktop/phone screenshots in `tools/visual/find-dashboard.mjs`; Actions results and screenshot artifact in the PR. Next: phase 6c-2 Item detail values/group expansion and quantity-scoped edit/Undo; do not change the costing gate.
+
+
+## UI workstream — Phase 6c-2 stock row details (#178), 2026-12-29
+
+Branch `phase-6c2-stock-details`, based on verified main `2892e12` (#259 merged; all four PR workflows successful). Front end only: uses the existing server group label/key, totals and purpose breakdown; exact group read plus explicit 50-member paging; count-limited detail changes, archived-value clearing, measured whole-row edits and receipt Undo. Filtered lists retain their existing segment-level server counts, but show whole group totals as decided in Phase 6a. A repeated key collapses within each server page; the next page can still contain that group.
+
+An edit spanning several real segments uses distinct versioned, receipt-backed writes in the same member order as the expanded units. Mixed values stay untouched unless explicitly edited. Only the changed fields on each selected segment are sent. The existing API has no atomic multi-segment edit/Undo, so a partial or unconfirmed result stops further writes, reloads, and offers Undo for confirmed receipts only; the user may choose a particular unit instead. No server, API, generated types, migration, costing or deployment changes. Synthetic desktop/phone visual states and test results are tracked in the PR; CI is required before merge. Next: review 6c-2 and follow the approved roadmap.
 
 ## Server workstream — Phase 6b Type detail writes (#178), 2026-12-28
 
