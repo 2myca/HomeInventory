@@ -97,6 +97,7 @@ describe('candidate individual asset and warranty editors', () => {
       requests.push(req)
       const path = new URL(req.url).pathname
       if (path.endsWith('/stock-details')) return envelope({ ...details, quantity: unit, assetId: asset.id })
+      if (path.endsWith('/household-settings')) return envelope({ version: 1, defaultCurrency: 'CAD' })
       if (path.endsWith('/warranty-policies')) return page([policy])
       if (path.endsWith('/purchase') && req.method === 'PATCH') {
         version++
@@ -108,8 +109,13 @@ describe('candidate individual asset and warranty editors', () => {
     })
     const wrapper = mount(LocalAssetPurchase, { props: { ...props, inventory: createCandidateV2Api(fetcher).forSession(session) } })
     await flushPromises()
-    expect(wrapper.text()).toContain('Saved version 1')
-    expect(wrapper.text()).toContain('2027-02-28')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Warranty')!.trigger('click')
+    await flushPromises()
+    const extension = wrapper.get('[aria-label="Extended warranty"]')
+    expect(extension.text()).toContain('Saved version 1')
+    expect(extension.text()).toContain('Current policy version: 2')
+    expect(extension.get('time').attributes('datetime')).toBe('2027-02-28')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Purchase')!.trigger('click')
     await wrapper.get('#purchase-store').setValue('Hardware')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -119,8 +125,13 @@ describe('candidate individual asset and warranty editors', () => {
     expect(writes[0]!.headers.get('If-Match')).toBe('"7"')
     expect(await writes[0]!.json()).toEqual({ purchaseDate: '2024-02-29', amount: '129.9900', currency: 'CAD',
       store: 'Hardware', warrantyDuration: 24, warrantyUnit: 'months' })
-    expect(wrapper.text()).toContain('Saved version 1')
-    expect(wrapper.text()).toContain('2027-02-28')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Warranty')!.trigger('click')
+    await flushPromises()
+    expect(extension.text()).toContain('Saved version 1')
+    expect(extension.text()).toContain('Current policy version: 2')
+    expect(extension.get('time').attributes('datetime')).toBe('2027-02-28')
+    expect(requests.filter(req => req.method === 'PATCH')).toHaveLength(1)
+    expect(requests.some(req => req.url.includes('/api/boxtrack/v2/') && new URL(req.url).pathname.endsWith('/warranty-policies'))).toBe(true)
     wrapper.unmount()
   })
 
