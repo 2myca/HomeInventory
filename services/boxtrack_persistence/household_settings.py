@@ -6,7 +6,7 @@ households, and creating one needs no write here. The first change stores a row.
 These functions decide no permission. They need an already scoped transaction.
 """
 import json
-import zipfile
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -76,14 +76,19 @@ def restore_household_settings(session: Session, archive) -> bool:
     Restores into the household of the export, code and version as they were.
     Returns False when the export has no stored settings, because it is older
     than 0040 or the household never changed them; both read as CAD.
+
+    ``archive`` is a path or the archive's bytes. A file is read once: what is
+    verified is what is restored, also when the file is replaced meanwhile. An
+    importer with more steps should read the file itself and pass every step the bytes.
     """
-    from .inventory_export import InventoryExportError, verify_archive
-    manifest = verify_archive(archive)
+    from .inventory_export import InventoryExportError, open_archive, verify_archive
+    data = archive if isinstance(archive, bytes) else Path(archive).read_bytes()
+    manifest = verify_archive(data)
     if manifest["groupId"] != str(_scope(session)):
         raise InventoryExportError("The export belongs to another household")
     if not manifest["tableCounts"].get(HouseholdSettings.__tablename__):
         return False
-    with zipfile.ZipFile(archive) as members:
+    with open_archive(data) as members:
         row, = json.loads(members.read(f"tables/{HouseholdSettings.__tablename__}.json"))
     currency, version = row["default_currency"], row["version"]
     if not is_currency_format(currency) or type(version) is not int or version < FIRST_VERSION:

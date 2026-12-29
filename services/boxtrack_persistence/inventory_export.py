@@ -36,6 +36,7 @@ import base64
 from datetime import date, datetime, time
 from decimal import Decimal
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -195,12 +196,21 @@ def write_archive(snapshot: dict, directory) -> Path:
     return path
 
 
-def verify_archive(path) -> dict:
+def open_archive(source) -> zipfile.ZipFile:
+    """An archive for reading, from its path or from its bytes."""
+    return zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
+
+
+def verify_archive(source) -> dict:
     """Check format, exact table set, row counts and checksums; return the manifest.
 
     The table set is that of the revision in the manifest, not of this code.
+
+    ``source`` is a path or the archive's bytes. The result holds only for what was
+    read here. To import anything, read the file once and use the same bytes for
+    this and for the rows: a file can be replaced between two reads.
     """
-    with zipfile.ZipFile(path) as archive:
+    with open_archive(source) as archive:
         names = set(archive.namelist())
         manifest = json.loads(archive.read("manifest.json"))
         if manifest.get("format") != FORMAT:

@@ -80,3 +80,9 @@ can be written without loss. One part exists, for it to call:
 | `household_settings.restore_household_settings(session, archive)` | The default currency and its version (#251) | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings. An archive without the table or the row changes nothing, and the household reads as CAD |
 
 It is not wired to a command or an HTTP route.
+
+**Verify and import the same bytes.** A file can be replaced between two reads,
+and then the import is not what was verified. `verify_archive` and
+`restore_household_settings` both take the archive's bytes, so an importer reads
+the file once and passes every step those bytes. With a path,
+`restore_household_settings` reads the file once itself.

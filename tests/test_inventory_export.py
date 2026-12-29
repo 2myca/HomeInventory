@@ -105,6 +105,21 @@ class ArchiveRevisionTests(unittest.TestCase):
             with self.subTest(message), self.assertRaisesRegex(InventoryExportError, message):
                 verify_archive(path)
 
+    def test_the_bytes_of_an_archive_verify_like_its_file(self):
+        path = self.write(self.SETTINGS, set(EXPORTED_TABLES))
+        data = path.read_bytes()
+        self.assertEqual(verify_archive(data), verify_archive(path))
+        path.unlink()  # nothing is read from disk again
+        self.assertEqual(verify_archive(data)["schemaRevision"], self.SETTINGS)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        changed = io.BytesIO()
+        with zipfile.ZipFile(changed, "w") as archive:
+            for name, member in {**members, "tables/household_settings.json": b"[{}]\n"}.items():
+                archive.writestr(name, member)
+        with self.assertRaisesRegex(InventoryExportError, "Checksum mismatch"):
+            verify_archive(changed.getvalue())
+
     def test_every_later_exported_table_names_its_migration(self):
         versions = Path(migrate.__file__).with_name("migrations") / "versions"
         order = migrate.known_revisions()

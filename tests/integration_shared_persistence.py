@@ -6903,7 +6903,7 @@ class PersistenceTests(unittest.TestCase):
             forget()
             self.assertEqual(f.settings.get(**f.as_owner)["defaultCurrency"], "CAD")
             self.assertTrue(restore(path))
-            self.assertTrue(restore(path))
+            self.assertTrue(restore(path.read_bytes()))  # or its bytes; again changes nothing
             self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "EUR", "version": 3})
             self.assertEqual(capture(self.engine, f.group)["tables"], snapshot["tables"])
             self.assertEqual(f.change("JPY", 3)["version"], 4)  # the version goes on from there
@@ -6936,3 +6936,44 @@ class PersistenceTests(unittest.TestCase):
             self.assertTrue(restore(altered("withdrawn", default_currency="BGN")))
             self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "BGN", "version": 3})
             self.assertEqual(f.change("EUR", 3), {"defaultCurrency": "EUR", "version": 4})
+
+    def test_an_archive_replaced_after_verification_is_not_imported(self):
+        """Second review of #260: the settings must come from the bytes that were verified."""
+        import os
+        import tempfile
+        from pathlib import Path
+        from services.boxtrack_persistence import inventory_export
+        from services.boxtrack_persistence.household_settings import restore_household_settings
+        from services.boxtrack_persistence.models import HouseholdSettings
+        verify = inventory_export.verify_archive
+        def overwrite(path, data):
+            path.write_bytes(data)
+        def swap(path, data):
+            other = path.with_suffix(".other")
+            other.write_bytes(data)
+            os.replace(other, path)
+        for replace in (overwrite, swap):
+            with self.subTest(replace.__name__), tempfile.TemporaryDirectory() as directory:
+                mine, theirs = self._currency_household(), self._currency_household()
+                mine.change("USD", 1)
+                theirs.change("JPY", 1)
+                theirs.change("EUR", 2)
+                path, other = (inventory_export.write_archive(inventory_export.capture(self.engine, f.group), f"{directory}/{name}")
+                               for name, f in (("mine", mine), ("theirs", theirs)))
+                with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                    session.delete(session.get(HouseholdSettings, mine.group))
+                def verify_then_replace(archive):
+                    manifest = verify(archive)
+                    replace(Path(path), other.read_bytes())
+                    return manifest
+                def restore():
+                    with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+                        return restore_household_settings(session, path)
+                with patch.object(inventory_export, "verify_archive", side_effect=verify_then_replace) as verified:
+                    self.assertTrue(restore())
+                verified.assert_called_once()
+                self.assertEqual(path.read_bytes(), other.read_bytes())  # it really was replaced
+                self.assertEqual(self._currency_rows(mine.group)[0], ("USD", 2))  # not their EUR, version 3
+                with self.assertRaisesRegex(inventory_export.InventoryExportError, "another household"):
+                    restore()  # the other archive, now that it is verified itself
+                self.assertEqual(self._currency_rows(mine.group)[0], ("USD", 2))
