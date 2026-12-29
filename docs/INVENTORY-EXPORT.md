@@ -50,6 +50,7 @@ Media bytes live in database columns, so they are included.
 | packing_additions, packing_cost_additions, packing_cost_undos | Personal per-account packing history (account-private) |
 | recent_views, workspace_preferences | Personal per-account navigation and preferences |
 | creation_receipts | Transient 24-hour idempotency receipts |
+| segment_detail_changes | Undo state of detail changes, for 24 hours. It can hold values that were replaced, which an archive should not bring back |
 | quantity_contract_gate | Global schema marker, not household data |
 
 No exported table has a foreign key into an excluded table (unit-tested).
@@ -63,7 +64,7 @@ tables of that revision, so an archive stays verifiable after later migrations.
 
 | Archive | Result |
 |---|---|
-| Made at 0037 (31 tables) or 0038 (34 tables) | Verified with this version |
+| Made at 0037 (31 tables), or at 0038 or 0039 (34 tables) | Verified with this version |
 | Made at a revision this version does not know, or without one | Refused. Use the BoxTrack version that made it, or a later one |
 
 A migration that creates an exported table adds it to `TABLES_ADDED_AT`; a unit

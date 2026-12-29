@@ -474,4 +474,44 @@ Local v1 draft.40 and v2 candidate draft.5 add `purpose` to `SearchMatch` and
 
 The server always returns the added fields. They are not in `required`, so
 clients typed against the previous draft stay valid until 6c uses them.
-A paged read that expands a whole display group follows in 6b.
+A paged read that expands a whole display group follows in draft.41.
+
+## Local v1 draft.41 and v2 candidate draft.6 — Type detail writes, barcodes and group members (#178)
+
+Additive. Both versions have the same operations; v2 uses quantity objects.
+The hosted contract stays at draft.8 and local auth at draft.1. The `purpose`
+field of draft.40 (#254) is unchanged.
+
+| Operation | Request | Answer |
+| --- | --- | --- |
+| `GET /catalogue-items/{itemId}/details` | Paged | Every detail, archived ones last, with `archived` and its `version` |
+| `POST /catalogue-items/{itemId}/details` | Key | 201 with the detail |
+| `PATCH /catalogue-items/{itemId}/details/{definitionId}` | If-Match (detail), key | The detail. `archived: true` archives, `false` restores |
+| `GET /catalogue-items/{itemId}/barcodes` | | `barcodes`, and the Type's `version` for If-Match |
+| `PATCH /catalogue-items/{itemId}/barcodes` | If-Match (Type), key | `action`: `add`, `remove` or `reorder`. Returns the version and count |
+| `PATCH /placements/{placementId}/details` | If-Match (segment), key | `changeId`, `source`, and `created` when some units split off |
+| `POST /detail-changes/{changeId}/undo` | Key, body `{}` | `changeId`, `undoneAt`, `source` |
+| `GET /placements/{placementId}/group-members` | Paged | `placementId`, `quantity`, `purpose`, `version`, by ascending ID |
+
+| `reason` on a 409 (additive) | When |
+| --- | --- |
+| `detail_limit` | A 21st active detail, by create or restore |
+| `detail_key_used` | The key exists on this Type, also on an archived detail |
+| `option_in_use` | An option was left out that a recorded value uses |
+| `detail_archived` | A new value for an archived detail |
+| `measured_whole_only` | Part of a measured segment |
+| `no_change` | Some units already have the requested values, so a split would be pointless |
+| `barcode_used`, `barcode_limit` | The Type has this barcode, or has 20 |
+
+A refused Undo, also one after 24 hours, too little stock and a reused key have
+no `reason`: they keep the existing conflict shape. `upc` stays deprecated; how it follows the
+barcodes is in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md).
+`GET /catalogue-items/{itemId}/activity` has two more kinds, `details_changed`
+and `details_change_undone`. Only these have `quantity`, the number of units.
+The request schemas refuse what the server refuses: a detail change needs at
+least one of `details`, `purchasedOn` and `purchaseStore`, choice kinds need
+`options`, and only a number has a `unit`. Rules that depend on stored records,
+such as the kind of an edited detail, and text of spaces only are checked by
+the server alone.
+Bodies of the three writes with long text or option lists may be up to 262144
+bytes; the others keep the 4096-byte limit.

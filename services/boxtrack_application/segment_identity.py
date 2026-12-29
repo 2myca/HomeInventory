@@ -4,8 +4,10 @@ Owner rule: segments may merge only when every stored attribute matches, so a
 merge never loses anything. Every split and merge of placements uses this file.
 """
 from sqlalchemy import delete, select
+from uuid6 import uuid7
 
 from services.boxtrack_persistence.models import Placement, PlacementDetailValue
+from .stock_quantities import StockConflict, debit_stock, storage_amount, stored_quantity
 
 PLACE = ("container_id", "location_id", "location_note")
 COMPARED = ("item_id", "quantity_unit", *PLACE, "notes", "lot_id", "purpose",
@@ -66,3 +68,41 @@ def delete_detail_values(session, placement: Placement) -> None:
     session.execute(delete(PlacementDetailValue).where(
         PlacementDetailValue.group_id == placement.group_id,
         PlacementDetailValue.placement_id == placement.id))
+
+
+def split_segment(session, source: Placement, quantity, unit) -> Placement:
+    """Divide a segment where it is: take `quantity` out of `source` and return
+    it as a new segment, equal in every stored attribute.
+
+    For any change that should apply to some units only: call this, then change
+    the returned segment. The caller holds the lock on `source` and has checked
+    its version, which advances once here. An identified unit cannot be split.
+    """
+    change = debit_stock(source, quantity, unit)
+    if change.full:
+        raise StockConflict("A split must leave stock behind")
+    change.apply(source)
+    source.version += 1
+    session.flush()
+    part = Placement(group_id=source.group_id, id=uuid7(), quantity=storage_amount(quantity),
+                     **{name: getattr(source, name) for name in COMPARED})
+    session.add(part)
+    session.flush()
+    copy_detail_values(session, source, part)
+    return part
+
+
+def merge_back(session, source: Placement, part: Placement, unit) -> None:
+    """The exact reverse of `split_segment`, only while nothing would be lost.
+
+    The caller holds both locks and has checked both versions.
+    """
+    if not may_merge(session, source, part):
+        raise StockConflict("Incompatible stock cannot be merged by undo")
+    whole = stored_quantity(source.quantity, unit).add(stored_quantity(part.quantity, unit))
+    delete_detail_values(session, part)
+    session.delete(part)
+    session.flush()
+    source.quantity = storage_amount(whole)
+    source.version += 1
+    session.flush()

@@ -2771,3 +2771,46 @@ Second review of #246, decided by the owner on 2026-12-28:
 | 4 | Group members made responses grow without limit | Removed from lists, capped on the exact read. Grouping loads only the values of active splitting details |
 | 5 | Cost-aware acquisition Undo ignored details | Same guard as ordinary Undo. Costing stays unmounted |
 | 6 | An export made at 0037 no longer verified | Verified against the revision the archive records |
+
+## 2026-12-28 — Phase 6b: Type detail writes, barcodes and group members (#178)
+
+Implements the write side of Proposal v1.1 on the 6a schema. How it behaves is described in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md), the endpoints in [API-VERSIONING.md](API-VERSIONING.md).
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| One new table, `segment_detail_changes` (0039) | It keeps the values that a detail change replaced | An exact Undo needs them, and they can be free text. Activity and receipts hold IDs and counts only; `packing_additions` requires a packing session, a box and one of three kinds |
+| How long replaced values are kept | For 24 hours; less when Undo ran or the segment's details changed again. Then Undo is refused, and the next authorized detail write erases them; IDs and versions stay | Owner, 2026-12-28. They are old personal text, useful for one step back only |
+| Erasing without a background job | Every detail write and Undo erases the household's expired values straight after authorization, before the request is validated, in its own short transaction | Owner, 2026-12-28, and second review of #257. A refused request rolls back its own transaction, and the erasing must not. Without authorization nothing is erased. The table in ASSET-STOCK-METADATA.md lists every case |
+| Household export | The new table is excluded | An archive should not bring back values that someone replaced |
+| Split primitive | `segment_identity.split_segment`, with `merge_back` as its reverse. It copies every column in `COMPARED`, the same list the merge guard uses | A new column cannot be forgotten in one of the two: a test fails until it is classified. Transfer, allocate and identify-one keep their own code, so their behaviour cannot change here |
+| Archive and restore | A field (`archived`) of the ordinary edit | One versioned, receipt-backed operation instead of three |
+| Version of a definition change | The definition's own version, not the Type's | Reads already return it. Renaming a detail does not make someone's edit of the Type's name fail |
+| Version of a barcode change | The Type's version | Barcodes have none of their own, and `upc` is a column of the Type |
+| Barcode writes | One PATCH with `add`, `remove` or `reorder` | A barcode never appears in a URL, so not in access logs. A stale list cannot drop a barcode it did not know |
+| Key of a detail | Chosen by the client, unique for the Type including archived details | 6a's rule, confirmed by the owner, 2026-12-28. "Archive and create a new one" therefore needs another key; 409 `detail_key_used` says so |
+| Archived detail | Takes no new value. Clearing its old value works | Archived means "no longer offered"; a wrong old value can still be removed without restoring the detail |
+| Unused quantity | Part of a segment with the values it already has: 409 `no_change` | It would only create a twin. A whole-segment edit that changes nothing is accepted and advances the version, as other edits do |
+| Who can undo | The account that made the change | Confirmed by the owner, 2026-12-28. The packing rule |
+| Item history | Shows a change of Item details as `details_changed` with the number of units, and its Undo as `details_change_undone` | Owner, 2026-12-28. Never which details, a value, a segment or a person. Undo has its own kind, as for stock moves; otherwise history would show a change that no longer exists |
+| Undo after the option was removed | Refused | The old value would have no label |
+| Short text and Store | One line; a line break is refused | "Single-line text" in decision 5 of v1.1 |
+| Receipts | A detail or barcode receipt returns IDs, versions, quantities and counts, not the values | 6a's rule. The client knows what it sent and can read the rest |
+| Lock order | Segments by ID, then the Type, then the rest. Definition and barcode writers hold the Type exclusively; value writers share it | No option can be removed while a value that uses it is being saved, and two writers cannot both take the last of the 20 places |
+
+- **`upc` rule.** `upc` is the first barcode, or null. Text that is no barcode stays in `upc` until someone edits `upc` itself; barcodes are kept beside it. The rule sits on the mapper, so the unmounted cost metadata service follows it too. Its code is unchanged.
+- **Costing.** No costing file changed. The new service opens ordinary sessions, which already refuse a household with the costing contract; a test covers each write. The Undo guards that 6a added cover details written here.
+- **History readers.** The new kinds need the same opt-in as the other detail reads, so the paused cost candidate keeps the history it had.
+- **Frontend.** Eight transport methods in `localApi.ts`, because the build requires every operation of the contract to have one. No screen uses them. The item's history panel gets two labels, "Details changed" and "Details change undone", because its label list must cover every kind; showing the number of units is for 6c.
+
+Existing tests changed: the PostgreSQL RLS table count 42 → 43; the schema head in the downgrade test; the excluded tables of the 0037 export check, which now allow for one added later; and two parameter names in the HTTP route parity check.
+
+Second review of #257, decided by the owner on 2026-12-28:
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | #258 merged first and uses the same draft numbers | Main merged in; this change takes local v1 draft.41 and v2 candidate draft.6. The `purpose` field of #258 is unchanged |
+| 2 | An authorized request refused by early validation did not erase expired values | Erase straight after authorization, before the request is validated, in its own transaction, for every detail write and Undo |
+| 3 | The contract accepted a detail change without any change | `SetSegmentDetails` requires `details`, `purchasedOn` or `purchaseStore`. The other new request schemas had the same kind of gap: options for choice kinds, unit only for numbers, long text never splits, no repeated barcodes in a new order, one-line Store, and no empty text or malformed option key as a value |
+
+- **Two places where the server was looser than its contract.** An edit with `options: null` is now refused. Creating a detail accepts null for `splitsDisplay` and `position`, as other creations do, and the contract now says so.
+- **Why the requirement sits inside `allOf`.** With `anyOf` directly on the schema, the client generator turns the whole body into `unknown`, and 6c would get no type checking. The nested form validates the same. A type test in `localApi.test.ts` keeps it that way for both versions.

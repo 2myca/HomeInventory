@@ -351,6 +351,22 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
             result = service.placement_asset(_path_id(placement_id, "placementId", protocol), **scope(group_id))
             return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
 
+        @blueprint.get("/groups/<group_id>/placements/<placement_id>/group-members", provide_automatic_options=False)
+        def display_group_members(group_id, placement_id):
+            return list_response(service.display_group_members(
+                _path_id(placement_id, "placementId", protocol), **list_args(group_id)))
+
+        @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/details", provide_automatic_options=False)
+        def item_details(group_id, item_id):
+            return list_response(service.item_details(
+                _path_id(item_id, "itemId", protocol), **list_args(group_id)))
+
+        @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/barcodes", provide_automatic_options=False)
+        def item_barcodes(group_id, item_id):
+            _query(protocol, paging=False)
+            result = service.item_barcodes(_path_id(item_id, "itemId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
         @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/activity", provide_automatic_options=False)
         def item_activity(group_id, item_id):
             return list_response(service.item_activity(

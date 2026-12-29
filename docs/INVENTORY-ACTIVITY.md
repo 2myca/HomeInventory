@@ -166,3 +166,15 @@ asset/identifyOne with initial version. No raw serial, model, notes or
 request values. Packing receipts remain immutable and their current
 state check rejects undo of the modified source. No automatic undo of
 individual identification in this slice.
+
+## Changes of Item details in the item's history (#178, local draft.41)
+
+| Event | Kind in `GET /catalogue-items/{itemId}/activity` | Fields |
+| --- | --- | --- |
+| Details set or cleared, for all or some units | `details_changed` | `occurredAt`, `quantity` |
+| That change undone | `details_change_undone` | `occurredAt`, `quantity` |
+
+- `quantity` is the number of units that the change applied to.
+- The answer never says which details changed, their values, the segment, the change ID or the person. The stored event has IDs and counts, and no value either.
+- Every other kind keeps exactly `kind` and `occurredAt`. Other segment edits, such as intended use or serial number, still do not appear.
+- Only readers that opted in to the Type details return these kinds.

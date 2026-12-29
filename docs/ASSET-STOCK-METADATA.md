@@ -454,7 +454,7 @@ deployment, HA changes or GroundCore work.
 
 ## 2026-12-28 — Type details, barcodes and display grouping (0038, local draft.39)
 
-Phase 6a of #178: schema and reads. No screen or endpoint writes these yet.
+Phase 6a of #178: schema and reads. The writes are in the next section.
 
 | Word in the app | Stored as |
 | --- | --- |
@@ -480,6 +480,65 @@ Rules:
 1. Values apply to every unit of a segment. A split copies all of them to the new segment.
 2. Segments merge only when every stored attribute is equal: Type, unit, Place, both notes, lot, purpose, purchase details and every detail value. An identified unit never merges. `segment_identity.py` is the only place that decides this. Undo ignores Place, because it puts the unit back itself.
 3. Undo of an addition removes the segment it created, so it is refused once that segment has details.
-4. A display group is computed, never stored: same Type, same Place (a box overrides a leftover location) and equal values of every active splitting detail. Changing `splits_display` regroups rows and changes no stock. A group is always whole: a filter such as "For sale" selects rows, but the group still gives its total and how much is for household use, for sale and unassigned. Used-up segments never count. Only the exact placement read lists members, at most 50 with the full count; 6b adds a paged read for a whole group.
+4. A display group is computed, never stored: same Type, same Place (a box overrides a leftover location) and equal values of every active splitting detail. Changing `splits_display` regroups rows and changes no stock. A group is always whole: a filter such as "For sale" selects rows, but the group still gives its total and how much is for household use, for sale and unassigned. Used-up segments never count. The exact placement read lists members, at most 50 with the full count; `GET /placements/{placementId}/group-members` pages through all of them.
 5. A group label shows recorded values only. A yes/no detail shows its own name when yes and nothing when no: `Cable (3', White, Braided)`.
 6. Details never go into activity, recent views, receipts or the hosted contract.
+
+## 2026-12-28 — Writing details and barcodes (0039, local draft.41)
+
+Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md), decisions in [DECISIONS.md](DECISIONS.md). No screen yet (6c).
+
+**Every write** needs live update permission, If-Match (except creating a detail and Undo) and an Idempotency-Key. The same key and body within 24 hours return the original answer. Clients retry an uncertain write only within 23 hours, with the same key, body and version; later they read the current record first. These are the packing rules.
+
+| Write | If-Match | Undo |
+| --- | --- | --- |
+| Create, edit, archive or restore a detail of a Type | The detail's own version | No |
+| Add, remove or reorder barcodes of a Type | The Type's version | No |
+| Set or clear details of an Item | The segment's version | Yes |
+
+### Details of an Item
+
+1. Only the named details change. `null` clears, which means "not recorded".
+2. Without `quantity`, or with the segment's whole quantity, the segment changes in place and its version advances once.
+3. With a smaller quantity, `segment_identity.split_segment` takes those units out into a new segment that is equal in every stored attribute. Then the change applies to the new segment. The total never changes.
+4. An identified unit has quantity 1, so it always changes in place. Measured stock changes as a whole only (409 `measured_whole_only`).
+5. An archived detail takes no new value. Its old value can still be cleared.
+6. Moving stock does not merge it into an equal segment. Equal segments already show as one row.
+
+### Undo of a detail change
+
+| Situation | Result |
+| --- | --- |
+| Within 24 hours, and nothing changed since | The old values return exactly. A split is merged back. Versions still advance |
+| 24 hours or more after the change | 409, nothing changes. The replaced values are erased |
+| The segment, or the part that split off, was changed, moved, used or undone since | 409, nothing changes |
+| The two segments differ in any other attribute (`may_merge`) | 409, nothing changes |
+| The detail was archived since | Works: archived details keep their values |
+| The old value's option was removed since | 409: the value would have no meaning |
+| Another account made the change | 404, as for packing history |
+
+- An older packing Undo of the same segment is refused after a detail change, because the version advanced. It stays refused after the detail change is undone.
+- `segment_detail_changes` keeps the replaced values of the named details for Undo, for 24 hours. Undo and the next detail change of either segment erase them sooner; a move or a use does not.
+- There is no background job. Every detail write and Undo erases the household's expired values straight after authorization, before the request is validated, in its own transaction. "Detail write" is any write to the details or barcodes of a Type, or to the details of an Item.
+
+| Request | Erases expired values |
+| --- | --- |
+| Succeeds, or is a retry with the same key | Yes |
+| Authorized, then refused: an empty details list, a missing key, an old version, a limit, an Undo that is too late | Yes |
+| Not signed in, or without access or update permission | No |
+| Refused by the HTTP layer before authorization: no valid JSON, too large, a query parameter, a malformed ID or key, or a missing or malformed `If-Match` | No |
+
+- Without any such request, an expired value stays stored, but Undo no longer uses it, no read returns it and the export leaves it out.
+- The item's history shows a change as `details_changed` with the number of units, and its Undo as `details_change_undone`. It never says which details, values or segment.
+- Activity, receipts and that table's other columns hold IDs, versions and counts. The receipt for creating or editing a detail holds the definition, as other creation receipts do.
+
+### Barcodes and `upc`
+
+`upc` is deprecated and follows the first barcode. One mapper hook in `models.py` keeps both together for every ORM writer.
+
+| `upc` holds | Barcode changes | Clearing `upc` in a Type edit | Setting `upc` in a Type edit |
+| --- | --- | --- | --- |
+| The first barcode, or nothing | `upc` becomes the new first barcode, or null | Removes the first barcode; the next one moves up | Replaces the first barcode; the others stay |
+| Text that is no barcode, such as `ABC-123` | `upc` is not touched | Removes that text and no barcode; the first barcode moves into `upc` | Replaces that text; a barcode becomes the first one |
+
+So barcodes can exist beside such text, and `upc` is then not the first barcode. The text is still returned as `upc` and still found by text search.

@@ -188,6 +188,31 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async setPlacementAsset(placementId: string, body: LocalInventory['SetPlacementAsset'], version: number) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/placements/{placementId}/asset', { params: { path: { groupId, placementId }, header: editHeaders(version) }, body }))
         },
+        // Type details, barcodes and Item details (#178 phase 6b). Transport only; screens follow in 6c.
+        async typeDetails(itemId: string, query?: InventoryPaths['/groups/{groupId}/catalogue-items/{itemId}/details']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/details', { params: { path: { groupId, itemId }, query } }))
+        },
+        async createTypeDetail(itemId: string, body: LocalInventory['CreateTypeDetail'], key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/catalogue-items/{itemId}/details', { params: { path: { groupId, itemId }, header: createHeaders(key) }, body }))
+        },
+        async updateTypeDetail(itemId: string, definitionId: string, body: LocalInventory['UpdateTypeDetail'], version: number, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/catalogue-items/{itemId}/details/{definitionId}', { params: { path: { groupId, itemId, definitionId }, header: moveHeaders(version, key) }, body }))
+        },
+        async typeBarcodes(itemId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}/barcodes', { params: { path: { groupId, itemId } } }))
+        },
+        async changeTypeBarcodes(itemId: string, body: LocalInventory['ChangeTypeBarcodes'], version: number, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/catalogue-items/{itemId}/barcodes', { params: { path: { groupId, itemId }, header: moveHeaders(version, key) }, body }))
+        },
+        async setSegmentDetails(placementId: string, body: LocalInventory['SetSegmentDetails'], version: number, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/placements/{placementId}/details', { params: { path: { groupId, placementId }, header: moveHeaders(version, key) }, body }))
+        },
+        async undoSegmentDetails(changeId: string, key: string) {
+          return requireSuccess(await inventory.POST('/groups/{groupId}/detail-changes/{changeId}/undo', { params: { path: { groupId, changeId }, header: createHeaders(key) }, body: {} }))
+        },
+        async groupMembers(placementId: string, query?: InventoryPaths['/groups/{groupId}/placements/{placementId}/group-members']['get']['parameters']['query']) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/placements/{placementId}/group-members', { params: { path: { groupId, placementId }, query } }))
+        },
         async itemInformation(itemId: string) {
           return requireSuccess(await inventory.GET('/groups/{groupId}/catalogue-items/{itemId}', { params: { path: { groupId, itemId } } }))
         },

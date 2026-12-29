@@ -5,12 +5,12 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, ForeignKeyConstraint, Index, Integer, JSON, LargeBinary, MetaData, Numeric, String, Text,
-    UniqueConstraint, Uuid, column, event, func, inspect, text,
+    UniqueConstraint, Uuid, column, event, func, inspect, select, text,
 )
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, synonym
 
-from .detail_columns import ExactNumberColumn, OptionKeySetColumn, ascii_text, is_barcode
+from .detail_columns import MAX_BARCODES, ExactNumberColumn, OptionKeySetColumn, ascii_text, is_barcode
 from .quantity_column import ExactQuantityColumn, project_storage_amount
 from .money_column import ExactMoneyColumn
 
@@ -115,7 +115,7 @@ class CatalogueItem(HouseholdRecord, Base):
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
     __mapper_args__ = {"version_id_col": version}
     name: Mapped[str] = mapped_column(Text)
-    # First barcode, kept for compatibility; mirrored into type_barcodes below.
+    # First barcode, kept for compatibility; see the mirror below TypeBarcode.
     upc: Mapped[str | None] = mapped_column(Text, active_history=True)
     category: Mapped[str | None] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text, deferred=True)
@@ -134,6 +134,13 @@ class CatalogueItem(HouseholdRecord, Base):
             name="fk_catalogue_measured_contract"),
         UniqueConstraint("group_id", "id", "quantity_unit", name="uq_catalogue_quantity_basis"),
     )
+    _chosen_barcodes = None  # not mapped: set_barcodes hands its list to the mirror
+
+    def set_barcodes(self, codes):
+        """Replace the ordered barcodes; the next flush saves them and upc together."""
+        self._chosen_barcodes = tuple(codes)
+        if self.upc is None or is_barcode(self.upc):
+            self.upc = codes[0] if codes else None
 
 
 class IndividualAsset(HouseholdRecord, Base):
@@ -489,9 +496,23 @@ class TypeBarcode(Base):
     )
 
 
-# upc is still what create and edit write, while lookups read type_barcodes.
-# Mirroring on the mapper, in the same flush, covers every ORM writer: a new
-# one cannot save a upc that then does not scan. Core statements bypass this.
+# Create and edit still write upc, while lookups read type_barcodes. The mapper
+# keeps both together in one flush, so every ORM writer is covered: a new one
+# cannot save a upc that then does not scan. Core statements bypass this.
+#
+# upc is the first barcode, or null without one. The one exception is text that
+# is no barcode ("ABC-123", left in upc by 0038): it stays until someone edits
+# upc itself, and barcodes are kept beside it without touching it.
+
+def stored_barcodes(connection, group_id, type_id) -> dict[str, int]:
+    """Position by code, first one first. Locks, so MariaDB returns committed
+    rows and not an older snapshot; the caller holds the Type's row already."""
+    table = TypeBarcode.__table__
+    return {code: position for code, position in connection.execute(
+        select(table.c.code, table.c.position).where(table.c.group_id == group_id, table.c.type_id == type_id)
+        .order_by(table.c.position, table.c.code).with_for_update())}
+
+
 @event.listens_for(CatalogueItem, "after_insert")
 def _mirror_new_upc(_mapper, connection, item):
     if is_barcode(item.upc):
@@ -499,22 +520,78 @@ def _mirror_new_upc(_mapper, connection, item):
             group_id=item.group_id, type_id=item.id, code=item.upc, position=0))
 
 
-@event.listens_for(CatalogueItem, "after_update")
-def _mirror_changed_upc(_mapper, connection, item):
-    """Replace only the first barcode; a caller of upc never named the others."""
+@event.listens_for(CatalogueItem, "before_update")
+def _next_barcode_moves_up(_mapper, connection, item):
+    """Clearing upc removes what it showed; the next barcode takes its place.
+
+    Reads without a lock: the Type's row must be locked first, and that is this
+    update itself. Every barcode change advances the Type's version, so an
+    outdated answer fails the update's version check.
+    """
     history = inspect(item).attrs.upc.history
-    if not history.has_changes():
+    if item._chosen_barcodes is None and history.has_changes() and item.upc is None:
+        table = TypeBarcode.__table__
+        item.upc = connection.scalar(select(table.c.code).where(
+            table.c.group_id == item.group_id, table.c.type_id == item.id,
+            table.c.code.not_in([code for code in history.deleted if is_barcode(code)]),
+        ).order_by(table.c.position, table.c.code).limit(1))
+
+
+@event.listens_for(CatalogueItem, "after_update")
+def _mirror_barcodes(_mapper, connection, item):
+    history, chosen = inspect(item).attrs.upc.history, item._chosen_barcodes
+    item._chosen_barcodes = None
+    if chosen is None and not history.has_changes():
         return
+    stored = stored_barcodes(connection, item.group_id, item.id)
+    if chosen is None:
+        # An edit of upc replaces only the first barcode; it never named the others.
+        first = [item.upc] if is_barcode(item.upc) else []
+        chosen = first + [code for code in stored if code != item.upc and code not in history.deleted]
+    if len(chosen) > MAX_BARCODES:
+        raise ValueError(f"A Type has at most {MAX_BARCODES} barcodes")
     table = TypeBarcode.__table__
     mine = (table.c.group_id == item.group_id) & (table.c.type_id == item.id)
-    replaced = [code for code in (*history.deleted, item.upc) if is_barcode(code)]
-    if replaced:
-        connection.execute(table.delete().where(mine, table.c.code.in_(replaced)))
-    if is_barcode(item.upc):
-        if connection.execute(table.select().where(mine, table.c.position == 0).limit(1)).first() is not None:
-            connection.execute(table.update().where(mine).values(position=table.c.position + 1))
-        connection.execute(table.insert().values(
-            group_id=item.group_id, type_id=item.id, code=item.upc, position=0))
+    for code in stored:
+        if code not in chosen:
+            connection.execute(table.delete().where(mine, table.c.code == code))
+    for position, code in enumerate(chosen):
+        if code not in stored:
+            connection.execute(table.insert().values(group_id=item.group_id, type_id=item.id, code=code, position=position))
+        elif stored[code] != position:
+            connection.execute(table.update().where(mine, table.c.code == code).values(position=position))
+
+
+class SegmentDetailChange(HouseholdRecord, Base):
+    """What the exact Undo of one change to an Item's details needs (0039).
+
+    `previous_values` holds only the details that the change touched. It may be
+    free text, so it is erased, together with `undoable_until_ms`, once the
+    change can no longer be undone: after Undo, when the segment's details
+    change again, or after 24 hours. The rest is IDs.
+    """
+    __tablename__ = "segment_detail_changes"
+    account_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    placement_id: Mapped[UUID] = mapped_column(UUID_TYPE)
+    placement_version: Mapped[int] = mapped_column(Integer)
+    # The split-off part. No foreign key: Undo removes that segment.
+    created_placement_id: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    created_version: Mapped[int | None] = mapped_column(Integer)
+    previous_values: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    undoable_until_ms: Mapped[int | None] = mapped_column(BigInteger)
+    occurred_at_ms: Mapped[int] = mapped_column(BigInteger)
+    undone_at_ms: Mapped[int | None] = mapped_column(BigInteger)
+    __table_args__ = (
+        ForeignKeyConstraint(["group_id", "placement_id"], [f"{SCHEMA}.placements.group_id", f"{SCHEMA}.placements.id"],
+                             name="fk_detail_change_placement", ondelete="CASCADE"),
+        CheckConstraint("placement_version > 0", name="ck_detail_change_version"),
+        CheckConstraint("(created_placement_id IS NULL AND created_version IS NULL) OR (created_placement_id IS NOT NULL AND created_version IS NOT NULL AND created_version > 0 AND created_placement_id <> placement_id)", name="ck_detail_change_created"),
+        CheckConstraint("(previous_values IS NULL AND undoable_until_ms IS NULL) OR (previous_values IS NOT NULL AND undoable_until_ms IS NOT NULL)", name="ck_detail_change_expiry"),
+        CheckConstraint("undone_at_ms IS NULL OR previous_values IS NULL", name="ck_detail_change_undone"),
+        Index("detail_changes_placement_idx", "group_id", "placement_id"),
+        Index("detail_changes_created_idx", "group_id", "created_placement_id"),
+        Index("detail_changes_expiry_idx", "group_id", "undoable_until_ms"),
+    )
 
 
 class CreationReceipt(Base):

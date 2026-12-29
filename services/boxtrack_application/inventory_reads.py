@@ -16,7 +16,7 @@ from .records import location_record, container_record, catalogue_record, placem
 from .activity import activity_record
 from .label_codes import parse_label_code
 from .shared_media import encoded_image
-from .type_details import match_page, match_records, type_page, type_record
+from .type_details import definition_state, match_page, match_records, member_page, type_page, type_record
 
 
 class InventoryNotFound(LookupError):
@@ -268,6 +268,48 @@ class InventoryReadService:
                 raise InventoryNotFound("Inventory not found")
             return match_records(self, reader, (result,), list_members=True)[0]
 
+    @contextmanager
+    def _detail_reader(self, *, account_id, group_id):
+        """Reads that exist only with the Type detail opt-in."""
+        if not self._type_details:
+            raise RuntimeError("Type details are not part of this contract")
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            yield reader
+
+    def display_group_members(self, placement_id: UUID, *, account_id: UUID, group_id: UUID,
+                              page: int = 1, page_size: int = 50) -> Page[dict]:
+        """The whole display group of one segment, whatever its size."""
+        with self._detail_reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(placement_id, "placement ID")
+            reader._validate_page(page, page_size)
+            match = reader.placement_information(placement_id)
+            if match is None:
+                raise InventoryNotFound("Inventory not found")
+            return member_page(self, reader, match.placement, page, page_size)
+
+    def item_details(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
+                     page: int = 1, page_size: int = 50) -> Page[dict]:
+        """The details of a Type, archived ones last."""
+        with self._detail_reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(item_id, "item ID")
+            result = reader.all_type_definitions(item_id, page=page, page_size=page_size)
+            if result is None:
+                raise InventoryNotFound("Inventory not found")
+            return _mapped_page(result, definition_state)
+
+    def item_barcodes(self, item_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
+        """The barcodes of a Type and the version that a change of them needs."""
+        with self._detail_reader(account_id=account_id, group_id=group_id) as reader:
+            _require_uuidv7(item_id, "item ID")
+            # The version first: with a change in between, the caller gets an
+            # old version for new barcodes, and its write is refused. The other
+            # way round it would overwrite barcodes it never saw.
+            version = reader.type_version(item_id)
+            if version is None:
+                raise InventoryNotFound("Inventory not found")
+            return {"itemId": str(item_id), "version": version,
+                    "barcodes": list(reader.type_barcodes([item_id]).get(item_id, ()))}
+
     def item_placements(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
@@ -325,14 +367,20 @@ class InventoryReadService:
                       group_id: UUID, page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             _require_uuidv7(item_id, "item ID")
-            result = reader.item_activity(item_id, page=page, page_size=page_size)
+            result = reader.item_activity(item_id, page=page, page_size=page_size, details=self._type_details)
             if result is None:
                 raise InventoryNotFound("Inventory not found")
 
             def summary(row):
-                # Return only the reviewed labels and time. Never expose
-                # activity details, actors or private packing receipts.
+                # Return only the reviewed labels and time, and for a change of
+                # Item details the number of units. Never expose activity
+                # details, actors or private packing receipts.
                 kind = row.kind
+                if row.subject_type == "placement" and kind == "metadata_changed":
+                    record = self._activity_record(row)
+                    return {"kind": {"set_details": "details_changed",
+                                     "undo_details": "details_change_undone"}[row.details["operation"]],
+                            "occurredAt": record["occurredAt"], "quantity": record["details"]["quantity"]}
                 if row.subject_type == "placement":
                     if kind == "move":
                         kind = "stock_moved"

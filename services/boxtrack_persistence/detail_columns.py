@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 MAX_NUMBER = Decimal("999999999999.999999")
 OPTION_KEY = re.compile(r"[a-z0-9_]{1,64}", re.ASCII)
+MAX_BARCODES = 20  # per Type
 
 
 def ascii_text(length):

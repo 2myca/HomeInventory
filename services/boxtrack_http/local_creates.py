@@ -13,6 +13,7 @@ from services.boxtrack_application.inventory_updates import (
 )
 from services.boxtrack_application.write_validation import normalize_idempotency_key
 from services.boxtrack_application.stock_transfers import StockTransferService, StockConflict
+from services.boxtrack_application.detail_writes import DetailWriteService
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from .local_protocol import LocalReadProtocol, LocalValidation
@@ -86,13 +87,16 @@ def _expected_version():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None):
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None,
+                                 details: DetailWriteService | None = None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
     if updates is not None and not isinstance(updates, InventoryUpdateService):
         raise TypeError("Trusted update service required")
     if stock is not None and not isinstance(stock, StockTransferService):
         raise TypeError("Trusted stock service required")
+    if details is not None and not isinstance(details, DetailWriteService):
+        raise TypeError("Trusted detail service required")
     protocol = LocalReadProtocol()
     if type(canonical_quantities) is not bool:
         raise TypeError("Explicit inventory contract required")
@@ -167,7 +171,8 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
     def container(group_id):
         return create(group_id, service.create_container)
 
-    def move(group_id, resource_id, field, operation, *, project=lambda result: result, body_limit=None):
+    def move(group_id, resource_id, field, operation, *, project=lambda result: result, body_limit=None,
+             invalid="Invalid movement request."):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         resource_id = _path_id(resource_id, field, protocol)
@@ -182,8 +187,43 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                 StockConflict, ContainerRelocationConflict):
             raise
         except ValueError:
-            raise LocalValidation("body", "Invalid movement request.") from None
+            raise LocalValidation("body", invalid) from None
         return jsonify(protocol.detail_body(project(result), g.boxtrack_request_id))
+
+    if details is not None:
+        # Type details, barcodes and Item details (#178 phase 6b). Long text and
+        # 50 options do not fit the ordinary 4096-byte limit.
+        detail_limit, invalid = 262144, "Invalid detail request."
+
+        def segments_result(record):
+            if not canonical_quantities:
+                return record
+            return {name: quantity_response(value) if isinstance(value, dict) else value for name, value in record.items()}
+
+        @blueprint.post("/groups/<group_id>/catalogue-items/<item_id>/details", provide_automatic_options=False)
+        def create_type_detail(group_id, item_id):
+            return create(group_id, details.create_definition, _path_id(item_id, "itemId", protocol), body_limit=detail_limit)
+
+        @blueprint.patch("/groups/<group_id>/catalogue-items/<item_id>/details/<definition_id>", provide_automatic_options=False)
+        def update_type_detail(group_id, item_id, definition_id):
+            item = _path_id(item_id, "itemId", protocol)
+            return move(group_id, definition_id, "definitionId",
+                        lambda definition, payload, **scope: details.update_definition(item, definition, payload, **scope),
+                        body_limit=detail_limit, invalid=invalid)
+
+        @blueprint.patch("/groups/<group_id>/catalogue-items/<item_id>/barcodes", provide_automatic_options=False)
+        def change_barcodes(group_id, item_id):
+            return move(group_id, item_id, "itemId", details.change_barcodes, invalid=invalid)
+
+        @blueprint.patch("/groups/<group_id>/placements/<placement_id>/details", provide_automatic_options=False)
+        def set_segment_details(group_id, placement_id):
+            return move(group_id, placement_id, "placementId", details.set_segment_details,
+                        project=segments_result, body_limit=detail_limit, invalid=invalid)
+
+        @blueprint.post("/groups/<group_id>/detail-changes/<change_id>/undo", provide_automatic_options=False)
+        def undo_segment_details(group_id, change_id):
+            return create(group_id, details.undo_segment_details, _path_id(change_id, "changeId", protocol),
+                          success_status=200, project=segments_result)
 
     if production_recipes is not None:
         @blueprint.post("/groups/<group_id>/production-recipes", provide_automatic_options=False)
