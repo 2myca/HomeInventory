@@ -225,7 +225,7 @@ function move(index: number, direction: number) {
 <template>
   <section ref="section" tabindex="-1" class="type-editor" aria-label="Details">
     <div class="type-editor-heading"><h3>Details</h3><button type="button" class="small-action" :disabled="disabled || busy || !records || maximum" @click="begin(null)">Add</button></div>
-    <p v-if="busy" role="status">Loading or saving details…</p>
+    <p v-if="busy" role="status">{{ records ? 'Saving…' : 'Loading…' }}</p>
     <p v-else-if="status" role="status">{{ status }}</p>
     <p v-if="error" role="alert">{{ error }} <button v-if="!records" type="button" class="small-action" :disabled="disabled || busy" @click="load">Retry</button></p>
     <p v-if="maximum" class="subtle">20 details maximum</p>
@@ -258,7 +258,10 @@ function move(index: number, direction: number) {
             <p>Kind: <strong>{{ kindLabel(kind) }}</strong></p>
             <p class="subtle">To change the kind, archive this and add a new one</p>
           </template>
-          <LocalChoiceButtons v-else label="Kind" :model-value="kind" :options="kinds" @update:model-value="changeKind" />
+          <template v-else>
+            <p class="type-field-label">Kind</p>
+            <LocalChoiceButtons label="Kind" :model-value="kind" :options="kinds" @update:model-value="changeKind" />
+          </template>
           <template v-if="kind === 'number'"><label for="type-detail-unit">Unit (optional)</label><input id="type-detail-unit" v-model="unit" maxlength="20" /></template>
           <div v-if="choice" class="type-options">
             <h3>Options</h3>
@@ -271,10 +274,10 @@ function move(index: number, direction: number) {
                 <button type="button" class="small-action" :aria-label="'Remove option ' + (index + 1)" @click="options.splice(index, 1)">Remove</button>
               </div>
             </div>
-            <button type="button" class="small-action" :disabled="options.length >= 50" @click="addOption">Add option</button>
+            <button type="button" class="small-action" aria-label="Add option" :disabled="options.length >= 50" @click="addOption">Add</button>
             <p v-if="removedOption" class="subtle">Removing options: Cannot undo</p>
           </div>
-          <label v-if="kind !== 'long_text'" class="local-switch"><input v-model="splits" type="checkbox" role="switch" /> Show as separate rows</label>
+          <label v-if="kind !== 'long_text'" class="local-privacy-setting">Show as separate rows <input v-model="splits" class="local-switch" type="checkbox" role="switch" /></label>
         </fieldset>
         <p v-if="sheetError" role="alert">{{ sheetError }}</p>
         <div class="local-form-actions"><button type="submit" class="local-primary" :disabled="busy">Save</button><button type="button" class="small-action" :disabled="busy" @click="open = false">Cancel</button></div>
@@ -291,7 +294,10 @@ function move(index: number, direction: number) {
 .type-editor-rows li { padding: 8px 0; border-bottom: 1px solid var(--color-border); }
 .type-editor-rows small { display: block; color: var(--color-secondary); }
 .type-editor-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.type-editor button, summary { min-height: 44px; }
+.type-editor button { min-width: 44px; min-height: 44px; }
+.type-editor-rows li > div { min-width: 0; overflow-wrap: anywhere; }
+.type-field-label { margin: 0; font-weight: 650; font-size: 14px; }
+summary { min-height: 44px; }
 summary { cursor: pointer; padding: 10px 0; }
 .type-option { display: grid; gap: 4px; padding: 8px 0; }
 .type-detail-form fieldset { min-width: 0; }

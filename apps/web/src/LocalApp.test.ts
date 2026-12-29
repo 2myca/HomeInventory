@@ -112,6 +112,11 @@ function fixture() {
   const gallerySelections = new Map<string, LocalInventory['RoomGalleryImageId'] | null>()
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
+  let secondaryBarcode = ''
+  const barcodesFor = (record: LocalInventory['CatalogueItem']) => [
+    ...(record.upc && /^[0-9]{1,64}$/.test(record.upc) ? [record.upc] : []),
+    ...(record.id === item.id && secondaryBarcode ? [secondaryBarcode] : []),
+  ]
   let loseReferenceCreate = false
   let loseCatalogueCreate = false
   const catalogueReceipts = new Map<string, LocalInventory['CatalogueItem']>()
@@ -277,7 +282,7 @@ function fixture() {
       return json(page(rooms.filter(row => !term || row.name.toLowerCase().includes(term)), url))
     }
     if (path === base + '/catalogue-items/by-barcode') {
-      return json(page(items.filter(row => row.upc === url.searchParams.get('q')), url))
+      return json(page(items.filter(row => barcodesFor(row).includes(url.searchParams.get('q') ?? '')).map(row => ({ ...row, barcodes: barcodesFor(row) })), url))
     }
     if (path === base + '/stock') {
       const purpose = url.searchParams.get('purpose')
@@ -292,7 +297,7 @@ function fixture() {
     }
     if (path === base + '/stock/by-barcode') {
       const record = items.find(row => row.id === placement.itemId)
-      const rows = record && record.upc === url.searchParams.get('q') ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
+      const rows = record && barcodesFor(record).includes(url.searchParams.get('q') ?? '') ? [{ item: record, placement, container: currentBox, effectiveLocationId: room.id }] : []
       return json(page(rows, url))
     }
     if (path === base + '/catalogue-items') {
@@ -458,6 +463,13 @@ function fixture() {
       if (exactStockQuantity !== undefined) row.placement = { ...row.placement, quantity: exactStockQuantity }
       if (mismatchedStockItem) row.placement = { ...row.placement, itemId: room.id }
       return json({ data: row, meta: { requestId: 'fixture' } })
+    }
+    if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/') && (path.endsWith('/details') || path.endsWith('/barcodes'))) {
+      const record = items.find(value => value.id === path.split('/').at(-2))
+      if (!record) return json({ code: 'NOT_FOUND' }, 404)
+      return path.endsWith('/details') ? json(page([], url)) : json({ data: {
+        itemId: record.id, version: record.version, barcodes: barcodesFor(record),
+      }, meta: { requestId: 'fixture' } })
     }
     if (request.method === 'GET' && path.startsWith(base + '/catalogue-items/')) {
       const isPlacements = path.endsWith('/placements')
@@ -653,6 +665,7 @@ function fixture() {
       packing = { boxes: [sessionBox(box)], activeBoxId: box.id, area: null, sessionId: 'fixture-session' }
     },
     showContents: () => { showContents = true },
+    secondaryBarcode: () => { items = [{ ...item, upc: '000123' }]; secondaryBarcode = '000456' },
     barcodeItems: () => { items = [{ ...item, upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000994', name: 'Second matching product', upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000993', name: 'Substring only', upc: '1000123' }] },
     addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
     losePack: () => { losePack = true },
@@ -1615,7 +1628,7 @@ describe('location and catalogue management', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Review the current record before editing again')
     expect(wrapper.find('.local-reference-manager button[type="submit"]').exists()).toBe(false)
-    await wrapper.get('.local-reference-manager form button.small-action').trigger('click')
+    await wrapper.findAll('.local-reference-manager form button').find(button => button.text() === 'Review existing records')!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Edited elsewhere')
     expect(f.fetcher.mock.calls.filter(([request]) => (request as Request).method === 'PATCH')).toHaveLength(1)
@@ -3688,6 +3701,19 @@ describe('first Mac feedback', () => {
     reload.unmount()
   })
 
+  it('finds stock and its Type by a secondary barcode without assuming upc is that code', async () => {
+    const f = fixture()
+    f.signIn()
+    f.secondaryBarcode()
+    window.location.hash = '#/groups/' + session.groupId + '/find/barcode/000456'
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Item results"]').text()).toContain('Stock with exact barcode 000456')
+    expect(wrapper.get('[aria-label="Exact barcode product matches"]').text()).toContain('Lantern')
+    expect(wrapper.find('[aria-label="Descriptive box results"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('offers explicit creation for an unknown scanned barcode, prefills the exact code and cancels without writing', async () => {
     const f = fixture()
     f.signIn()
@@ -3790,7 +3816,7 @@ describe('first Mac feedback', () => {
     await wrapper.get('.local-reference-manager button.local-primary').trigger('click')
     expect(wrapper.findAll('.nav-link')).toHaveLength(7)
     expect(nav('Locations').attributes('disabled')).toBeDefined()
-    await wrapper.get('.local-reference-manager form button.small-action').trigger('click')
+    await wrapper.findAll('.local-reference-manager form button').find(button => button.text() === 'Cancel')!.trigger('click')
     expect(nav('Locations').attributes('disabled')).toBeUndefined()
     await nav('Find').trigger('click')
     await flushPromises()

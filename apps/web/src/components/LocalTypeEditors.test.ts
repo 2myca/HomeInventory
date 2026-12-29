@@ -108,7 +108,7 @@ describe('Type details', () => {
       await sheet.findAll('button').find(b => b.text() === label)!.trigger('click')
       if (kind === 'number') await sheet.get('#type-detail-unit').setValue('cm')
       if (kind.startsWith('choice')) {
-        await sheet.findAll('button').find(b => b.text() === 'Add option')!.trigger('click')
+        await sheet.get('[aria-label="Add option"]').trigger('click')
         await sheet.get('#detail-option-0').setValue('Blue')
       }
       if (kind === 'long_text') expect(sheet.find('[role="switch"]').exists()).toBe(false)

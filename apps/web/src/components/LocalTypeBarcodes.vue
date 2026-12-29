@@ -139,7 +139,7 @@ function remove() {
 <template>
   <section ref="section" tabindex="-1" class="type-barcodes" aria-label="Barcodes">
     <div class="barcode-heading"><h3>Barcodes</h3><button type="button" class="small-action" :disabled="disabled || busy || !state || maximum" @click="rememberFocus(); scannerError = ''; scanner = true">Add</button></div>
-    <p v-if="busy" role="status">Loading or saving barcodes…</p>
+    <p v-if="busy" role="status">{{ state ? 'Saving…' : 'Loading…' }}</p>
     <p v-else-if="status" role="status">{{ status }}</p>
     <p v-if="error" role="alert">{{ error }} <button v-if="!state" type="button" class="small-action" :disabled="busy || disabled" @click="load">Retry</button></p>
     <p v-if="maximum" class="subtle">20 barcodes maximum</p>
@@ -172,5 +172,6 @@ function remove() {
 .barcode-code { overflow-wrap: anywhere; max-width: 100%; font-variant-numeric: tabular-nums; }
 .barcode-rows small { padding: 2px 8px; border-radius: 12px; background: var(--color-scan); color: var(--color-ink); }
 .barcode-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.type-barcodes button { min-height: 44px; }
+.barcode-rows li > div { min-width: 0; max-width: 100%; }
+.type-barcodes button { min-width: 44px; min-height: 44px; }
 </style>
