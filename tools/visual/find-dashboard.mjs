@@ -352,6 +352,73 @@ async function captureTypeEditors(page, groupId, name) {
     throw new Error('Type edit did not preserve stable keys, legacy text and leading zeros')
 }
 
+// Phase 6c-2: synthetic Type and two segments, same server display group
+// but different intended uses and record-only purchase data.
+async function captureStockDetails(page, groupId, name) {
+  const root = '/api/boxtrack/v1/groups/' + groupId
+  const url = path => new URL(root + path, base).href
+  const headers = (key, version) => ({ Origin: base.origin, 'X-CSRF': '1',
+    'Idempotency-Key': 'visual-stock-details-' + name + '-' + key,
+    ...(version === undefined ? {} : { 'If-Match': '"' + version + '"' }) })
+  async function write(method, path, body, key, version) {
+    const result = await page.request[method](url(path), { data: body, headers: headers(key, version) })
+    if (!result.ok()) throw new Error('Stock detail fixture write failed: ' + path + ' ' + result.status())
+    return (await result.json()).data
+  }
+  const item = await write('post', '/catalogue-items', { name: 'Visual cable ' + name, category: 'Electronics' }, 'type')
+  const box = await write('post', '/containers', { label: 'Visual detail stock ' + name, locationId: null }, 'box')
+  const typePath = '/catalogue-items/' + item.id
+  const length = await write('post', typePath + '/details', { key: 'length', label: 'Length', kind: 'number', unit: "'", splitsDisplay: true }, 'length')
+  const colour = await write('post', typePath + '/details', { key: 'colour', label: 'Colour', kind: 'choice_single',
+    options: [{ key: 'white', label: 'White' }, { key: 'black', label: 'Black' }], splitsDisplay: true }, 'colour')
+  const notes = await write('post', typePath + '/details', { key: 'notes', label: 'Notes', kind: 'long_text' }, 'notes')
+  const first = await write('post', '/containers/' + box.id + '/placements', { itemId: item.id, quantity: 4 }, 'pack')
+  const values = { details: [{ definitionId: length.id, value: '3' }, { definitionId: colour.id, value: 'white' },
+    { definitionId: notes.id, value: 'Synthetic fixture' }], purchaseStore: 'Sample store' }
+  const segment = await write('patch', '/placements/' + first.id + '/details', values, 'details', first.version)
+  const split = await write('patch', '/placements/' + first.id + '/details', { purchaseStore: 'Other store', quantity: 1 }, 'split', segment.source.version)
+  await write('patch', '/placements/' + first.id + '/stock-details', { action: 'allocate', quantity: 3, purpose: 'household' }, 'household', split.source.version)
+  await write('patch', '/placements/' + split.created.placementId + '/stock-details', { action: 'allocate', quantity: 1, purpose: 'sale' }, 'sale', split.created.version)
+  await page.goto(new URL('/#/groups/' + groupId + '/items/' + item.id, base).href)
+  const stock = page.getByRole('region', { name: 'Item stock locations' })
+  const row = stock.locator('.item-stock-row')
+  await row.getByText('×4', { exact: true }).waitFor()
+  await row.getByText('For sale · 1', { exact: true }).waitFor()
+  await row.getByText('Household · 3', { exact: true }).waitFor()
+  if (await row.count() !== 1) throw new Error('Server group repeated on same page')
+  await row.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: join(output, 'stock-details-group-' + name + '.png'), animations: 'disabled' })
+  const show = row.getByRole('button', { name: /^Show units,/ })
+  await show.focus()
+  await page.keyboard.press('Enter')
+  await row.getByText('Unit 4', { exact: true }).waitFor()
+  await row.locator('.stock-unit-list').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: join(output, 'stock-details-expanded-' + name + '.png'), animations: 'disabled' })
+  const edit = row.getByRole('button', { name: /^Edit details,/ }).first()
+  await edit.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Edit details', exact: true })
+  await dialog.getByLabel('Apply to how many?', { exact: true }).waitFor()
+  if (await dialog.getByLabel('Apply to how many?', { exact: true }).inputValue() !== '4') throw new Error('Group editor did not default to all')
+  if (!await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled()) throw new Error('Unchanged editor enabled Save')
+  await dialog.getByLabel('Apply to how many?', { exact: true }).fill('2')
+  await dialog.getByLabel('Store', { exact: true }).fill('New store')
+  await page.screenshot({ path: join(output, 'stock-details-edit-' + name + '.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  if (!await edit.evaluate(el => document.activeElement === el)) throw new Error('Stock details focus not restored')
+  await edit.click()
+  await dialog.getByLabel('Apply to how many?', { exact: true }).fill('2')
+  await dialog.getByLabel('Store', { exact: true }).fill('New store')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  const toast = page.locator('.comb-toast').filter({ hasText: 'Details saved' })
+  await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.locator('.comb-toast').filter({ hasText: 'Details restored' }).waitFor()
+  const restored = await page.request.get(url('/placements/' + first.id))
+  if (!restored.ok() || (await restored.json()).data.purchaseStore !== 'Sample store') throw new Error('Stock detail Undo did not restore original value')
+}
+
 async function capturePacking(page) {
   const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
   const { groupId } = await session.json()
@@ -885,7 +952,7 @@ try {
         if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error(name + ': item stock filter overflows')
         await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
         await page.screenshot({ path: join(output, 'stock-item-filtered-' + name + '.png'), animations: 'disabled', fullPage: false })
-        if (await itemStock.locator('.item-use-pill').first().textContent() !== useName) throw new Error('Wrong row use marker')
+        if (!await itemStock.locator('.item-use-pill').filter({ hasText: useName }).count()) throw new Error('Wrong row use marker')
         await Promise.all([
           page.waitForResponse(itemPlacements),
           itemStock.getByRole('button', { name: 'Remove filter: ' + useName, exact: true }).click(),
@@ -897,6 +964,7 @@ try {
         if (detailReads.length) throw new Error('Item stock list made per-row stock-details reads: ' + detailReads.length)
         if (originalPurpose !== purpose) await allocate(originalPurpose)
         await captureTypeEditors(page, groupId, name)
+        await captureStockDetails(page, groupId, name)
         if (name === 'mobile') await capturePacking(page)
       }
     } finally {
