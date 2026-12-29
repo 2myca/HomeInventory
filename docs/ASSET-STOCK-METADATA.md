@@ -505,7 +505,23 @@ Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md)
 5. An archived detail takes no new value. Its old value can still be cleared.
 6. Moving stock does not merge it into an equal segment. Equal segments already show as one row.
 
+### Details of a whole display group (#263, local draft.43)
+
+One row, `×N`, can be several segments. `GET` and `PATCH /placements/{placementId}/group-details` read and change them together. The segment in the URL only says which group is meant.
+
+1. The read gives one value for each detail, or `mixed`. It never lists the value of one of several members.
+2. The write needs the read's token, which stands for exactly these segments at exactly these versions. A change of any of them, or one that joins or leaves, makes it outdated: 412, nothing changes.
+3. All segments change in one transaction, or none does.
+4. Without `quantity`, every unit changes. With it, the first units in the order of `group-members` do. Whole segments change in place, and the last one splits when only some of its units are needed.
+5. A segment that already has all requested values counts, but is not touched. If that is true for every chosen segment: 409 `no_change`.
+6. A measured group changes as a whole only.
+7. At most 200 segments, for the read and for the write.
+
+The rules of a single segment apply to each touched one, including the history entry and the erased older Undo.
+
 ### Undo of a detail change
+
+One Undo reverses one change. For a group that is every touched segment, or nothing: each row below applies to all of them.
 
 | Situation | Result |
 | --- | --- |
@@ -518,7 +534,7 @@ Phase 6b of #178. Endpoints are listed in [API-VERSIONING.md](API-VERSIONING.md)
 | Another account made the change | 404, as for packing history |
 
 - An older packing Undo of the same segment is refused after a detail change, because the version advanced. It stays refused after the detail change is undone.
-- `segment_detail_changes` keeps the replaced values of the named details for Undo, for 24 hours. Undo and the next detail change of either segment erase them sooner; a move or a use does not.
+- `segment_detail_changes` keeps the replaced values of the named details for Undo, for 24 hours. Undo and the next detail change of either segment erase them sooner; a move or a use does not. For a group there is one row for each touched segment, and all of them are erased together, because a group change is never undone in part.
 - There is no background job. Every detail write and Undo erases the household's expired values straight after authorization, before the request is validated, in its own transaction. "Detail write" is any write to the details or barcodes of a Type, or to the details of an Item.
 
 | Request | Erases expired values |

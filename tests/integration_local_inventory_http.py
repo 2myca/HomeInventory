@@ -1966,7 +1966,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 read("not-an-id", 400)
                 read(status=404, group=OTHER)
                 # Some units: one receipt, also for a retry with an old token.
-                token, body = first["token"], {"details": [{"definitionId": note, "value": marker}, {"definitionId": colour, "value": "red"}], "purchasedOn": "2021-05-01", "quantity": amount(5)}
+                token, body = first["token"], {"details": [{"definitionId": note, "value": marker + "\u4e2d" * 1900}, {"definitionId": colour, "value": "red"}], "purchasedOn": "2021-05-01", "quantity": amount(5)}
                 saved = write(body, token=token, key=name)["data"]
                 part = saved["changes"][2]["created"]["placementId"]
                 version = saved["changes"][2]["created"]["version"]

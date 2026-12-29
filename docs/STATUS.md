@@ -1,5 +1,22 @@
 # BoxTrack — Status
 
+## Server workstream — One read and one write for a display group (#263), 2026-12-29
+
+Branch `group-details-263` on main `95c549b` (#260 merged; no other open pull request).
+
+| Part | State |
+| --- | --- |
+| A. `GET /placements/{placementId}/group-details`: shared values or mixed, token, totals | Done |
+| B. `PATCH` on the same path: the whole group or its first units, in one transaction, with one Undo | Done |
+| Transport methods in `localApi.ts` | Done |
+| C. The edit sheet uses both | Not here: ChatGPT, after this is merged |
+| Merging equal segments on move | Not done, by owner decision |
+
+- Local v1 draft.43, v2 candidate draft.8. No migration: the schema head stays 0040. Hosted draft.8 and auth 0003 unchanged. No costing, GroundCore, HA add-on, activation, deployment or production migration.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (147 tests each), local HTTP on MariaDB 10.11 (41), local identity (1), unit (208), web typecheck, tests (547) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Decisions: "One read and one write for a display group" in DECISIONS.md. Entry files: `set_group_details` and `undo_segment_details` in `detail_writes.py`, `group_details` in `type_details.py`.
+- Next: Claude's review and ChatGPT's second review, then the owner's merge, then part C in `LocalSegmentDetails.vue`.
+
 ## Server workstream — Household default currency (#251), 2026-12-29
 
 Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged), with main `2892e12` (#259) and `b496016` (#262), both below, merged in.

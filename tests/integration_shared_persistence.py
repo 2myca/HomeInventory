@@ -6677,7 +6677,7 @@ class PersistenceTests(unittest.TestCase):
         from datetime import date
         from uuid6 import uuid7
         f, marker = self._detail_fixture(), "Marker-" + uuid7().hex
-        for key, kind, fields in (("braided", "yes_no", {}), ("tones", "choice_multi", {"options": self.COLOURS}), ("tested", "date", {}), ("old", "short_text", {}), ("unused", "short_text", {})):
+        for key, kind, fields in (("braided", "yes_no", {}), ("tones", "choice_multi", {"options": self.COLOURS}), ("tested", "date", {}), ("old", "short_text", {"position": 0}), ("unused", "short_text", {"position": 0})):
             setattr(f, key, UUID(self._define(f, key=key, kind=kind, label=key.title(), **fields)["id"]))
         same = dict(length=3, tones=("white", "black"))
         columns = lambda **more: {"purchased_on": date(2021, 5, 1), **more}
@@ -6823,6 +6823,8 @@ class PersistenceTests(unittest.TestCase):
         for body in (dict(purchaseStore="Other", colour="red"), dict(purchaseStore="New", colour="red", quantity=10), dict(purchaseStore="New", colour="red", token="0" * 64)):
             with self.subTest(body=body), self.assertRaises(CreationConflict):
                 self._set_group(f, ids[1], **{"token": token, **body}, key="all")
+        with self.assertRaises(CreationConflict):  # the same group and token, but another request
+            self._set_group(f, ids[0], token, key="all", purchaseStore="New", colour="red")
         # What already has the values is not touched. Naming every unit is the same as naming none.
         partly = self._set_group(f, ids[3], quantity=10, purchaseStore="New", note="Three")
         self.assertEqual([change["source"] for change in partly["changes"]], [{"placementId": str(pid), "version": 3, "quantity": facts[pid][0]["quantity"]} for pid in (ids[0], ids[1], ids[3])])
@@ -6831,6 +6833,11 @@ class PersistenceTests(unittest.TestCase):
         # null clears, for every kind of value.
         self._set_group(f, ids[0], purchaseStore=None, colour=None, note=None)
         self.assertEqual({name: shared for name, shared in self._shown(f, ids[0]).items() if name != "length"}, dict.fromkeys(("colour", "remark", "on", "store"), (False, None)))
+        # A detail alone advances the versions too, of the change and of its Undo.
+        noted = self._set_group(f, ids[0], note="Noted")
+        self.assertEqual([change["source"]["version"] for change in noted["changes"]], [5, 5, 4, 5])
+        self.assertEqual([source["version"] for source in self._undo_details(f, noted)["sources"]], [6, 6, 5, 6])
+        self.assertEqual([self._stored(f)[1][pid] for pid in ids], [6, 6, 5, 6])
         # A splitting detail moves the units to another row together.
         self._set_group(f, ids[0], length="4")
         self.assertEqual((self._group(f, beside)["memberCount"], self._group(f, beside)["quantity"]), (5, 15))
@@ -7066,6 +7073,14 @@ class PersistenceTests(unittest.TestCase):
             with self.assertRaises(InventoryVersionMismatch):
                 self._set(f, ids[2], 1, purchaseStore="Theirs")
         self.assertEqual(self._shown(f, ids[0])["store"], (False, "New"))
+        # The details of the Type, and so the group, stay as they are until the change is saved.
+        with ThreadPoolExecutor(1) as pool:
+            with self._held("setGroupDetails", lambda: self._set_group(f, ids[0], purchaseStore="Newer")):
+                editing = pool.submit(self._edit, f, f.length, 1, splitsDisplay=False)
+                with self.assertRaises(FutureTimeout):
+                    editing.result(0.3)
+            editing.result(10)
+        self._edit(f, f.length, 2, splitsDisplay=True)
         # An option cannot go while a group is being given it.
         version = next(d["version"] for d in f.reads.item_details(f.item, **f.scope).items if d["id"] == str(f.colour))
         with self._held("setGroupDetails", lambda: self._set_group(f, ids[0], colour="red")):
@@ -7318,6 +7333,16 @@ class PersistenceTests(unittest.TestCase):
                 operation()
         with self.assertRaises(InventoryVersionMismatch):  # their token, my segment
             self._set_group(mine, segments[0], self._group(theirs, segments[0])["token"], purchaseStore="X")
+        # One segment ID in both, in different places: each finds the group of its own.
+        both = uuid7()
+        for household, box in ((mine, mine.box), (theirs, theirs.other_box)):
+            with inventory_session(self.engine, authorized_group_id=household.group) as session:
+                session.add_all([Placement(group_id=household.group, id=pid, item_id=household.item, container_id=box, quantity=1) for pid in (both, uuid7())])
+            for pid in self._stored(household)[0]:
+                if self._stored(household)[0][pid][0]["quantity"] == 1:
+                    self._record(household, pid, length=77)
+        for household in (mine, theirs):
+            self.assertEqual(len(self._undo_details(household, self._set_group(household, both, purchaseStore="Own"))["sources"]), 2)
         # Equal change IDs, and one account in both: each Undo and each erasing stays at home.
         account = {"account_id": mine.account}
         def aligned():
@@ -7348,6 +7373,15 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(everything(other), before)
             self._undo_details(other, other.change, **account)
             self._set(household, pid, self._stored(household)[1][pid], shared="red" if household is mine else "black")
+        # The same change ID, for one segment here and for a group there.
+        for household, other in ((mine, theirs), (theirs, mine)):
+            pid = segments[2]
+            single = self._set(other, pid, self._stored(other)[1][pid], scope={**other.scope, **account}, purchaseStore="One " + uuid7().hex)
+            group = self._set_group(household, segments[0], quantity=6, scope={**household.scope, **account}, purchaseStore="All " + uuid7().hex)
+            with inventory_session(self.engine, authorized_group_id=other.group) as session:
+                session.execute(table.update().where(table.c.group_id == other.group, table.c.id == UUID(single["changeId"])).values(id=UUID(group["changeId"])))
+            self.assertEqual(len(self._undo_details(household, group, **account)["sources"]), 3)
+            self.assertNotIn("sources", self._undo_details(other, group, **account))
         # Without access or permission there is no answer and no change, and nothing is erased.
         before = everything(mine)
         for checks, error in ((dict(check_access=lambda *_: True, check_permission=lambda *_: False), InventoryWriteForbidden), (dict(check_access=lambda *_: False, check_permission=lambda *_: True), InventoryNotFound)):

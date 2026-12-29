@@ -406,8 +406,8 @@ def _first_units(members, amount, unit) -> list:
 
 
 # How the rows of one group change know each other, for as long as it can be
-# undone. The first row has the change ID that the caller gets and lists the
-# others, so that Undo notices a missing one. The names are no value names.
+# undone. The first row has the change ID that the caller gets, and lists the
+# others, so that Undo notices a missing one. Neither key names a value.
 PARTS, PART_OF = "parts", "partOf"
 
 
@@ -426,7 +426,11 @@ def _change_segments(session, account_id, chosen, unit, definitions, values, pre
     now, ids = _now_ms(), sorted(uuid7() for _ in changed)
     change_id = str(ids[0])
     for (source, part), row_id in zip(changed, ids):
-        link = {} if len(ids) == 1 else {PARTS: [str(other) for other in ids[1:]]} if row_id == ids[0] else {PART_OF: change_id}
+        link = {}  # a change of one segment is stored as before #263
+        if row_id != ids[0]:
+            link = {PART_OF: change_id}
+        elif len(ids) > 1:
+            link = {PARTS: [str(other) for other in ids[1:]]}
         session.add(SegmentDetailChange(
             group_id=source.group_id, id=row_id, account_id=account_id, placement_id=source.id,
             placement_version=source.version, created_placement_id=part.id if part is not None else None,

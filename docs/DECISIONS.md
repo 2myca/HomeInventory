@@ -2839,3 +2839,27 @@ Each household has one default currency. It only prefills new money entries (scr
 - **Costing.** A household with the paused costing marker refuses this read and this change, like every ordinary one.
 
 Existing tests changed: the PostgreSQL RLS table count 43 → 44, the head revision, and the table sets of exports made before 0040.
+
+## 2026-12-29 — One read and one write for a display group (#263)
+
+Parts A and B of #263. A row `×N` can be several segments, and 6b's write changes one. Behaviour is described in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md), the endpoints in [API-VERSIONING.md](API-VERSIONING.md). The screen (part C) follows.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Group token | A SHA-256 hash of the member IDs and versions, not the list itself | 200 members are more than 5 KB, which does not fit safely in a header. Nothing can be read from it. The server lists the members itself |
+| Where the token is checked | Members are listed in a short transaction of their own, then locked one by one in ID order. Then they are listed again, and that list must match the token | On MariaDB the first plain read of a transaction fixes what all later ones see. Listing and checking in one transaction would miss a segment that joined while the write waited for a lock |
+| A member that was not locked | 412, even when the token matches | Switching a splitting detail off and on changes no segment version, so the first list can be too short |
+| No migration | `segment_detail_changes` is reused: one row for each touched segment. The first row's ID is the change ID. The rows name each other in `previous_values` | That column holds what Undo needs, for as long as it needs it. Expiry, 6b's rules and the exclusion from the export apply without a change |
+| Undo with a missing row | Refused | The first row lists the others, so an incomplete change is noticed and never undone in part |
+| Superseded group change | A detail change of any touched segment erases the old values of all of them | The group change can never be undone again, so there is no reason to keep them (owner rule of 2026-12-28) |
+| Segments that already have the values | Counted as units, but not touched: no new version, no split, no history, not part of Undo. If nothing is left, 409 `no_change` | 6c-2's sheet does the same. Undo is then not refused because of a segment that was never changed. The write of one whole segment still accepts a change that changes nothing, as in 6b |
+| Limit of 200 segments | For the read as well, with the same 409 `group_limit` | The sheet says so before someone fills it in, and the read stays small. Single segments of such a group can still be changed |
+| Limit and retry | A retry with the same key is answered first | A split can itself take the group over the limit |
+| Archived details in the read | Included while a member has a value | 6b lets an archived value be cleared, and the sheet offers that today. #263 only names active details |
+| "Not recorded" and a recorded "no" | Mixed, although both show as one row | The read compares what is stored, as merging does |
+| Definitions in the read | Complete, with options and position | The sheet needs no second request |
+| Read-only records | The values for a single unit; always the number of members that have each | #263. Never a value of one of several |
+| Undo answer | `source` as before, the first segment for a group; `sources` lists all, only for a change of several segments | The answer for a change of one segment stays exactly the same |
+| Shared code | Both writes use one function that splits, writes and records | Two versions of the same rules would drift apart. 6b's tests pass unchanged |
+
+No costing file, hosted contract, permission or screen changed.
