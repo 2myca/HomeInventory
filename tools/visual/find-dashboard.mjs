@@ -434,6 +434,10 @@ async function capturePurchaseOverlay(page, groupId, name) {
   const item = await create('/catalogue-items', { name: 'Visual cordless drill ' + name, category: 'Tools' }, 'item')
   const box = await create('/containers', { label: 'Visual purchase ' + name, locationId: null }, 'box')
   const placement = await create('/containers/' + box.id + '/placements', { itemId: item.id, quantity: 1 }, 'pack')
+  const extension = await create('/warranty-policies', {
+    name: 'Sample extended cover ' + name, mode: 'double', fixedDuration: null, fixedUnit: null,
+    capDuration: 1, capUnit: 'years', capBasis: 'additional',
+  }, 'policy')
   await page.goto(new URL('/#/groups/' + groupId + '/items/' + item.id + '/stock/' + placement.id + '/purchase', base).href)
   const dialog = page.getByRole('dialog', { name: 'Purchase & warranty', exact: true })
   const purchase = dialog.getByRole('tabpanel', { name: 'Purchase', exact: true })
@@ -485,7 +489,21 @@ async function capturePurchaseOverlay(page, groupId, name) {
   await warranty.getByLabel('Manufacturer warranty', { exact: true }).fill('1')
   await warranty.getByRole('button', { name: 'Save', exact: true }).click()
   await warranty.getByText('Covered until 28 Dec 2027 · manufacturer', { exact: true }).waitFor()
+  const extended = warranty.getByRole('region', { name: 'Extended warranty', exact: true })
+  await extended.getByText('None', { exact: true }).waitFor()
   await page.screenshot({ path: join(output, 'find-warranty-' + name + '.png'), animations: 'disabled' })
+  const policySearch = extended.getByRole('combobox', { name: 'Extension policy', exact: true })
+  await policySearch.fill(extension.name)
+  await policySearch.press('Enter')
+  await extended.getByRole('option', { name: new RegExp(extension.name) }).waitFor({ state: 'visible' })
+  await policySearch.press('ArrowDown')
+  await policySearch.press('Enter')
+  await extended.getByText('Selected:', { exact: true }).waitFor()
+  await extended.getByRole('button', { name: 'Save warranty policy' }).click()
+  await extended.getByText('Saved version 1', { exact: false }).waitFor()
+  await extended.getByText('Estimated extension ends 28 Dec 2028', { exact: true }).waitFor()
+  await dialog.evaluate(el => { el.scrollTop = 0 })
+  await page.screenshot({ path: join(output, 'find-warranty-policy-' + name + '.png'), animations: 'disabled' })
   if (await dialog.evaluate(el => el.scrollWidth > el.clientWidth)) throw new Error('Purchase dialog overflows horizontally')
   await dialog.getByRole('button', { name: 'Done', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
@@ -495,7 +513,10 @@ async function capturePurchaseOverlay(page, groupId, name) {
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true })
     .and(page.locator('button:not(:disabled)')).waitFor({ state: 'visible' })
   const result = await page.request.get(new URL(root + '/placements/' + placement.id + '/warranty-policy', base).href)
-  const saved = (await result.json()).data.purchase
+  const savedState = (await result.json()).data
+  const saved = savedState.purchase
+  if (savedState.policy?.id !== extension.id || savedState.policy.version !== extension.version ||
+      savedState.estimatedExtendedExpiry !== '2028-12-28') throw new Error('Household warranty policy did not persist')
   if (!result.ok() || saved.currency !== 'CAD' || !/^129\.990*$/.test(saved.amount) ||
       saved.purchaseDate !== '2026-12-28' || saved.store !== 'Sample hardware' || saved.warrantyDuration !== 1 || saved.warrantyUnit !== 'years')
     throw new Error('Purchase and warranty did not preserve each other’s saved fields')
