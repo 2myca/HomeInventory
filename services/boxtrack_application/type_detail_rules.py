@@ -17,7 +17,7 @@ from services.boxtrack_persistence.detail_columns import MAX_BARCODES, OPTION_KE
 from services.boxtrack_persistence.models import CatalogueItem, PlacementDetailValue, TypeDetailDefinition
 from .inventory_reads import InventoryNotFound
 from .stock_quantities import StockConflict
-from .type_details import CHOICES
+from .type_details import CHOICES, MAX_GROUP_SEGMENTS
 from .write_validation import normalize_text
 
 KINDS = ("short_text", "long_text", "number", "choice_single", "choice_multi", "date", "yes_no")
@@ -38,6 +38,7 @@ class DetailConflict(StockConflict):
         "detail_archived": "An archived detail takes no new values",
         "measured_whole_only": "Measured stock can only be changed as a whole",
         "no_change": "These units already have the requested details",
+        "group_limit": f"Details of more than {MAX_GROUP_SEGMENTS} stock segments cannot be read or changed together",
         "barcode_used": "This Type already has this barcode",
         "barcode_limit": f"A Type has at most {MAX_BARCODES} barcodes",
     }

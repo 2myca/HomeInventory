@@ -1849,6 +1849,10 @@ class LocalInventoryHttpTests(unittest.TestCase):
               {"details": [{"definitionId": text_}]}, {"details": [{"value": "x"}]}, detail(text_, ""), detail(text_, 3), detail(long, "x" * 2001), detail(many, []),
               detail(many, ["a", "a"]), detail(many, ["No key"]), {"purchaseStore": ""}, {"purchaseStore": "a\nb"}, {"purchaseStore": "x" * 201}, {"purchasedOn": "May"},
               {**clear, "quantity": amount(0)}, {**clear, "quantity": None}, {**clear, "purpose": "sale"})),
+            ("SetGroupDetails", "patch", f"/placements/{place}/group-details",
+             ({"purchaseStore": "Group"}, {"purchasedOn": "2022-05-01"}, {"purchasedOn": None}, detail(text_, "group"), detail(many, ["a", "b"]), {**detail(text_, "all"), "quantity": amount(5)}),
+             ({}, {"quantity": amount(1)}, {"details": []}, {"details": None}, {"details": [{"definitionId": text_}]}, detail(text_, ""), detail(text_, 3), detail(many, []), {"purchaseStore": ""},
+              {"purchaseStore": "a\nb"}, {"purchasedOn": "May"}, {"purchaseStore": "X", "quantity": amount(0)}, {"purchaseStore": "X", "quantity": None}, {"purchaseStore": "X", "token": "0" * 64})),
             ("CreateTypeDetail", "post", f"/catalogue-items/{item}/details",
              (new("short_text"), new("date", unit=None, options=None), new("number", unit="cm"), new("number"), new("choice_single", options=option),
               new("choice_multi", options=option, splitsDisplay=True), new("long_text", splitsDisplay=False), new("long_text", splitsDisplay=None, position=None), new("yes_no", splitsDisplay=True, position=0)),
@@ -1878,6 +1882,8 @@ class LocalInventoryHttpTests(unittest.TestCase):
                         return next(row["version"] for row in rows if row["id"] == text_)
                     if path.endswith("/barcodes"):
                         return browser.get(base + path, base_url=ORIGIN).json["data"]["version"]
+                    if path.endswith("/group-details"):
+                        return browser.get(base + path, base_url=ORIGIN).json["data"]["token"]
                     return browser.get(base + f"/placements/{place}", base_url=ORIGIN).json["data"]["placement"]["version"]
                 def send(method, path, body):
                     headers = {**HEADERS, "Idempotency-Key": uuid7().hex}
@@ -1900,13 +1906,131 @@ class LocalInventoryHttpTests(unittest.TestCase):
         finally:
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
                 scoped = lambda model, column, *ids: session.execute(delete(model).where(model.group_id == GROUP, column.in_(ids)))
-                scoped(CreationReceipt, CreationReceipt.operation, "createTypeDetail", "updateTypeDetail", "changeTypeBarcodes", "setSegmentDetails", "undoSegmentDetails")
+                scoped(CreationReceipt, CreationReceipt.operation, "createTypeDetail", "updateTypeDetail", "changeTypeBarcodes", "setSegmentDetails", "setGroupDetails", "undoSegmentDetails")
                 scoped(InventoryActivity, InventoryActivity.subject_id, item, place)
                 scoped(PlacementDetailValue, PlacementDetailValue.placement_id, place)
                 scoped(Placement, Placement.id, place)
                 scoped(TypeDetailDefinition, TypeDetailDefinition.type_id, item)
                 scoped(TypeBarcode, TypeBarcode.type_id, item)
                 scoped(CatalogueItem, CatalogueItem.id, item)
+
+    def test_group_details_local_contract(self):
+        """One read and one write for a whole display group (#263), on v1 and v2."""
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_application.type_detail_rules import new_definition
+        from services.boxtrack_persistence.models import CreationReceipt, IndividualAsset, PlacementDetailValue, SegmentDetailChange, TypeDetailDefinition
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        item, box, asset, marker = uuid7(), uuid7(), uuid7(), "Marker-" + uuid7().hex
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add_all([CatalogueItem(group_id=GROUP, id=item, name="Group fixture"), Container(group_id=GROUP, id=box, number=2630)])
+            session.flush()
+            session.add(IndividualAsset(group_id=GROUP, id=asset, item_id=item, serial_number="S-263"))
+            define = lambda key, kind, **fields: str(new_definition(session, group_id=GROUP, type_id=item, key=key, label=key.title(), kind=kind, **fields).id)
+            row, note, colour = define("row", "short_text", splits_display=True), define("note", "long_text"), define("colour", "choice_single", options=[{"key": "red", "label": "Red"}])
+        DETAILS, UNDO = "/placements/{placementId}/group-details", "/detail-changes/{changeId}/undo"
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser, base = app.test_client(), f"{prefix}/groups/{GROUP}"
+                amount = (lambda n: {"amount": str(n), "unit": "count"}) if candidate else (lambda n: n)
+                name = "v2" if candidate else "v1"
+                ids = sorted(uuid7() for _ in range(3))
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.add_all([Placement(group_id=GROUP, id=pid, item_id=item, container_id=box, quantity=2, purchase_store=marker if pid == ids[0] else None) for pid in ids])
+                    session.flush()
+                    session.add_all([PlacementDetailValue(group_id=GROUP, placement_id=pid, type_id=item, definition_id=UUID(row), kind="short_text", text_value=name) for pid in ids])
+                def read(pid=ids[0], status=200, group=GROUP, query=""):
+                    response = browser.get(f"{prefix}/groups/{group}/placements/{pid}/group-details{query}", base_url=ORIGIN)
+                    return self.validate(response, DETAILS, status, candidate=candidate)
+                def write(body, status=200, *, pid=ids[0], token=None, match=None, key="new", headers=HEADERS, group=GROUP, **sent):
+                    headers = {**headers, **({"Idempotency-Key": uuid7().hex if key == "new" else key} if key else {})}
+                    if match is None and token is not None:
+                        match = f'"{token}"'
+                    if match is not None:
+                        headers["If-Match"] = match
+                    response = browser.patch(f"{prefix}/groups/{group}/placements/{pid}/group-details", base_url=ORIGIN, headers=headers, **(sent or {"json": body}))
+                    return self.validate(response, DETAILS, status, method="patch", candidate=candidate)
+                store, unused = {"purchaseStore": "Shop"}, "0" * 64
+                read(status=401)
+                write(store, 401, token=unused)
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS, json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                for blocked in ({"Origin": ORIGIN}, {"X-CSRF": "1"}, {"Origin": "https://evil.example.com", "X-CSRF": "1"}):
+                    self.assertEqual(browser.patch(base + f"/placements/{ids[0]}/group-details", base_url=ORIGIN, headers=blocked, json=store).status_code, 403)
+                first = read()["data"]
+                self.assertEqual((first["memberCount"], first["quantity"], first["byPurpose"], first["records"]), (3, amount(6), {"household": amount(0), "sale": amount(0), "unassigned": amount(6)}, None))
+                self.assertEqual([(d["definition"]["key"], d["mixed"], d["value"], d["display"]) for d in first["details"]], [("row", False, name, name), ("note", False, None, None), ("colour", False, None, None)])
+                self.assertEqual((first["purchasedOn"], first["purchaseStore"]), ({"mixed": False, "value": None}, {"mixed": True, "value": None}))
+                self.assertNotIn(marker, json.dumps(first))
+                read(status=400, query="?page=1")
+                read(uuid7(), 404)
+                read("not-an-id", 400)
+                read(status=404, group=OTHER)
+                # Some units: one receipt, also for a retry with an old token.
+                token, body = first["token"], {"details": [{"definitionId": note, "value": marker}, {"definitionId": colour, "value": "red"}], "purchasedOn": "2021-05-01", "quantity": amount(5)}
+                saved = write(body, token=token, key=name)["data"]
+                part = saved["changes"][2]["created"]["placementId"]
+                version = saved["changes"][2]["created"]["version"]
+                segment = lambda pid, version, quantity: {"placementId": str(pid), "version": version, "quantity": amount(quantity)}
+                self.assertEqual(saved, {"changeId": saved["changeId"], "changes": [{"source": segment(ids[0], 2, 2), "created": None}, {"source": segment(ids[1], 2, 2), "created": None},
+                                                                                    {"source": segment(ids[2], 2, 1), "created": segment(part, version, 1)}]})
+                self.assertEqual(write(body, token=token, key=name)["data"], saved)
+                self.assertNotIn("reason", write({**body, "quantity": amount(4)}, 409, token=token, key=name))
+                self.assertNotIn(marker, json.dumps(saved))
+                now = read(part)["data"]
+                self.assertEqual((now["memberCount"], [d["mixed"] for d in now["details"]], now["purchasedOn"]["mixed"]), (4, [False, True, True], True))
+                # Refusals, in the shapes of the single-segment write.
+                self.assertEqual(write(store, 412, token=token)["code"], "VERSION_MISMATCH")
+                self.assertEqual(write(store, 428)["code"], "PRECONDITION_REQUIRED")
+                for match in (now["token"], '"1"', "*", f'W/"{now["token"]}"', f'"{now["token"]}", "{now["token"]}"', f'"{now["token"].upper()}"', '""'):
+                    with self.subTest(match=match):
+                        self.assertEqual(write(store, 400, match=match)["errors"][0]["field"], "If-Match")
+                write(store, 400, token=now["token"], key=None)
+                write(store, 404, token=now["token"], pid=uuid7())
+                write(store, 404, token=now["token"], group=OTHER)
+                self.assertNotIn("reason", write({**store, "quantity": amount(7)}, 409, token=now["token"]))
+                write({"details": [{"definitionId": str(uuid7()), "value": None}]}, 404, token=now["token"])
+                write(None, 413, token=now["token"], data=json.dumps({"purchaseStore": "x" * 262144}).encode(), content_type="application/json")
+                write(None, 400, token=now["token"], data=b'{"purchaseStore": null, "purchaseStore": "x"}', content_type="application/json")
+                self.assertEqual(write({"details": [{"definitionId": row, "value": name}]}, 409, token=now["token"])["reason"], "no_change")
+                self.assertEqual(read(part)["data"], now)
+                with patch("services.boxtrack_application.inventory_reads.MAX_GROUP_SEGMENTS", 3), patch("services.boxtrack_application.detail_writes.MAX_GROUP_SEGMENTS", 3):
+                    self.assertEqual((read(status=409)["reason"], write(store, 409, token=now["token"])["reason"]), ("group_limit", "group_limit"))
+                # One Undo for everything.
+                def undo(change, status=200, key="new"):
+                    response = browser.post(base + f"/detail-changes/{change['changeId']}/undo", base_url=ORIGIN, headers={**HEADERS, "Idempotency-Key": uuid7().hex if key == "new" else key}, json={})
+                    return self.validate(response, UNDO, status, method="post", candidate=candidate)
+                undone = undo(saved, key=name + "-undo")["data"]
+                sources = [segment(pid, 3, 2) for pid in ids]
+                self.assertEqual(undone, {"changeId": saved["changeId"], "undoneAt": undone["undoneAt"], "source": sources[0], "sources": sources})
+                self.assertEqual(undo(saved, key=name + "-undo")["data"], undone)
+                undo(saved, 409)
+                back = read()["data"]
+                self.assertEqual({**back, "token": None}, {**first, "token": None})
+                # Too late for the whole group.
+                late = write(store, token=back["token"])["data"]
+                from services.boxtrack_application import detail_writes
+                with patch.object(detail_writes, "_now_ms", lambda now=detail_writes._now_ms() + 24 * 60 * 60 * 1000: now):
+                    undo(late, 409)
+                # A single unit shows its records.
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.add(Placement(group_id=GROUP, id=(single := uuid7()), item_id=item, quantity=1, asset_id=asset))
+                alone = read(single)["data"]
+                self.assertEqual((alone["records"], alone["recordCounts"]["serialNumber"]), ({"asset": {"id": str(asset), "serialNumber": "S-263", "modelNumber": None}, "lot": None, "purchase": None, "policy": None, "estimatedExtendedExpiry": None}, 1))
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.execute(delete(Placement).where(Placement.group_id == GROUP, Placement.id == single))
+        finally:
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                scoped = lambda model, column, ids: session.execute(delete(model).where(model.group_id == GROUP, column.in_(ids)))
+                placements = session.scalars(select(Placement.id).where(Placement.group_id == GROUP, Placement.item_id == item)).all()
+                scoped(CreationReceipt, CreationReceipt.operation, ["setGroupDetails", "undoSegmentDetails"])
+                scoped(InventoryActivity, InventoryActivity.subject_id, placements)
+                scoped(SegmentDetailChange, SegmentDetailChange.placement_id, placements)
+                scoped(PlacementDetailValue, PlacementDetailValue.placement_id, placements)
+                scoped(Placement, Placement.id, placements)
+                scoped(TypeDetailDefinition, TypeDetailDefinition.type_id, [item])
+                scoped(IndividualAsset, IndividualAsset.id, [asset])
+                scoped(CatalogueItem, CatalogueItem.id, [item])
+                scoped(Container, Container.id, [box])
 
     def test_consume_stock_local_contract(self):
         from sqlalchemy import delete

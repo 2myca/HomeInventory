@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory v2 — candidate",
-    "version": "2.0.0-draft.7",
+    "version": "2.0.0-draft.8",
     "description": "Candidate contract for explicitly opted-in isolated local composition only. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Default composition serves v1 only. Measured activation forbidden until coordinated rollout. No deployed endpoint."
   },
   "servers": [
@@ -12452,7 +12452,7 @@
     "/groups/{groupId}/detail-changes/{changeId}/undo": {
       "post": {
         "operationId": "undoSegmentDetails",
-        "description": "Reverse one of your own detail changes exactly; a split is merged back. Refused after 24 hours, when either segment changed since, or when already undone. Versions still advance. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. After an uncertain older request, read the current record first.",
+        "description": "Reverse one of your own detail changes exactly; a split is merged back. The change of a whole group is undone for all of its segments or not at all. Refused after 24 hours, when any of its segments changed since, or when already undone. Versions still advance. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. After an uncertain older request, read the current record first.",
         "parameters": [
           {
             "name": "groupId",
@@ -13033,6 +13033,321 @@
           }
         }
       }
+    },
+    "/groups/{groupId}/placements/{placementId}/group-details": {
+      "get": {
+        "operationId": "getGroupDetails",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "placementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetailsEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "group_limit: the group has more than 200 segments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "description": "What the display group of this segment has in common, in one read, and the token for changing it as a whole. Anchored on a segment like group-members, with the same members in the same order. A value that is not the same for every member is only mixed: true, never listed. At most 200 segments, otherwise 409 group_limit."
+      },
+      "patch": {
+        "operationId": "setGroupDetails",
+        "description": "Set or clear details of a whole display group, or of its first units, in one transaction: every segment changes or none does. Units are taken in the order of group-members. Whole segments change in place; the last one splits when only some of its units are needed, with every other attribute unchanged. A segment that already has the requested values is not touched. The total stays the same. One change ID, for one Undo of everything. A later packing Undo of a changed segment is refused. Live update permission, as for editing a Type. Required Idempotency-Key: the same request within 24 hours returns the original result, before the token is compared. After an uncertain older request, read the group again first.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "placementId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[\\x20-\\x2b\\x2d-\\x7e]+$"
+            },
+            "description": "Opaque ASCII key without comma, blank or controls"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[0-9a-f]{64}\"$"
+            },
+            "description": "The quoted token of the group read. Missing 428. 412 when a member changed, joined or left since, except authorized same-key replay."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGroupDetails"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation or original authorized replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDetailsChangeEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update, header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied or write permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Receipt conflict, insufficient or used-up stock, detail_archived, measured_whole_only, no_change, group_limit or version exhaustion",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The group is no longer the one that was read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 262144 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13515,10 +13830,11 @@
               "detail_archived",
               "measured_whole_only",
               "no_change",
+              "group_limit",
               "barcode_used",
               "barcode_limit"
             ],
-            "description": "Additive machine-readable reason on packing-session conflicts (#215) and on conflicts of detail and barcode writes (#178). Absent on every other problem, including the legacy continuation endpoint and a refused Undo."
+            "description": "Additive machine-readable reason on packing-session conflicts (#215) and on conflicts of detail and barcode writes (#178, #263); group_limit also on the group read. Absent on every other problem, including the legacy continuation endpoint and a refused Undo."
           }
         },
         "required": [
@@ -18321,7 +18637,17 @@
             "format": "date-time"
           },
           "source": {
-            "$ref": "#/components/schemas/ChangedSegment"
+            "$ref": "#/components/schemas/ChangedSegment",
+            "description": "The restored segment; the first one of a group change."
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/ChangedSegment"
+            },
+            "description": "Every restored segment, only when the change touched several."
           }
         }
       },
@@ -18601,6 +18927,446 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/HouseholdSettings"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "GroupDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definition",
+          "mixed",
+          "value",
+          "display"
+        ],
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/TypeDetailRecord"
+          },
+          "mixed": {
+            "type": "boolean",
+            "description": "true: the members differ, where not recorded differs from every value. The values are not listed."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The value of every member, in the form of SegmentDetail.value. null: not recorded on any member, or mixed."
+          },
+          "display": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The value as plain text, with option labels and unit. null when value is null."
+          }
+        },
+        "description": "One detail of the Type and what the members record for it."
+      },
+      "GroupUnitRecords": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asset",
+          "lot",
+          "purchase",
+          "policy",
+          "estimatedExtendedExpiry"
+        ],
+        "properties": {
+          "asset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IndividualAsset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockLot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purchase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetPurchase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseWarrantyPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimatedExtendedExpiry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "readOnly": true,
+            "description": "Server calendar estimate from the recorded purchase and frozen policy terms, null when not calculable. Never shorter than manufacturer estimate; not verified coverage."
+          }
+        },
+        "description": "The read-only records of a single unit, as in its stock details, asset and warranty reads."
+      },
+      "GroupDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "placementId",
+          "itemId",
+          "token",
+          "memberCount",
+          "quantity",
+          "byPurpose",
+          "details",
+          "purchasedOn",
+          "purchaseStore",
+          "records",
+          "recordCounts"
+        ],
+        "properties": {
+          "placementId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The segment that the read was anchored on."
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Opaque; for If-Match when changing the group. Stands for exactly these members at their current versions, so any change of a member, also of its place or quantity, makes it outdated. Not an identity to store or link to."
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Segments in the group. 0 when the anchor is used up and nothing else shows with it."
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/TotalQuantity"
+          },
+          "byPurpose": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "household",
+              "sale",
+              "unassigned"
+            ],
+            "properties": {
+              "household": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "sale": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              },
+              "unassigned": {
+                "$ref": "#/components/schemas/TotalQuantity"
+              }
+            },
+            "description": "The total split by intended use; the three add up to quantity."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupDetail"
+            },
+            "description": "Every active detail in display order, then archived ones that a member still has a value for."
+          },
+          "purchasedOn": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mixed",
+              "value"
+            ],
+            "properties": {
+              "mixed": {
+                "type": "boolean",
+                "description": "true: the members differ, where not recorded differs from every value. The values are not listed."
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              }
+            }
+          },
+          "purchaseStore": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mixed",
+              "value"
+            ],
+            "properties": {
+              "mixed": {
+                "type": "boolean",
+                "description": "true: the members differ, where not recorded differs from every value. The values are not listed."
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          },
+          "records": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GroupUnitRecords"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when the group is one segment of quantity 1, otherwise null."
+          },
+          "recordCounts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "serialNumber",
+              "modelNumber",
+              "batchCode",
+              "expiresOn",
+              "purchase",
+              "warranty"
+            ],
+            "properties": {
+              "serialNumber": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "modelNumber": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "batchCode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "expiresOn": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "purchase": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "warranty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              }
+            },
+            "description": "How many members have each read-only record."
+          }
+        },
+        "description": "What the segments of one display group have in common. No value of a single member, except when there is only one."
+      },
+      "GroupDetailsEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GroupDetails"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "SetGroupDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "details": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/SegmentDetailInput"
+            },
+            "description": "At most one value for each detail. A detail that is not named stays as it is."
+          },
+          "purchasedOn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "null clears."
+          },
+          "purchaseStore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "One line of text. null clears.",
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "quantity": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PositiveQuantity"
+              }
+            ],
+            "description": "How many units of the group the change applies to, taken in the order of group-members. Omitted: all. Measured stock can only be changed as a whole."
+          }
+        },
+        "description": "At least one of details, purchasedOn and purchaseStore is required.",
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "details"
+                ],
+                "properties": {
+                  "details": {}
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "purchasedOn"
+                ],
+                "properties": {
+                  "purchasedOn": {}
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "purchaseStore"
+                ],
+                "properties": {
+                  "purchaseStore": {}
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "GroupSegmentChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "created"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ChangedSegment"
+          },
+          "created": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangedSegment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new segment with the change, when only some units changed; source keeps the rest. null: source itself changed."
+          }
+        },
+        "description": "One touched segment, as in SegmentDetailsChange."
+      },
+      "GroupDetailsChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changeId",
+          "changes"
+        ],
+        "properties": {
+          "changeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "For one Undo of the whole change, within 24 hours."
+          },
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/GroupSegmentChange"
+            },
+            "description": "The touched segments by ascending ID. Only the last unit taken can come from a split, so at most one has created."
+          }
+        },
+        "description": "A receipt: IDs, versions and quantities, never a value."
+      },
+      "GroupDetailsChangeEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GroupDetailsChange"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"

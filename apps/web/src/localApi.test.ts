@@ -208,6 +208,26 @@ describe('multi-box transport (Amendment 3)', () => {
       expect(await request.json()).toEqual(body)
     }
   })
+  it('reads a display group and changes it with its token and receipt key', async () => {
+    const { fetcher, api, last } = transport()
+    const client = api.forSession(session)
+    const id = '018f0000-0000-7000-8000-000000000009'
+    const path = '/api/boxtrack/v1/groups/' + session.groupId + '/placements/' + id + '/group-details'
+    const token = 'a1'.repeat(32)
+    fetcher.mockResolvedValueOnce(json({ data: { token }, meta: { requestId: 'fixture' } }))
+    expect((await client.groupDetails(id)).data.token).toBe(token)
+    expect([last().method, new URL(last().url).pathname]).toEqual(['GET', path])
+    fetcher.mockResolvedValueOnce(json({ data: {}, meta: { requestId: 'fixture' } }))
+    await client.setGroupDetails(id, { purchaseStore: 'Shop', quantity: 2 }, token, 'k')
+    expect([last().method, new URL(last().url).pathname]).toEqual(['PATCH', path])
+    expect(['If-Match', 'Idempotency-Key', 'X-CSRF'].map(name => last().headers.get(name))).toEqual([`"${token}"`, 'k', '1'])
+    expect(await last().json()).toEqual({ purchaseStore: 'Shop', quantity: 2 })
+    // @ts-expect-error a group change names something to change, in both versions
+    const empty: [LocalInventory['SetGroupDetails'], V2['SetGroupDetails']] = [{}, {}]
+    // @ts-expect-error a quantity alone changes nothing
+    const alone: LocalInventory['SetGroupDetails'] = { quantity: 1 }
+    expect([empty, alone]).toHaveLength(2)
+  })
   it('reads the household settings and changes them with their version and receipt key', async () => {
     const { fetcher, api, last } = transport()
     const client = api.forSession(session)
