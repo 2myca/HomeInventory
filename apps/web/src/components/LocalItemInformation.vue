@@ -11,6 +11,7 @@ import LocalStockDetails from './LocalStockDetails.vue'
 import LocalConsumeStock from './LocalConsumeStock.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalMovementForm from './LocalMovementForm.vue'
+import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
 import { findArtworkKey } from '../findArtwork'
 import { itemStockFilters, itemStockFilterKeys, type ItemStockFilters, type ItemAction, type ItemSection, type StockAction } from '../localRoutes'
@@ -63,6 +64,8 @@ const textOriginal = shallowRef<ItemInformation | null>(null)
 const assetPlacement = shallowRef<Match | null>(null)
 const purchasePlacement = shallowRef<Match | null>(null)
 const item = computed(() => information.value?.item)
+const barcodes = computed(() => item.value?.barcodes ?? (item.value?.upc && isStoredBarcode(item.value.upc) ? [item.value.upc] : []))
+const oldCode = computed(() => item.value?.upc && !isStoredBarcode(item.value.upc) ? item.value.upc : '')
 const candidate = computed(() => isCandidate(props.inventory))
 function assetAllowed(row: Match) {
   if (!eligibleAssetCount(row.placement.quantity, candidate.value)) return false
@@ -517,7 +520,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
                 <div><span>Quantity here</span><strong class="item-quantity-value">{{ quantityText(selectedStock.placement.quantity) }}</strong></div>
                 <div><span>Location</span><strong class="item-location-value"><LocalIcon name="location" /> {{ placeName(selectedStock) }}</strong></div>
                 <div><span>Total owned</span><strong>{{ quantityText(information.recordedQuantity, true) }} recorded across all stock</strong></div>
-                <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
+                <div><span>Barcodes</span><strong v-if="!barcodes.length && !oldCode">No barcodes yet</strong>
+                  <strong v-for="(code, index) in barcodes" :key="code" class="type-page-barcode">{{ code }}<small v-if="index === 0"> · Main</small></strong>
+                  <strong v-if="oldCode" class="type-page-barcode">Old code: {{ oldCode }}</strong></div>
               </div>
               <section v-if="stockDetails" aria-label="Batch and intended use" class="item-unit-details">
                 <h3>Batch &amp; intended use</h3>
@@ -561,7 +566,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
               <div><span>Total recorded quantity</span><strong class="item-quantity-value">{{ quantityText(information.recordedQuantity, true) }}</strong></div>
               <div><span>Stock records</span><strong class="item-quantity-value">{{ information.placementCount.toLocaleString() }}</strong></div>
               <div><span>Category</span><strong>{{ item.category || 'Not recorded' }}</strong></div>
-              <div><span>UPC / barcode</span><strong>{{ item.upc || 'Not recorded' }}</strong></div>
+              <div><span>Barcodes</span><strong v-if="!barcodes.length && !oldCode">No barcodes yet</strong>
+                  <strong v-for="(code, index) in barcodes" :key="code" class="type-page-barcode">{{ code }}<small v-if="index === 0"> · Main</small></strong>
+                  <strong v-if="oldCode" class="type-page-barcode">Old code: {{ oldCode }}</strong></div>
             </div>
             <p class="subtle item-stock-guidance">Select an item at a location below to view or edit its individual details.</p>
           </section>
@@ -624,8 +631,10 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
 </template>
 
 <style scoped>
+.type-page-barcode { overflow-wrap: anywhere; }
 .item-use-pill { display: inline-flex; border-radius: 999px; padding: 4px 10px; font-size: .85rem; font-weight: 600; color: var(--color-ink); white-space: nowrap; }
 .item-use-sale { background: var(--color-pack); }
 .item-use-household { background: var(--color-scan); }
 .item-catalogue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
+

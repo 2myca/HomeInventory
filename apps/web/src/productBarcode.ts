@@ -3,6 +3,11 @@ export function isStoredBarcode(value: string): boolean {
   return value.length >= 1 && value.length <= 64 && !/[^0-9]/.test(value)
 }
 
+/** Type reads include the complete list; older creation and stock rows only have upc. */
+export function hasTypeBarcode(item: { upc?: string | null; barcodes?: readonly string[] }, code: string): boolean {
+  return isStoredBarcode(code) && (item.barcodes ? item.barcodes.includes(code) : item.upc === code)
+}
+
 /** Camera-decoded GTINs must have the expected format and check digit. */
 export function isCameraBarcode(value: string, format: string): boolean {
   const lengths: Record<string, number> = { ean_8: 8, upc_a: 12, ean_13: 13, upc_e: 8 }
@@ -118,3 +123,4 @@ export async function decodeProductBarcode(detector: NativeBarcodeDetector, canv
     }))
   } catch { return cameraRead([]) }
 }
+

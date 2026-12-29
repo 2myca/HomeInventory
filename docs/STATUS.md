@@ -1,5 +1,12 @@
 # BoxTrack — Status
 
+## UI workstream — Phase 6c-1 Type details, barcodes and category (#178), 2026-12-29
+
+Branch `phase-6c1-type-editors`, based on verified main `2ac3834` (#257 merged, all ten triggered workflows green; no open PRs at branch start). Local v1 draft.41, v2 candidate draft.6 and migration 0039 unchanged. Candidate awaiting review: Type edit route uses existing definition and barcode transports, fixed Purchased/Store rows, all seven kinds, stable option keys, archived details, keyboard ordering, barcode-only scanner entry, and the standard SearchField category picker with household suggestions. Type reads show the full barcode list; exact scan results verify secondary codes against Type reads, retaining scope/version checks. No server, API, generated type, migration, costing, or production change.
+
+Details and barcode writes save independently of the name/category form; on cancellation the parent still refreshes if a child write occurred. Reordering details uses versioned single-definition writes (the transport has no multi-row operation); a partial/uncertain outcome reloads current order before another write. Legacy text removal uses the ordinary versioned upc edit, preserving the barcode list. Test coverage in `LocalTypeEditors.test.ts` and real synthetic desktop/phone screenshots in `tools/visual/find-dashboard.mjs`; Actions results and screenshot artifact in the PR. Next: phase 6c-2 Item detail values/group expansion and quantity-scoped edit/Undo; do not change the costing gate.
+
+
 ## Server workstream — Phase 6b Type detail writes (#178), 2026-12-28
 
 Branch `phase-6b-type-detail-writes`, started on main `c008ef4` (#246 merged), with main `293ad34` (#258, below) merged in. #256 (item page filters, web only) is open and shares no file with this branch.
@@ -441,3 +448,4 @@ Home visual uplift on main `59d166f` (bee art #232, Done sheets #231 and box tab
 
 ### UI/UX Phase 5 Find empty state (part of #192)
 Small front-end slice on main `7c89946` (#233 merged; no open PRs at start). Shared RecentRecords, Find intro/scan and recent/place cards, and Home welcome lookup-state guard. LocalInventoryView remains 1,218 lines. Existing functional and wider Phase 5 roadmap is unchanged. GitHub Actions only for acceptance, with final results and links to both synthetic Find landing screenshots recorded in PR #235. No production, server, API, persistence, data, packing safety or workflow changes.
+

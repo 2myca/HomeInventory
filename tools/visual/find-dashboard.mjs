@@ -281,6 +281,76 @@ async function checkDoneSheetTargets(sheet) {
 // Phase 3a-1: phone captures of the packing screen and quick capture sheet,
 // using the empty packing session the desktop fixture exercise started.
 // Only the disposable CI fixture is written to when a grouped row is needed.
+// Phase 6c-1: seed an isolated Type, then exercise its actual edit route
+// and writes through the UI. Do not add placements or use household data.
+async function captureTypeEditors(page, groupId, name) {
+  const api = '/api/boxtrack/v1/groups/' + groupId + '/catalogue-items'
+  const headers = key => ({ Origin: base.origin, 'X-CSRF': '1', 'Idempotency-Key': 'visual-type-' + name + '-' + key })
+  const created = await page.request.post(new URL(api, base).href, {
+    headers: headers('create'), data: { name: 'Visual USB-C cable ' + name, category: 'Electronics', upc: 'ABC-123' },
+  })
+  if (!created.ok()) throw new Error('Could not seed synthetic Type: ' + created.status())
+  const { data: item } = await created.json()
+  const typeUrl = api + '/' + item.id
+  for (const detail of [
+    { key: 'length', label: 'Length', kind: 'number', unit: 'cm', splitsDisplay: true },
+    { key: 'colour', label: 'Colour', kind: 'choice_single', options: [{ key: 'black', label: 'Black' }, { key: 'white', label: 'White' }], splitsDisplay: true },
+    { key: 'notes', label: 'Notes', kind: 'long_text' },
+  ]) {
+    const response = await page.request.post(new URL(typeUrl + '/details', base).href, { data: detail, headers: headers(detail.key) })
+    if (!response.ok()) throw new Error('Could not seed synthetic detail: ' + response.status())
+  }
+  let version = item.version
+  for (const code of ['000123456789', '000987654321']) {
+    const response = await page.request.patch(new URL(typeUrl + '/barcodes', base).href, {
+      data: { action: 'add', code }, headers: { ...headers(code), 'If-Match': '"' + version + '"' },
+    })
+    if (!response.ok()) throw new Error('Could not seed synthetic barcode: ' + response.status())
+    version = (await response.json()).data.version
+  }
+  await page.goto(new URL('/#/groups/' + groupId + '/items/' + item.id + '/edit', base).href)
+  const editor = page.getByRole('dialog', { name: 'Edit catalogue item', exact: true })
+  await editor.waitFor({ state: 'visible' })
+  const details = editor.getByRole('region', { name: 'Details', exact: true })
+  const barcodes = editor.getByRole('region', { name: 'Barcodes', exact: true })
+  await details.getByRole('button', { name: 'Edit Colour' }).waitFor()
+  await barcodes.getByText('000123456789', { exact: true }).waitFor()
+  await details.getByRole('heading', { name: 'Details' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
+  await page.screenshot({ path: join(output, 'find-type-details-' + name + '.png'), animations: 'disabled' })
+  const edit = details.getByRole('button', { name: 'Edit Colour' })
+  await edit.focus()
+  await page.keyboard.press('Enter')
+  const options = page.getByRole('dialog', { name: 'Edit detail', exact: true })
+  await options.waitFor({ state: 'visible' })
+  await options.getByLabel('Option 1', { exact: true }).waitFor()
+  await options.getByLabel('Option 1', { exact: true }).fill('Charcoal')
+  await page.screenshot({ path: join(output, 'find-type-options-' + name + '.png'), animations: 'disabled' })
+  await options.getByRole('button', { name: 'Save', exact: true }).click()
+  await options.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Edit Colour')
+  await barcodes.getByRole('heading', { name: 'Barcodes' }).evaluate(el => el.scrollIntoView({ block: 'start' }))
+  await page.screenshot({ path: join(output, 'find-type-barcodes-' + name + '.png'), animations: 'disabled' })
+  await barcodes.getByRole('button', { name: 'Add', exact: true }).click()
+  const codePicker = page.getByRole('dialog', { name: 'Scan or enter code', exact: true })
+  await codePicker.getByLabel('Barcode', { exact: true }).fill('000111222333')
+  await codePicker.getByRole('button', { name: 'Add', exact: true }).click()
+  await codePicker.waitFor({ state: 'hidden' })
+  await barcodes.getByText('000111222333', { exact: true }).waitFor()
+  const category = editor.getByRole('combobox', { name: 'Category (optional)' })
+  await category.fill('Visual cables')
+  await editor.getByRole('option', { name: "Create 'Visual cables'" }).waitFor()
+  await category.press('ArrowDown')
+  await category.press('Enter')
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  const current = await page.request.get(new URL(typeUrl, base).href)
+  const saved = (await current.json()).data.item
+  if (!current.ok() || saved.category !== 'Visual cables' || saved.upc !== 'ABC-123' || !saved.barcodes.includes('000111222333') ||
+      saved.details.find(detail => detail.key === 'colour')?.options[0]?.key !== 'black' ||
+      saved.details.find(detail => detail.key === 'colour')?.options[0]?.label !== 'Charcoal')
+    throw new Error('Type edit did not preserve stable keys, legacy text and leading zeros')
+}
+
 async function capturePacking(page) {
   const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
   const { groupId } = await session.json()
@@ -825,6 +895,7 @@ try {
         page.off('request', trackDetailRead)
         if (detailReads.length) throw new Error('Item stock list made per-row stock-details reads: ' + detailReads.length)
         if (originalPurpose !== purpose) await allocate(originalPurpose)
+        await captureTypeEditors(page, groupId, name)
         if (name === 'mobile') await capturePacking(page)
       }
     } finally {
@@ -836,3 +907,4 @@ try {
   await writeFile(join(output, 'find-accessibility.json'), JSON.stringify(auditResults, null, 2) + '\n')
 }
 if (auditResults.some(result => result.violations.length)) throw new Error('Find accessibility violations; review find-accessibility.json')
+
