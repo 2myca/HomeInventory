@@ -1,5 +1,10 @@
 # BoxTrack — Status
 
+## UI workstream — Purchase & warranty overlay (#250), 2026-12-29
+
+Branch `purchase-warranty-overlay-250` on verified main `95c549b`. Front end only: independent Purchase and Warranty tabs with a discard guard, household currency default and exact minor-unit validation, shared currency search, Type manufacturer-warranty prefill, authoritative saved estimate and lighter copy. Each tab preserves the other tab's saved fields and uses the same versioned purchase write and readback; existing frozen extension snapshots remain read-only until the #241 picker. No API, persistence, generated type, receipt, costing or deployment changes. Component and integration regressions plus six synthetic desktop/phone screenshots in `tools/visual/find-dashboard.mjs`. Actions and visual evidence are tracked in the PR; required before owner merge. Next: review #250; #241 remains separate.
+
+
 ## Server workstream — Household default currency (#251), 2026-12-29
 
 Branch `household-default-currency-251`, started on main `2ac3834` (#257 merged), with main `2892e12` (#259) and `b496016` (#262), both below, merged in.

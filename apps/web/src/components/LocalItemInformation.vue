@@ -570,7 +570,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
       :expected-basis="candidate ? catalogueBasis(lotPlacement.item) : undefined"
       @saved="reloadLot" @review="reloadLot" @cancel="closeLot" @expired="emit('expired')" />
     <LocalAssetPurchase v-else-if="purchasePlacement" :placement-id="purchasePlacement.placement.id"
-      :item-id="purchasePlacement.item.id" :item-name="purchasePlacement.item.name" :inventory="inventory" @saved="reloadPurchase"
+      :item-id="purchasePlacement.item.id" :item-name="purchasePlacement.item.name" :inventory="inventory"
+      :default-warranty-duration="item?.defaultWarrantyDuration" :default-warranty-unit="item?.defaultWarrantyUnit" @saved="reloadPurchase"
       @review="reloadPurchase" @cancel="closePurchase" @expired="emit('expired')" />
     <LocalIndividualAsset v-else-if="assetPlacement" :placement-id="assetPlacement.placement.id"
       :item-id="assetPlacement.item.id" :item-name="assetPlacement.item.name" :expected-quantity="assetPlacement.placement.quantity" :inventory="inventory" @saved="reloadAsset"
