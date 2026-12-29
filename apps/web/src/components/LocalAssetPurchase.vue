@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
-import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
+import SearchField from './ui/SearchField.vue'
 import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import { isCandidate, eligibleAssetCount, countedOne, type InventoryClient } from '../packingQuantity'
 
@@ -14,6 +14,8 @@ const props = defineProps<{
   itemName: string
   itemId?: string
   inventory: InventoryClient
+  defaultWarrantyDuration?: number | null
+  defaultWarrantyUnit?: LocalInventory['AssetPurchase']['warrantyUnit']
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
 type Policy = LocalInventory['WarrantyPolicy']
@@ -22,17 +24,129 @@ type WarrantyState = LocalInventory['PurchaseWarrantyState']
 const state = shallowRef<WarrantyState | null>(null)
 const purchaseDate = ref('')
 const amount = ref('')
-const currency = ref('')
+const householdCurrency = ref('CAD')
+const currency = ref('CAD')
 const store = ref('')
 const duration = ref('')
-const unit = ref<'' | 'days' | 'months' | 'years'>('')
+type WarrantyUnit = 'days' | 'months' | 'years'
+type Tab = 'purchase' | 'warranty'
+const unit = ref<WarrantyUnit>('years')
+const typePrefilled = ref(false)
+const warrantyTouched = ref(false)
+let warrantySavedInSession = false
+const tab = ref<Tab>('purchase')
+const tabId = useId()
+const pending = ref<Tab | 'close' | null>(null)
+const purchaseTab = ref<HTMLButtonElement | null>(null)
+const warrantyTab = ref<HTMLButtonElement | null>(null)
+const currencySelect = ref<HTMLSelectElement | null>(null)
+const currencyPicker = ref<InstanceType<typeof SearchField> | null>(null)
+const moreCurrencies = ref(false)
+const currencyQuery = ref('')
+const amountError = ref('')
+const warrantyError = ref('')
+const estimateInfo = ref(false)
+const commonCurrencies = ['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY', 'CHF', 'MXN']
+const currencyNames = new Intl.DisplayNames(['en'], { type: 'currency' })
+const allCurrencies = Intl.supportedValuesOf('currency')
+const currencyOptions = computed(() => [...new Set([
+  ...(!commonCurrencies.includes(householdCurrency.value) ? [householdCurrency.value] : []),
+  ...commonCurrencies, currency.value,
+])])
+const moreOptions = computed(() => {
+  const query = currencyQuery.value.trim().toLowerCase()
+  return allCurrencies.map(code => ({ id: code, label: code, detail: currencyNames.of(code) }))
+    .filter(option => (option.id + ' ' + option.detail).toLowerCase().includes(query))
+})
+const currencyFormat = computed(() => new Intl.NumberFormat('en-CA', { style: 'currency', currency: currency.value }))
+const minorUnits = computed(() => currencyFormat.value.resolvedOptions().maximumFractionDigits ?? 2)
+const currencySymbol = computed(() => currencyFormat.value.formatToParts(0).find(part => part.type === 'currency')?.value ?? currency.value)
+function displayAmount(saved: string, code: string) {
+  const digits = new Intl.NumberFormat('en-CA', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2
+  // Stored decimals can have up to four places. Trim only redundant zeros
+  // outside the currency's minor units; never round a historical amount.
+  const [whole, fraction = ''] = saved.split('.')
+  let shortened = fraction
+  while (shortened.length > digits && shortened.endsWith('0')) shortened = shortened.slice(0, -1)
+  return shortened ? whole + '.' + shortened : whole
+}
+function currentAmount() {
+  const saved = state.value?.purchase
+  if (saved?.amount != null && currency.value === saved.currency &&
+      amount.value.trim() === displayAmount(saved.amount, saved.currency)) return saved.amount
+  return amount.value.trim()
+}
+function validateAmount() {
+  const exact = amount.value.trim()
+  if (!exact) return ''
+  const saved = state.value?.purchase
+  if (saved?.amount != null && currency.value === saved.currency &&
+      exact === displayAmount(saved.amount, saved.currency)) return ''
+  const match = /^(0|[1-9][0-9]{0,11})(?:\.([0-9]+))?$/.exec(exact)
+  if (!match || (match[2]?.length ?? 0) > minorUnits.value)
+    return minorUnits.value === 0 ? 'Enter a whole amount.' : 'Enter an amount with up to ' + minorUnits.value + ' decimal places.'
+  return ''
+}
+function changeAmount(event: Event) {
+  amount.value = (event.target as HTMLInputElement).value
+  amountError.value = validateAmount()
+}
+function selectCurrency(event: Event) {
+  const select = event.target as HTMLSelectElement
+  if (select.value === 'more') {
+    select.value = currency.value
+    currencyQuery.value = ''
+    moreCurrencies.value = true
+    void nextTick(() => currencyPicker.value?.focus())
+  } else chooseCurrency(select.value)
+}
+function chooseCurrency(code: string) {
+  if (!currencyOptions.value.includes(code) && !allCurrencies.includes(code)) return
+  currency.value = code
+  amountError.value = validateAmount()
+  closeCurrencyPicker()
+}
+function closeCurrencyPicker() {
+  moreCurrencies.value = false
+  currencyQuery.value = ''
+  void nextTick(() => currencySelect.value?.focus())
+}
+function changeDuration(value: string) {
+  duration.value = value
+  warrantyTouched.value = true
+  warrantyError.value = ''
+}
+function changeUnit(event: Event) {
+  unit.value = (event.target as HTMLSelectElement).value as WarrantyUnit
+  warrantyTouched.value = true
+  warrantyError.value = ''
+}
 const busy = ref(false)
 const blocked = ref(false)
 const error = ref('')
 const wrote = ref(false)
 const notice = ref('')
+
+const purchaseChanged = computed(() => {
+  const saved = state.value?.purchase
+  return purchaseDate.value !== (saved?.purchaseDate ?? '') ||
+    currentAmount() !== (saved?.amount ?? '') ||
+    (!!amount.value.trim() && currency.value !== saved?.currency) ||
+    store.value.trim() !== (saved?.store ?? '')
+})
+const warrantyChanged = computed(() => {
+  const saved = state.value?.purchase
+  if (typePrefilled.value) {
+    return warrantyTouched.value && (duration.value.trim() !== String(props.defaultWarrantyDuration) ||
+      (!!duration.value.trim() && unit.value !== props.defaultWarrantyUnit))
+  }
+  return duration.value.trim() !== (saved?.warrantyDuration == null ? '' : String(saved.warrantyDuration)) ||
+    (!!duration.value.trim() && unit.value !== saved?.warrantyUnit)
+})
+const warrantyNeedsSave = computed(() => warrantyChanged.value || (typePrefilled.value && !!duration.value))
 const policyPicker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const policyQuery = ref('')
+const policySave = ref<HTMLButtonElement | null>(null)
 const policyPage = shallowRef<LocalInventory['WarrantyPolicyPage'] | null>(null)
 const policyChoice = shallowRef<Policy | null>(null)
 const clearing = ref(false)
@@ -46,19 +160,14 @@ let submitted = ''
 let lastPage = 1
 
 function policyTerms(row: Policy | SavedPolicy) {
-  const extension = row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + row.fixedDuration + ' ' + row.fixedUnit
-  return extension + (row.capBasis ? ' · Maximum ' + row.capDuration + ' ' + row.capUnit + ' ' + row.capBasis : ' · No cap recorded')
+  const extension = row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + row.fixedDuration + ' ' + (row.fixedDuration === 1 ? row.fixedUnit?.slice(0, -1) : row.fixedUnit)
+  return extension + (row.capBasis ? ' · Maximum ' + row.capDuration + ' ' + (row.capDuration === 1 ? row.capUnit?.slice(0, -1) : row.capUnit) + ' ' + row.capBasis : ' · No cap recorded')
 }
 const policyOptions = computed(() => (policyPage.value?.data ?? []).map(row => ({
   id: row.id, label: row.name, detail: policyTerms(row) + ' · v' + row.version,
 })))
-const purchaseChanged = computed(() => {
-  const saved = state.value?.purchase
-  return warrantyChanged.value || amount.value.trim() !== (saved?.amount ?? '') ||
-    currency.value.trim().toUpperCase() !== (saved?.currency ?? '') || store.value.trim() !== (saved?.store ?? '')
-})
 const policyDirty = computed(() => clearing.value || policyChoice.value !== null)
-const policyDisabled = computed(() => busy.value || blocked.value || creatingPolicy.value || !state.value?.purchase || purchaseChanged.value)
+const policyDisabled = computed(() => busy.value || blocked.value || creatingPolicy.value || !state.value?.purchase || purchaseChanged.value || warrantyChanged.value || tab.value !== 'warranty')
 function cancelTimer() {
   if (timer !== undefined) clearTimeout(timer)
   timer = undefined
@@ -133,32 +242,90 @@ function createdPolicy(row: Policy) {
   if (!active || !creatingPolicy.value || row.groupId !== props.inventory.groupId) return
   creatingPolicy.value = false
   selectPolicy(row)
+  void nextTick(() => policySave.value?.focus())
 }
 function closeCreatePolicy() {
   creatingPolicy.value = false
   policyChoice.value = null
   void searchPolicies()
+  void nextTick(() => policyPicker.value?.focus())
 }
 function clearPolicy() {
   if (policyDisabled.value || !state.value?.policy) return
   resetPolicyDraft()
   clearing.value = true
+  void nextTick(() => policySave.value?.focus())
 }
-function close() {
-  if (busy.value || blocked.value || creatingPolicy.value) return
+
+// Abandon a search for the old terms if the manufacturer fields change.
+watch(warrantyChanged, changed => {
+  if (tab.value !== 'warranty') return
+  if (changed) resetPolicyDraft()
+  else if (!policyPage.value && !policyLoading.value) void searchPolicies()
+})
+
+function finishClose() {
   if (wrote.value) emit('saved')
   else emit('cancel')
+}
+const dirty = computed(() => tab.value === 'purchase' ? purchaseChanged.value : warrantyChanged.value || policyDirty.value)
+function close() {
+  if (busy.value || blocked.value || creatingPolicy.value || pending.value) return
+  if (dirty.value) pending.value = 'close'
+  else finishClose()
+}
+function focusTab() {
+  void nextTick(() => (tab.value === 'purchase' ? purchaseTab.value : warrantyTab.value)?.focus())
+}
+function switchTab(target: Tab) {
+  if (target === tab.value || busy.value || blocked.value || creatingPolicy.value || pending.value) return
+  if (dirty.value) pending.value = target
+  else activateTab(target)
+}
+function activateTab(target: Tab) {
+  moreCurrencies.value = false
+  policyPicker.value?.close()
+  resetPolicyDraft()
+  estimateInfo.value = false
+  error.value = ''
+  notice.value = ''
+  tab.value = target
+  focusTab()
+  if (target === 'warranty') void searchPolicies()
+}
+function tabKey(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  switchTab(event.key === 'Home' ? 'purchase' : event.key === 'End' ? 'warranty' : tab.value === 'purchase' ? 'warranty' : 'purchase')
+}
+function keepEditing() {
+  pending.value = null
+  focusTab()
+}
+function discard() {
+  const target = pending.value
+  pending.value = null
+  if (!target) return
+  if (target === 'close') { finishClose(); return }
+  if (state.value) accept(state.value)
+  activateTab(target)
 }
 function accept(row: WarrantyState) {
   if (row.placementId !== props.placementId) throw new Error('Unexpected placement')
   state.value = row
   const purchase = row.purchase
   purchaseDate.value = purchase?.purchaseDate ?? ''
-  amount.value = purchase?.amount ?? ''
-  currency.value = purchase?.currency ?? ''
+  currency.value = purchase?.amount != null && purchase.currency ? purchase.currency : householdCurrency.value
+  amount.value = purchase?.amount != null && purchase.currency ? displayAmount(purchase.amount, purchase.currency) : ''
   store.value = purchase?.store ?? ''
-  duration.value = purchase?.warrantyDuration == null ? '' : String(purchase.warrantyDuration)
-  unit.value = purchase?.warrantyUnit ?? ''
+  const defaultDuration = props.defaultWarrantyDuration
+  const defaultUnit = props.defaultWarrantyUnit
+  typePrefilled.value = !warrantySavedInSession && purchase?.warrantyDuration == null && defaultDuration != null && !!defaultUnit
+  warrantyTouched.value = false
+  duration.value = purchase?.warrantyDuration != null ? String(purchase.warrantyDuration) : typePrefilled.value ? String(defaultDuration) : ''
+  unit.value = purchase?.warrantyUnit ?? (typePrefilled.value && defaultUnit ? defaultUnit : 'years')
+  amountError.value = ''
+  warrantyError.value = ''
   resetPolicyDraft()
 }
 function failedSave(cause: unknown) {
@@ -196,14 +363,17 @@ async function savePolicy() {
   finally { if (active) { busy.value = false; if (!blocked.value) void searchPolicies() } }
 }
 
-// Display only the authorized saved estimate; never recalculate in the browser.
-const warrantyChanged = computed(() => {
-  const saved = state.value?.purchase
-  return purchaseDate.value !== (saved?.purchaseDate ?? '') ||
-    duration.value.trim() !== (saved?.warrantyDuration == null ? '' : String(saved.warrantyDuration)) ||
-    unit.value !== (saved?.warrantyUnit ?? '')
-})
+// Only display the server's authorized saved estimate; do not invent
+// coverage for an unsaved date or duration.
 const savedEstimate = computed(() => state.value?.purchase?.estimatedManufacturerExpiry ?? null)
+const coverageInputsChanged = computed(() => warrantyNeedsSave.value || purchaseDate.value !== (state.value?.purchase?.purchaseDate ?? ''))
+const coverage = computed(() => !coverageInputsChanged.value ? savedEstimate.value : null)
+const coverageHint = computed(() => purchaseDate.value && duration.value.trim() && coverageInputsChanged.value
+  ? 'Save to see when coverage ends.' : 'Add a purchase date and warranty length to see when coverage ends.')
+function formattedDate(value: string) {
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(value + 'T00:00:00Z'))
+}
 
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -235,32 +405,48 @@ async function load() {
     if (!active) return
     if (stock && (result.data.version !== stock.version || result.data.assetId !== stock.assetId))
       throw new Error('Stock changed before purchase details loaded')
+    try {
+      const settings = await inventory.householdSettings()
+      if (!active) return
+      const code = settings.data.defaultCurrency
+      if (/^[A-Z]{3}$/.test(code)) householdCurrency.value = code
+    } catch {
+      // The default is a convenience, not a prerequisite for a purchase.
+      householdCurrency.value = 'CAD'
+    }
+    if (!active) return
     accept(result.data)
   } catch (cause) {
     if (active && !expired(cause)) error.value = 'Purchase details could not be loaded.'
   } finally {
-    if (active) { busy.value = false; if (!blocked.value) void searchPolicies() }
+    if (active) busy.value = false
   }
 }
 async function save() {
   const original = state.value
   if (!original || busy.value || blocked.value || creatingPolicy.value || policyDirty.value) return
-  const exactAmount = amount.value.trim()
-  const code = currency.value.trim().toUpperCase()
+  const purchase = original.purchase
+  const exactAmount = currentAmount()
   const term = duration.value.trim()
-  if (!!exactAmount !== !!code || (exactAmount && !/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/.test(exactAmount)) ||
-      (code && !/^[A-Z]{3}$/.test(code))) {
-    error.value = 'Enter an exact nonnegative amount and three-letter currency code together, or clear both.'
-    return
+  if (tab.value === 'purchase') {
+    amountError.value = validateAmount()
+    if (amountError.value) return
+  } else {
+    if (term && (!/^[1-9][0-9]{0,4}$/.test(term) || Number(term) > 10000)) {
+      warrantyError.value = 'Enter a warranty length from 1 to 10,000.'
+      return
+    }
   }
-  if (!!term !== !!unit.value || (term && (!/^[1-9][0-9]{0,4}$/.test(term) || Number(term) > 10000))) {
-    error.value = 'Enter a warranty duration between 1 and 10000 and its unit, or clear both.'
-    return
-  }
-  const body: LocalInventory['SetAssetPurchase'] = {
+  // PATCH still replaces the complete purchase snapshot. Each tab submits
+  // its own fields and carries forward the other tab's exact saved fields.
+  const body: LocalInventory['SetAssetPurchase'] = tab.value === 'purchase' ? {
     purchaseDate: purchaseDate.value || null, amount: exactAmount || null,
-    currency: code || null, store: store.value.trim() || null,
-    warrantyDuration: term ? Number(term) : null, warrantyUnit: unit.value || null,
+    currency: exactAmount ? currency.value : null, store: store.value.trim() || null,
+    warrantyDuration: purchase?.warrantyDuration ?? null, warrantyUnit: purchase?.warrantyUnit ?? null,
+  } : {
+    purchaseDate: purchase?.purchaseDate ?? null, amount: purchase?.amount ?? null,
+    currency: purchase?.currency ?? null, store: purchase?.store ?? null,
+    warrantyDuration: term ? Number(term) : null, warrantyUnit: term ? unit.value : null,
   }
   busy.value = true
   error.value = ''
@@ -279,95 +465,195 @@ async function save() {
     if (!active) return
     if (updated.data.version !== saved.version || updated.data.assetId !== saved.assetId ||
         updated.data.purchase?.id !== saved.purchase.id) throw new Error('Purchase changed after saving')
+    if (tab.value === 'warranty') warrantySavedInSession = true
     accept(updated.data)
-    notice.value = 'Purchase details saved. You can now select an extension policy.'
+    notice.value = 'Saved.'
   } catch (cause) { failedSave(cause) }
-  finally { if (active) { busy.value = false; if (!blocked.value) void searchPolicies() } }
+  finally { if (active) { busy.value = false; if (!blocked.value && tab.value === 'warranty') void searchPolicies() } }
 }
 onMounted(() => void load())
 onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
 </script>
 
 <template>
-  <LocalModal :title="'Purchase &amp; warranty — ' + itemName" :close-blocked="busy || blocked || creatingPolicy" @close="close">
-  <section class="detail local-container-form">
-    <h2>Purchase &amp; warranty — {{ itemName }}</h2>
-    <p class="subtle">For this individual unit, not the catalogue or every unit. Ordinary household information only; do not enter card numbers or payment credentials.</p>
-    <p v-if="busy && !state" role="status">Loading purchase details…</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="notice && !error" role="status">{{ notice }}</p>
-    <button v-if="!state && !busy && !blocked" type="button" class="small-action" @click="load">Retry</button>
-    <p v-if="state && !state.assetId" class="subtle">Saving purchase details will identify this unit individually without changing its quantity or location.</p>
-    <form v-if="state" aria-label="Asset purchase and warranty" @submit.prevent="save">
-      <fieldset :disabled="busy || blocked || creatingPolicy || policyDirty">
-        <label for="purchase-date">Purchase date (optional)</label>
-        <input id="purchase-date" type="date" v-model="purchaseDate" />
-        <label for="purchase-amount">Total purchase amount for this unit (optional)</label>
-        <input id="purchase-amount" class="local-exact-amount" inputmode="decimal" maxlength="17" v-model="amount" />
-        <label for="purchase-currency">Currency code (e.g. CAD)</label>
-        <input id="purchase-currency" class="local-currency-code" maxlength="3" autocapitalize="characters" autocomplete="off" v-model="currency" />
-        <label for="purchase-store">Store (optional)</label>
-        <input id="purchase-store" maxlength="200" v-model="store" />
-        <label for="warranty-duration">Manufacturer warranty duration (optional)</label>
-        <LocalNumberStepper id="warranty-duration" v-model="duration" label="manufacturer warranty duration" :max="10000" :digits="2" optional />
-        <label>Warranty duration unit</label>
-        <LocalChoiceButtons v-model="unit" label="Warranty duration unit" :options="[{ value: '', label: 'Not recorded' }, { value: 'days', label: 'Days' }, { value: 'months', label: 'Months' }, { value: 'years', label: 'Years' }]" />
-        <section aria-label="Manufacturer warranty estimate" class="local-packing-status">
-          <strong>Estimated manufacturer expiry</strong>
-          <p v-if="warrantyChanged">Save the purchase details to calculate the updated estimate.</p>
-          <p v-else-if="savedEstimate"><time :datetime="savedEstimate">{{ savedEstimate }}</time></p>
-          <p v-else>Not calculable from recorded purchase date and warranty terms.</p>
-          <p class="subtle">Assumes coverage starts on the purchase date. This is a calendar anniversary estimate, not verified coverage. Extended estimates are shown separately below. Actual start or expiry overrides are not included.</p>
-        </section>
-        <p class="subtle">Clear paired fields together.</p>
-      </fieldset>
-      <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy || creatingPolicy || policyDirty">{{ busy ? 'Saving…' : 'Save purchase details' }}</button>
-    </form>
-    <section v-if="state" class="local-warranty-association" aria-label="Extended warranty">
-      <h3>Extended warranty</h3>
-      <template v-if="state.policy">
-        <p><strong>{{ state.policy.name }}</strong> · Saved version {{ state.policy.version }}</p>
-        <p class="subtle">{{ policyTerms(state.policy) }}</p>
-        <p v-if="state.policy.version !== state.policy.currentVersion" class="local-packing-status">The reusable policy has changed (current version {{ state.policy.currentVersion }}). This purchase keeps its recorded terms unless you explicitly replace them.</p>
-      </template>
-      <p v-else class="subtle">No extension policy selected.</p>
-      <div class="local-packing-status">
-        <strong>Estimated extended expiry</strong>
-        <p v-if="warrantyChanged || policyDirty">Save the changed purchase details or policy to update the estimate.</p>
-        <p v-else-if="state.estimatedExtendedExpiry"><time :datetime="state.estimatedExtendedExpiry">{{ state.estimatedExtendedExpiry }}</time></p>
-        <p v-else>Not calculable from recorded purchase and selected terms.</p>
-        <p class="subtle">Calendar estimate only, not verified coverage. Confirm that the selected terms apply to this purchase.</p>
-      </div>
-      <p v-if="!state.purchase || purchaseChanged" class="subtle">Save purchase details first to select a warranty policy.</p>
-      <template v-else>
-        <LocalRecordPicker id="purchase-policy" ref="policyPicker" label="Extension policy" :query="policyQuery"
-          :selected-id="policyChoice?.id" :options="policyOptions" :loading="policyLoading" :disabled="policyDisabled"
-          placeholder="Search or select a warranty policy" @query="changedPolicy" @choose="choosePolicy" @search="searchPolicies()">
-          <template #results>
-            <p v-if="policyError" role="alert">{{ policyError }} <button type="button" class="small-action" @click="searchPolicies(lastPage, submitted)">Retry</button></p>
-            <template v-else-if="!policyLoading">
-              <p v-if="!policyOptions.length" class="subtle">No matching policies.</p>
-              <LocalPageNav v-if="policyPage" :meta="policyPage.meta" label="Policy matches" @page="searchPolicies($event, submitted)" />
-              <button v-if="submitted || !policyPage" type="button" class="small-action" @click="browsePolicies">Browse all policies</button>
-              <button type="button" class="small-action" @click="openCreatePolicy">+ New policy{{ policyQuery.trim() && !policyChoice ? ': ' + policyQuery.trim() : '' }}</button>
+  <LocalModal class="purchase-warranty-dialog" title="Purchase &amp; warranty" :close-blocked="busy || blocked || creatingPolicy" @close="close">
+    <section class="detail local-container-form purchase-overlay">
+      <p class="purchase-subtitle">{{ itemName }}</p>
+      <p v-if="busy && !state" role="status">Loading…</p>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="notice && !error" role="status">{{ notice }}</p>
+      <button v-if="!state && !busy && !blocked" type="button" class="small-action" @click="load">Retry</button>
+      <template v-if="state">
+        <div class="purchase-tabs" role="tablist" aria-label="Purchase and warranty" @keydown="tabKey">
+          <button :id="tabId + '-purchase'" ref="purchaseTab" type="button" role="tab"
+            :aria-selected="tab === 'purchase'" :aria-controls="tabId + '-purchase-panel'" :tabindex="tab === 'purchase' ? 0 : -1"
+            :disabled="busy || blocked || creatingPolicy" @click="switchTab('purchase')">Purchase</button>
+          <button :id="tabId + '-warranty'" ref="warrantyTab" type="button" role="tab"
+            :aria-selected="tab === 'warranty'" :aria-controls="tabId + '-warranty-panel'" :tabindex="tab === 'warranty' ? 0 : -1"
+            :disabled="busy || blocked || creatingPolicy" @click="switchTab('warranty')">Warranty</button>
+        </div>
+        <div v-show="tab === 'purchase'" :id="tabId + '-purchase-panel'" role="tabpanel" :aria-labelledby="tabId + '-purchase'">
+          <form aria-label="Purchase" @submit.prevent="save">
+            <fieldset :disabled="busy || blocked || creatingPolicy">
+              <div class="purchase-field">
+                <label for="purchase-date">Purchase date</label>
+                <input id="purchase-date" type="date" class="purchase-date" v-model="purchaseDate" />
+              </div>
+              <div class="purchase-money-row">
+                <div class="purchase-field">
+                  <label for="purchase-amount">Unit purchase price</label>
+                  <div class="purchase-money-field">
+                    <span aria-hidden="true">{{ currencySymbol }}</span>
+                    <input id="purchase-amount" :value="amount" inputmode="decimal" maxlength="17"
+                      :aria-invalid="!!amountError" :aria-describedby="amountError ? 'purchase-amount-error' : undefined"
+                      @input="changeAmount" />
+                  </div>
+                  <p v-if="amountError" id="purchase-amount-error" class="purchase-field-error" role="alert">{{ amountError }}</p>
+                </div>
+                <div class="purchase-field">
+                  <label for="purchase-currency">Currency</label>
+                  <select id="purchase-currency" ref="currencySelect" :value="currency" @change="selectCurrency">
+                    <option v-for="code in currencyOptions" :key="code" :value="code">{{ code }}</option>
+                    <option value="more">More currencies…</option>
+                  </select>
+                </div>
+              </div>
+              <div v-if="moreCurrencies" class="purchase-currency-search">
+                <SearchField id="purchase-currency-search" ref="currencyPicker" label="Search currencies" :query="currencyQuery"
+                  :options="moreOptions" :selected-id="currency" placeholder="Code or currency name"
+                  @query="currencyQuery = $event" @choose="chooseCurrency" />
+                <button type="button" class="small-action" aria-label="Cancel currency search" @click="closeCurrencyPicker">Cancel</button>
+              </div>
+              <div class="purchase-field">
+                <label for="purchase-store">Store</label>
+                <input id="purchase-store" maxlength="200" v-model="store" aria-describedby="purchase-store-hints" />
+                <div id="purchase-store-hints" class="subtle purchase-hints">
+                  <p>Saved for this one item.</p>
+                  <p>Don't enter card numbers.</p>
+                </div>
+              </div>
+            </fieldset>
+            <button v-if="!blocked" type="submit" class="local-primary purchase-save" :disabled="busy || !!amountError">Save</button>
+          </form>
+        </div>
+        <div v-show="tab === 'warranty'" :id="tabId + '-warranty-panel'" role="tabpanel" :aria-labelledby="tabId + '-warranty'">
+          <form aria-label="Warranty" @submit.prevent="save">
+            <fieldset :disabled="busy || blocked || creatingPolicy || policyDirty">
+              <div class="purchase-field">
+                <label for="warranty-duration">Manufacturer warranty</label>
+                <div class="purchase-warranty-row">
+                  <LocalNumberStepper id="warranty-duration" :model-value="duration" label="manufacturer warranty"
+                    :max="10000" :digits="2" optional @update:model-value="changeDuration" />
+                  <select id="warranty-unit" aria-label="Warranty unit" :value="unit" @change="changeUnit">
+                    <option value="days">Days</option>
+                    <option value="months">Months</option>
+                    <option value="years">Years</option>
+                  </select>
+                </div>
+                <p v-if="typePrefilled && !warrantyTouched" class="subtle">From the Type</p>
+                <p v-if="warrantyError" class="purchase-field-error" role="alert">{{ warrantyError }}</p>
+              </div>
+              <div class="purchase-coverage" aria-label="Manufacturer warranty estimate">
+                <p v-if="coverage">Covered until <time :datetime="coverage">{{ formattedDate(coverage) }}</time> · manufacturer</p>
+                <p v-else class="subtle">{{ coverageHint }}</p>
+                <button type="button" class="small-action purchase-info" aria-label="About the coverage estimate"
+                  :aria-expanded="estimateInfo" :aria-controls="tabId + '-estimate-info'" @click="estimateInfo = !estimateInfo">ⓘ</button>
+              </div>
+              <p v-show="estimateInfo" :id="tabId + '-estimate-info'" class="subtle purchase-estimate-tip" role="tooltip">Calendar estimates from the purchase date, not verified coverage.</p>
+            </fieldset>
+            <button v-if="!blocked" type="submit" class="local-primary purchase-save" :disabled="busy || creatingPolicy || policyDirty">Save</button>
+          </form>
+          <section class="local-warranty-association purchase-policy" aria-label="Extended warranty">
+            <h3>Extended warranty</h3>
+            <template v-if="state.policy">
+              <p><strong>{{ state.policy.name }}</strong> · Saved version {{ state.policy.version }}</p>
+              <p class="subtle">{{ policyTerms(state.policy) }}</p>
+              <p v-if="state.policy.version !== state.policy.currentVersion" class="subtle">Current policy version: {{ state.policy.currentVersion }}. Recorded terms unchanged.</p>
             </template>
-          </template>
-        </LocalRecordPicker>
-        <p v-if="policyChoice"><strong>Selected:</strong> {{ policyChoice.name }} · {{ policyTerms(policyChoice) }} · v{{ policyChoice.version }}</p>
-        <p v-if="clearing">Remove the recorded extension policy. Purchase facts remain unchanged.</p>
-        <p v-else-if="policyChoice && state.policy" class="subtle">Saving replaces the historical policy terms with the selected version.</p>
-        <div class="local-form-actions">
-          <button v-if="state.policy && !clearing" type="button" class="small-action" :disabled="policyDisabled" @click="clearPolicy">Remove policy</button>
-          <button v-if="policyDirty" type="button" class="small-action" :disabled="policyDisabled" @click="browsePolicies">Cancel policy change</button>
-          <button type="button" class="local-primary" :disabled="policyDisabled || !policyDirty" @click="savePolicy">{{ clearing ? 'Confirm removal' : 'Save warranty policy' }}</button>
+            <p v-else class="subtle">None</p>
+            <p v-if="state.estimatedExtendedExpiry && !coverageInputsChanged && !policyDirty" class="subtle">
+              Estimated extension ends <time :datetime="state.estimatedExtendedExpiry">{{ formattedDate(state.estimatedExtendedExpiry) }}</time>
+            </p>
+            <p v-if="!state.purchase || purchaseChanged || warrantyChanged" class="subtle">Save purchase and warranty details first.</p>
+            <template v-else>
+              <LocalRecordPicker id="purchase-policy" ref="policyPicker" label="Extension policy" :query="policyQuery"
+                :selected-id="policyChoice?.id" :options="policyOptions" :loading="policyLoading" :disabled="policyDisabled"
+                placeholder="Search policies" @query="changedPolicy" @choose="choosePolicy" @search="searchPolicies()">
+                <template #results>
+                  <p v-if="policyError" role="alert">{{ policyError }} <button type="button" class="small-action" @click="searchPolicies(lastPage, submitted)">Retry</button></p>
+                  <template v-else-if="!policyLoading">
+                    <p v-if="!policyOptions.length && !policyQuery.trim()" class="subtle">No matching policies.</p>
+                    <LocalPageNav v-if="policyPage" :meta="policyPage.meta" label="Policy matches" @page="searchPolicies($event, submitted)" />
+                    <button v-if="submitted || !policyPage" type="button" class="small-action" aria-label="Browse all policies" @click="browsePolicies">Browse</button>
+                    <button type="button" class="small-action" aria-label="Create policy" @click="openCreatePolicy">Create</button>
+                  </template>
+                </template>
+              </LocalRecordPicker>
+              <p v-if="policyChoice"><strong>Selected:</strong> {{ policyChoice.name }} · {{ policyTerms(policyChoice) }} · v{{ policyChoice.version }}</p>
+              <p v-if="clearing">Remove the recorded extension policy. Purchase facts remain unchanged.</p>
+              <p v-else-if="policyChoice && state.policy" class="subtle">Saving replaces the historical policy terms with the selected version.</p>
+              <div class="local-form-actions purchase-policy-actions">
+                <button v-if="state.policy && !clearing" type="button" class="small-action" aria-label="Clear policy" :disabled="policyDisabled" @click="clearPolicy">Clear</button>
+                <button v-if="policyDirty" type="button" class="small-action" aria-label="Cancel policy change" :disabled="policyDisabled" @click="browsePolicies">Cancel</button>
+                <button ref="policySave" type="button" class="local-primary" :aria-label="clearing ? 'Confirm removal' : state.policy ? 'Replace warranty policy' : 'Attach warranty policy'"
+                  :disabled="policyDisabled || !policyDirty" @click="savePolicy">{{ clearing ? 'Confirm' : state.policy ? 'Replace' : 'Attach' }}</button>
+              </div>
+            </template>
+          </section>
         </div>
       </template>
+      <button v-if="blocked" type="button" class="small-action purchase-close" :disabled="busy" @click="emit('review')">Review current stock</button>
+      <button v-else type="button" class="small-action purchase-close" :disabled="busy || creatingPolicy" @click="close">{{ wrote ? 'Done' : 'Cancel' }}</button>
+      <LocalModal v-if="pending" class="purchase-warranty-dialog" title="Unsaved changes" @close="keepEditing">
+        <p>Keep editing or discard your changes?</p>
+        <div class="purchase-prompt-actions">
+          <button type="button" class="small-action" @click="keepEditing">Keep editing</button>
+          <button type="button" class="local-primary" @click="discard">Discard</button>
+        </div>
+      </LocalModal>
     </section>
-    <button v-if="blocked" type="button" class="small-action" :disabled="busy" @click="emit('review')">Review current stock</button>
-    <button v-else type="button" class="small-action" :disabled="busy || creatingPolicy" @click="close">{{ wrote ? 'Done' : 'Cancel' }}</button>
-  </section>
   </LocalModal>
   <LocalWarrantyPolicies v-if="creatingPolicy" contextual :initial-name="policyChoice ? '' : policyQuery.trim()"
     :route="{ kind: 'warranty-policy', groupId: inventory.groupId, operation: 'new' }" :inventory="inventory"
     @created="createdPolicy" @navigate="closeCreatePolicy" @expired="emit('expired')" />
 </template>
+
+<style scoped>
+.purchase-warranty-dialog > :deep(header > button) { min-width: 44px; min-height: 44px; flex: none; font-size: 22px; }
+.purchase-overlay { display: grid; gap: 12px; }
+.purchase-overlay p { margin: 0; }
+.purchase-subtitle { color: var(--muted); font-size: 1rem; overflow-wrap: anywhere; }
+.purchase-tabs { display: flex; border-bottom: 1px solid var(--line); }
+.purchase-tabs button { flex: 1; min-width: 0; min-height: 44px; padding: 10px; font: inherit; font-weight: 650; color: var(--muted); background: transparent; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+.purchase-tabs button[aria-selected="true"] { color: var(--forest); border-bottom-color: var(--forest); }
+.purchase-tabs button:focus-visible { outline: 3px solid var(--forest); outline-offset: -3px; }
+.purchase-overlay fieldset { margin: 16px 0; gap: 18px; }
+.purchase-field { display: grid; gap: 6px; min-width: 0; }
+.purchase-field input, .purchase-field select { box-sizing: border-box; min-height: 44px; }
+.purchase-field .purchase-date { width: min(100%, 200px); }
+.purchase-money-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 128px); gap: 12px; max-width: 420px; align-items: start; }
+.purchase-money-field { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding-left: 12px; background: var(--surface); }
+.purchase-money-field span { flex-shrink: 0; color: var(--muted); }
+.purchase-money-field input { padding-left: 0; border: 0; background: transparent; font-variant-numeric: tabular-nums; }
+.purchase-money-field:focus-within { outline: 3px solid var(--forest); outline-offset: 3px; }
+.purchase-money-field input:focus-visible { outline: none; }
+.purchase-money-field:has([aria-invalid="true"]) { border-color: var(--color-danger, #a32626); }
+.purchase-field-error { color: var(--color-danger, #a32626); font-size: .875rem; }
+.purchase-currency-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.purchase-currency-search > button { min-height: 44px; }
+.purchase-hints { display: grid; gap: 4px; }
+.purchase-warranty-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.purchase-warranty-row select { width: auto; min-width: 110px; }
+.purchase-coverage { display: flex; align-items: center; gap: 8px; }
+.purchase-coverage p { flex: 1; font-size: .875rem; }
+.purchase-info { flex: none; min-width: 44px; min-height: 44px; font-size: 20px; }
+.purchase-save { width: 100%; min-height: 44px; position: sticky; bottom: 0; z-index: 1; }
+.purchase-estimate-tip { font-size: .875rem; }
+.purchase-policy { gap: 8px; margin-bottom: 0; }
+.purchase-policy h3 { font-size: 14px; font-weight: 650; }
+.purchase-policy :deep(.local-record-picker button), .purchase-policy-actions button { min-height: 44px; }
+.purchase-policy-actions { margin-top: 4px; gap: 8px; }
+.purchase-close { min-height: 44px; }
+.purchase-prompt-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+.purchase-prompt-actions button { min-height: 44px; }
+</style>

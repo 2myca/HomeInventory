@@ -420,6 +420,108 @@ async function captureStockDetails(page, groupId, name) {
   if (!restored.ok() || (await restored.json()).data.purchaseStore !== 'Sample store') throw new Error('Stock detail Undo did not restore original value')
 }
 
+// #250: exercise both tabs and the shared currency search on a genuine
+// one-unit purchase in the disposable fixture. All purchase changes go via UI.
+async function capturePurchaseOverlay(page, groupId, name) {
+  const root = '/api/boxtrack/v1/groups/' + groupId
+  async function create(path, data, key) {
+    const result = await page.request.post(new URL(root + path, base).href, {
+      data, headers: { Origin: base.origin, 'X-CSRF': '1', 'Idempotency-Key': 'visual-purchase-' + name + '-' + key },
+    })
+    if (!result.ok()) throw new Error('Purchase fixture creation failed: ' + path + ' ' + result.status())
+    return (await result.json()).data
+  }
+  const item = await create('/catalogue-items', { name: 'Visual cordless drill ' + name, category: 'Tools' }, 'item')
+  const box = await create('/containers', { label: 'Visual purchase ' + name, locationId: null }, 'box')
+  const placement = await create('/containers/' + box.id + '/placements', { itemId: item.id, quantity: 1 }, 'pack')
+  const extension = await create('/warranty-policies', {
+    name: 'Sample extended cover ' + name, mode: 'double', fixedDuration: null, fixedUnit: null,
+    capDuration: 1, capUnit: 'years', capBasis: 'additional',
+  }, 'policy')
+  await page.goto(new URL('/#/groups/' + groupId + '/items/' + item.id + '/stock/' + placement.id + '/purchase', base).href)
+  const dialog = page.getByRole('dialog', { name: 'Purchase & warranty', exact: true })
+  const purchase = dialog.getByRole('tabpanel', { name: 'Purchase', exact: true })
+  const warranty = dialog.getByRole('tabpanel', { name: 'Warranty', exact: true })
+  const purchaseTab = dialog.getByRole('tab', { name: 'Purchase', exact: true })
+  const warrantyTab = dialog.getByRole('tab', { name: 'Warranty', exact: true })
+  const currency = purchase.getByLabel('Currency', { exact: true })
+  await purchase.getByLabel('Unit purchase price').waitFor({ state: 'visible' })
+  const closeTarget = await dialog.getByRole('button', { name: 'Close dialog', exact: true }).boundingBox()
+  if (!closeTarget || closeTarget.width < 44 || closeTarget.height < 44) throw new Error('Purchase close target smaller than 44px')
+  await purchase.getByLabel('Purchase date').fill('2026-12-28')
+  await currency.selectOption('CAD')
+  await purchase.getByLabel('Unit purchase price').fill('129.99')
+  await purchase.getByLabel('Store', { exact: true }).fill('Sample hardware')
+  await page.screenshot({ path: join(output, 'find-purchase-' + name + '.png'), animations: 'disabled' })
+  await currency.selectOption('more')
+  const picker = purchase.getByRole('combobox', { name: 'Search currencies' })
+  await picker.fill('krona')
+  await purchase.getByRole('option', { name: /SEK/ }).waitFor({ state: 'visible' })
+  if (!await picker.evaluate(el => document.activeElement === el)) throw new Error('Currency search did not receive focus')
+  await page.screenshot({ path: join(output, 'find-purchase-currencies-' + name + '.png'), animations: 'disabled' })
+  const cancelSearch = purchase.getByRole('button', { name: 'Cancel currency search', exact: true })
+  if (!await cancelSearch.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+  })) throw new Error('Currency results obscure their Cancel action')
+  await cancelSearch.click()
+  await picker.waitFor({ state: 'hidden' })
+  if (!await currency.evaluate(el => document.activeElement === el)) throw new Error('Cancel did not restore currency focus')
+  await currency.selectOption('more')
+  await picker.fill('krona')
+  await purchase.getByRole('option', { name: /SEK/ }).waitFor({ state: 'visible' })
+  await picker.press('ArrowDown')
+  await picker.press('Enter')
+  await picker.waitFor({ state: 'hidden' })
+  if (!await currency.evaluate(el => document.activeElement === el)) throw new Error('Currency focus not restored')
+  await currency.selectOption('CAD')
+  await warrantyTab.click()
+  const prompt = dialog.getByRole('dialog', { name: 'Unsaved changes' })
+  await prompt.getByRole('button', { name: 'Keep editing' }).click()
+  await prompt.waitFor({ state: 'hidden' })
+  if (await purchase.getByLabel('Unit purchase price').inputValue() !== '129.99') throw new Error('Keep editing lost the draft')
+  await purchase.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.getByRole('status').filter({ hasText: /^Saved\.$/ }).waitFor()
+  await purchaseTab.focus()
+  await page.keyboard.press('ArrowRight')
+  await warranty.getByText('Add a purchase date and warranty length to see when coverage ends.').waitFor()
+  if (!await warrantyTab.evaluate(el => document.activeElement === el)) throw new Error('Warranty tab did not receive keyboard focus')
+  await warranty.getByLabel('Manufacturer warranty', { exact: true }).fill('1')
+  await warranty.getByRole('button', { name: 'Save', exact: true }).click()
+  await warranty.getByText('Covered until 28 Dec 2027 · manufacturer', { exact: true }).waitFor()
+  const extended = warranty.getByRole('region', { name: 'Extended warranty', exact: true })
+  await extended.getByText('None', { exact: true }).waitFor()
+  await page.screenshot({ path: join(output, 'find-warranty-' + name + '.png'), animations: 'disabled' })
+  const policySearch = extended.getByRole('combobox', { name: 'Extension policy', exact: true })
+  await policySearch.fill(extension.name)
+  await policySearch.press('Enter')
+  await extended.getByRole('option', { name: new RegExp(extension.name) }).waitFor({ state: 'visible' })
+  await policySearch.press('ArrowDown')
+  await policySearch.press('Enter')
+  await extended.getByText('Selected:', { exact: true }).waitFor()
+  await extended.getByRole('button', { name: 'Attach warranty policy' }).click()
+  await extended.getByText('Saved version 1', { exact: false }).waitFor()
+  await extended.getByText('Estimated extension ends 28 Dec 2028', { exact: true }).waitFor()
+  await dialog.evaluate(el => { el.scrollTop = 0 })
+  await page.screenshot({ path: join(output, 'find-warranty-policy-' + name + '.png'), animations: 'disabled' })
+  if (await dialog.evaluate(el => el.scrollWidth > el.clientWidth)) throw new Error('Purchase dialog overflows horizontally')
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  // Closing precedes the asynchronous item/stock readback, which keeps
+  // navigation deliberately locked. Verify the actual refreshed UI too.
+  await page.getByRole('region', { name: 'Details for this unit' }).getByText('2027-12-28', { exact: true }).waitFor()
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true })
+    .and(page.locator('button:not(:disabled)')).waitFor({ state: 'visible' })
+  const result = await page.request.get(new URL(root + '/placements/' + placement.id + '/warranty-policy', base).href)
+  const savedState = (await result.json()).data
+  const saved = savedState.purchase
+  if (savedState.policy?.id !== extension.id || savedState.policy.version !== extension.version ||
+      savedState.estimatedExtendedExpiry !== '2028-12-28') throw new Error('Household warranty policy did not persist')
+  if (!result.ok() || saved.currency !== 'CAD' || !/^129\.990*$/.test(saved.amount) ||
+      saved.purchaseDate !== '2026-12-28' || saved.store !== 'Sample hardware' || saved.warrantyDuration !== 1 || saved.warrantyUnit !== 'years')
+    throw new Error('Purchase and warranty did not preserve each other’s saved fields')
+}
+
 async function capturePacking(page) {
   const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
   const { groupId } = await session.json()
@@ -972,9 +1074,32 @@ try {
       await context.close()
     }
   }
+  // Run the new, independently authenticated purchase scenarios AFTER both
+  // existing viewport flows. Their extra fixture boxes/items, stock writes
+  // and navigation must not influence the packing scenario's starting state.
+  if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+    for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ignoreHTTPSErrors: true })
+      try {
+        const page = await context.newPage()
+        await page.goto(base.href)
+        await page.getByLabel('Username', { exact: true }).fill(username)
+        await page.getByLabel('Password', { exact: true }).fill(password)
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
+        const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
+        if (!session.ok()) throw new Error('Could not read purchase scenario session')
+        await capturePurchaseOverlay(page, (await session.json()).groupId, name)
+        console.log('Verified purchase and warranty overlay (' + name + ')')
+      } finally {
+        await context.close()
+      }
+    }
+  }
 } finally {
   await browser.close()
   await writeFile(join(output, 'find-accessibility.json'), JSON.stringify(auditResults, null, 2) + '\n')
 }
 if (auditResults.some(result => result.violations.length)) throw new Error('Find accessibility violations; review find-accessibility.json')
+
 
