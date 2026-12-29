@@ -489,6 +489,11 @@ async function capturePurchaseOverlay(page, groupId, name) {
   if (await dialog.evaluate(el => el.scrollWidth > el.clientWidth)) throw new Error('Purchase dialog overflows horizontally')
   await dialog.getByRole('button', { name: 'Done', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
+  // Closing precedes the asynchronous item/stock readback, which keeps
+  // navigation deliberately locked. Verify the actual refreshed UI too.
+  await page.getByRole('region', { name: 'Details for this unit' }).getByText('2027-12-28', { exact: true }).waitFor()
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true })
+    .and(page.locator('button:not(:disabled)')).waitFor({ state: 'visible' })
   const result = await page.request.get(new URL(root + '/placements/' + placement.id + '/warranty-policy', base).href)
   const saved = (await result.json()).data.purchase
   if (!result.ok() || saved.currency !== 'CAD' || !/^129\.990*$/.test(saved.amount) ||
@@ -1042,11 +1047,32 @@ try {
         if (originalPurpose !== purpose) await allocate(originalPurpose)
         await captureTypeEditors(page, groupId, name)
         await captureStockDetails(page, groupId, name)
-        await capturePurchaseOverlay(page, groupId, name)
         if (name === 'mobile') await capturePacking(page)
       }
     } finally {
       await context.close()
+    }
+  }
+  // Run the new, independently authenticated purchase scenarios AFTER both
+  // existing viewport flows. Their extra fixture boxes/items, stock writes
+  // and navigation must not influence the packing scenario's starting state.
+  if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+    for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ignoreHTTPSErrors: true })
+      try {
+        const page = await context.newPage()
+        await page.goto(base.href)
+        await page.getByLabel('Username', { exact: true }).fill(username)
+        await page.getByLabel('Password', { exact: true }).fill(password)
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
+        const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
+        if (!session.ok()) throw new Error('Could not read purchase scenario session')
+        await capturePurchaseOverlay(page, (await session.json()).groupId, name)
+        console.log('Verified purchase and warranty overlay (' + name + ')')
+      } finally {
+        await context.close()
+      }
     }
   }
 } finally {
