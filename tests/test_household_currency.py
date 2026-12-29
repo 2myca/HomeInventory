@@ -18,8 +18,8 @@ from services.boxtrack_application.inventory_updates import InventoryPreconditio
 from services.boxtrack_application.write_validation import InventoryWriteForbidden
 from services.boxtrack_local_auth.identity import OWNER_PERMISSIONS, LocalPrincipal, bootstrap_owner
 from services.boxtrack_local_auth.provision import main
-from services.boxtrack_persistence.currencies import (ACTIVE_CURRENCIES, DEFAULT_CURRENCY, currency_for_region,
-                                                      is_currency_format, require_currency)
+from services.boxtrack_persistence.currencies import (_CURRENCY_BY_REGION, ACTIVE_CURRENCIES, DEFAULT_CURRENCY,
+                                                      currency_for_region, is_currency_format, require_currency)
 from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,17 +47,27 @@ class CurrencyCodeTests(unittest.TestCase):
                 require_currency(value)
 
     def test_region_table(self):
-        expected = {"CA": "CAD", "US": "USD", "GB": "GBP", "AU": "AUD", "NZ": "NZD", "JP": "JPY", "CH": "CHF", "MX": "MXN"}
+        table = {"CA": "CAD", "US": "USD", "GB": "GBP", "AU": "AUD", "NZ": "NZD", "JP": "JPY", "CH": "CHF", "MX": "MXN",
+                 # EU members outside the euro area, and other neighbours of it
+                 "SE": "SEK", "DK": "DKK", "PL": "PLN", "CZ": "CZK", "HU": "HUF", "RO": "RON", "NO": "NOK", "IS": "ISK",
+                 # Two currencies are in use; the country's own one is chosen
+                 "BT": "BTN", "LS": "LSL", "NA": "NAD", "ZW": "ZWG", "HT": "HTG", "PA": "PAB",
+                 # No currency of their own
+                 "SV": "USD", "EC": "USD", "LI": "CHF", "GL": "DKK", "SN": "XOF", "CW": "XCG",
+                 "IN": "INR", "CN": "CNY", "BR": "BRL", "ZA": "ZAR"}
         euro_area = {"AT", "BE", "BG", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MT",
                      "NL", "PT", "SI", "SK"}
         self.assertEqual(len(euro_area), 21)
-        expected.update(dict.fromkeys(euro_area, "EUR"))
-        letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        for region in (first + second for first in letters for second in letters):
-            # Every other region is CAD, also EU members without the euro (SE, DK, PL, CZ, HU, RO).
-            self.assertEqual(currency_for_region(region), expected.get(region, "CAD"), region)
-        self.assertLessEqual(set(expected.values()), ACTIVE_CURRENCIES)
-        for region in (None, "", "us", "USA", "en-US", "840", 840, ["US"], b"US"):
+        table.update(dict.fromkeys(euro_area, "EUR"))
+        for region, currency in table.items():
+            self.assertEqual(currency_for_region(region), currency, region)
+        self.assertEqual(len(_CURRENCY_BY_REGION), 255)
+        for region, currency in _CURRENCY_BY_REGION.items():
+            self.assertRegex(region, "^[A-Z]{2}$")
+            self.assertIn(currency, ACTIVE_CURRENCIES, region)
+        # The Canadian dollar belongs to Canada alone. Elsewhere it only means "we don't know".
+        self.assertEqual([region for region, currency in _CURRENCY_BY_REGION.items() if currency == "CAD"], ["CA"])
+        for region in (None, "", "ZZ", "XX", "AQ", "us", "USA", "en-US", "840", 840, ["US"], b"US"):
             with self.subTest(region=region):
                 self.assertEqual(currency_for_region(region), DEFAULT_CURRENCY)
         self.assertEqual(DEFAULT_CURRENCY, "CAD")
@@ -79,14 +89,14 @@ class HouseholdSettingsPermissionTests(unittest.TestCase):
         self.scope = {"account_id": ACCOUNT, "group_id": GROUP}
 
     def test_a_change_asks_for_the_owner_permission_before_anything_else(self):
-        self.assertEqual(MANAGE_PERMISSION, "boxtrack.inventory.manage")
+        self.assertEqual(MANAGE_PERMISSION, "boxtrack.householdSettings.manage")
         self.assertIn(MANAGE_PERMISSION, OWNER_PERMISSIONS)
         with patch("services.boxtrack_application.household_settings.inventory_session") as transaction:
             for answer in (False, None, 1, "yes"):  # only an explicit True permits it
                 self.permission.return_value = answer
                 with self.assertRaises(InventoryWriteForbidden):
                     self.service.update({"not": "validated"}, **self.scope)
-                self.permission.assert_called_with(ACCOUNT, GROUP, "boxtrack.inventory.manage")
+                self.permission.assert_called_with(ACCOUNT, GROUP, "boxtrack.householdSettings.manage")
             self.access.return_value = False
             with self.assertRaises(InventoryNotFound):
                 self.service.update({"defaultCurrency": "USD"}, **self.scope, expected_version=1, idempotency_key="k")

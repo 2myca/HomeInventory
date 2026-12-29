@@ -524,7 +524,7 @@ local auth at draft.1.
 | Operation | Who | Request | Answer |
 | --- | --- | --- | --- |
 | `GET /household-settings` | Any member | | `defaultCurrency`, `version` |
-| `PATCH /household-settings` | Owner (`boxtrack.inventory.manage`) | If-Match, key, `{"defaultCurrency": "USD"}` | The new `defaultCurrency` and `version` |
+| `PATCH /household-settings` | Owner (`boxtrack.householdSettings.manage`) | If-Match, key, `{"defaultCurrency": "USD"}` | The new `defaultCurrency` and `version` |
 
 | Status | When |
 | --- | --- |

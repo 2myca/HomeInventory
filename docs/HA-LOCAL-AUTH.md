@@ -66,7 +66,7 @@ at startup. Do not run against the current HA installation yet.
 | An unknown or lowercase code | Refused before the password prompt |
 | Another code than the household already has | Refused, and no owner is created. Run it again without `--currency` |
 
-The owner also has `boxtrack.inventory.manage`, for what only the household
+The owner also has `boxtrack.householdSettings.manage`, for what only the household
 owner may change. Today that is the default currency.
 
 The local adapter implements check_access(account_id, group_id) and

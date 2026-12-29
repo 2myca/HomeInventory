@@ -6651,7 +6651,7 @@ class PersistenceTests(unittest.TestCase):
         from services.boxtrack_application.household_settings import HouseholdSettingsService
         f = SimpleNamespace(group=group or uuid7(), owner=uuid7(), member=uuid7())
         member = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
-        granted = {f.owner: member | {"boxtrack.inventory.manage"}, f.member: member}
+        granted = {f.owner: member | {"boxtrack.householdSettings.manage"}, f.member: member}
         f.allow = dict(check_access=lambda a, g: g == f.group and a in granted,
                        check_permission=lambda a, g, p: g == f.group and p in granted.get(a, ()))
         f.settings = HouseholdSettingsService(self.engine, **f.allow)

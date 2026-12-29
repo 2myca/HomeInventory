@@ -72,7 +72,7 @@ test fails otherwise.
 
 ## Import
 
-There is no importer for a whole household yet; the format is designed so one
+There is no importer for a whole household yet (#261); the format is designed so one
 can be written without loss. One part exists, for it to call:
 
 | Function | Restores | Rules |

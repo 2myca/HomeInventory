@@ -21,7 +21,7 @@ from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .inventory_updates import MAX_VERSION, InventoryVersionMismatch, require_expected_version
 from .write_validation import PermissionCheck, authorize_write, normalize_idempotency_key
 
-MANAGE_PERMISSION = "boxtrack.inventory.manage"
+MANAGE_PERMISSION = "boxtrack.householdSettings.manage"
 
 
 def _record(currency, version):
