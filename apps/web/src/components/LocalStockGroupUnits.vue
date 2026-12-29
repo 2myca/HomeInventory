@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId } from 'vue'
 import { LocalApiError } from '../localApi'
 import { isCounted, quantityText, type InventoryClient, type PackingMatch } from '../packingQuantity'
 import { countAmount, exactAnchor, initialMembers, moreMembers, unitRows, type Member } from '../stockDetailGroups'
 const props = defineProps<{ row: PackingMatch; inventory: InventoryClient; disabled?: boolean }>()
 const emit = defineEmits<{ edit: [Member, number?]; view: [string]; expired: []; review: [] }>()
 const listId = useId()
+const unitList = ref<HTMLOListElement | null>(null)
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -37,6 +38,7 @@ async function toggle() {
   } finally { if (active) busy.value = false }
 }
 async function showMore() {
+  const previous = units.value.length
   busy.value = true
   error.value = ''
   try {
@@ -46,6 +48,8 @@ async function showMore() {
       members.value = next
     }
     limit.value += 50
+    await nextTick()
+    if (active) unitList.value?.children[previous]?.querySelector<HTMLElement>('button')?.focus()
   } catch (cause) {
     if (!active) return
     if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
@@ -62,14 +66,14 @@ async function showMore() {
     <div v-show="open" :id="listId">
       <p v-if="busy" role="status">Loading units…</p>
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="emit('review')">Reload</button></p>
-      <ol v-if="units.length" class="stock-unit-list" :aria-label="(counted ? 'Units, ' : 'Records, ') + row.displayGroup?.label">
+      <ol v-if="units.length" ref="unitList" class="stock-unit-list" :aria-label="(counted ? 'Units, ' : 'Records, ') + row.displayGroup?.label">
         <li v-for="unit in units" :key="unit.number">
           <span>{{ counted ? 'Unit ' + unit.number : quantityText(unit.member.quantity) }}</span>
           <span v-if="unit.member.purpose" class="item-use-pill" :class="'item-use-' + unit.member.purpose">{{ unit.member.purpose === 'sale' ? 'For sale' : 'Household' }}</span>
           <button type="button" class="small-action" :disabled="disabled || !!error"
             :aria-label="'Edit details, ' + row.displayGroup?.label + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('edit', unit.member, counted ? unit.number : undefined)">Edit details</button>
           <button type="button" class="small-action" :disabled="disabled || !!error"
-            :aria-label="'View stock record, ' + (counted ? 'unit ' : 'record ') + unit.number" @click="emit('view', unit.member.placementId)">View</button>
+            :aria-label="'View stock record, ' + row.displayGroup?.label + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('view', unit.member.placementId)">View</button>
         </li>
       </ol>
       <button v-if="more && !error" type="button" class="small-action" :disabled="disabled || busy"

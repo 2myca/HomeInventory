@@ -50,10 +50,15 @@ function fixture(quantities = [3, 1]) {
     const page = (data: unknown[], total = data.length) => json(data, 200, { requestId: 'fixture', page: Number(url.searchParams.get('page') ?? 1),
       pageSize: Number(url.searchParams.get('pageSize') ?? 24), totalCount: total })
     if (req.method !== 'GET') {
-      writes.push({ id: segment?.placement.id ?? path.split('/').at(-2)!, body: await req.json(), version: req.headers.get('If-Match'), key: req.headers.get('Idempotency-Key') })
+      const body = await req.json()
+      writes.push({ id: segment?.placement.id ?? path.split('/').at(-2)!, body, version: req.headers.get('If-Match'), key: req.headers.get('Idempotency-Key') })
       if (refuse) return json({}, refuse)
       if (path.endsWith('/undo')) return json({ changeId: writes.at(-1)!.id, source: { placementId: rows[0]!.placement.id, version: 6, quantity: 3 } })
-      return json({ changeId: id(300 + writes.length), source: { placementId: segment!.placement.id, version: 5, quantity: segment!.placement.quantity }, created: null })
+      const original = segment!.placement.quantity
+      const quantity = typeof body.quantity === 'number' ? body.quantity : original
+      return json({ changeId: id(300 + writes.length), source: { placementId: segment!.placement.id, version: 5,
+        quantity: quantity < original ? original - quantity : original },
+        created: quantity < original ? { placementId: id(500 + writes.length), version: 1, quantity } : null })
     }
     if (path.endsWith('/catalogue-items/' + item.id)) return json({ item, recordedQuantity: group.quantity, placementCount: rows.length, description: null, notes: null })
     if (path.endsWith('/catalogue-items/' + item.id + '/details')) return page(defs)
@@ -145,6 +150,29 @@ describe('stock rows and details', () => {
     wrapper.unmount()
   })
 
+  it('edits each detail kind using its exact wire value and omits untouched built-ins', async () => {
+    const f = fixture([3])
+    const wrapper = mount(LocalSegmentDetails, { props: { row: f.rows[0]!, inventory: f.inventory } })
+    await flushPromises()
+    await wrapper.get('#segment-' + defs[0]!.id).setValue('3.250000')
+    await wrapper.get('[aria-label="Colour"]').findAll('button').find(button => button.text() === 'Black')!.trigger('click')
+    await wrapper.get('[aria-label="Braided"]').findAll('button').find(button => button.text() === 'No')!.trigger('click')
+    await wrapper.get('#segment-' + defs[3]!.id).setValue('Good')
+    await wrapper.get('#segment-' + defs[4]!.id).setValue('One\nTwo')
+    await wrapper.get('[aria-label="Accessories"]').findAll('input')[1]!.setValue(true)
+    await wrapper.get('#segment-' + defs[6]!.id).setValue('2026-12-01')
+    await wrapper.get('#segment-purchasedOn').setValue('2022-01-01')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(f.writes[0]!.body).toEqual({ purchasedOn: '2022-01-01', details: [
+      { definitionId: defs[0]!.id, value: '3.25' }, { definitionId: defs[1]!.id, value: 'black' },
+      { definitionId: defs[2]!.id, value: false }, { definitionId: defs[3]!.id, value: 'Good' },
+      { definitionId: defs[4]!.id, value: 'One\nTwo' }, { definitionId: defs[5]!.id, value: ['case'] },
+      { definitionId: defs[6]!.id, value: '2026-12-01' },
+    ] })
+    wrapper.unmount()
+  })
+
   it('reloads on conflicts, rejects no-op saves and restores focus on cancellation', async () => {
     const f = fixture([3])
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
@@ -198,7 +226,7 @@ describe('stock rows and details', () => {
     const writes: unknown[] = []
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
       const req = request as Request, url = new URL(req.url)
-      if (req.method === 'PATCH') { writes.push(await req.json()); return json({ changeId: id(900), source: { placementId: segment.placement.id }, created: null }) }
+      if (req.method === 'PATCH') { writes.push(await req.json()); return json({ changeId: id(900), source: { placementId: segment.placement.id, version: 5, quantity }, created: null }) }
       if (url.pathname.includes('/catalogue-items/')) return json([], 200, { page: 1, pageSize: 200, totalCount: 0 })
       if (url.pathname.endsWith('/stock-details')) return json({ placementId: segment.placement.id, itemId: item.id, version: 4, quantity, purpose: null, assetId: null, lot: null })
       return json({ ...segment, displayGroup: { ...segment.displayGroup, members: [{ placementId: segment.placement.id, quantity, purpose: null }], memberCount: 1, membersTruncated: false } })

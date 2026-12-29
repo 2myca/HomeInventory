@@ -330,6 +330,11 @@ function groupFor(row: Match) {
   return positivePackingAmount(row.placement.quantity) ? row.displayGroup : undefined
 }
 function groupQuantity(row: Match) { return groupFor(row)?.quantity ?? row.placement.quantity }
+function expandable(row: Match) {
+  if (!groupFor(row)) return false
+  if (!wholeSegment(row)) return true
+  return countedMultiple(row.placement.quantity)
+}
 function groupLabel(row: Match) { return groupFor(row)?.label ?? row.item.name }
 function wholeSegment(row: Match) {
   const total = groupQuantity(row)
@@ -699,18 +704,18 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
           <div class="item-stock-row-main">
             <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
             <div class="item-stock-context">
-              <strong v-if="groupFor(row)" class="stock-group-label">{{ groupLabel(row) }}</strong>
+              <strong v-if="groupFor(row)" class="stock-group-label">{{ groupLabel(row) }} <span class="item-stock-row-quantity">{{ (isCounted(groupQuantity(row)) ? '×' : '') + quantityText(groupQuantity(row), true) }}</span></strong>
               <strong v-else>{{ placeName(row) }}</strong>
               <small v-if="groupFor(row)">{{ placeName(row) }}</small>
               <small v-if="wholeSegment(row) && row.placement.notes">{{ row.placement.notes }}</small>
             </div>
-            <strong class="item-stock-row-quantity">{{ groupFor(row) ? (isCounted(groupQuantity(row)) ? '×' : '') + quantityText(groupQuantity(row), true) : stockQuantityText(row.placement.quantity) }}</strong>
+            <strong v-if="!groupFor(row)" class="item-stock-row-quantity">{{ stockQuantityText(row.placement.quantity) }}</strong>
             <span v-for="pill in usePills(row)" :key="pill.key" class="item-use-pill" :class="'item-use-' + pill.key">{{ pill.label }}</span>
             <button v-if="wholeSegment(row)" type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View</button>
             <button v-if="groupFor(row)" type="button" class="small-action stock-edit-action" :disabled="undoBusy"
               :aria-label="'Edit details, ' + groupLabel(row)" @click="editDetails(row)">Edit details</button>
           </div>
-          <p v-if="filtered && groupFor(row) && !wholeSegment(row)" class="subtle stock-group-filter-note">Whole group · includes stock outside this filter</p>
+          <p v-if="filtered && groupFor(row) && !wholeSegment(row)" class="subtle stock-group-filter-note">Whole group · not just filter matches</p>
           <div class="item-stock-row-actions">
             <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
             <template v-if="wholeSegment(row)">
@@ -720,7 +725,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
               <button v-if="positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="move(row)">Move items</button>
             </template>
           </div>
-          <LocalStockGroupUnits v-if="groupFor(row) && (!wholeSegment(row) || countedMultiple(groupQuantity(row)))" :row="row" :inventory="inventory" :disabled="undoBusy"
+          <LocalStockGroupUnits v-if="expandable(row)" :row="row" :inventory="inventory" :disabled="undoBusy"
             @edit="(member, unit) => editDetails(row, member, unit)" @view="selectStock" @expired="emit('expired')" @review="completeDetails([], 'Changed elsewhere. Reloaded.')" />
         </div>
         <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />

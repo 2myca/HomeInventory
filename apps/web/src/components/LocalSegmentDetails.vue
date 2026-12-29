@@ -106,6 +106,9 @@ function choiceValue(id: string) {
   const v = draft.value[id]
   return v === true ? 'yes' : v === false ? 'no' : mixed.value.has(id) && !touched.value.has(id) ? 'mixed' : 'unset'
 }
+function singleChoiceOptions(field: Field) {
+  return [{ value: '', label: 'Not recorded' }, ...(field.options ?? []).map(option => ({ value: option.key, label: option.label }))]
+}
 function toggleOption(id: string, key: string, checked: boolean) {
   const value = draft.value[id]
   const selected = new Set(Array.isArray(value) ? value : [])
@@ -148,7 +151,8 @@ async function readonlyValues(row: Exact) {
     values['Model number'] = asset.asset?.modelNumber ?? ''
     if (purchase.purchase?.amount != null) values['Purchase price'] = purchase.purchase.currency + ' ' + purchase.purchase.amount
     values.Warranty = [purchase.purchase?.warrantyDuration != null ? purchase.purchase.warrantyDuration + ' ' + purchase.purchase.warrantyUnit : '',
-      purchase.policy?.name, purchase.estimatedExtendedExpiry].filter(Boolean).join(' · ')
+      purchase.purchase?.estimatedManufacturerExpiry ? 'Est. ' + purchase.purchase.estimatedManufacturerExpiry : '',
+      purchase.policy?.name, purchase.estimatedExtendedExpiry ? 'Est. ' + purchase.estimatedExtendedExpiry : ''].filter(Boolean).join(' · ')
   }
   return values
 }
@@ -233,7 +237,18 @@ async function save() {
         : await props.inventory.setSegmentDetails(row.placement.id, { ...nonemptyChange(changes),
           ...(partial ? { quantity: units } : {}) }, row.placement.version, key)
       if (!active) return
-      if (result.data.source.placementId !== row.placement.id || !result.data.changeId) throw new Error('Unexpected receipt')
+      const receipt = result.data
+      const source = receipt.source
+      const created = receipt.created
+      const quantity = row.placement.quantity
+      if (source.placementId !== row.placement.id || source.version <= row.placement.version ||
+          !receipt.changeId || ids.includes(receipt.changeId) ||
+          (partial ? !created || created.placementId === source.placementId || created.version < 1 ||
+            !isCounted(source.quantity) || !isCounted(created.quantity) ||
+            countAmount(created.quantity) !== units ||
+            countAmount(source.quantity) !== countAmount(quantity) - (units ?? 0)
+            : created !== null || !sameQuantity(source.quantity, quantity)))
+        throw new Error('Unexpected receipt')
       ids.push(result.data.changeId)
     }
     emit('completed', ids, 'Details saved')
@@ -251,7 +266,7 @@ onMounted(load)
     <p v-if="loading" role="status">Loading details…</p>
     <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load">Retry</button></p>
     <form v-if="records.length && !loading && !error" class="local-container-form segment-detail-form" @submit.prevent="save">
-      <p v-if="filtered && !member && !segmentOnly" class="subtle">Whole group, including units outside the filter.</p>
+      <p v-if="filtered && !member && !segmentOnly" class="subtle">Whole group, not just filter matches.</p>
       <template v-if="!measured && !perUnit && maximum > 1">
         <label for="apply-detail-count">Apply to how many?</label>
         <LocalNumberStepper id="apply-detail-count" v-model="count" label="quantity" :max="maximum" :disabled="saving" />
@@ -259,7 +274,7 @@ onMounted(load)
       </template>
       <p v-else-if="measured" class="subtle">Whole row · {{ quantityText(member?.quantity ?? (segmentOnly ? row.placement.quantity : row.displayGroup?.quantity ?? row.placement.quantity), true) }}</p>
       <div v-for="field in fields" :key="field.id" class="segment-field">
-        <component :is="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' ? 'span' : 'label'" :for="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' ? undefined : 'segment-' + field.id" class="segment-field-label">{{ field.label }}<span v-if="field.unit"> ({{ field.unit }})</span><span v-if="field.archived"> · Archived</span></component>
+        <component :is="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' || (field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5) ? 'span' : 'label'" :for="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' || (field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5) ? undefined : 'segment-' + field.id" class="segment-field-label">{{ field.label }}<span v-if="field.unit"> ({{ field.unit }})</span><span v-if="field.archived"> · Archived</span></component>
         <p v-if="field.archived" :id="'segment-' + field.id" class="segment-recorded">{{ touched.has(field.id) ? 'Not recorded' : archivedValues(field.id) }}</p>
         <template v-else>
           <p v-if="mixed.has(field.id) && !touched.has(field.id)" class="subtle">Mixed values · unchanged until edited</p>
@@ -272,6 +287,9 @@ onMounted(load)
             <label v-for="option in field.options" :key="option.key"><input type="checkbox" :checked="chosen(field.id, option.key)" :disabled="saving"
               @change="toggleOption(field.id, option.key, ($event.target as HTMLInputElement).checked)" /> {{ option.label }}</label>
           </div>
+          <LocalChoiceButtons v-else-if="field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5" :id="'segment-' + field.id"
+            :label="field.label" :model-value="textValue(field.id) || (mixed.has(field.id) && !touched.has(field.id) ? '!mixed' : '')"
+            :options="singleChoiceOptions(field)" :disabled="saving" @update:model-value="setValue(field.id, $event || null)" />
           <select v-else-if="field.kind === 'choice_single'" :id="'segment-' + field.id" :value="textValue(field.id)" :disabled="saving"
             @change="setValue(field.id, ($event.target as HTMLSelectElement).value || null)">
             <option value="">Not recorded</option><option v-for="option in field.options" :key="option.key" :value="option.key">{{ option.label }}</option>

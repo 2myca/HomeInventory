@@ -358,11 +358,11 @@ async function captureStockDetails(page, groupId, name) {
   const root = '/api/boxtrack/v1/groups/' + groupId
   const url = path => new URL(root + path, base).href
   const headers = (key, version) => ({ Origin: base.origin, 'X-CSRF': '1',
-    'Idempotency-Key': 'visual-stock-details-' + name + '-' + key,
+    ...(key ? { 'Idempotency-Key': 'visual-stock-details-' + name + '-' + key } : {}),
     ...(version === undefined ? {} : { 'If-Match': '"' + version + '"' }) })
   async function write(method, path, body, key, version) {
     const result = await page.request[method](url(path), { data: body, headers: headers(key, version) })
-    if (!result.ok()) throw new Error('Stock detail fixture write failed: ' + path + ' ' + result.status())
+    if (!result.ok()) throw new Error('Stock detail fixture write failed: ' + path + ' ' + result.status() + ' ' + await result.text())
     return (await result.json()).data
   }
   const item = await write('post', '/catalogue-items', { name: 'Visual cable ' + name, category: 'Electronics' }, 'type')
@@ -377,8 +377,8 @@ async function captureStockDetails(page, groupId, name) {
     { definitionId: notes.id, value: 'Synthetic fixture' }], purchaseStore: 'Sample store' }
   const segment = await write('patch', '/placements/' + first.id + '/details', values, 'details', first.version)
   const split = await write('patch', '/placements/' + first.id + '/details', { purchaseStore: 'Other store', quantity: 1 }, 'split', segment.source.version)
-  await write('patch', '/placements/' + first.id + '/stock-details', { action: 'allocate', quantity: 3, purpose: 'household' }, 'household', split.source.version)
-  await write('patch', '/placements/' + split.created.placementId + '/stock-details', { action: 'allocate', quantity: 1, purpose: 'sale' }, 'sale', split.created.version)
+  await write('patch', '/placements/' + first.id + '/stock-details', { action: 'allocate', quantity: 3, purpose: 'household' }, null, split.source.version)
+  await write('patch', '/placements/' + split.created.placementId + '/stock-details', { action: 'allocate', quantity: 1, purpose: 'sale' }, null, split.created.version)
   await page.goto(new URL('/#/groups/' + groupId + '/items/' + item.id, base).href)
   const stock = page.getByRole('region', { name: 'Item stock locations' })
   const row = stock.locator('.item-stock-row')
@@ -403,6 +403,7 @@ async function captureStockDetails(page, groupId, name) {
   if (!await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled()) throw new Error('Unchanged editor enabled Save')
   await dialog.getByLabel('Apply to how many?', { exact: true }).fill('2')
   await dialog.getByLabel('Store', { exact: true }).fill('New store')
+  await dialog.locator('.comb-sheet-content').evaluate(el => { el.scrollTop = 0 })
   await page.screenshot({ path: join(output, 'stock-details-edit-' + name + '.png'), animations: 'disabled' })
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
