@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import LocalIcon from '../LocalIcon.vue'
 type Option = { id: string; label: string; detail?: string }
-const props = defineProps<{ id: string; label: string; query: string; selectedId?: string; options: Option[]; loading?: boolean; disabled?: boolean; placeholder?: string; scannable?: boolean }>()
+const props = defineProps<{ id: string; label: string; query: string; selectedId?: string; options: Option[]; loading?: boolean; disabled?: boolean; placeholder?: string; scannable?: boolean; inlineResults?: boolean }>()
 const emit = defineEmits<{ query: [value: string]; choose: [id: string]; search: []; scan: [] }>()
 const expanded = ref(false)
 const active = ref(-1)
@@ -22,7 +22,7 @@ const overlay = ref<HTMLElement | null>(null)
 const overlayStyle = ref({ position: 'fixed' as const, left: '0px', top: '0px', width: '0px', maxHeight: '0px', transform: 'none' })
 const gap = 4
 function positionOverlay() {
-  if (!expanded.value || !anchor.value) return
+  if (!expanded.value || !anchor.value || props.inlineResults) return
   const bounds = anchor.value.getBoundingClientRect()
   const viewport = window.visualViewport
   const viewportTop = viewport?.offsetTop ?? 0
@@ -62,7 +62,7 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener('scroll', viewportChanged)
   observer?.disconnect()
 })
-watch([expanded, () => props.options, () => props.loading], positionOverlay, { flush: 'post' })
+watch([expanded, () => props.options, () => props.loading, () => props.inlineResults], positionOverlay, { flush: 'post' })
 const activeId = computed(() => !props.loading && !props.disabled && active.value >= 0 && active.value < props.options.length ? listId + '-' + active.value : undefined)
 function open() { if (!props.disabled) expanded.value = true }
 function close() { expanded.value = false; active.value = -1 }
@@ -110,7 +110,7 @@ function lostFocus(event: FocusEvent) {
       <button type="button" class="small-action" aria-label="Show choices" :aria-expanded="expanded" :disabled="disabled" @click="expanded ? close() : focus()">⌄</button>
       <button v-if="scannable" type="button" class="small-action" aria-label="Scan item or box code" :disabled="disabled" @click="emit('scan')"><LocalIcon name="qr" /></button>
     </div>
-    <div v-show="expanded && !disabled" ref="overlay" class="local-record-options comb-search-overlay" :style="overlayStyle">
+    <div v-show="expanded && !disabled" ref="overlay" class="local-record-options" :class="inlineResults ? 'comb-search-inline' : 'comb-search-overlay'" :style="inlineResults ? undefined : overlayStyle">
       <p v-if="loading" role="status" class="subtle">Finding matches…</p>
       <ul :id="listId" role="listbox" :aria-label="label" :aria-busy="!!loading">
         <li v-for="(option, index) in options" :id="listId + '-' + index" :key="option.id" role="option" :aria-selected="selectedId === option.id" :aria-disabled="loading || disabled ? true : undefined"
@@ -136,7 +136,8 @@ function lostFocus(event: FocusEvent) {
   max-height: none;
   overflow: visible;
 }
-.comb-search-overlay:has([role="alert"]) .comb-search-empty {
+.comb-search-overlay:has([role="alert"]) .comb-search-empty,
+.comb-search-inline:has([role="alert"]) .comb-search-empty {
   display: none;
 }
 </style>

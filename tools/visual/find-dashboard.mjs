@@ -755,6 +755,19 @@ async function capturePacking(page) {
     await scanner.getByRole('button', { name: 'Find code' }).click()
     const card = scanSheet.locator('.barcode-suggestion')
     await card.waitFor({ state: 'visible' })
+    await waitForStableBox(scanSheet)
+    await card.scrollIntoViewIfNeeded()
+    const create = card.getByRole('button', { name: 'Create item type' })
+    // A visible locator can still be outside the viewport or obscured by a
+    // sheet transition. Require the screenshot's action to be on-screen.
+    await create.click({ trial: true })
+    await waitForStableBox(card)
+    const shown = await card.evaluate(element => {
+      const rect = element.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return rect.top >= 0 && rect.bottom <= innerHeight && !!hit && element.contains(hit)
+    })
+    if (!shown) throw new Error('Packing barcode suggestion must be fully visible')
     await page.screenshot({ path: join(output, 'find-pack-barcode-suggestion-' + name + '.png'), animations: 'disabled' })
     await card.getByRole('button', { name: 'Create item type' }).click()
     const nameInput = scanSheet.locator('#capture-new-name')

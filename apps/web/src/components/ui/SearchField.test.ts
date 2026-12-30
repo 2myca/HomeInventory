@@ -32,6 +32,27 @@ describe('SearchField', () => {
     } finally { wrapper.unmount() }
   })
 
+  it('places barcode-miss actions in the normal flow and restores the overlay for ordinary search', async () => {
+    const wrapper = mount(SearchField, {
+      props: { ...props, query: '', options: [] },
+      slots: { results: '<button type="button">Create item type</button>' },
+    })
+    try {
+      const field = wrapper.get('input')
+      const panel = wrapper.get('.local-record-options')
+      await field.trigger('focus')
+      expect((panel.element as HTMLElement).style.position).toBe('fixed')
+      await wrapper.setProps({ inlineResults: true })
+      expect(panel.classes()).toContain('comb-search-inline')
+      expect((panel.element as HTMLElement).style.position).toBe('')
+      expect(panel.get('button').isVisible()).toBe(true)
+      expect(field.attributes('aria-expanded')).toBe('true')
+      await wrapper.setProps({ inlineResults: false, options })
+      expect(panel.classes()).toContain('comb-search-overlay')
+      expect((panel.element as HTMLElement).style.position).toBe('fixed')
+    } finally { wrapper.unmount() }
+  })
+
   it('navigates with arrows and Home/End, announces the active option, and chooses its ID', async () => {
     const wrapper = mount(SearchField, { props })
     try {

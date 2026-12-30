@@ -144,7 +144,7 @@ defineExpose({ select, validSelection, scanBarcode, reviewCreation })
 </script>
 <template>
   <LocalRecordPicker :id="id" ref="picker" :label="label" :query="query" :selected-id="selected?.id" :options="options"
-    :loading="loading" :disabled="disabled" scannable placeholder="Search name, UPC or category"
+    :loading="loading" :disabled="disabled" :inline-results="!!exact && !options.length && !loading && !error" scannable placeholder="Search name, UPC or category"
     @query="changed" @choose="choose" @search="isStoredBarcode(query.trim()) && !exact ? scanBarcode(query.trim()) : (lookingUp ? undefined : load(1, exact || query.trim()))" @scan="openScanner">
     <template #results>
       <p v-if="exact" class="subtle">Exact barcode: {{ exact }}</p>

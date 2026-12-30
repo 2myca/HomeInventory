@@ -590,6 +590,7 @@ defineExpose({ processFile })
         </div>
         <SearchField id="capture-what" ref="field" label="What is it?" :query="query" :selected-id="selected?.id" :loading="loading" :disabled="locked"
           :options="rows.map(row => ({ id: row.id, label: row.label, detail: rowEffect(row) }))"
+          :inline-results="!!barcode && !query.trim() && !scopedBox && !selected && !types.length && !loading && !searchError"
           placeholder="Name, barcode or category" scannable @scan="openScanner" @query="queryChanged" @choose="choose" @search="submitSearch">
           <template #results>
             <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
