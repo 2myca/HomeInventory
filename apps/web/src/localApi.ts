@@ -25,6 +25,8 @@ export function createLocalApi(fetcher?: typeof fetch) {
   const createHeaders = (key: string) => ({ ...csrf, 'Idempotency-Key': actionKey(key) })
   const editHeaders = (version: number) => ({ ...csrf, 'If-Match': versionHeader(version) })
   const moveHeaders = (version: number, key: string) => ({ ...editHeaders(version), 'Idempotency-Key': actionKey(key) })
+  // The opaque token of a group read instead of one record's version.
+  const groupHeaders = (token: string, key: string) => ({ ...csrf, 'If-Match': `"${token}"`, 'Idempotency-Key': actionKey(key) })
 
   return {
     async login(body: Auth['schemas']['Login']) {
@@ -213,6 +215,13 @@ export function createLocalApi(fetcher?: typeof fetch) {
         },
         async setSegmentDetails(placementId: string, body: LocalInventory['SetSegmentDetails'], version: number, key: string) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/placements/{placementId}/details', { params: { path: { groupId, placementId }, header: moveHeaders(version, key) }, body }))
+        },
+        // A whole display group (#263). Transport only; the edit sheet follows in part C.
+        async groupDetails(placementId: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/placements/{placementId}/group-details', { params: { path: { groupId, placementId } } }))
+        },
+        async setGroupDetails(placementId: string, body: LocalInventory['SetGroupDetails'], token: string, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/placements/{placementId}/group-details', { params: { path: { groupId, placementId }, header: groupHeaders(token, key) }, body }))
         },
         async undoSegmentDetails(changeId: string, key: string) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/detail-changes/{changeId}/undo', { params: { path: { groupId, changeId }, header: createHeaders(key) }, body: {} }))

@@ -586,6 +586,10 @@ class SegmentDetailChange(HouseholdRecord, Base):
     free text, so it is erased, together with `undoable_until_ms`, once the
     change can no longer be undone: after Undo, when the segment's details
     change again, or after 24 hours. The rest is IDs.
+
+    A change of a whole display group (#263) has one row for each segment. For
+    as long as they can be undone, each also lists all of them in
+    `previous_values`: see ROWS in detail_writes.py.
     """
     __tablename__ = "segment_detail_changes"
     account_id: Mapped[UUID] = mapped_column(UUID_TYPE)

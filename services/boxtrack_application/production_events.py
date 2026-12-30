@@ -18,6 +18,7 @@ from .activity import append_activity, optional_id
 from .inventory_creates import ADD_PERMISSION
 from .inventory_reads import InventoryNotFound, _require_uuidv7
 from .inventory_updates import UPDATE_PERMISSION, MAX_VERSION, InventoryVersionMismatch, require_expected_version
+from .lock_order import share_types
 from .production_recipes import MAX_COMPONENTS
 from .production_pages import summary_page
 from .stock_details import normalize_stock_details
@@ -190,6 +191,10 @@ class ProductionEventService:
         if recipe and session.get(RecipeRevision, (group_id, recipe_id, recipe_version)) is None:
             raise InventoryNotFound("Inventory not found")
         sources = []
+        # Every Type first, of the sources and of the results (lock_order.py).
+        used = session.scalars(select(Placement.item_id).where(
+            Placement.group_id == group_id, Placement.id.in_([UUID(line["placementId"]) for line in body["inputs"]])))
+        share_types(session, group_id, [*used, *(UUID(line["itemId"]) for line in body["outputs"])])
         # Lock every source before applying any decrement; a concurrent
         # completion or move must observe the incremented placement version.
         for line in body["inputs"]:

@@ -85,6 +85,16 @@ def _expected_version():
     return version
 
 
+def _expected_token():
+    """The quoted token of a group read (#263), which stands for several versions."""
+    value = request.headers.get("If-Match")
+    if value is None:
+        raise InventoryPreconditionRequired("A current group token is required")
+    if not re.fullmatch(r'"[0-9a-f]{64}"', value):
+        raise LocalValidation("If-Match", "Expected the quoted token of a group read.")
+    return value[1:-1]
+
+
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
                                  stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None,
@@ -172,14 +182,14 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         return create(group_id, service.create_container)
 
     def move(group_id, resource_id, field, operation, *, project=lambda result: result, body_limit=None,
-             invalid="Invalid movement request."):
+             invalid="Invalid movement request.", precondition=_expected_version):
         scope = {"account_id": g.boxtrack_account_id,
                  "group_id": _path_id(group_id, "groupId", protocol)}
         # Household settings have no ID besides the household's own.
         target = () if resource_id is None else (_path_id(resource_id, field, protocol),)
         if request.args:
             raise LocalValidation("query", "Unsupported query parameter.")
-        version = _expected_version()
+        version = precondition()
         payload, key = _body(limit=body_limit), _key()
         try:
             result = operation(*target, payload, **scope, expected_version=version,
@@ -201,6 +211,15 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
                 return record
             return {name: quantity_response(value) if isinstance(value, dict) else value for name, value in record.items()}
 
+        def group_result(record):
+            return {**record, "changes": [segments_result(change) for change in record["changes"]]}
+
+        def undo_result(record):
+            result = segments_result(record)
+            if canonical_quantities and "sources" in record:
+                result["sources"] = [quantity_response(source) for source in record["sources"]]
+            return result
+
         @blueprint.post("/groups/<group_id>/catalogue-items/<item_id>/details", provide_automatic_options=False)
         def create_type_detail(group_id, item_id):
             return create(group_id, details.create_definition, _path_id(item_id, "itemId", protocol), body_limit=detail_limit)
@@ -221,10 +240,17 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
             return move(group_id, placement_id, "placementId", details.set_segment_details,
                         project=segments_result, body_limit=detail_limit, invalid=invalid)
 
+        @blueprint.patch("/groups/<group_id>/placements/<placement_id>/group-details", provide_automatic_options=False)
+        def set_group_details(group_id, placement_id):
+            return move(group_id, placement_id, "placementId",
+                        lambda placement, payload, *, expected_version, **scope: details.set_group_details(
+                            placement, payload, expected_token=expected_version, **scope),
+                        project=group_result, body_limit=detail_limit, invalid=invalid, precondition=_expected_token)
+
         @blueprint.post("/groups/<group_id>/detail-changes/<change_id>/undo", provide_automatic_options=False)
         def undo_segment_details(group_id, change_id):
             return create(group_id, details.undo_segment_details, _path_id(change_id, "changeId", protocol),
-                          success_status=200, project=segments_result)
+                          success_status=200, project=undo_result)
 
     if production_recipes is not None:
         @blueprint.post("/groups/<group_id>/production-recipes", provide_automatic_options=False)

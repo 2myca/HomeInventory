@@ -1,8 +1,10 @@
 """Writes for Type details, barcodes and Item details (#178 phase 6b).
 
-Lock order, everywhere: segments by ID, then the Type, then anything else.
-Writers of definitions and barcodes hold the Type exclusively; writers of
-values share it (see `lock_type`).
+Every write here holds its Type exclusively before it locks anything else, so
+the writes of one Type follow each other: see lock_order.py.
+
+A change of a whole display group (#263) is a change of several segments under
+one change ID: one row for each segment, linked through `previous_values`.
 
 Every write needs live update permission and a receipt key. The receipt and the
 activity hold IDs, versions and counts only, never a value, a store or a
@@ -10,10 +12,12 @@ barcode: read the current record for those. A creation receipt of a definition
 holds the definition, as every creation receipt does.
 """
 from collections.abc import Mapping
+from decimal import Decimal
+import re
 from time import time_ns
 from uuid import UUID
 
-from sqlalchemy import bindparam, or_, select
+from sqlalchemy import and_, bindparam, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 from uuid6 import uuid7
@@ -21,17 +25,21 @@ from uuid6 import uuid7
 from services.boxtrack_persistence.creation_receipts import create_once
 from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.detail_columns import MAX_BARCODES, is_barcode
+from services.boxtrack_persistence.inventory import InventoryReader
 from services.boxtrack_persistence.models import (CatalogueItem, Placement, PlacementDetailValue, SegmentDetailChange,
                                                   TypeDetailDefinition, stored_barcodes)
 from .activity import append_activity
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
-from .inventory_updates import MAX_VERSION, UPDATE_PERMISSION, InventoryVersionMismatch, require_expected_version
+from .inventory_updates import (MAX_VERSION, UPDATE_PERMISSION, InventoryPreconditionRequired, InventoryVersionMismatch,
+                                require_expected_version)
+from .lock_order import lock_rows, lock_type
 from .packing_history import timestamp
+from .quantities import Quantity
 from .segment_identity import merge_back, split_segment
 from .stock_quantities import StockConflict, receipt_amount, require_basis, requested_quantity, stored_quantity
-from .type_detail_rules import (DetailConflict, calendar_date, edit_definition, lock_type, new_definition, parse_value,
+from .type_detail_rules import (DetailConflict, calendar_date, edit_definition, new_definition, parse_value,
                                 single_line, value_fields)
-from .type_details import canonical_value, definition_state
+from .type_details import MAX_GROUP_SEGMENTS, canonical_value, definition_state, group_segments, group_token
 from .write_validation import PermissionCheck, authorize_write, normalize_idempotency_key, parse_body_uuid
 
 DEFINITION_FIELDS = {"key": "key", "label": "label", "kind": "kind", "unit": "unit", "options": "options",
@@ -40,6 +48,7 @@ EDITABLE_FIELDS = {**{wire: name for wire, name in DEFINITION_FIELDS.items() if 
                    "archived": "archived"}
 MAX_VALUES = 100  # one request; a Type has at most 20 active details
 UNDO_MS = 24 * 60 * 60 * 1000  # owner decision of 2026-12-28: replaced values are kept this long
+GROUP_TOKEN = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
 def _required_key(value):
@@ -90,6 +99,16 @@ class DetailWriteService:
     def _transaction(self, group_id):
         return inventory_session(self._engine, authorized_group_id=group_id,
                                  quantity_contract=2 if self._canonical_quantities else 1)
+
+    def _look(self, group_id, read):
+        """Find out which Type and rows a write is about, before it locks any.
+
+        In a transaction of its own: on MariaDB the first plain read fixes what
+        all later ones see, and what counts is read again with the locks held.
+        Never refuses, so that a retry still gets its first answer.
+        """
+        with self._transaction(group_id) as session:
+            return read(session)
 
     def _once(self, operation, change, *, account_id, group_id, key, payload):
         """One transaction with its receipt. A retry with the same key returns
@@ -210,12 +229,15 @@ class DetailWriteService:
         wanted = _requested_values(payload)
         quantity = (requested_quantity(payload["quantity"], canonical=self._canonical_quantities)
                     if "quantity" in payload else None)
+        type_id = self._look(group_id, lambda session: session.scalar(select(Placement.item_id).where(
+            Placement.group_id == group_id, Placement.id == placement_id)))
 
         def change(session):
-            source = session.scalar(select(Placement).where(
-                Placement.group_id == group_id, Placement.id == placement_id).with_for_update())
+            if type_id is None:
+                raise InventoryNotFound("Inventory not found")
+            unit = lock_type(session, group_id, type_id)
+            source = lock_rows(session, Placement, group_id, [placement_id])[placement_id]
             _require_current(source, expected_version)
-            unit = lock_type(session, group_id, source.item_id, shared=True)
             available = stored_quantity(source.quantity, unit)
             if available.amount == 0:
                 raise StockConflict("Used-up stock takes no new details")
@@ -228,91 +250,219 @@ class DetailWriteService:
                 raise DetailConflict("measured_whole_only")
             definitions = _definitions(session, source, wanted["details"])
             values = _normalized(definitions, wanted)
-            previous = _current_values(session, source, values)
-            if partial and values == previous:
+            previous = _current_values(session, [source], values)
+            if partial and values == previous[source.id]:
                 raise DetailConflict("no_change")
-            _forget_superseded(session, source)
-            segment = split_segment(session, source, quantity, unit) if partial else source
-            _write_values(session, segment, definitions, values)
-            if not partial:
-                source.version += 1
-            session.flush()
-            now = _now_ms()
-            row = SegmentDetailChange(
-                group_id=group_id, id=uuid7(), account_id=account_id, placement_id=source.id,
-                placement_version=source.version, created_placement_id=segment.id if partial else None,
-                created_version=segment.version if partial else None, previous_values=previous,
-                undoable_until_ms=now + UNDO_MS, occurred_at_ms=now)
-            session.add(row)
-            session.flush()
-            result = {"changeId": str(row.id), "source": _segment_record(source, unit),
-                      "created": _segment_record(segment, unit) if partial else None}
-            append_activity(session, account_id=account_id, kind="metadata_changed", subject_type="placement",
-                            subject_id=source.id, details={
-                                "operation": "set_details", "itemId": str(source.item_id), "changeId": str(row.id),
-                                "definitionIds": sorted(values["details"]),
-                                "fields": sorted(name for name in values if name != "details"),
-                                "quantity": receipt_amount(stored_quantity(segment.quantity, unit)),
-                                "createdPlacementId": str(segment.id) if partial else None, "version": source.version})
-            return result
+            change_id, (changed,) = _change_segments(session, account_id, [(source, quantity if partial else None)],
+                                                     unit, definitions, values, previous)
+            return {"changeId": change_id, **changed}
         return self._once("setSegmentDetails", change, account_id=account_id, group_id=group_id, key=idempotency_key,
                           payload={"placementId": str(placement_id), "expectedVersion": expected_version, **wanted,
+                                   "quantity": receipt_amount(quantity) if quantity is not None else None})
+
+    def set_group_details(self, placement_id: UUID, payload: Mapping, *, account_id: UUID, group_id: UUID,
+                          expected_token: str | None = None, idempotency_key: str | None = None) -> dict:
+        """Set or clear details of the whole display group of a segment, or of
+        its first units, in one transaction (#263).
+
+        `expected_token` is from `display_group_details`. Whole segments change
+        in place; the last one splits when only some of its units are needed.
+        """
+        self._authorize(account_id, group_id, placement_id)
+        if expected_token is None:
+            raise InventoryPreconditionRequired("A current group token is required")
+        if not isinstance(expected_token, str) or not GROUP_TOKEN.fullmatch(expected_token):
+            raise ValueError("Invalid group token")
+        wanted = _requested_values(payload)
+        quantity = (requested_quantity(payload["quantity"], canonical=self._canonical_quantities)
+                    if "quantity" in payload else None)
+
+        def members_of(session):
+            anchor = session.scalar(select(Placement).where(Placement.group_id == group_id, Placement.id == placement_id))
+            if anchor is None:
+                return None, []
+            return anchor.item_id, [row.id for row in group_segments(InventoryReader(session), anchor)]
+        type_id, listed = self._look(group_id, members_of)
+
+        def change(session):
+            if len(listed) > MAX_GROUP_SEGMENTS:
+                raise DetailConflict("group_limit")
+            if type_id is None:
+                raise InventoryNotFound("Inventory not found")
+            unit = lock_type(session, group_id, type_id)
+            locked = lock_rows(session, Placement, group_id, {placement_id, *listed})
+            anchor = locked[placement_id]
+            if anchor is None:
+                raise InventoryNotFound("Inventory not found")
+            rows = group_segments(InventoryReader(session), anchor)
+            # The second test: between the look and the lock, a detail can start and
+            # again stop splitting the display, so that too few members were listed.
+            if group_token(rows) != expected_token or not {row.id for row in rows} <= set(locked):
+                raise InventoryVersionMismatch("Inventory version changed")
+            members = [locked[row.id] for row in rows]
+            if not members:
+                raise StockConflict("Used-up stock takes no new details")
+            total = sum((stored_quantity(row.quantity, unit).amount for row in members), Decimal(0))
+            if quantity is not None:
+                require_basis(unit, quantity.unit)
+                if quantity.amount > total:
+                    raise StockConflict("Insufficient source stock")
+            partial = quantity is not None and quantity.amount != total
+            if partial and unit != "count":
+                raise DetailConflict("measured_whole_only")
+            chosen = _first_units(members, quantity.amount, unit) if partial else [(row, None) for row in members]
+            definitions = _definitions(session, anchor, wanted["details"])
+            values = _normalized(definitions, wanted)
+            previous = _current_values(session, [row for row, _ in chosen], values)
+            # What already has the requested values is not touched: no new
+            # version, no split, no history, and nothing for Undo to check.
+            chosen = [(row, units) for row, units in chosen if previous[row.id] != values]
+            if not chosen:
+                raise DetailConflict("no_change")
+            if any(row.version == MAX_VERSION for row, _ in chosen):
+                raise OverflowError("Inventory version exhausted")
+            change_id, changed = _change_segments(session, account_id, chosen, unit, definitions, values, previous)
+            return {"changeId": change_id, "changes": changed}
+        return self._once("setGroupDetails", change, account_id=account_id, group_id=group_id, key=idempotency_key,
+                          payload={"placementId": str(placement_id), "expectedToken": expected_token, **wanted,
                                    "quantity": receipt_amount(quantity) if quantity is not None else None})
 
     def undo_segment_details(self, change_id: UUID, payload: Mapping, *, account_id: UUID, group_id: UUID,
                              idempotency_key: str | None = None) -> dict:
         """Reverse one of the account's own changes exactly, or refuse.
 
-        Only within 24 hours, and only while the segment, and the part that
-        split off, are unchanged.
+        Only within 24 hours, and only while every segment that it changed, and
+        the part that split off, are unchanged. Never a part of a group change.
         """
         arrived = _now_ms()
         self._authorize(account_id, group_id, change_id)
         if not isinstance(payload, Mapping) or payload:
             raise ValueError("Undo has no fields")
         record = SegmentDetailChange
-        mine = (record.group_id == group_id, record.id == change_id, record.account_id == account_id)
+
+        def touched(session):
+            """The Type, the rows of the change and its segments; None if there is no such change."""
+            head = session.execute(select(record.previous_values, Placement.item_id).join(
+                Placement, and_(Placement.group_id == record.group_id, Placement.id == record.placement_id),
+            ).where(record.group_id == group_id, record.id == change_id, record.account_id == account_id)).one_or_none()
+            if head is None:
+                return None
+            row_ids = [UUID(row_id) for row_id in (head.previous_values or {}).get(ROWS, [str(change_id)])]
+            if row_ids[0] != change_id:  # the ID of a later row is never given to anyone
+                return None
+            found = session.execute(select(record.placement_id, record.created_placement_id).where(
+                record.group_id == group_id, record.id.in_(row_ids))).all()
+            return head.item_id, row_ids, {segment_id for ids in found for segment_id in ids if segment_id}
+        about = self._look(group_id, touched)
 
         def undo(session):
-            # The IDs first and without a lock, because segments are locked first.
-            ids = session.execute(select(record.placement_id, record.created_placement_id).where(*mine)).one_or_none()
-            if ids is None:
+            if about is None:
                 raise InventoryNotFound("Inventory not found")
-            segments = {segment_id: session.scalar(select(Placement).where(
-                Placement.group_id == group_id, Placement.id == segment_id).with_for_update())
-                for segment_id in sorted(filter(None, ids))}
-            source, part = segments[ids.placement_id], segments.get(ids.created_placement_id)
-            if source is None or (ids.created_placement_id is not None and part is None):
+            type_id, row_ids, segment_ids = about
+            unit = lock_type(session, group_id, type_id)
+            segments = lock_rows(session, Placement, group_id, segment_ids)
+            found = lock_rows(session, record, group_id, row_ids)
+            # Gone before the look, or while this waited for a segment.
+            if None in segments.values() or None in found.values():
                 raise StockConflict("Stock changed since this change")
-            unit = lock_type(session, group_id, source.item_id, shared=True)
-            row = session.scalar(select(record).where(*mine).with_for_update())
-            if (row.previous_values is None or row.undoable_until_ms <= arrived or source.version != row.placement_version
-                    or (part is not None and part.version != row.created_version)):
-                raise StockConflict("Stock changed since this change")
-            if source.version == MAX_VERSION:
-                raise OverflowError("Inventory version exhausted")
-            previous = row.previous_values
-            units = receipt_amount(stored_quantity((part or source).quantity, unit))
+            rows = list(found.values())
+            changed = []  # in member order, as the IDs of the rows ascend
+            for row in rows:
+                if row.previous_values is None or row.undoable_until_ms <= arrived:
+                    raise StockConflict("Stock changed since this change")
+                source, part = segments[row.placement_id], segments.get(row.created_placement_id)
+                if (source.version != row.placement_version
+                        or (row.created_placement_id is not None and part.version != row.created_version)):
+                    raise StockConflict("Stock changed since this change")
+                if source.version == MAX_VERSION:
+                    raise OverflowError("Inventory version exhausted")
+                changed.append((source, part, row.previous_values,
+                                receipt_amount(stored_quantity((part or source).quantity, unit))))
+            first, _, previous, _ = changed[0]
             try:
-                _write_values(session, part or source, _definitions(session, source, previous["details"], restoring=True),
-                              previous)
+                _write_values(session, _definitions(session, first, previous["details"], restoring=True),
+                              [(part or source, replaced) for source, part, replaced, _ in changed])
             except ValueError:
                 # Its option was removed since, so the old value cannot return.
                 raise StockConflict("The Type's details changed since this change") from None
-            if part is not None:
-                merge_back(session, source, part, unit)
-            else:
-                source.version += 1
-            row.undone_at_ms, row.previous_values, row.undoable_until_ms = _now_ms(), None, None
+            for source, part, *_ in changed:
+                if part is None:
+                    source.version += 1
             session.flush()
-            append_activity(session, account_id=account_id, kind="metadata_changed", subject_type="placement",
-                            subject_id=source.id, details={
-                                "operation": "undo_details", "itemId": str(source.item_id), "changeId": str(row.id),
-                                "mergedPlacementId": str(ids.created_placement_id) if part is not None else None,
-                                "quantity": units, "version": source.version})
-            return {"changeId": str(row.id), "undoneAt": timestamp(row.undone_at_ms), "source": _segment_record(source, unit)}
+            for source, part, *_ in changed:
+                if part is not None:
+                    merge_back(session, source, part, unit)
+            undone_at = _now_ms()
+            for row in rows:
+                row.undone_at_ms, row.previous_values, row.undoable_until_ms = undone_at, None, None
+            session.flush()
+            for source, part, _, units in changed:
+                append_activity(session, account_id=account_id, kind="metadata_changed", subject_type="placement",
+                                subject_id=source.id, details={
+                                    "operation": "undo_details", "itemId": str(source.item_id), "changeId": str(change_id),
+                                    "mergedPlacementId": str(part.id) if part is not None else None,
+                                    "quantity": units, "version": source.version})
+            restored = [_segment_record(source, unit) for source, *_ in changed]
+            # `sources` only for a change of several segments: others answer as before #263.
+            return {"changeId": str(change_id), "undoneAt": timestamp(undone_at), "source": restored[0],
+                    **({"sources": restored} if len(restored) > 1 else {})}
         return self._once("undoSegmentDetails", undo, account_id=account_id, group_id=group_id, key=idempotency_key,
                           payload={"changeId": str(change_id)})
+
+
+def _first_units(members, amount, unit) -> list:
+    """The members that hold the first units, each with the units to split off,
+    or None when it is needed as a whole. The caller checked the total."""
+    chosen = []
+    for row in members:
+        if amount == 0:
+            break
+        available = stored_quantity(row.quantity, unit).amount
+        taken = min(amount, available)
+        chosen.append((row, Quantity(taken, unit) if taken < available else None))
+        amount -= taken
+    return chosen
+
+
+# In `previous_values` of a group change: the IDs of all its rows, in every row
+# and for as long as the change can be undone. The first one is the change ID
+# that the caller gets. So Undo notices a missing row, and any row that is left
+# finds the others. No name of a value.
+ROWS = "rows"
+
+
+def _change_segments(session, account_id, chosen, unit, definitions, values, previous):
+    """Write `values` to every chosen (segment, units), where units are split
+    off first unless None. All locked and checked. Returns the one change ID
+    and, for each segment, its receipt."""
+    _forget_superseded(session, [source for source, _ in chosen])
+    changed = [(source, split_segment(session, source, units, unit) if units is not None else None)
+               for source, units in chosen]
+    _write_values(session, definitions, [(part or source, values) for source, part in changed])
+    for source, part in changed:
+        if part is None:
+            source.version += 1
+    session.flush()
+    now, ids = _now_ms(), sorted(uuid7() for _ in changed)
+    change_id = str(ids[0])
+    link = {ROWS: [str(row_id) for row_id in ids]} if len(ids) > 1 else {}  # one segment: stored as before #263
+    for (source, part), row_id in zip(changed, ids):
+        session.add(SegmentDetailChange(
+            group_id=source.group_id, id=row_id, account_id=account_id, placement_id=source.id,
+            placement_version=source.version, created_placement_id=part.id if part is not None else None,
+            created_version=part.version if part is not None else None, previous_values={**previous[source.id], **link},
+            undoable_until_ms=now + UNDO_MS, occurred_at_ms=now))
+    session.flush()
+    for source, part in changed:
+        append_activity(session, account_id=account_id, kind="metadata_changed", subject_type="placement",
+                        subject_id=source.id, details={
+                            "operation": "set_details", "itemId": str(source.item_id), "changeId": change_id,
+                            "definitionIds": sorted(values["details"]),
+                            "fields": sorted(name for name in values if name != "details"),
+                            "quantity": receipt_amount(stored_quantity((part or source).quantity, unit)),
+                            "createdPlacementId": str(part.id) if part is not None else None, "version": source.version})
+    return change_id, [{"source": _segment_record(source, unit),
+                        "created": _segment_record(part, unit) if part is not None else None} for source, part in changed]
 
 
 def _segment_record(row, unit):
@@ -373,54 +523,71 @@ def _normalized(definitions, wanted) -> dict:
     return result
 
 
-def _recorded(session, segment, definition_ids) -> dict:
-    ids = [UUID(definition_id) for definition_id in definition_ids]
-    return {str(row.definition_id): row for row in session.scalars(select(PlacementDetailValue).where(
-        PlacementDetailValue.group_id == segment.group_id, PlacementDetailValue.placement_id == segment.id,
-        PlacementDetailValue.definition_id.in_(ids)))} if ids else {}
+def _recorded(session, segments, definition_ids) -> dict:
+    """The value rows of these details, by segment and definition."""
+    found, ids = {segment.id: {} for segment in segments}, [UUID(definition_id) for definition_id in definition_ids]
+    if ids:
+        for row in session.scalars(select(PlacementDetailValue).where(
+                PlacementDetailValue.group_id == segments[0].group_id, PlacementDetailValue.placement_id.in_(list(found)),
+                PlacementDetailValue.definition_id.in_(ids))):
+            found[row.placement_id][str(row.definition_id)] = row
+    return found
 
 
-def _current_values(session, segment, named) -> dict:
-    """What the segment records now for every detail that `named` names."""
-    recorded = _recorded(session, segment, named["details"])
-    result = {"details": {key: canonical_value(recorded[key]) if key in recorded else None for key in named["details"]}}
-    if "purchasedOn" in named:
-        result["purchasedOn"] = segment.purchased_on.isoformat() if segment.purchased_on else None
-    if "purchaseStore" in named:
-        result["purchaseStore"] = segment.purchase_store
+def _current_values(session, segments, named) -> dict:
+    """What each segment records now for every detail that `named` names."""
+    recorded, result = _recorded(session, segments, named["details"]), {}
+    for segment in segments:
+        rows = recorded[segment.id]
+        values = {"details": {key: canonical_value(rows[key]) if key in rows else None for key in named["details"]}}
+        if "purchasedOn" in named:
+            values["purchasedOn"] = segment.purchased_on.isoformat() if segment.purchased_on else None
+        if "purchaseStore" in named:
+            values["purchaseStore"] = segment.purchase_store
+        result[segment.id] = values
     return result
 
 
-def _write_values(session, segment, definitions, values) -> None:
-    """Record or clear exactly the named details. The caller advances a version."""
-    recorded = _recorded(session, segment, values["details"])
-    for key, value in values["details"].items():
-        if value is None:
-            if key in recorded:
-                session.delete(recorded[key])
-            continue
-        fields = value_fields(definitions[key], parse_value(definitions[key].kind, value))
-        if key in recorded:
-            for name, column in fields.items():
-                setattr(recorded[key], name, column)
-        else:
-            session.add(PlacementDetailValue(group_id=segment.group_id, placement_id=segment.id, **fields))
-    # Before the segment's own columns, so that they are saved in one update.
+def _write_values(session, definitions, written) -> None:
+    """Record or clear exactly the named details of each (segment, values). The
+    caller advances the versions."""
+    recorded = _recorded(session, [segment for segment, _ in written], definitions)
+    for segment, values in written:
+        rows = recorded[segment.id]
+        for key, value in values["details"].items():
+            if value is None:
+                if key in rows:
+                    session.delete(rows[key])
+                continue
+            fields = value_fields(definitions[key], parse_value(definitions[key].kind, value))
+            if key in rows:
+                for name, column in fields.items():
+                    setattr(rows[key], name, column)
+            else:
+                session.add(PlacementDetailValue(group_id=segment.group_id, placement_id=segment.id, **fields))
+    # Before the segments' own columns, so that each segment is saved in one update.
     session.flush()
-    if "purchasedOn" in values:
-        segment.purchased_on = calendar_date(values["purchasedOn"]) if values["purchasedOn"] is not None else None
-    if "purchaseStore" in values:
-        segment.purchase_store = values["purchaseStore"]
+    for segment, values in written:
+        if "purchasedOn" in values:
+            segment.purchased_on = calendar_date(values["purchasedOn"]) if values["purchasedOn"] is not None else None
+        if "purchaseStore" in values:
+            segment.purchase_store = values["purchaseStore"]
 
 
-def _forget_superseded(session, segment) -> None:
-    """Erase what Undo kept for earlier changes of this segment: they can never
-    be undone again. Row by row, because a range update on MariaDB would lock
-    the gap where another segment's change is about to be added."""
-    record = SegmentDetailChange
-    for row in session.scalars(select(record).where(
-            record.group_id == segment.group_id, record.previous_values.is_not(None),
-            or_(record.placement_id == segment.id, record.created_placement_id == segment.id))):
+def _forget_superseded(session, segments) -> None:
+    """Erase what Undo kept for earlier changes of these segments: they can never
+    be undone again. A group change is undone as a whole or not at all, so all
+    of its rows go, also those of other segments.
+
+    By primary key in ascending order and all at once, as in `_erase_expired`.
+    """
+    record, ids = SegmentDetailChange, [segment.id for segment in segments]
+    kept = select(record).where(record.group_id == segments[0].group_id, record.previous_values.is_not(None))
+    rows = session.scalars(kept.where(or_(record.placement_id.in_(ids), record.created_placement_id.in_(ids)))).all()
+    linked = {UUID(row_id) for row in rows for row_id in row.previous_values.get(ROWS, ())}
+    if linked:
+        rows += session.scalars(kept.where(record.id.in_(linked))).all()
+    for row in rows:
         row.previous_values = row.undoable_until_ms = None
     session.flush()
 

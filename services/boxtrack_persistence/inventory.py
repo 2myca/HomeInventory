@@ -43,6 +43,16 @@ class GroupSegment(NamedTuple):
     version: int
 
 
+class SegmentFacts(NamedTuple):
+    """One segment with everything recorded about it besides its details."""
+    placement: Placement
+    asset: IndividualAsset | None
+    lot: StockLot | None
+    purchase: AssetPurchase | None
+    warranty: PurchaseWarrantySnapshot | None
+    policy_version: int | None
+
+
 @dataclass(frozen=True)
 class SearchMatch:
     item: CatalogueItem
@@ -328,6 +338,32 @@ class InventoryReader:
                                   IndividualAsset.item_id == Placement.item_id,
                                   IndividualAsset.id == Placement.asset_id),
         ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
+
+    def segment_facts(self, placement_ids) -> tuple[SegmentFacts, ...]:
+        """What stock_details, placement_asset and purchase_warranty read of one
+        segment, for several at once and by ascending ID."""
+        self._check_scope()
+        return tuple(SegmentFacts(*row) for row in self._session.execute(select(
+            Placement, IndividualAsset, StockLot, AssetPurchase, PurchaseWarrantySnapshot, WarrantyPolicy.version,
+        ).outerjoin(
+            IndividualAsset, and_(IndividualAsset.group_id == Placement.group_id,
+                                  IndividualAsset.item_id == Placement.item_id,
+                                  IndividualAsset.id == Placement.asset_id),
+        ).outerjoin(
+            StockLot, and_(StockLot.group_id == Placement.group_id,
+                           StockLot.item_id == Placement.item_id,
+                           StockLot.id == Placement.lot_id),
+        ).outerjoin(
+            AssetPurchase, and_(AssetPurchase.group_id == Placement.group_id,
+                                AssetPurchase.asset_id == Placement.asset_id),
+        ).outerjoin(
+            PurchaseWarrantySnapshot, and_(PurchaseWarrantySnapshot.group_id == AssetPurchase.group_id,
+                                           PurchaseWarrantySnapshot.purchase_id == AssetPurchase.id),
+        ).outerjoin(
+            WarrantyPolicy, and_(WarrantyPolicy.group_id == PurchaseWarrantySnapshot.group_id,
+                                 WarrantyPolicy.id == PurchaseWarrantySnapshot.policy_id),
+        ).where(Placement.group_id == self._group, Placement.id.in_(set(placement_ids)),
+        ).order_by(Placement.id)))
 
     def item_information(self, item_id: UUID, *, canonical_quantities=False):
         self._check_scope()

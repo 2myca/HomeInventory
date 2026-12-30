@@ -2795,7 +2795,7 @@ Implements the write side of Proposal v1.1 on the 6a schema. How it behaves is d
 | Undo after the option was removed | Refused | The old value would have no label |
 | Short text and Store | One line; a line break is refused | "Single-line text" in decision 5 of v1.1 |
 | Receipts | A detail or barcode receipt returns IDs, versions, quantities and counts, not the values | 6a's rule. The client knows what it sent and can read the rest |
-| Lock order | Segments by ID, then the Type, then the rest. Definition and barcode writers hold the Type exclusively; value writers share it | No option can be removed while a value that uses it is being saved, and two writers cannot both take the last of the 20 places |
+| Lock order | Segments by ID, then the Type, then the rest. Definition and barcode writers hold the Type exclusively; value writers share it. **Replaced on 2026-12-29: see "Lock order for Types and segments" below (#263)** | No option can be removed while a value that uses it is being saved, and two writers cannot both take the last of the 20 places |
 
 - **`upc` rule.** `upc` is the first barcode, or null. Text that is no barcode stays in `upc` until someone edits `upc` itself; barcodes are kept beside it. The rule sits on the mapper, so the unmounted cost metadata service follows it too. Its code is unchanged.
 - **Costing.** No costing file changed. The new service opens ordinary sessions, which already refuse a household with the costing contract; a test covers each write. The Undo guards that 6a added cover details written here.
@@ -2839,3 +2839,58 @@ Each household has one default currency. It only prefills new money entries (scr
 - **Costing.** A household with the paused costing marker refuses this read and this change, like every ordinary one.
 
 Existing tests changed: the PostgreSQL RLS table count 43 → 44, the head revision, and the table sets of exports made before 0040.
+
+## 2026-12-29 — One read and one write for a display group (#263)
+
+Parts A and B of #263. A row `×N` can be several segments, and 6b's write changes one. Behaviour is described in [ASSET-STOCK-METADATA.md](ASSET-STOCK-METADATA.md), the endpoints in [API-VERSIONING.md](API-VERSIONING.md). The screen (part C) follows.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Group token | A SHA-256 hash of the member IDs and versions, not the list itself | 200 members are more than 5 KB, which does not fit safely in a header. Nothing can be read from it. The server lists the members itself |
+| Where the token is checked | Members are listed in a short transaction of their own. Then the Type is locked, then the members one by one in ID order. Then they are listed again, and that list must match the token | On MariaDB the first plain read of a transaction fixes what all later ones see. Listing and checking in one transaction would miss a segment that joined while the write waited for a lock |
+| A member that was not locked | 412, even when the token matches | Switching a splitting detail off and on changes no segment version, so the first list can be too short |
+| No migration | `segment_detail_changes` is reused: one row for each touched segment. The first row's ID is the change ID. Every row lists all of them in `previous_values` | That column holds what Undo needs, for as long as it needs it. Expiry, 6b's rules and the exclusion from the export apply without a change |
+| Undo with a missing row | Refused with 409, whether the row was gone before or disappears while Undo waits for a segment. Without its first row a change has no ID any more: 404, as for any unknown ID | Every row is checked once it is locked, so an incomplete change is noticed and never undone in part |
+| Superseded group change | A detail change of any touched segment erases the old values of all of them, also when the row of another segment is missing. If its own row is the missing one, nothing leads to the others: they are erased after 24 hours, and Undo is refused anyway | The group change can never be undone again, so there is no reason to keep them (owner rule of 2026-12-28) |
+| Segments that already have the values | Counted as units, but not touched: no new version, no split, no history, not part of Undo. If nothing is left, 409 `no_change` | 6c-2's sheet does the same. Undo is then not refused because of a segment that was never changed. The write of one whole segment still accepts a change that changes nothing, as in 6b |
+| Limit of 200 segments | For the read as well, with the same 409 `group_limit` | Confirmed by the owner, 2026-12-29. The sheet says so before someone fills it in, and the read stays small. Single segments of such a group can still be changed |
+| Incomplete group read | Every listed member must be in the last query. If not, the whole read starts again, three tries at most, then 409 without a `reason` | Second review of #265. On PostgreSQL each query sees the latest data, so undoing a split in the middle removed a member. The read then gave the Store of the remaining one as shared by all |
+| Limit and retry | A retry with the same key is answered first | A split can itself take the group over the limit |
+| Archived details in the read | Included while a member has a value | Confirmed by the owner, 2026-12-29. 6b lets an archived value be cleared, and the sheet offers that today. #263 only names active details |
+| "Not recorded" and a recorded "no" | Mixed, although both show as one row | The read compares what is stored, as merging does |
+| Definitions in the read | Complete, with options and position | The sheet needs no second request |
+| Read-only records | The values for a single unit; always the number of members that have each | #263. Never a value of one of several |
+| Item history | One entry for each touched segment, so a change of 12 segments shows as 12 lines. The history read does not return the change ID | #263. The owner leaves it as it is for now, 2026-12-29 |
+| Undo answer | `source` as before, the first segment for a group; `sources` lists all, only for a change of several segments | The answer for a change of one segment stays exactly the same |
+| Shared code | Both writes use one function that splits, writes and records | Two versions of the same rules would drift apart. 6b's tests pass unchanged |
+
+No costing file, hosted contract, permission or screen changed.
+
+### Lock order for Types and segments (second review of #265)
+
+Owner, 2026-12-29. Every write locks in this order, described in `lock_order.py`:
+
+1. The receipt and, for packing, the session and its boxes.
+2. The Type, or several by ID.
+3. Segments, by ID.
+4. Everything else.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Detail writes | Hold their Type exclusively: a segment, a group, Undo, a detail of the Type, barcodes. So the detail writes of one Type follow each other | Two group writes lock different segments. With a shared Type, reds to white and whites to red could both pass the membership check and swap. Now the second one gets 412 |
+| Cost of that | Accepted by the owner | Fine for a household. Other Types are not affected, and reads never wait. A detail write takes about 1.3 ms longer, a move one more statement |
+| Other writes that need the Type | Share it, before their segment | A new segment, batch or asset makes the database lock the Type anyway, for the foreign key. That came after the segment, so such a write and a detail write could each wait for the other |
+| Finding the Type first | Read without a lock. Detail writes do it in a transaction of their own. The others compare the version again after locking, and refuse with 412 if it moved | A segment's Type never changes. On MariaDB, later plain reads of the same transaction would otherwise be outdated |
+
+| Write | The Type | Order before |
+| --- | --- | --- |
+| Details of a segment or a group, and their Undo | Exclusive | Segments first |
+| Details of a Type, its barcodes, name and text | Exclusive | Never locks a segment |
+| Move, all or some units | Shared | Some units: segment first, then the foreign key |
+| Purpose, batch, serial number, identify one, purchase, warranty | Shared | Segment first, then the foreign key of a new segment, batch or asset |
+| Production | Shared, every Type of its sources and results | Sources first, then the foreign keys |
+| Add stock | Shared, by the foreign key alone | No conflict: it locks no existing segment |
+| Use, and Undo of a packing action | None | No conflict: they never need the Type. They change or remove segments and add none |
+| Costing services | Not changed | No conflict: they accept only households with the costing marker, and detail writes refuse those |
+
+The test `test_every_write_locks_the_type_before_segments` runs each of these writes, except costing, while someone else holds the Type. It fails if one waits for the Type and already holds a segment.

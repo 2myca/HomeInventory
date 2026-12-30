@@ -537,3 +537,34 @@ local auth at draft.1.
 A household that never changed it has CAD at version 1, so the first change
 sends `If-Match: "1"`. `CurrencyCode` lists the codes that can be chosen. The
 answer allows any three capitals, because a saved code can be withdrawn later.
+
+## Local v1 draft.43 and v2 candidate draft.8 — One read and one write for a display group (#263)
+
+Additive. The same operations in both versions; v2 uses quantity objects. The
+hosted contract stays at draft.8 and local auth at draft.1. The write of one
+segment, `PATCH /placements/{placementId}/details`, is unchanged.
+
+| Operation | Request | Answer |
+| --- | --- | --- |
+| `GET /placements/{placementId}/group-details` | | `token`, `memberCount`, `quantity`, `byPurpose`, `details`, `purchasedOn`, `purchaseStore`, `records`, `recordCounts` |
+| `PATCH /placements/{placementId}/group-details` | If-Match (`"<token>"`), key; the body of a segment change, where `quantity` counts units of the group | `changeId`, and `changes`: `source` and `created` for each touched segment |
+| `POST /detail-changes/{changeId}/undo` | As before | As before, plus `sources` when the change touched several segments |
+
+| In the read | Meaning |
+| --- | --- |
+| `details[]` | `definition` (as in the Type's own list), `mixed`, `value`, `display` |
+| `mixed: true` | The members differ. "Not recorded" differs from every value, also from a recorded "no". `value` is then null, and the values are not listed |
+| `records` | The asset, batch, purchase and warranty of a single unit. Null for anything larger |
+| `recordCounts` | How many members have a serial number, model number, batch code, expiry date, purchase and warranty |
+| `token` | 64 hexadecimal digits. Outdated as soon as a member changes, joins or leaves |
+
+| Status | When |
+| --- | --- |
+| 400 | An `If-Match` that is not a quoted token; otherwise as for one segment |
+| 404 | The segment does not exist, or the household is not the caller's |
+| 409 `group_limit` | More than 200 segments, for the read and for the write |
+| 409 `no_change` | All these units already have the requested values |
+| 409 `measured_whole_only`, `detail_archived` | As for one segment |
+| 409 without a `reason` | Too many units, used-up stock, a reused key, a refused Undo. For the read: segments disappeared during each of three tries, so read again |
+| 412 | The token is outdated. The same shape as an outdated version |
+| 428 | No `If-Match` |

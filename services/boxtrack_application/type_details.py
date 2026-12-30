@@ -13,6 +13,8 @@ from services.boxtrack_persistence.inventory import Page
 
 CHOICES = ("choice_single", "choice_multi")
 MAX_LISTED_MEMBERS = 50
+MAX_GROUP_SEGMENTS = 200  # read or changed together (#263)
+GROUP_READS = 3  # tries, when members disappear while they are read
 
 
 def _number(value: Decimal) -> str:
@@ -172,18 +174,96 @@ def _display_groups(reader, placements, details):
     return splitting, values, groups, group_of
 
 
-def member_page(service, reader, placement, page, page_size) -> Page:
+def group_segments(reader, placement) -> list:
     """Every segment that shows as one row with `placement`, by ID.
 
     Anchored on a segment, because a group key is not an identity: it changes
-    with the values. The anchor itself is listed only while it has stock.
+    with the values. The anchor itself is a member only while it has stock.
+    This order is the one in which a change of some units takes them.
     """
     *_, groups, group_of = _display_groups(reader, [placement], reader.detail_values({placement.id}))
-    rows = sorted(groups.get(group_of(placement), ()), key=lambda row: row.id)
+    return sorted(groups.get(group_of(placement), ()), key=lambda row: row.id)
+
+
+def member_page(service, reader, placement, page, page_size) -> Page:
+    """One page of `group_segments`."""
+    rows = group_segments(reader, placement)
     start = (page - 1) * page_size
     return Page(tuple({"placementId": str(row.id), "quantity": service._segment_quantity(row),
                        "purpose": row.purpose, "version": row.version} for row in rows[start:start + page_size]),
                 len(rows), page, page_size)
+
+
+def group_token(rows) -> str:
+    """Stands for exactly these members at exactly these versions (#263).
+
+    Hashed, because 200 IDs would not fit safely in a header. Every change of a
+    segment advances its version, so an equal token means unchanged members.
+    """
+    encoded = json.dumps([[str(row.id), row.version] for row in rows], separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("ascii")).hexdigest()
+
+
+def _shared(values) -> dict:
+    """The value that all members have, or mixed. None is "not recorded" and
+    differs from every value, also from a recorded no."""
+    mixed = any(value != values[0] for value in values)
+    return {"mixed": mixed, "value": values[0] if values and not mixed else None}
+
+
+def group_details(service, reader, placement, rows) -> dict | None:
+    """What the members `rows` have in common: never the value of one of several.
+
+    `rows`, with their versions, were read before anything here. If a member
+    changes in between, the token is the older one and a change with it is
+    refused; the other way round it would overwrite values nobody saw.
+
+    None if a member is gone, because its split was undone in between: what
+    the others share is not what all of them shared. The facts are read last,
+    so a member that has them also had its values.
+    """
+    ids = [row.id for row in rows]
+    recorded, facts = reader.detail_values(ids), reader.segment_facts(ids)
+    if {fact.placement.id for fact in facts} != set(ids):
+        return None
+    # An archived detail as long as a member has a value, which can be cleared.
+    definitions = {row.id: row for row in reader.type_definitions([placement.item_id]).get(placement.item_id, ())}
+    definitions.update((definition.id, definition) for pairs in recorded.values() for _, definition in pairs)
+    values = {row_id: {definition.id: value for value, definition in pairs} for row_id, pairs in recorded.items()}
+    details = []
+    for definition in sorted(definitions.values(), key=lambda row: (row.archived_at_ms is not None, row.position, row.key)):
+        found = [values.get(row_id, {}).get(definition.id) for row_id in ids]
+        shared = _shared([canonical_value(value) if value is not None else None for value in found])
+        details.append({"definition": definition_state(definition), **shared,
+                        "display": display_value(found[0], definition) if shared["value"] is not None else None})
+    one_unit = len(rows) == 1 and rows[0].quantity_unit == "count" and rows[0].quantity == 1
+    return {"placementId": str(placement.id), "itemId": str(placement.item_id), "token": group_token(rows),
+            "memberCount": len(rows), **_group_stock(service, rows, placement.quantity_unit), "details": details,
+            "purchasedOn": _shared([fact.placement.purchased_on.isoformat() if fact.placement.purchased_on else None
+                                    for fact in facts]),
+            "purchaseStore": _shared([fact.placement.purchase_store for fact in facts]),
+            "records": _unit_records(service, facts[0]) if one_unit else None,
+            "recordCounts": _record_counts(facts)}
+
+
+def _unit_records(service, fact) -> dict:
+    """The read-only records of a single unit, as their own reads return them."""
+    from .warranty_policy import purchase_warranty_record
+    purchase = purchase_warranty_record(fact.placement, fact.purchase, fact.warranty, fact.policy_version)
+    return {"asset": service._placement_asset_record(fact.placement, fact.asset)["asset"],
+            "lot": service._stock_details_record(fact.placement, fact.lot)["lot"],
+            **{name: purchase[name] for name in ("purchase", "policy", "estimatedExtendedExpiry")}}
+
+
+def _record_counts(facts) -> dict:
+    """How many members have each read-only record."""
+    count = lambda found: sum(value is not None for value in found)
+    return {"serialNumber": count(fact.asset and fact.asset.serial_number for fact in facts),
+            "modelNumber": count(fact.asset and fact.asset.model_number for fact in facts),
+            "batchCode": count(fact.lot and fact.lot.batch_code for fact in facts),
+            "expiresOn": count(fact.lot and fact.lot.expires_on for fact in facts),
+            "purchase": count(fact.purchase for fact in facts),
+            "warranty": count(fact.warranty or (fact.purchase and fact.purchase.warranty_duration) for fact in facts)}
 
 
 def match_records(service, reader, matches, *, list_members=False) -> tuple[dict, ...]:

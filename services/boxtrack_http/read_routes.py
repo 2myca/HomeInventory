@@ -356,6 +356,12 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
             return list_response(service.display_group_members(
                 _path_id(placement_id, "placementId", protocol), **list_args(group_id)))
 
+        @blueprint.get("/groups/<group_id>/placements/<placement_id>/group-details", provide_automatic_options=False)
+        def display_group_details(group_id, placement_id):
+            _query(protocol, paging=False)
+            result = service.display_group_details(_path_id(placement_id, "placementId", protocol), **scope(group_id))
+            return jsonify(protocol.detail_body(result, g.boxtrack_request_id))
+
         @blueprint.get("/groups/<group_id>/catalogue-items/<item_id>/details", provide_automatic_options=False)
         def item_details(group_id, item_id):
             return list_response(service.item_details(

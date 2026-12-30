@@ -1,9 +1,26 @@
 # BoxTrack — Status
 
+## Server workstream — One read and one write for a display group (#263), 2026-12-29
+
+Branch `group-details-263` started on main `95c549b` (#260 merged), with main `bec2edd` (#264, below) merged in.
+
+| Part | State |
+| --- | --- |
+| A. `GET /placements/{placementId}/group-details`: shared values or mixed, token, totals | Done |
+| B. `PATCH` on the same path: the whole group or its first units, in one transaction, with one Undo | Done |
+| Transport methods in `localApi.ts` | Done |
+| C. The edit sheet uses both | Not here: ChatGPT, after this is merged |
+| Merging equal segments on move | Not done, by owner decision |
+
+- Local v1 draft.43, v2 candidate draft.8. No migration: the schema head stays 0040. Hosted draft.8 and auth 0003 unchanged. No costing, GroundCore, HA add-on, activation, deployment or production migration.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (153 tests each), local HTTP on MariaDB 10.11 (41), local identity (1), unit (208), web typecheck, tests (556) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Decisions: "One read and one write for a display group" in DECISIONS.md, with the lock order for Types and segments. Entry files: `lock_order.py`, `set_group_details` and `undo_segment_details` in `detail_writes.py`, `group_details` in `type_details.py`.
+- All four findings of the second review are fixed on the branch; see "Review follow-up" in the PR. The first one changed the lock order of every write that needs a Type, moves and production included.
+- Next: the follow-up check of the reviews, then the owner's merge, then part C in `LocalSegmentDetails.vue`.
+
 ## UI workstream — Purchase & warranty overlay (#250), 2026-12-29
 
 Branch `purchase-warranty-overlay-250` on verified main `95c549b`. Front end only: independent Purchase and Warranty tabs with a discard guard, household currency default and exact minor-unit validation, shared currency search, Type manufacturer-warranty prefill, authoritative saved estimate and lighter copy. Each tab preserves the other tab's saved fields and uses the same versioned purchase write and readback; existing frozen extension snapshots remain read-only until the #241 picker. No API, persistence, generated type, receipt, costing or deployment changes. Component and integration regressions plus six synthetic desktop/phone screenshots in `tools/visual/find-dashboard.mjs`. Actions and visual evidence are tracked in the PR; required before owner merge. Next: review #250; #241 remains separate.
-
 
 ## Server workstream — Household default currency (#251), 2026-12-29
 
