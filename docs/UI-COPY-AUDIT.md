@@ -35,14 +35,13 @@ Proposals are copy-only: preserve permissions, quantities, retry/idempotency
 and Undo semantics, privacy warnings, batch/group boundaries and frozen
 warranty facts. In particular, never turn an unconfirmed save into a promise
 that it failed, or an unverified location into a confirmed sighting. Mark
-actually-required fields **Required** when removing optional markers. Do not
-change any meaning of Type, Item or Supply until the corresponding owner
-decision; proposed Type wording in other areas is **conditional** on the
-separate owner-confirmation batch.
+actually-required fields **Required** when removing optional markers. Keep Item, item type and Supply distinct. The owner has approved the item type
+terminology; batch 14 implements the rename, including the corresponding
+wording in other areas.
 
 ## Issue examples reconciled
 
-The owner/Claude comments precede the latest Type and group work; these are
+The owner/Claude comments precede the latest item type and group work; these are
 the old locations and the current findings (not counted again below).
 
 | #252 example | Current snapshot / disposition |
@@ -156,7 +155,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/AppShell.vue:170](../apps/web/src/components/AppShell.vue#L170) | Authenticated local API / Authenticated interface preview | § 1 | Local preview |
 | [components/AppShell.vue:193](../apps/web/src/components/AppShell.vue#L193) | Comb · Authenticated local preview | § 1 | Comb · Local preview |
 | [components/BoxDetail.vue:16](../apps/web/src/components/BoxDetail.vue#L16) | Location not assigned | § 2 | Place not assigned |
-| [components/BoxDetail.vue:20](../apps/web/src/components/BoxDetail.vue#L20) | Uncatalogued item | § 2 | Unknown type |
+| [components/BoxDetail.vue:20](../apps/web/src/components/BoxDetail.vue#L20) | Uncatalogued item | § 2 | Unknown item type |
 | [components/BoxDetail.vue:30](../apps/web/src/components/BoxDetail.vue#L30) | BOX | § 1 | Box |
 | [components/BoxDetail.vue:32](../apps/web/src/components/BoxDetail.vue#L32) | No description added yet. | § 5 | No description |
 | [components/BoxDetail.vue:46](../apps/web/src/components/BoxDetail.vue#L46) | This box has no recorded contents. | § 2,5 | No contents recorded |
@@ -165,9 +164,9 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalInventoryView.vue:539](../apps/web/src/components/LocalInventoryView.vue#L539) | Location could not be opened. It may be unavailable or inaccessible. | § 2,6 | Couldn't open place. Try again. |
 | [components/LocalInventoryView.vue:584](../apps/web/src/components/LocalInventoryView.vue#L584) | Location not assigned | § 2 | Place not assigned |
 | [components/LocalInventoryView.vue:612](../apps/web/src/components/LocalInventoryView.vue#L612) | Contents status not recorded | § 2 | Contents not recorded |
-| [components/LocalInventoryView.vue:653](../apps/web/src/components/LocalInventoryView.vue#L653) | Some location or item names could not be loaded. Refresh the page to retry. | § 2,6 | Some place or item names unavailable. Refresh to retry. |
-| [components/LocalInventoryView.vue:1052](../apps/web/src/components/LocalInventoryView.vue#L1052) | This barcode already has matching records. Choose an existing item. | § 2 | This barcode is already used. Choose a matching type. |
-| [components/LocalInventoryView.vue:1076](../apps/web/src/components/LocalInventoryView.vue#L1076) | Creation response did not match this code. Review existing records before repeating. | § 1,2,6 | Couldn't confirm creation. Check matching types before trying again. |
+| [components/LocalInventoryView.vue:653](../apps/web/src/components/LocalInventoryView.vue#L653) | Some location or item names could not be loaded. Refresh the page to retry. | § 2,6 | Some place or item type names unavailable. Refresh to retry. |
+| [components/LocalInventoryView.vue:1052](../apps/web/src/components/LocalInventoryView.vue#L1052) | This barcode already has matching records. Choose an existing item. | § 2 | This barcode is already used. Choose a matching item type. |
+| [components/LocalInventoryView.vue:1076](../apps/web/src/components/LocalInventoryView.vue#L1076) | Creation response did not match this code. Review existing records before repeating. | § 1,2,6 | Couldn't confirm creation. Check matching item types before trying again. |
 | [components/LocalInventoryView.vue:1107](../apps/web/src/components/LocalInventoryView.vue#L1107) | Box could not be opened. It may be unavailable or inaccessible. | § 6 | Couldn't open box. Try again. |
 | [components/LocalInventoryView.vue:1144](../apps/web/src/components/LocalInventoryView.vue#L1144) | Scan QR to search / Scan box QR / Scan QR or product barcode | § 2 | Scan label / Scan box label / Scan label or barcode |
 | [components/LocalInventoryView.vue:1181](../apps/web/src/components/LocalInventoryView.vue#L1181) | Scan box QR code / Scan QR or product barcode | § 2 | Scan box label / Scan label or barcode |
@@ -176,12 +175,12 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalInventoryView.vue:1204](../apps/web/src/components/LocalInventoryView.vue#L1204) | No recorded item placements matched. | § 2,5 | No matching items |
 | [components/LocalInventoryView.vue:1211](../apps/web/src/components/LocalInventoryView.vue#L1211) | stockQuantityText(match.placement.quantity) → 500 g / × 4 | § 7 | 500g / ×4 |
 | [components/LocalInventoryView.vue:1213](../apps/web/src/components/LocalInventoryView.vue#L1213) | Move items | § 4 | Move |
-| [components/LocalInventoryView.vue:1214](../apps/web/src/components/LocalInventoryView.vue#L1214) | Edit shared product details | § 1,4 | Edit Type details |
+| [components/LocalInventoryView.vue:1214](../apps/web/src/components/LocalInventoryView.vue#L1214) | Edit shared product details | § 1,4 | Edit item type |
 | [components/LocalInventoryView.vue:1215](../apps/web/src/components/LocalInventoryView.vue#L1215) | View item | § 4 | View |
 | [components/LocalInventoryView.vue:1220](../apps/web/src/components/LocalInventoryView.vue#L1220) | Exact barcode product matches | § 1,2 | Barcode matches |
-| [components/LocalInventoryView.vue:1221](../apps/web/src/components/LocalInventoryView.vue#L1221) | Matching catalogue items | § 2 | Matching types |
-| [components/LocalInventoryView.vue:1222](../apps/web/src/components/LocalInventoryView.vue#L1222) | These are shared product definitions, including items with no current stock. Open one to see all owned copies. | § 2,3 | Open a type to see all owned items, if any. |
-| [components/LocalInventoryView.vue:1223](../apps/web/src/components/LocalInventoryView.vue#L1223) | No catalogue items match this exact barcode. | § 2,5 | No types match this barcode |
+| [components/LocalInventoryView.vue:1221](../apps/web/src/components/LocalInventoryView.vue#L1221) | Matching catalogue items | § 2 | Matching item types |
+| [components/LocalInventoryView.vue:1222](../apps/web/src/components/LocalInventoryView.vue#L1222) | These are shared product definitions, including items with no current stock. Open one to see all owned copies. | § 2,3 | Open an item type to see all owned items, if any. |
+| [components/LocalInventoryView.vue:1223](../apps/web/src/components/LocalInventoryView.vue#L1223) | No catalogue items match this exact barcode. | § 2,5 | No item types match this barcode |
 | [components/LocalInventoryView.vue:1228](../apps/web/src/components/LocalInventoryView.vue#L1228) | View all owned copies | § 4 | View |
 | [components/LocalInventoryView.vue:1231](../apps/web/src/components/LocalInventoryView.vue#L1231) | Barcode product results | § 1 | Barcode matches |
 | [components/LocalInventoryView.vue:1236](../apps/web/src/components/LocalInventoryView.vue#L1236) | Descriptive box results | § 1 | Box matches |
@@ -197,34 +196,34 @@ controls may need their noun; row-specific actions generally do not.
 
 | File:line | Current | Rule broken (guide section) | Proposed |
 | --- | --- | --- | --- |
-| [components/LocalPackingCapture.vue:94](../apps/web/src/components/LocalPackingCapture.vue#L94) | Creation could not be confirmed. Review existing items before creating another. | § 1,6 | Couldn't confirm creation. Check existing types before trying again. |
+| [components/LocalPackingCapture.vue:94](../apps/web/src/components/LocalPackingCapture.vue#L94) | Creation could not be confirmed. Review existing items before creating another. | § 1,6 | Couldn't confirm creation. Check existing item types before trying again. |
 | [components/LocalPackingCapture.vue:280](../apps/web/src/components/LocalPackingCapture.vue#L280) | Recorded stock could not be loaded. Try again. | § 1,2,6 | Couldn't load stock. Try again. |
 | [components/LocalPackingCapture.vue:329](../apps/web/src/components/LocalPackingCapture.vue#L329) | Review the active packing session. | § 1,6 | Check the current packing session. |
 | [components/LocalPackingCapture.vue:334](../apps/web/src/components/LocalPackingCapture.vue#L334) | Enter an item name up to 200 characters. | § 2 | Enter a name (up to 200 characters). |
 | [components/LocalPackingCapture.vue:362](../apps/web/src/components/LocalPackingCapture.vue#L362) | Choose recorded stock outside this box. | § 1,2 | Choose items outside this box. |
 | [components/LocalPackingCapture.vue:366](../apps/web/src/components/LocalPackingCapture.vue#L366) | Choose recorded stock outside this box. | § 1,2 | Choose items outside this box. |
-| [components/LocalPackingCapture.vue:420](../apps/web/src/components/LocalPackingCapture.vue#L420) | Creation response did not match the requested item. Review existing items. | § 1,2,6 | Couldn't confirm the new type. Check existing types before trying again. |
+| [components/LocalPackingCapture.vue:420](../apps/web/src/components/LocalPackingCapture.vue#L420) | Creation response did not match the requested item. Review existing items. | § 1,2,6 | Couldn't confirm the new item type. Check existing item types before trying again. |
 | [components/LocalPackingCapture.vue:458](../apps/web/src/components/LocalPackingCapture.vue#L458) | Enter a numeric product barcode. | § 2 | Enter a barcode. |
 | [components/LocalPackingCapture.vue:487](../apps/web/src/components/LocalPackingCapture.vue#L487) | Box label could not be resolved in this inventory. | § 1,6 | Box label not found. Scan another. |
 | [components/LocalPackingCapture.vue:545](../apps/web/src/components/LocalPackingCapture.vue#L545) | No matching stock in this box. / No matching stock on these box pages. | § 5 | No matching stock |
 | [components/LocalPackingCapture.vue:581](../apps/web/src/components/LocalPackingCapture.vue#L581) | Up to {quantity} from there. Moved stock keeps its notes. | § 2,3 | Up to {quantity} available. Notes move with the items. |
 | [components/LocalPackingCapture.vue:581](../apps/web/src/components/LocalPackingCapture.vue#L581) | packingAmountText(selected.match.placement.quantity) → 500 g | § 7 | Up to 500g |
 | [components/LocalPackingCapture.vue:584](../apps/web/src/components/LocalPackingCapture.vue#L584) | Description or notes (optional) | § 3 | Description or notes |
-| [components/LocalPackingCapture.vue:586](../apps/web/src/components/LocalPackingCapture.vue#L586) | Serial, purchase date and condition: tap "New · add details" on the item after saving, or open it from Items after packing. | § 1,3 | After saving, open the item's details to add a serial number, purchase date or condition. |
+| [components/LocalPackingCapture.vue:586](../apps/web/src/components/LocalPackingCapture.vue#L586) | Serial, purchase date and condition: tap "New · add details" on the item after saving, or open it from Items after packing. | § 1,3 | After saving, open the item’s details to add a serial number, purchase date or condition. After packing, find it under Item types. |
 | [components/LocalPackingCapture.vue:592](../apps/web/src/components/LocalPackingCapture.vue#L592) | Retry same request | § 1 | Retry save |
 | [components/LocalPackingCapture.vue:595](../apps/web/src/components/LocalPackingCapture.vue#L595) | Review current inventory before repeating an uncertain save. | § 1,6 | Save not confirmed. Check current inventory before retrying. |
-| [components/LocalPackingItemCreate.vue:39](../apps/web/src/components/LocalPackingItemCreate.vue#L39) | The safe retry window ended. Review existing definitions before creating another. | § 1,2,6 | Check existing types before creating another. |
-| [components/LocalPackingItemCreate.vue:65](../apps/web/src/components/LocalPackingItemCreate.vue#L65) | Creation response did not match the requested definition. Review existing definitions. | § 1,2,6 | Couldn't confirm creation. Check existing types before trying again. |
-| [components/LocalPackingItemCreate.vue:75](../apps/web/src/components/LocalPackingItemCreate.vue#L75) | Creation could not be confirmed. Retry the same request or review existing definitions. | § 1,2,6 | Couldn't confirm creation. Retry or check existing types. |
-| [components/LocalPackingItemCreate.vue:78](../apps/web/src/components/LocalPackingItemCreate.vue#L78) | Unable to create item. | § 6 | Couldn't create type. Try again. |
-| [components/LocalPackingItemCreate.vue:85](../apps/web/src/components/LocalPackingItemCreate.vue#L85) | Create catalogue item | § 2 | Create type |
-| [components/LocalPackingItemCreate.vue:86](../apps/web/src/components/LocalPackingItemCreate.vue#L86) | Create a definition only. Choose an existing match instead if this item is already defined. No inventory quantity is added by creating a definition. | § 2,3 | Choose an existing type if it already exists. Creating a type doesn't add items. |
+| [components/LocalPackingItemCreate.vue:39](../apps/web/src/components/LocalPackingItemCreate.vue#L39) | The safe retry window ended. Review existing definitions before creating another. | § 1,2,6 | Check existing item types before creating another. |
+| [components/LocalPackingItemCreate.vue:65](../apps/web/src/components/LocalPackingItemCreate.vue#L65) | Creation response did not match the requested definition. Review existing definitions. | § 1,2,6 | Couldn't confirm creation. Check existing item types before trying again. |
+| [components/LocalPackingItemCreate.vue:75](../apps/web/src/components/LocalPackingItemCreate.vue#L75) | Creation could not be confirmed. Retry the same request or review existing definitions. | § 1,2,6 | Couldn't confirm creation. Retry or check existing item types. |
+| [components/LocalPackingItemCreate.vue:78](../apps/web/src/components/LocalPackingItemCreate.vue#L78) | Unable to create item. | § 6 | Couldn't create item type. Try again. |
+| [components/LocalPackingItemCreate.vue:85](../apps/web/src/components/LocalPackingItemCreate.vue#L85) | Create catalogue item | § 2 | Create item type |
+| [components/LocalPackingItemCreate.vue:86](../apps/web/src/components/LocalPackingItemCreate.vue#L86) | Create a definition only. Choose an existing match instead if this item is already defined. No inventory quantity is added by creating a definition. | § 2,3 | Choose a matching item type instead. Creating a new item type doesn't add items. |
 | [components/LocalPackingItemCreate.vue:91](../apps/web/src/components/LocalPackingItemCreate.vue#L91) | UPC / barcode (optional) | § 2,3 | Barcode |
 | [components/LocalPackingItemCreate.vue:93](../apps/web/src/components/LocalPackingItemCreate.vue#L93) | Category (optional) | § 3 | Category |
 | [components/LocalPackingItemCreate.vue:99](../apps/web/src/components/LocalPackingItemCreate.vue#L99) | Retry same creation | § 1 | Retry creation |
 | [components/LocalPackingItemCreate.vue:100](../apps/web/src/components/LocalPackingItemCreate.vue#L100) | Cancel creation | § 4 | Cancel |
-| [components/LocalPackingItemCreate.vue:101](../apps/web/src/components/LocalPackingItemCreate.vue#L101) | Review existing definitions | § 2 | Review existing types |
-| [components/LocalPackingItemCreate.vue:103](../apps/web/src/components/LocalPackingItemCreate.vue#L103) | Review discards the in-memory retry key. Search for the item before creating another. | § 1,2,3 | Review existing types before trying again. |
+| [components/LocalPackingItemCreate.vue:101](../apps/web/src/components/LocalPackingItemCreate.vue#L101) | Review existing definitions | § 2 | Review existing item types |
+| [components/LocalPackingItemCreate.vue:103](../apps/web/src/components/LocalPackingItemCreate.vue#L103) | Review discards the in-memory retry key. Search for the item before creating another. | § 1,2,3 | Review existing item types before trying again. |
 | [components/LocalPackingRowAction.vue:104](../apps/web/src/components/LocalPackingRowAction.vue#L104) | Choose stock and a destination. | § 1,2 | Choose items and a destination. |
 | [components/LocalPackingRowAction.vue:140](../apps/web/src/components/LocalPackingRowAction.vue#L140) | packingAmountText(row.placement.quantity) → 500 g | § 7 | 500g |
 | [components/LocalPackingRowAction.vue:145](../apps/web/src/components/LocalPackingRowAction.vue#L145) | Set aside location | § 2 | Place to set aside |
@@ -241,7 +240,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalQuickPack.vue:415](../apps/web/src/components/LocalQuickPack.vue#L415) | Saved without photo. The photo was not accepted. | § 5 | Saved without photo. Photo not accepted. |
 | [components/LocalQuickPack.vue:433](../apps/web/src/components/LocalQuickPack.vue#L433) | packingItemText(row.quantity, row.itemName) | § 7 | Undid ×4 {name} / Undid 500g · {name} |
 | [components/LocalQuickPack.vue:441](../apps/web/src/components/LocalQuickPack.vue#L441) | Changed by someone else. Can't undo. | § 5 | Changed elsewhere. Cannot undo. |
-| [components/LocalQuickPack.vue:460](../apps/web/src/components/LocalQuickPack.vue#L460) | Creation response did not match the requested item. Review existing items. | § 1,2,6 | Couldn't confirm creation. Check existing types. |
+| [components/LocalQuickPack.vue:460](../apps/web/src/components/LocalQuickPack.vue#L460) | Creation response did not match the requested item. Review existing items. | § 1,2,6 | Couldn't confirm creation. Check existing item types. |
 | [components/LocalQuickPack.vue:583](../apps/web/src/components/LocalQuickPack.vue#L583) | (optional) | § 3 | Remove optional marker |
 | [components/LocalQuickPack.vue:597](../apps/web/src/components/LocalQuickPack.vue#L597) | Location not assigned | § 2 | Place not assigned |
 | [components/LocalQuickPack.vue:613](../apps/web/src/components/LocalQuickPack.vue#L613) | Nothing recorded in this box yet. Tap Add item. | § 2,5 | No items packed. Add an item. |
@@ -252,10 +251,10 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalQuickPack.vue:641](../apps/web/src/components/LocalQuickPack.vue#L641) | new Date(row.occurredAt).toLocaleString() | § 7 | 28 Dec 2027, 14:05 |
 | [components/LocalQuickPack.vue:673](../apps/web/src/components/LocalQuickPack.vue#L673) | Stock from this area is listed first when you add items. It never changes what Save does, and this box's recorded location stays the same. | § 1,2,3 | Items in this area appear first when packing. |
 | [components/LocalQuickPack.vue:703](../apps/web/src/components/LocalQuickPack.vue#L703) | Leave unchecked to keep the boxes open for later. | § 3 | Uncheck to keep a box open. |
-| [components/LocalQuickPack.vue:709](../apps/web/src/components/LocalQuickPack.vue#L709) | Serial number, purchase date and condition are edited from the item in Items after you finish packing. | § 2,3 | After packing, open an item's details to add a serial number, purchase date or condition. |
+| [components/LocalQuickPack.vue:709](../apps/web/src/components/LocalQuickPack.vue#L709) | Serial number, purchase date and condition are edited from the item in Items after you finish packing. | § 2,3 | After packing, find the item under Item types to add a serial number, purchase date or condition. |
 | [components/LocalQuickPack.vue:711](../apps/web/src/components/LocalQuickPack.vue#L711) | Undo packing action | § 1 | Undo packing |
 | [components/LocalQuickPack.vue:712](../apps/web/src/components/LocalQuickPack.vue#L712) | packingItemText(undoChoice.quantity, undoChoice.itemName) | § 7 | Undo ×4 {name}? / Undo 500g · {name}? |
-| [components/LocalQuickPack.vue:713](../apps/web/src/components/LocalQuickPack.vue#L713) | This removes the newly recorded quantity, not the catalogue item or its photographs. / This returns the recorded quantity to its original placement without changing total stock. / Only unchanged stock can be reversed. Make sure the physical items match the correction. | § 1,2,3 | New items: removes the added quantity; moved items: returns them to the original place. Check the physical items match. |
+| [components/LocalQuickPack.vue:713](../apps/web/src/components/LocalQuickPack.vue#L713) | This removes the newly recorded quantity, not the catalogue item or its photographs. / This returns the recorded quantity to its original placement without changing total stock. / Only unchanged stock can be reversed. Make sure the physical items match the correction. | § 1,2,3 | New items: removes the added quantity, not the item type or its photos; moved items: returns them to the original place. Check the physical items match. |
 | [components/LocalQuickPack.vue:715](../apps/web/src/components/LocalQuickPack.vue#L715) | Confirm undo | § 4 | Undo |
 | [components/LocalQuickPack.vue:716](../apps/web/src/components/LocalQuickPack.vue#L716) | Keep action | § 4 | Cancel |
 | [components/PackingDoneSheet.vue:28](../apps/web/src/components/PackingDoneSheet.vue#L28) | No location | § 2 | No place |
@@ -272,31 +271,31 @@ controls may need their noun; row-specific actions generally do not.
 | [composables/usePackingWrite.ts:76](../apps/web/src/composables/usePackingWrite.ts#L76) | Unable to save. | § 6 | Couldn't save. Try again. |
 | [packingQuantity.ts:74](../apps/web/src/packingQuantity.ts#L74) | '× ' + quantityText(amount) | § 7 | ×4 (no space after ×) |
 | [packingRows.ts:64](../apps/web/src/packingRows.ts#L64) | Location not recorded | § 2 | Place not recorded |
-| [packingRows.ts:121](../apps/web/src/packingRows.ts#L121) | Creates the item, then adds it to this box | § 2 | Creates the type, then adds it to this box |
+| [packingRows.ts:121](../apps/web/src/packingRows.ts#L121) | Creates the item, then adds it to this box | § 2 | Creates the item type, then adds an item to this box |
 
-### Items/Types
+### Items and item types
 
 | File:line | Current | Rule broken (guide section) | Proposed |
 | --- | --- | --- | --- |
-| [components/LocalCataloguePicker.vue:72](../apps/web/src/components/LocalCataloguePicker.vue#L72) | Unable to load item definitions. Try again. | § 1,2,6 | Couldn't load types. Try again. |
+| [components/LocalCataloguePicker.vue:72](../apps/web/src/components/LocalCataloguePicker.vue#L72) | Unable to load item definitions. Try again. | § 1,2,6 | Couldn't load item types. Try again. |
 | [components/LocalCataloguePicker.vue:127](../apps/web/src/components/LocalCataloguePicker.vue#L127) | Search name, UPC or category | § 2 | Search name, barcode or category |
-| [components/LocalCataloguePicker.vue:133](../apps/web/src/components/LocalCataloguePicker.vue#L133) | No matching definitions. | § 2,5 | No matching types |
-| [components/LocalCataloguePicker.vue:136](../apps/web/src/components/LocalCataloguePicker.vue#L136) | Cached choices may be incomplete. Search or browse all items. | § 1,3 | Search or browse all types for more matches. |
-| [components/LocalCataloguePicker.vue:137](../apps/web/src/components/LocalCataloguePicker.vue#L137) | + New item · UPC {code} | § 2 | Barcode {code} (keep New item wording pending owner decision) |
+| [components/LocalCataloguePicker.vue:133](../apps/web/src/components/LocalCataloguePicker.vue#L133) | No matching definitions. | § 2,5 | No matching item types |
+| [components/LocalCataloguePicker.vue:136](../apps/web/src/components/LocalCataloguePicker.vue#L136) | Cached choices may be incomplete. Search or browse all items. | § 1,3 | Search or browse all item types for more matches. |
+| [components/LocalCataloguePicker.vue:137](../apps/web/src/components/LocalCataloguePicker.vue#L137) | + New item · UPC {code} | § 2 | + New item type · Barcode {code} |
 | [components/LocalCategoryPicker.vue:53](../apps/web/src/components/LocalCategoryPicker.vue#L53) | Category (optional) | § 3 | Category |
 | [components/LocalCategoryPicker.vue:57](../apps/web/src/components/LocalCategoryPicker.vue#L57) | Categories could not be loaded. | § 6 | Couldn't load categories. Retry. |
 | [components/LocalItemInformation.vue:204](../apps/web/src/components/LocalItemInformation.vue#L204) | Stock locations could not be loaded. | § 2,6 | Couldn't load places. Try again. |
 | [components/LocalItemInformation.vue:254](../apps/web/src/components/LocalItemInformation.vue#L254) | Unit details unavailable or changed. Refresh to review current information. | § 2,6 | Details changed or unavailable. Refresh to review. |
 | [components/LocalItemInformation.vue:261](../apps/web/src/components/LocalItemInformation.vue#L261) | Stock record could not be opened. It may be unavailable or inaccessible. | § 2,6 | Couldn't open item. Try again. |
-| [components/LocalItemInformation.vue:305](../apps/web/src/components/LocalItemInformation.vue#L305) | Item information could not be loaded. | § 6 | Couldn't load information. Retry. |
+| [components/LocalItemInformation.vue:305](../apps/web/src/components/LocalItemInformation.vue#L305) | Item information could not be loaded. | § 6 | Couldn't load item type. Retry. |
 | [components/LocalItemInformation.vue:318](../apps/web/src/components/LocalItemInformation.vue#L318) | Moving requires a positive recorded quantity. | § 1,2 | No items available to move |
 | [components/LocalItemInformation.vue:319](../apps/web/src/components/LocalItemInformation.vue#L319) | Identifying requires positive counted stock without a batch. / Identifying requires a positive recorded quantity. | § 1,2 | Identify an item without a batch. |
 | [components/LocalItemInformation.vue:320](../apps/web/src/components/LocalItemInformation.vue#L320) | Consumption requires positive, non-asset stock. | § 1,2 | Only items without individual details can be used up. |
 | [components/LocalItemInformation.vue:321](../apps/web/src/components/LocalItemInformation.vue#L321) | This action requires one counted unit without a batch. / This action requires one recorded unit. | § 1,2 | Choose one item without a batch. |
 | [components/LocalItemInformation.vue:403](../apps/web/src/components/LocalItemInformation.vue#L403) | Can't undo. Changed since. | § 1,5 | Changed elsewhere. Cannot undo. |
 | [components/LocalItemInformation.vue:413](../apps/web/src/components/LocalItemInformation.vue#L413) | No recorded location | § 2 | No place recorded |
-| [components/LocalItemInformation.vue:584](../apps/web/src/components/LocalItemInformation.vue#L584) | Edit shared product details | § 2 | Edit Type details |
-| [components/LocalItemInformation.vue:594](../apps/web/src/components/LocalItemInformation.vue#L594) | Photos are shared with the catalogue item. | § 2,3 | Photos apply to the type. |
+| [components/LocalItemInformation.vue:584](../apps/web/src/components/LocalItemInformation.vue#L584) | Edit shared product details | § 2 | Edit item type (while viewing an individual item); Edit details (on the item type page) |
+| [components/LocalItemInformation.vue:594](../apps/web/src/components/LocalItemInformation.vue#L594) | Photos are shared with the catalogue item. | § 2,3 | Photos apply to the item type. |
 | [components/LocalItemInformation.vue:597](../apps/web/src/components/LocalItemInformation.vue#L597) | This item at this location / All recorded stock / All owned copies | § 1,2 | This item / All stock / All owned items |
 | [components/LocalItemInformation.vue:599](../apps/web/src/components/LocalItemInformation.vue#L599) | — {quantity} recorded | § 2 | {quantity} |
 | [components/LocalItemInformation.vue:600](../apps/web/src/components/LocalItemInformation.vue#L600) | — {quantity} recorded | § 2 | {quantity} |
@@ -316,7 +315,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalItemInformation.vue:651](../apps/web/src/components/LocalItemInformation.vue#L651) | Stock actions | § 1 | Actions |
 | [components/LocalItemInformation.vue:654](../apps/web/src/components/LocalItemInformation.vue#L654) | Move items | § 4 | Move |
 | [components/LocalItemInformation.vue:655](../apps/web/src/components/LocalItemInformation.vue#L655) | Consume stock | § 2,4 | Use up |
-| [components/LocalItemInformation.vue:665](../apps/web/src/components/LocalItemInformation.vue#L665) | Catalogue summary | § 2 | Type summary |
+| [components/LocalItemInformation.vue:665](../apps/web/src/components/LocalItemInformation.vue#L665) | Catalogue summary | § 2 | Item type summary |
 | [components/LocalItemInformation.vue:667](../apps/web/src/components/LocalItemInformation.vue#L667) | Total recorded quantity | § 2 | Total quantity |
 | [components/LocalItemInformation.vue:668](../apps/web/src/components/LocalItemInformation.vue#L668) | Stock records | § 2 | Stock |
 | [components/LocalItemInformation.vue:670](../apps/web/src/components/LocalItemInformation.vue#L670) | No barcodes yet | § 5 | No barcodes |
@@ -333,18 +332,18 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalItemInformation.vue:733](../apps/web/src/components/LocalItemInformation.vue#L733) | Catalogue notes and history | § 2 | Notes and history |
 | [components/LocalItemInformation.vue:734](../apps/web/src/components/LocalItemInformation.vue#L734) | Catalogue notes | § 2 | Notes |
 | [components/LocalItemInformation.vue:736](../apps/web/src/components/LocalItemInformation.vue#L736) | No catalogue notes recorded. | § 2,5 | No notes |
-| [components/LocalItemInformation.vue:739](../apps/web/src/components/LocalItemInformation.vue#L739) | Item definition details | § 2 | Type details |
-| [components/LocalItemInformation.vue:740](../apps/web/src/components/LocalItemInformation.vue#L740) | Catalogue definition | § 2 | Type |
-| [components/LocalItemInformation.vue:741](../apps/web/src/components/LocalItemInformation.vue#L741) | Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version. | § 1,2,3 | Details apply to all items of this type. (Remove unavailable-feature roadmap.) |
-| [components/LocalItemInformation.vue:742](../apps/web/src/components/LocalItemInformation.vue#L742) | Edit catalogue definition | § 2 | Edit Type |
-| [components/LocalItemTextForm.vue:47](../apps/web/src/components/LocalItemTextForm.vue#L47) | Save could not be confirmed or the item changed. Review the current item before editing again. | § 1,6 | Couldn't confirm save. Review the current type before editing. |
+| [components/LocalItemInformation.vue:739](../apps/web/src/components/LocalItemInformation.vue#L739) | Item definition details | § 2 | Item type details |
+| [components/LocalItemInformation.vue:740](../apps/web/src/components/LocalItemInformation.vue#L740) | Catalogue definition | § 2 | Item type |
+| [components/LocalItemInformation.vue:741](../apps/web/src/components/LocalItemInformation.vue#L741) | Item metadata applies to all recorded placements. Expiry, batch and linked items are not available in this version. | § 1,2,3 | Details apply to all items of this item type. (Remove unavailable-feature roadmap.) |
+| [components/LocalItemInformation.vue:742](../apps/web/src/components/LocalItemInformation.vue#L742) | Edit catalogue definition | § 2 | Edit |
+| [components/LocalItemTextForm.vue:47](../apps/web/src/components/LocalItemTextForm.vue#L47) | Save could not be confirmed or the item changed. Review the current item before editing again. | § 1,6 | Save not confirmed or item type changed. Review before editing again. |
 | [components/LocalItemTextForm.vue:49](../apps/web/src/components/LocalItemTextForm.vue#L49) | The request is too large. Shorten the text and try again. | § 1,6 | Text too long. Shorten it and try again. |
 | [components/LocalItemTextForm.vue:50](../apps/web/src/components/LocalItemTextForm.vue#L50) | Unable to save. | § 6 | Couldn't save. Try again. |
-| [components/LocalItemTextForm.vue:63](../apps/web/src/components/LocalItemTextForm.vue#L63) | These fields are shared household information for the catalogue definition, not a specific stock record. Do not enter private or gift information. | § 1,2,3 | For {name}. Notes apply to all items of this type. Do not enter private or gift information. |
+| [components/LocalItemTextForm.vue:63](../apps/web/src/components/LocalItemTextForm.vue#L63) | These fields are shared household information for the catalogue definition, not a specific stock record. Do not enter private or gift information. | § 1,2,3 | For {name}. Notes apply to all items of this item type. Do not enter private or gift information. |
 | [components/LocalItemTextForm.vue:66](../apps/web/src/components/LocalItemTextForm.vue#L66) | Description (optional) | § 3 | Description |
 | [components/LocalItemTextForm.vue:68](../apps/web/src/components/LocalItemTextForm.vue#L68) | Catalogue notes (optional) | § 2,3 | Notes |
 | [components/LocalItemTextForm.vue:70](../apps/web/src/components/LocalItemTextForm.vue#L70) | Up to 500 characters per field. Clear a field to remove its text. Stock and placement notes are not changed. | § 1,2,3 | Up to 500 characters per field. Clear a field to remove its text. |
-| [components/LocalReferenceManager.vue:83](../apps/web/src/components/LocalReferenceManager.vue#L83) | Storage locations / Item catalogue | § 2 | Places / Types |
+| [components/LocalReferenceManager.vue:83](../apps/web/src/components/LocalReferenceManager.vue#L83) | Storage locations / Item catalogue | § 2 | Places / Item types |
 | [components/LocalReferenceManager.vue:120](../apps/web/src/components/LocalReferenceManager.vue#L120) | Records could not be loaded. Try again. | § 2,6 | Couldn't load list. Try again. |
 | [components/LocalReferenceManager.vue:130](../apps/web/src/components/LocalReferenceManager.vue#L130) | Catalogue measurement basis unavailable. Refresh before editing. | § 1,2,6 | Measurement unavailable. Refresh before editing. |
 | [components/LocalReferenceManager.vue:202](../apps/web/src/components/LocalReferenceManager.vue#L202) | The linked location could not be refreshed. Review current records before editing again. | § 2,6 | Couldn't refresh place. Review before editing. |
@@ -357,9 +356,9 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalReferenceManager.vue:304](../apps/web/src/components/LocalReferenceManager.vue#L304) | Creation could not be confirmed. Retry the same request or review existing records. | § 1,2,6 | Creation not confirmed. Retry or review the list. |
 | [components/LocalReferenceManager.vue:308](../apps/web/src/components/LocalReferenceManager.vue#L308) | Unable to save. | § 6 | Couldn't save. Try again. |
 | [components/LocalReferenceManager.vue:319](../apps/web/src/components/LocalReferenceManager.vue#L319) | No category or UPC | § 2 | No category or barcode |
-| [components/LocalReferenceManager.vue:348](../apps/web/src/components/LocalReferenceManager.vue#L348) | + Add location / + Add catalogue item | § 2 | + Add place / + Add type |
+| [components/LocalReferenceManager.vue:348](../apps/web/src/components/LocalReferenceManager.vue#L348) | + Add location / + Add catalogue item | § 2 | + Add place / + Add (accessible name: Add item type) |
 | [components/LocalReferenceManager.vue:351](../apps/web/src/components/LocalReferenceManager.vue#L351) | records | § 2 | {n} results |
-| [components/LocalReferenceManager.vue:352](../apps/web/src/components/LocalReferenceManager.vue#L352) | Create rooms, shelves and nested storage locations. / Define items once, then record quantities when packing. Creating a definition does not add stock. | § 2,3 | Create rooms and shelves. / Define a type once, then add items when packing. |
+| [components/LocalReferenceManager.vue:352](../apps/web/src/components/LocalReferenceManager.vue#L352) | Create rooms, shelves and nested storage locations. / Define items once, then record quantities when packing. Creating a definition does not add stock. | § 2,3 | Create rooms and shelves. / Define an item type once, then add items when packing. |
 | [components/LocalReferenceManager.vue:354](../apps/web/src/components/LocalReferenceManager.vue#L354) | Browse recorded stock | § 2 | Browse stock |
 | [components/LocalReferenceManager.vue:357](../apps/web/src/components/LocalReferenceManager.vue#L357) | Loading records… | § 2 | Loading… |
 | [components/LocalReferenceManager.vue:359](../apps/web/src/components/LocalReferenceManager.vue#L359) | Location hierarchy may be incomplete. Missing parent paths are not assumed to be top-level locations. | § 1,2,3 | Some parent places unavailable. |
@@ -375,7 +374,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalReferenceManager.vue:418](../apps/web/src/components/LocalReferenceManager.vue#L418) | Renaming does not move the location or its contents. | § 2,3 | Renaming does not move the place or its contents. |
 | [components/LocalReferenceManager.vue:422](../apps/web/src/components/LocalReferenceManager.vue#L422) | Barcode (optional) | § 3 | Barcode |
 | [components/LocalReferenceManager.vue:427](../apps/web/src/components/LocalReferenceManager.vue#L427) | (fixed after creation). | § 1,3 | Measurement (cannot change after creation). |
-| [components/LocalReferenceManager.vue:428](../apps/web/src/components/LocalReferenceManager.vue#L428) | Changes to this item definition apply wherever the item is recorded. To change its location, use Move items. | § 2,3 | Changes apply to all items of this type. Move items to change their place. |
+| [components/LocalReferenceManager.vue:428](../apps/web/src/components/LocalReferenceManager.vue#L428) | Changes to this item definition apply wherever the item is recorded. To change its location, use Move items. | § 2,3 | Changes apply to all items of this item type. Move items to change their place. |
 | [components/LocalReferenceManager.vue:433](../apps/web/src/components/LocalReferenceManager.vue#L433) | Retry same request | § 1 | Retry save |
 | [components/LocalReferenceManager.vue:435](../apps/web/src/components/LocalReferenceManager.vue#L435) | Review existing records | § 2 | Review list |
 | [components/LocalReferenceManager.vue:437](../apps/web/src/components/LocalReferenceManager.vue#L437) | Leaving loses the in-memory draft and retry key. Review existing records before repeating an uncertain action. | § 1,2,3 | Check the list before retrying an unconfirmed save. |
@@ -502,11 +501,11 @@ controls may need their noun; row-specific actions generally do not.
 | [components/views/BoxView.vue:133](../apps/web/src/components/views/BoxView.vue#L133) | Recorded placements | § 2 | Items |
 | [components/views/BoxView.vue:137](../apps/web/src/components/views/BoxView.vue#L137) | Contents knowledge | § 1 | Contents status |
 | [components/views/BoxView.vue:154](../apps/web/src/components/views/BoxView.vue#L154) | Activity | § 2 | History |
-| [components/views/BoxView.vue:162](../apps/web/src/components/views/BoxView.vue#L162) | Add items not yet recorded, move items between locations, or edit shared item details. | § 2,3 | Add new items, move existing items, or edit Type details. |
+| [components/views/BoxView.vue:162](../apps/web/src/components/views/BoxView.vue#L162) | Add items not yet recorded, move items between locations, or edit shared item details. | § 2,3 | Add new items, move existing items, or edit item type details. |
 | [components/views/BoxView.vue:163](../apps/web/src/components/views/BoxView.vue#L163) | No recorded contents on this page. This does not establish that the box is empty. | § 1,2,5 | No contents listed on this page |
 | [components/views/BoxView.vue:169](../apps/web/src/components/views/BoxView.vue#L169) | stockQuantityText(placement.quantity) → 500 g / × 4 | § 7 | 500g / ×4 |
 | [components/views/BoxView.vue:172](../apps/web/src/components/views/BoxView.vue#L172) | Move items | § 4 | Move |
-| [components/views/BoxView.vue:173](../apps/web/src/components/views/BoxView.vue#L173) | Edit shared product details | § 1,4 | Edit Type details |
+| [components/views/BoxView.vue:173](../apps/web/src/components/views/BoxView.vue#L173) | Edit shared product details | § 1,4 | Edit item type |
 | [components/views/BoxView.vue:174](../apps/web/src/components/views/BoxView.vue#L174) | View item | § 4 | View |
 | [components/views/LabelsView.vue:13](../apps/web/src/components/views/LabelsView.vue#L13) | Find an existing QR label to open its box or location. Preview and print labels from the corresponding record. | § 1,2,3 | Scan a label to open its box or place. Print from its details. |
 
@@ -534,7 +533,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalIndividualAsset.vue:73](../apps/web/src/components/LocalIndividualAsset.vue#L73) | Asset details could not be loaded. | § 2,6 | Couldn't load item details. Retry. |
 | [components/LocalIndividualAsset.vue:106](../apps/web/src/components/LocalIndividualAsset.vue#L106) | Save could not be confirmed or the placement changed. Review current stock before editing again. | § 1,2,6 | Save not confirmed or stock changed. Review before editing. |
 | [components/LocalIndividualAsset.vue:108](../apps/web/src/components/LocalIndividualAsset.vue#L108) | Unable to save asset details. Check the fields and your permission. | § 2,6 | Couldn't save details. Check fields and try again. |
-| [components/LocalIndividualAsset.vue:122](../apps/web/src/components/LocalIndividualAsset.vue#L122) | Track this particular physical unit, not every item in the catalogue. No change to total quantity or location. Ordinary household information only. | § 1,2,3 | Add details for one item, not all items of this type. Do not enter private information. |
+| [components/LocalIndividualAsset.vue:122](../apps/web/src/components/LocalIndividualAsset.vue#L122) | Track this particular physical unit, not every item in the catalogue. No change to total quantity or location. Ordinary household information only. | § 1,2,3 | Add details for one item, not all items of this item type. Do not enter private information. |
 | [components/LocalIndividualAsset.vue:123](../apps/web/src/components/LocalIndividualAsset.vue#L123) | Loading asset details… | § 2 | Loading details… |
 | [components/LocalIndividualAsset.vue:126](../apps/web/src/components/LocalIndividualAsset.vue#L126) | The recorded quantity or identity changed. Review current stock. | § 2,5 | Stock changed. Review current stock. |
 | [components/LocalIndividualAsset.vue:127](../apps/web/src/components/LocalIndividualAsset.vue#L127) | Individual asset details | § 2 | Individual details |
@@ -544,14 +543,14 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalIndividualAsset.vue:135](../apps/web/src/components/LocalIndividualAsset.vue#L135) | Clearing a field does not remove the asset identity. Both fields may be blank. | § 1,2,3 | Clearing both fields keeps the item individually tracked. |
 | [components/LocalIndividualAsset.vue:137](../apps/web/src/components/LocalIndividualAsset.vue#L137) | Save details for this unit | § 2,4 | Save details |
 | [components/LocalItemActivity.vue:53](../apps/web/src/components/LocalItemActivity.vue#L53) | Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }) | § 7 | 28 Dec 2027, 14:05 |
-| [components/LocalItemActivity.vue:60](../apps/web/src/components/LocalItemActivity.vue#L60) | Item activity | § 2 | Item history |
+| [components/LocalItemActivity.vue:60](../apps/web/src/components/LocalItemActivity.vue#L60) | Item activity | § 2 | Item type history |
 | [components/LocalItemActivity.vue:61](../apps/web/src/components/LocalItemActivity.vue#L61) | Activity history | § 2 | History |
-| [components/LocalItemActivity.vue:62](../apps/web/src/components/LocalItemActivity.vue#L62) | Recorded catalogue and stock actions, not current physical inventory. Private media, imported history, scans, digital views and whole-box moves are not included. | § 1,2,3 | Type and stock changes. Imported history and whole-box moves aren't included. |
+| [components/LocalItemActivity.vue:62](../apps/web/src/components/LocalItemActivity.vue#L62) | Recorded catalogue and stock actions, not current physical inventory. Private media, imported history, scans, digital views and whole-box moves are not included. | § 1,2,3 | Item type and stock changes. Imported history and whole-box moves aren't included. |
 | [components/LocalItemActivity.vue:63](../apps/web/src/components/LocalItemActivity.vue#L63) | Loading activity… | § 2 | Loading history… |
 | [components/LocalItemActivity.vue:64](../apps/web/src/components/LocalItemActivity.vue#L64) | Activity unavailable. | § 2,6 | Couldn't load history. Retry. |
 | [components/LocalItemActivity.vue:66](../apps/web/src/components/LocalItemActivity.vue#L66) | No recorded activity on this page. | § 2,5 | No history on this page |
 | [components/LocalItemActivity.vue:70](../apps/web/src/components/LocalItemActivity.vue#L70) | quantityText(event.quantity) → 500 g; date(event.occurredAt) → locale-dependent | § 7 | 500g; shared date component |
-| [components/LocalItemActivity.vue:73](../apps/web/src/components/LocalItemActivity.vue#L73) | Item activity | § 2 | Item history |
+| [components/LocalItemActivity.vue:73](../apps/web/src/components/LocalItemActivity.vue#L73) | Item activity | § 2 | Item type history |
 | [components/LocalItemActivity.vue:74](../apps/web/src/components/LocalItemActivity.vue#L74) | Refresh activity | § 2 | Refresh history |
 | [components/LocalItemInformation.vue:599](../apps/web/src/components/LocalItemInformation.vue#L599) | quantityText(selectedStock.placement.quantity) → 500 g | § 7 | 500g |
 | [components/LocalItemInformation.vue:600](../apps/web/src/components/LocalItemInformation.vue#L600) | quantityText(information.recordedQuantity, true) → 500 g | § 7 | 500g |
@@ -566,11 +565,11 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalMovementForm.vue:203](../apps/web/src/components/LocalMovementForm.vue#L203) | Scan a product barcode. To move stock from a box QR, use Move items from the current location. | § 2 | Scan a barcode. To move items from a box, use Move at their current place. |
 | [components/LocalMovementForm.vue:219](../apps/web/src/components/LocalMovementForm.vue#L219) | Choose a different destination location in this inventory. | § 2 | Choose a different destination place. |
 | [components/LocalMovementForm.vue:268](../apps/web/src/components/LocalMovementForm.vue#L268) | Creation response did not match this destination. Review existing locations. | § 1,2,6 | Creation not confirmed. Review existing places. |
-| [components/LocalMovementForm.vue:284](../apps/web/src/components/LocalMovementForm.vue#L284) | Creation response did not match this inventory. Review existing definitions. | § 1,2,6 | Creation not confirmed. Review existing types. |
+| [components/LocalMovementForm.vue:284](../apps/web/src/components/LocalMovementForm.vue#L284) | Creation response did not match this inventory. Review existing definitions. | § 1,2,6 | Creation not confirmed. Review existing item types. |
 | [components/LocalMovementForm.vue:304](../apps/web/src/components/LocalMovementForm.vue#L304) | Choose a different destination location. | § 2 | Choose a different destination place. |
-| [components/LocalMovementForm.vue:314](../apps/web/src/components/LocalMovementForm.vue#L314) | Choose an existing catalogue item. | § 2 | Choose an existing type. |
+| [components/LocalMovementForm.vue:314](../apps/web/src/components/LocalMovementForm.vue#L314) | Choose an existing catalogue item. | § 2 | Choose an existing item type. |
 | [components/LocalMovementForm.vue:335](../apps/web/src/components/LocalMovementForm.vue#L335) | Choose a destination location. | § 2 | Choose a destination place. |
-| [components/LocalMovementForm.vue:362](../apps/web/src/components/LocalMovementForm.vue#L362) | Choose an existing catalogue item. | § 2 | Choose an existing type. |
+| [components/LocalMovementForm.vue:362](../apps/web/src/components/LocalMovementForm.vue#L362) | Choose an existing catalogue item. | § 2 | Choose an existing item type. |
 | [components/LocalMovementForm.vue:369](../apps/web/src/components/LocalMovementForm.vue#L369) | Choose a destination location. | § 2 | Choose a destination place. |
 | [components/LocalMovementForm.vue:388](../apps/web/src/components/LocalMovementForm.vue#L388) | The safe retry window ended. Review current inventory before repeating this action. | § 1,6 | Move not confirmed. Review inventory before trying again. |
 | [components/LocalMovementForm.vue:423](../apps/web/src/components/LocalMovementForm.vue#L423) | The inventory changed or this action conflicts. Review current inventory before repeating it. | § 1,6 | Inventory changed. Review before trying again. |
@@ -583,8 +582,8 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalMovementForm.vue:453](../apps/web/src/components/LocalMovementForm.vue#L453) | This records a sighting. It does not move the box or verify its contents. | § 1,2,3 | Confirms where the box is, not its contents. |
 | [components/LocalMovementForm.vue:455](../apps/web/src/components/LocalMovementForm.vue#L455) | quantityText(action.placement.quantity) → 500 g; 1 units | § 7 | 500g; use singular 1 item; count without redundant plural units. |
 | [components/LocalMovementForm.vue:455](../apps/web/src/components/LocalMovementForm.vue#L455) | {quantity} units available. Choose where to move some or all of these items. The total quantity stays the same. | § 2,7 | {quantity} available. Choose a destination. |
-| [components/LocalMovementForm.vue:456](../apps/web/src/components/LocalMovementForm.vue#L456) | Some location or catalogue choices may be unavailable. | § 2,5 | Some places or types unavailable |
-| [components/LocalMovementForm.vue:460](../apps/web/src/components/LocalMovementForm.vue#L460) | Item definition | § 2 | Type |
+| [components/LocalMovementForm.vue:456](../apps/web/src/components/LocalMovementForm.vue#L456) | Some location or catalogue choices may be unavailable. | § 2,5 | Some places or item types unavailable |
+| [components/LocalMovementForm.vue:460](../apps/web/src/components/LocalMovementForm.vue#L460) | Item definition | § 2 | Item type |
 | [components/LocalMovementForm.vue:470](../apps/web/src/components/LocalMovementForm.vue#L470) | quantityText(exactRemaining) → 500 g | § 7 | 500g |
 | [components/LocalMovementForm.vue:478](../apps/web/src/components/LocalMovementForm.vue#L478) | Notes (optional) | § 3 | Notes |
 | [components/LocalMovementForm.vue:484](../apps/web/src/components/LocalMovementForm.vue#L484) | Physical location (loose stock) | § 2 | Place (loose items) |
@@ -599,11 +598,11 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalProductionCompletion.vue:100](../apps/web/src/components/LocalProductionCompletion.vue#L100) | quantityText(before/used/remaining) → 500 g before · 200 g used · 300 g remaining | § 7 | 500g before · 200g used · 300g remaining |
 | [components/LocalProductionCompletion.vue:104](../apps/web/src/components/LocalProductionCompletion.vue#L104) | quantityText(amount) → 500 g | § 7 | 500g |
 | [components/LocalProductionCompletion.vue:118](../apps/web/src/components/LocalProductionCompletion.vue#L118) | Choose distinct source placements and exact quantities within available stock. / Choose distinct counted source placements and enter quantities within the available stock. | § 1,2 | Choose different sources and quantities within available stock. |
-| [components/LocalProductionCompletion.vue:123](../apps/web/src/components/LocalProductionCompletion.vue#L123) | Complete each output with an item, positive exact quantity, destination, intended use and valid batch dates. / Complete each output with an item, positive whole quantity, destination, intended use and valid batch dates. | § 1,2 | Choose a type, quantity, destination and use for each output. Check batch dates. |
+| [components/LocalProductionCompletion.vue:123](../apps/web/src/components/LocalProductionCompletion.vue#L123) | Complete each output with an item, positive exact quantity, destination, intended use and valid batch dates. / Complete each output with an item, positive whole quantity, destination, intended use and valid batch dates. | § 1,2 | Choose an item type, quantity, destination and use for each output. Check batch dates. |
 | [components/LocalProductionCompletion.vue:152](../apps/web/src/components/LocalProductionCompletion.vue#L152) | Safe retry window ended. Review production history and current stock. | § 1,6 | Completion not confirmed. Check history and stock. |
 | [components/LocalProductionCompletion.vue:195](../apps/web/src/components/LocalProductionCompletion.vue#L195) | Completion could not be confirmed. Retry the same request or review history. | § 1,6 | Completion not confirmed. Retry or check history. |
 | [components/LocalProductionCompletion.vue:198](../apps/web/src/components/LocalProductionCompletion.vue#L198) | Retry was not confirmed. Review history and current stock before starting again. / Completion was rejected. Review history and current stock before starting again. | § 1,6 | Completion not confirmed. Check history and stock before retrying. |
-| [components/LocalProductionCompletion.vue:208](../apps/web/src/components/LocalProductionCompletion.vue#L208) | Record actual quantities using each item’s measurement basis. / Record actual whole-count inputs and outputs. / Plans never consume stock. Each output creates a new batch. | § 1,2,3 | Enter actual measurements or counts. Each output creates a batch. |
+| [components/LocalProductionCompletion.vue:208](../apps/web/src/components/LocalProductionCompletion.vue#L208) | Record actual quantities using each item’s measurement basis. / Record actual whole-count inputs and outputs. / Plans never consume stock. Each output creates a new batch. | § 1,2,3 | Enter actual measurements or counts for each item type. Each output creates a batch. |
 | [components/LocalProductionCompletion.vue:209](../apps/web/src/components/LocalProductionCompletion.vue#L209) | · exact revision. Actual quantities may differ from the plan. | § 1,3 | Recipe: {name}. Enter actual quantities. |
 | [components/LocalProductionCompletion.vue:210](../apps/web/src/components/LocalProductionCompletion.vue#L210) | Ad hoc production · no recipe selected. To use a saved recipe, open its exact revision from Recipes. | § 1,3 | No recipe selected. Choose one from Recipes if needed. |
 | [components/LocalProductionCompletion.vue:237](../apps/web/src/components/LocalProductionCompletion.vue#L237) | Room or location | § 2 | Place |
@@ -612,9 +611,9 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalProductionCompletion.vue:252](../apps/web/src/components/LocalProductionCompletion.vue#L252) | All inputs and outputs are recorded together, or none are. A recipe does not determine these quantities. | § 1,3 | All inputs and outputs save together. Check actual quantities. |
 | [components/LocalProductionCompletion.vue:254](../apps/web/src/components/LocalProductionCompletion.vue#L254) | row.producedOn / row.expiresOn (YYYY-MM-DD) | § 7 | 28 Dec 2027 |
 | [components/LocalProductionCompletion.vue:260](../apps/web/src/components/LocalProductionCompletion.vue#L260) | Leaving discards the in-memory retry key. Check history and stock before making another completion. | § 1,3 | Check history and stock before repeating an unconfirmed completion. |
-| [components/LocalProductionItemPicker.vue:49](../apps/web/src/components/LocalProductionItemPicker.vue#L49) | Item lookup failed. Retry. | § 1,6 | Couldn't load types. Retry. |
+| [components/LocalProductionItemPicker.vue:49](../apps/web/src/components/LocalProductionItemPicker.vue#L49) | Item lookup failed. Retry. | § 1,6 | Couldn't load item types. Retry. |
 | [components/LocalProductionItemPicker.vue:75](../apps/web/src/components/LocalProductionItemPicker.vue#L75) | Enter a numeric product barcode. Box labels do not select a recipe item. | § 2 | Scan a barcode, not a box label. |
-| [components/LocalProductionItemPicker.vue:93](../apps/web/src/components/LocalProductionItemPicker.vue#L93) | No matching catalogue items. | § 2,5 | No matching types |
+| [components/LocalProductionItemPicker.vue:93](../apps/web/src/components/LocalProductionItemPicker.vue#L93) | No matching catalogue items. | § 2,5 | No matching item types |
 | [components/LocalProductionRecordPicker.vue:41](../apps/web/src/components/LocalProductionRecordPicker.vue#L41) | quantityText(details.quantity) → 500 g available | § 7 | 500g available |
 | [components/LocalProductionRecordPicker.vue:42](../apps/web/src/components/LocalProductionRecordPicker.vue#L42) | Location not recorded | § 2 | Place not recorded |
 | [components/LocalProductionRecordPicker.vue:76](../apps/web/src/components/LocalProductionRecordPicker.vue#L76) | Location not recorded | § 2 | Place not recorded |
@@ -623,7 +622,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalProductionRecordPicker.vue:138](../apps/web/src/components/LocalProductionRecordPicker.vue#L138) | No eligible records on this page. | § 2,5 | No eligible results |
 | [components/LocalProductionRecordPicker.vue:144](../apps/web/src/components/LocalProductionRecordPicker.vue#L144) | · Clear box scope × | § 1 | Clear box filter × |
 | [components/LocalProductionWorkspace.vue:149](../apps/web/src/components/LocalProductionWorkspace.vue#L149) | Production records could not be loaded. Retry or return to the list. | § 2,6 | Couldn't load production history. Retry or return to list. |
-| [components/LocalProductionWorkspace.vue:177](../apps/web/src/components/LocalProductionWorkspace.vue#L177) | Enter a name, distinct items per direction, and positive exact quantities. / Enter a name, distinct items per direction, and positive whole quantities. | § 1,2 | Enter a name, different types per direction and positive quantities. |
+| [components/LocalProductionWorkspace.vue:177](../apps/web/src/components/LocalProductionWorkspace.vue#L177) | Enter a name, distinct items per direction, and positive exact quantities. / Enter a name, distinct items per direction, and positive whole quantities. | § 1,2 | Enter a name, different item types per direction and positive quantities. |
 | [components/LocalProductionWorkspace.vue:190](../apps/web/src/components/LocalProductionWorkspace.vue#L190) | Safe retry window ended. Review saved recipes. | § 1,6 | Check saved recipes before trying again. |
 | [components/LocalProductionWorkspace.vue:219](../apps/web/src/components/LocalProductionWorkspace.vue#L219) | Save could not be confirmed. Retry the same request or review recipes. | § 1,6 | Save not confirmed. Retry or review recipes. |
 | [components/LocalProductionWorkspace.vue:222](../apps/web/src/components/LocalProductionWorkspace.vue#L222) | Review existing recipes before editing again. No new request will be sent. | § 1,3 | Review recipes before editing again. |
@@ -631,7 +630,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalProductionWorkspace.vue:242](../apps/web/src/components/LocalProductionWorkspace.vue#L242) | ← Recorded stock | § 2 | Back to stock |
 | [components/LocalProductionWorkspace.vue:247](../apps/web/src/components/LocalProductionWorkspace.vue#L247) | Shared household inventory. Recipe plans never change stock. History shows actual completed production. | § 1,2,3 | Recipes are plans. Completing production changes stock. |
 | [components/LocalProductionWorkspace.vue:248](../apps/web/src/components/LocalProductionWorkspace.vue#L248) | Loading production records… | § 2 | Loading production history… |
-| [components/LocalProductionWorkspace.vue:253](../apps/web/src/components/LocalProductionWorkspace.vue#L253) | Use exact quantities in each catalogue item’s measurement basis. / Whole counted units only. / Saving creates a recipe revision, not stock. | § 1,2,3 | Enter quantities in each type's measurement or count. Saving a recipe doesn't change stock. |
+| [components/LocalProductionWorkspace.vue:253](../apps/web/src/components/LocalProductionWorkspace.vue#L253) | Use exact quantities in each catalogue item’s measurement basis. / Whole counted units only. / Saving creates a recipe revision, not stock. | § 1,2,3 | Enter quantities in each item type's measurement or count. Saving a recipe doesn't change stock. |
 | [components/LocalProductionWorkspace.vue:276](../apps/web/src/components/LocalProductionWorkspace.vue#L276) | Review discards the in-memory retry key. Check the current recipe before creating another revision. | § 1,3 | Check the current recipe before trying again. |
 | [components/LocalProductionWorkspace.vue:282](../apps/web/src/components/LocalProductionWorkspace.vue#L282) | · Historical snapshot | § 1 | Past version |
 | [components/LocalProductionWorkspace.vue:285](../apps/web/src/components/LocalProductionWorkspace.vue#L285) | stockQuantityText(row.quantity) → 500 g / × 4 | § 7 | 500g / ×4 |
@@ -697,7 +696,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalStockView.vue:134](../apps/web/src/components/LocalStockView.vue#L134) | Scan an authorized box label or a numeric product barcode. | § 2 | Scan a box label or barcode. |
 | [components/LocalStockView.vue:142](../apps/web/src/components/LocalStockView.vue#L142) | Box label could not be resolved. | § 6 | Box label not found. Scan another. |
 | [components/LocalStockView.vue:148](../apps/web/src/components/LocalStockView.vue#L148) | Location not recorded | § 2 | Place not recorded |
-| [components/LocalStockView.vue:171](../apps/web/src/components/LocalStockView.vue#L171) | Clear selected item × | § 2 | Clear selected type × |
+| [components/LocalStockView.vue:171](../apps/web/src/components/LocalStockView.vue#L171) | Clear selected item × | § 2 | Clear item type × |
 | [components/LocalStockView.vue:191](../apps/web/src/components/LocalStockView.vue#L191) | Stock records / matching placements | § 2 | Stock / {n} matches |
 | [components/LocalStockView.vue:192](../apps/web/src/components/LocalStockView.vue#L192) | No positive stock matches these filters. | § 1,5 | No matching stock |
 | [components/LocalStockView.vue:195](../apps/web/src/components/LocalStockView.vue#L195) | stockQuantityText(row.details.quantity) → 500 g / × 4 | § 7 | 500g / ×4 |
@@ -850,88 +849,88 @@ controls may need their noun; row-specific actions generally do not.
 | [LocalApp.vue:100](../apps/web/src/LocalApp.vue#L100) | Sign-out could not be confirmed. Check your session and try again. | § 1,6 | Sign-out not confirmed. Check connection and try again. |
 | [packingQuantity.ts:30](../apps/web/src/packingQuantity.ts#L30) | Catalogue measurement basis unavailable. | § 1,2,6 | Measurement unavailable. Refresh before editing. |
 | [packingRows.ts:36](../apps/web/src/packingRows.ts#L36) | Mixed quantity contracts in one box. | § 1,6 | Mixed measurements. Review box contents. |
-| [quantity.ts:23](../apps/web/src/quantity.ts#L23) | Unit must match catalogue basis. | § 1,2,6 | Choose a unit that matches the type's measurement. |
+| [quantity.ts:23](../apps/web/src/quantity.ts#L23) | Unit must match catalogue basis. | § 1,2,6 | Choose a unit that matches the item type's measurement. |
 | [quantity.ts:30](../apps/web/src/quantity.ts#L30) | Enter an exact nonnegative decimal quantity. | § 1,6 | Enter a positive or zero decimal quantity. |
 | [quantity.ts:66](../apps/web/src/quantity.ts#L66) | Quantity loses canonical precision. | § 1,6 | Enter a quantity with fewer decimal places. |
 | [quantity.ts:70](../apps/web/src/quantity.ts#L70) | Quantity outside supported range. | § 1,6 | Enter a quantity within the allowed range. |
 | [quantity.ts:72](../apps/web/src/quantity.ts#L72) | Quantity exceeds available stock or uses a different basis. | § 1,6 | Enter a quantity within available stock and use the matching unit. |
 | [stores/appUpdate.ts:27](../apps/web/src/stores/appUpdate.ts#L27) | Comb was updated. | § 5 | Comb updated |
 
-## Item → Type (owner to confirm)
+## Item → Item type
 
-These labels refer to a kind/definition (or its navigation or picker), not a physical owned item. No rename is approved or implemented by this audit. Confirm each in the separate batch. Genuine physical items, quantities, Add item during packing, Move items, and identifying one item are not blanket-renamed. Some rows also appear above for a separate copy/formatting rule; they must be resolved with the owner before selecting Type wording.
+These labels refer to an item type (a specific kind of thing), or its navigation or picker, not a physical owned item. The owner has approved **Item type**, not Type on its own; batch 14 implements these wording proposals. A category is a loose grouping (e.g. Electronics); an item type belongs to one. Genuine physical items, quantities, Add item during packing, Move items, and identifying one item are not blanket-renamed. Some rows also appear above for a separate copy/formatting rule; reconcile them in batch 14 rather than making conflicting copy changes.
 
 | File:line | Current | Rule broken (guide section) | Proposed |
 | --- | --- | --- | --- |
-| [components/AppShell.vue:85](../apps/web/src/components/AppShell.vue#L85) | Items | § 2 | Owner to confirm |
-| [components/LocalCataloguePicker.vue:72](../apps/web/src/components/LocalCataloguePicker.vue#L72) | Unable to load item definitions. Try again. | § 2 | Owner to confirm |
-| [components/LocalCataloguePicker.vue:134](../apps/web/src/components/LocalCataloguePicker.vue#L134) | Item matches | § 2 | Owner to confirm |
-| [components/LocalCataloguePicker.vue:135](../apps/web/src/components/LocalCataloguePicker.vue#L135) | Browse all items | § 2 | Owner to confirm |
-| [components/LocalCataloguePicker.vue:136](../apps/web/src/components/LocalCataloguePicker.vue#L136) | Cached choices may be incomplete. Search or browse all items. | § 2 | Owner to confirm |
-| [components/LocalCataloguePicker.vue:137](../apps/web/src/components/LocalCataloguePicker.vue#L137) | + New item | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:606](../apps/web/src/components/LocalInventoryView.vue#L606) | Item name unavailable | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:653](../apps/web/src/components/LocalInventoryView.vue#L653) | Some location or item names could not be loaded. | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:1052](../apps/web/src/components/LocalInventoryView.vue#L1052) | Choose an existing item. | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:1221](../apps/web/src/components/LocalInventoryView.vue#L1221) | Matching catalogue items | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:1222](../apps/web/src/components/LocalInventoryView.vue#L1222) | including items with no current stock | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:1223](../apps/web/src/components/LocalInventoryView.vue#L1223) | No catalogue items match this exact barcode. | § 2 | Owner to confirm |
-| [components/LocalInventoryView.vue:1232](../apps/web/src/components/LocalInventoryView.vue#L1232) | + New item | § 2 | Owner to confirm |
-| [components/LocalItemActivity.vue:19](../apps/web/src/components/LocalItemActivity.vue#L19) | Item created | § 2 | Owner to confirm |
-| [components/LocalItemActivity.vue:20](../apps/web/src/components/LocalItemActivity.vue#L20) | Item details updated | § 2 | Owner to confirm |
-| [components/LocalItemActivity.vue:60](../apps/web/src/components/LocalItemActivity.vue#L60) | Item activity | § 2 | Owner to confirm |
-| [components/LocalItemActivity.vue:73](../apps/web/src/components/LocalItemActivity.vue#L73) | Item activity (page navigation) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:305](../apps/web/src/components/LocalItemInformation.vue#L305) | Item information could not be loaded. | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:556](../apps/web/src/components/LocalItemInformation.vue#L556) | Item information (section accessible name) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:557](../apps/web/src/components/LocalItemInformation.vue#L557) | Items (hidden heading) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:582](../apps/web/src/components/LocalItemInformation.vue#L582) | Items (back label) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:584](../apps/web/src/components/LocalItemInformation.vue#L584) | Edit item details (Type editor) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:594](../apps/web/src/components/LocalItemInformation.vue#L594) | Photos are shared with the catalogue item. | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:682](../apps/web/src/components/LocalItemInformation.vue#L682) | Item information sections (accessible name) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:687](../apps/web/src/components/LocalItemInformation.vue#L687) | Item stock locations (type-wide section) | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:739](../apps/web/src/components/LocalItemInformation.vue#L739) | Item definition details | § 2 | Owner to confirm |
-| [components/LocalItemInformation.vue:741](../apps/web/src/components/LocalItemInformation.vue#L741) | Item metadata applies to all recorded placements. | § 2 | Owner to confirm |
-| [components/LocalItemTextForm.vue:47](../apps/web/src/components/LocalItemTextForm.vue#L47) | Save could not be confirmed or the item changed. Review the current item before editing again. | § 2 | Owner to confirm |
-| [components/LocalItemTextForm.vue:76](../apps/web/src/components/LocalItemTextForm.vue#L76) | Review current item | § 2 | Owner to confirm |
-| [components/LocalMediaGallery.vue:43](../apps/web/src/components/LocalMediaGallery.vue#L43) | Item photos (Type-level gallery) | § 2 | Owner to confirm |
-| [components/LocalMediaGallery.vue:197](../apps/web/src/components/LocalMediaGallery.vue#L197) | No item photo available (Type-level gallery) | § 2 | Owner to confirm |
-| [components/LocalMovementForm.vue:314](../apps/web/src/components/LocalMovementForm.vue#L314) | Choose an existing catalogue item. | § 2 | Owner to confirm |
-| [components/LocalMovementForm.vue:362](../apps/web/src/components/LocalMovementForm.vue#L362) | Choose an existing catalogue item. | § 2 | Owner to confirm |
-| [components/LocalMovementForm.vue:460](../apps/web/src/components/LocalMovementForm.vue#L460) | Item definition | § 2 | Owner to confirm |
-| [components/LocalPackingCapture.vue:94](../apps/web/src/components/LocalPackingCapture.vue#L94) | Creation could not be confirmed. Review existing items before creating another. | § 2 | Owner to confirm |
-| [components/LocalPackingCapture.vue:334](../apps/web/src/components/LocalPackingCapture.vue#L334) | Enter an item name up to 200 characters. | § 2 | Owner to confirm |
-| [components/LocalPackingCapture.vue:420](../apps/web/src/components/LocalPackingCapture.vue#L420) | Creation response did not match the requested item. Review existing items. | § 2 | Owner to confirm |
-| [components/LocalPackingCapture.vue:543](../apps/web/src/components/LocalPackingCapture.vue#L543) | Item matches (type picker) | § 2 | Owner to confirm |
-| [components/LocalPackingCapture.vue:552](../apps/web/src/components/LocalPackingCapture.vue#L552) | Type a name to create a new item with this barcode. | § 2 | Owner to confirm |
-| [components/LocalPackingCapture.vue:586](../apps/web/src/components/LocalPackingCapture.vue#L586) | Items (navigation) | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:44](../apps/web/src/components/LocalPackingItemCreate.vue#L44) | Enter an item name. | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:78](../apps/web/src/components/LocalPackingItemCreate.vue#L78) | Unable to create item. | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:85](../apps/web/src/components/LocalPackingItemCreate.vue#L85) | Create catalogue item | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:86](../apps/web/src/components/LocalPackingItemCreate.vue#L86) | Choose an existing match instead if this item is already defined. | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:89](../apps/web/src/components/LocalPackingItemCreate.vue#L89) | Item name | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:99](../apps/web/src/components/LocalPackingItemCreate.vue#L99) | Create item | § 2 | Owner to confirm |
-| [components/LocalPackingItemCreate.vue:103](../apps/web/src/components/LocalPackingItemCreate.vue#L103) | Search for the item before creating another. | § 2 | Owner to confirm |
-| [components/LocalProductionCompletion.vue:123](../apps/web/src/components/LocalProductionCompletion.vue#L123) | Complete each output with an item | § 2 | Owner to confirm |
-| [components/LocalProductionCompletion.vue:208](../apps/web/src/components/LocalProductionCompletion.vue#L208) | each item’s measurement basis | § 2 | Owner to confirm |
-| [components/LocalProductionCompletion.vue:231](../apps/web/src/components/LocalProductionCompletion.vue#L231) | Output item | § 2 | Owner to confirm |
-| [components/LocalProductionItemPicker.vue:49](../apps/web/src/components/LocalProductionItemPicker.vue#L49) | Item lookup failed. Retry. | § 2 | Owner to confirm |
-| [components/LocalProductionItemPicker.vue:75](../apps/web/src/components/LocalProductionItemPicker.vue#L75) | Box labels do not select a recipe item. | § 2 | Owner to confirm |
-| [components/LocalProductionItemPicker.vue:93](../apps/web/src/components/LocalProductionItemPicker.vue#L93) | No matching catalogue items. | § 2 | Owner to confirm |
-| [components/LocalProductionItemPicker.vue:95](../apps/web/src/components/LocalProductionItemPicker.vue#L95) | + New item | § 2 | Owner to confirm |
-| [components/LocalProductionWorkspace.vue:177](../apps/web/src/components/LocalProductionWorkspace.vue#L177) | distinct items per direction | § 2 | Owner to confirm |
-| [components/LocalProductionWorkspace.vue:253](../apps/web/src/components/LocalProductionWorkspace.vue#L253) | each catalogue item’s measurement basis | § 2 | Owner to confirm |
-| [components/LocalQuickPack.vue:460](../apps/web/src/components/LocalQuickPack.vue#L460) | Creation response did not match the requested item. Review existing items. | § 2 | Owner to confirm |
-| [components/LocalQuickPack.vue:709](../apps/web/src/components/LocalQuickPack.vue#L709) | Items (navigation) | § 2 | Owner to confirm |
-| [components/LocalQuickPack.vue:713](../apps/web/src/components/LocalQuickPack.vue#L713) | catalogue item | § 2 | Owner to confirm |
-| [components/LocalReferenceManager.vue:83](../apps/web/src/components/LocalReferenceManager.vue#L83) | Item catalogue | § 2 | Owner to confirm |
-| [components/LocalReferenceManager.vue:348](../apps/web/src/components/LocalReferenceManager.vue#L348) | + Add catalogue item | § 2 | Owner to confirm |
-| [components/LocalReferenceManager.vue:352](../apps/web/src/components/LocalReferenceManager.vue#L352) | Define items once | § 2 | Owner to confirm |
-| [components/LocalReferenceManager.vue:410](../apps/web/src/components/LocalReferenceManager.vue#L410) | Edit / Add catalogue item (dialog) | § 2 | Owner to confirm |
-| [components/LocalReferenceManager.vue:412](../apps/web/src/components/LocalReferenceManager.vue#L412) | Edit / Add catalogue item (heading) | § 2 | Owner to confirm |
-| [components/LocalReferenceManager.vue:428](../apps/web/src/components/LocalReferenceManager.vue#L428) | Changes to this item definition apply wherever the item is recorded. | § 2 | Owner to confirm |
-| [components/LocalStockView.vue:165](../apps/web/src/components/LocalStockView.vue#L165) | Item name, batch or box | § 2 | Owner to confirm |
-| [components/LocalStockView.vue:171](../apps/web/src/components/LocalStockView.vue#L171) | Clear selected item × | § 2 | Owner to confirm |
-| [packingRows.ts:106](../apps/web/src/packingRows.ts#L106) | + New item: {name} | § 2 | Owner to confirm |
-| [packingRows.ts:121](../apps/web/src/packingRows.ts#L121) | Creates the item, then adds it to this box | § 2 | Owner to confirm |
+| [components/AppShell.vue:85](../apps/web/src/components/AppShell.vue#L85) | Items | § 2 | Item types |
+| [components/LocalCataloguePicker.vue:72](../apps/web/src/components/LocalCataloguePicker.vue#L72) | Unable to load item definitions. Try again. | § 2 | Couldn't load item types. Try again. |
+| [components/LocalCataloguePicker.vue:134](../apps/web/src/components/LocalCataloguePicker.vue#L134) | Item matches | § 2 | Item type matches |
+| [components/LocalCataloguePicker.vue:135](../apps/web/src/components/LocalCataloguePicker.vue#L135) | Browse all items | § 2 | Browse all |
+| [components/LocalCataloguePicker.vue:136](../apps/web/src/components/LocalCataloguePicker.vue#L136) | Cached choices may be incomplete. Search or browse all items. | § 2 | Search or browse all item types for more matches. |
+| [components/LocalCataloguePicker.vue:137](../apps/web/src/components/LocalCataloguePicker.vue#L137) | + New item | § 2 | + New item type |
+| [components/LocalInventoryView.vue:606](../apps/web/src/components/LocalInventoryView.vue#L606) | Item name unavailable | § 2 | Item type name unavailable |
+| [components/LocalInventoryView.vue:653](../apps/web/src/components/LocalInventoryView.vue#L653) | Some location or item names could not be loaded. | § 2 | Some place or item type names unavailable. Refresh to retry. |
+| [components/LocalInventoryView.vue:1052](../apps/web/src/components/LocalInventoryView.vue#L1052) | Choose an existing item. | § 2 | This barcode is already used. Choose a matching item type. |
+| [components/LocalInventoryView.vue:1221](../apps/web/src/components/LocalInventoryView.vue#L1221) | Matching catalogue items | § 2 | Matching item types |
+| [components/LocalInventoryView.vue:1222](../apps/web/src/components/LocalInventoryView.vue#L1222) | including items with no current stock | § 2 | Open an item type to see all owned items, if any. |
+| [components/LocalInventoryView.vue:1223](../apps/web/src/components/LocalInventoryView.vue#L1223) | No catalogue items match this exact barcode. | § 2 | No item types match this barcode |
+| [components/LocalInventoryView.vue:1232](../apps/web/src/components/LocalInventoryView.vue#L1232) | + New item | § 2 | + New item type |
+| [components/LocalItemActivity.vue:19](../apps/web/src/components/LocalItemActivity.vue#L19) | Item created | § 2 | Item type created |
+| [components/LocalItemActivity.vue:20](../apps/web/src/components/LocalItemActivity.vue#L20) | Item details updated | § 2 | Item type details updated |
+| [components/LocalItemActivity.vue:60](../apps/web/src/components/LocalItemActivity.vue#L60) | Item activity | § 2 | Item type history |
+| [components/LocalItemActivity.vue:73](../apps/web/src/components/LocalItemActivity.vue#L73) | Item activity (page navigation) | § 2 | Item type history |
+| [components/LocalItemInformation.vue:305](../apps/web/src/components/LocalItemInformation.vue#L305) | Item information could not be loaded. | § 2 | Couldn't load item type. Retry. |
+| [components/LocalItemInformation.vue:556](../apps/web/src/components/LocalItemInformation.vue#L556) | Item information (section accessible name) | § 2 | Item type information |
+| [components/LocalItemInformation.vue:557](../apps/web/src/components/LocalItemInformation.vue#L557) | Items (hidden heading) | § 2 | Item types |
+| [components/LocalItemInformation.vue:582](../apps/web/src/components/LocalItemInformation.vue#L582) | Items (back label) | § 2 | Item types |
+| [components/LocalItemInformation.vue:584](../apps/web/src/components/LocalItemInformation.vue#L584) | Edit item details (Type editor) | § 2 | Edit details |
+| [components/LocalItemInformation.vue:594](../apps/web/src/components/LocalItemInformation.vue#L594) | Photos are shared with the catalogue item. | § 2 | Photos apply to the item type. |
+| [components/LocalItemInformation.vue:682](../apps/web/src/components/LocalItemInformation.vue#L682) | Item information sections (accessible name) | § 2 | Item type sections |
+| [components/LocalItemInformation.vue:687](../apps/web/src/components/LocalItemInformation.vue#L687) | Item stock locations (type-wide section) | § 2 | Places |
+| [components/LocalItemInformation.vue:739](../apps/web/src/components/LocalItemInformation.vue#L739) | Item definition details | § 2 | Item type details |
+| [components/LocalItemInformation.vue:741](../apps/web/src/components/LocalItemInformation.vue#L741) | Item metadata applies to all recorded placements. | § 2 | Details apply to all items of this item type. (Remove unavailable-feature roadmap.) |
+| [components/LocalItemTextForm.vue:47](../apps/web/src/components/LocalItemTextForm.vue#L47) | Save could not be confirmed or the item changed. Review the current item before editing again. | § 2 | Save not confirmed or item type changed. Review before editing again. |
+| [components/LocalItemTextForm.vue:76](../apps/web/src/components/LocalItemTextForm.vue#L76) | Review current item | § 2 | Review |
+| [components/LocalMediaGallery.vue:43](../apps/web/src/components/LocalMediaGallery.vue#L43) | Item photos (Type-level gallery) | § 2 | Item type photos |
+| [components/LocalMediaGallery.vue:197](../apps/web/src/components/LocalMediaGallery.vue#L197) | No item photo available (Type-level gallery) | § 2 | No item type photo |
+| [components/LocalMovementForm.vue:314](../apps/web/src/components/LocalMovementForm.vue#L314) | Choose an existing catalogue item. | § 2 | Choose an existing item type. |
+| [components/LocalMovementForm.vue:362](../apps/web/src/components/LocalMovementForm.vue#L362) | Choose an existing catalogue item. | § 2 | Choose an existing item type. |
+| [components/LocalMovementForm.vue:460](../apps/web/src/components/LocalMovementForm.vue#L460) | Item definition | § 2 | Item type |
+| [components/LocalPackingCapture.vue:94](../apps/web/src/components/LocalPackingCapture.vue#L94) | Creation could not be confirmed. Review existing items before creating another. | § 2 | Couldn't confirm creation. Check existing item types before trying again. |
+| [components/LocalPackingCapture.vue:334](../apps/web/src/components/LocalPackingCapture.vue#L334) | Enter an item name up to 200 characters. | § 2 | Enter an item type name (up to 200 characters). |
+| [components/LocalPackingCapture.vue:420](../apps/web/src/components/LocalPackingCapture.vue#L420) | Creation response did not match the requested item. Review existing items. | § 2 | Couldn't confirm the new item type. Check existing item types before trying again. |
+| [components/LocalPackingCapture.vue:543](../apps/web/src/components/LocalPackingCapture.vue#L543) | Item matches (type picker) | § 2 | Item type matches |
+| [components/LocalPackingCapture.vue:552](../apps/web/src/components/LocalPackingCapture.vue#L552) | Type a name to create a new item with this barcode. | § 2 | Enter a name to create a new item type with this barcode. |
+| [components/LocalPackingCapture.vue:586](../apps/web/src/components/LocalPackingCapture.vue#L586) | Items (navigation) | § 2 | After saving, open the item’s details to add a serial number, purchase date or condition. After packing, find it under Item types. |
+| [components/LocalPackingItemCreate.vue:44](../apps/web/src/components/LocalPackingItemCreate.vue#L44) | Enter an item name. | § 2 | Enter a name. |
+| [components/LocalPackingItemCreate.vue:78](../apps/web/src/components/LocalPackingItemCreate.vue#L78) | Unable to create item. | § 2 | Couldn't create item type. Try again. |
+| [components/LocalPackingItemCreate.vue:85](../apps/web/src/components/LocalPackingItemCreate.vue#L85) | Create catalogue item | § 2 | Create item type |
+| [components/LocalPackingItemCreate.vue:86](../apps/web/src/components/LocalPackingItemCreate.vue#L86) | Choose an existing match instead if this item is already defined. | § 2 | Choose a matching item type instead. Creating a new item type doesn't add items. |
+| [components/LocalPackingItemCreate.vue:89](../apps/web/src/components/LocalPackingItemCreate.vue#L89) | Item name | § 2 | Name |
+| [components/LocalPackingItemCreate.vue:99](../apps/web/src/components/LocalPackingItemCreate.vue#L99) | Create item | § 2 | Create |
+| [components/LocalPackingItemCreate.vue:103](../apps/web/src/components/LocalPackingItemCreate.vue#L103) | Search for the item before creating another. | § 2 | Review existing item types before trying again. |
+| [components/LocalProductionCompletion.vue:123](../apps/web/src/components/LocalProductionCompletion.vue#L123) | Complete each output with an item | § 2 | Choose an item type, quantity, destination and use for each output. Check batch dates. |
+| [components/LocalProductionCompletion.vue:208](../apps/web/src/components/LocalProductionCompletion.vue#L208) | each item’s measurement basis | § 2 | Enter actual measurements or counts for each item type. Each output creates a batch. |
+| [components/LocalProductionCompletion.vue:231](../apps/web/src/components/LocalProductionCompletion.vue#L231) | Output item | § 2 | Output item type {number} |
+| [components/LocalProductionItemPicker.vue:49](../apps/web/src/components/LocalProductionItemPicker.vue#L49) | Item lookup failed. Retry. | § 2 | Couldn't load item types. Retry. |
+| [components/LocalProductionItemPicker.vue:75](../apps/web/src/components/LocalProductionItemPicker.vue#L75) | Box labels do not select a recipe item. | § 2 | Scan a barcode, not a box label. |
+| [components/LocalProductionItemPicker.vue:93](../apps/web/src/components/LocalProductionItemPicker.vue#L93) | No matching catalogue items. | § 2 | No matching item types |
+| [components/LocalProductionItemPicker.vue:95](../apps/web/src/components/LocalProductionItemPicker.vue#L95) | + New item | § 2 | + New item type |
+| [components/LocalProductionWorkspace.vue:177](../apps/web/src/components/LocalProductionWorkspace.vue#L177) | distinct items per direction | § 2 | Enter a name, different item types per direction and positive quantities. |
+| [components/LocalProductionWorkspace.vue:253](../apps/web/src/components/LocalProductionWorkspace.vue#L253) | each catalogue item’s measurement basis | § 2 | Enter quantities in each item type's measurement or count. Saving a recipe doesn't change stock. |
+| [components/LocalQuickPack.vue:460](../apps/web/src/components/LocalQuickPack.vue#L460) | Creation response did not match the requested item. Review existing items. | § 2 | Couldn't confirm creation. Check existing item types. |
+| [components/LocalQuickPack.vue:709](../apps/web/src/components/LocalQuickPack.vue#L709) | Items (navigation) | § 2 | After packing, find the item under Item types to add a serial number, purchase date or condition. |
+| [components/LocalQuickPack.vue:713](../apps/web/src/components/LocalQuickPack.vue#L713) | catalogue item | § 2 | New items: removes the added quantity, not the item type or its photos. |
+| [components/LocalReferenceManager.vue:83](../apps/web/src/components/LocalReferenceManager.vue#L83) | Item catalogue | § 2 | Item types |
+| [components/LocalReferenceManager.vue:348](../apps/web/src/components/LocalReferenceManager.vue#L348) | + Add catalogue item | § 2 | + Add (accessible name: Add item type) |
+| [components/LocalReferenceManager.vue:352](../apps/web/src/components/LocalReferenceManager.vue#L352) | Define items once | § 2 | Define an item type once, then add items when packing. |
+| [components/LocalReferenceManager.vue:410](../apps/web/src/components/LocalReferenceManager.vue#L410) | Edit / Add catalogue item (dialog) | § 2 | Edit item type / Add item type |
+| [components/LocalReferenceManager.vue:412](../apps/web/src/components/LocalReferenceManager.vue#L412) | Edit / Add catalogue item (heading) | § 2 | Edit item type / Add item type |
+| [components/LocalReferenceManager.vue:428](../apps/web/src/components/LocalReferenceManager.vue#L428) | Changes to this item definition apply wherever the item is recorded. | § 2 | Changes apply to all items of this item type. Move items to change their place. |
+| [components/LocalStockView.vue:165](../apps/web/src/components/LocalStockView.vue#L165) | Item name, batch or box | § 2 | Item type name, batch or box |
+| [components/LocalStockView.vue:171](../apps/web/src/components/LocalStockView.vue#L171) | Clear selected item × | § 2 | Clear item type × |
+| [packingRows.ts:106](../apps/web/src/packingRows.ts#L106) | + New item: {name} | § 2 | + New item type: {name} |
+| [packingRows.ts:121](../apps/web/src/packingRows.ts#L121) | Creates the item, then adds it to this box | § 2 | Creates the item type, then adds an item to this box |
 
 ## Suggested fix batches (separate small PRs)
 
@@ -971,30 +970,31 @@ checks, and validates the workflows triggered by path filters.
 9. **Purchase and warranty.** Concise labels, singular duration, historical
    snapshot and unverified coverage language; preserve price currency,
    association versions and frozen terms.
-10. **Items/Types (non-rename copy).** Description, category, details,
+10. **Items and item types (non-rename copy).** Description, category, details,
     barcodes and help text that does not depend on the rename.
 11. **Settings.** Account/household/workspaces copy and shared policies.
 12. **Dialogs.** Button label-in-name, concise confirm/cancel/close copy.
 13. **Errors.** Shared transport and UI failures, toasts and conflict
     messaging; distinguish unconfirmed writes from definite failures.
-14. **Item → Type (owner to confirm).** Only after explicit confirmation;
-    apply reviewed navigation/picker/type-definition terminology across
-    areas, update accessible names and copy assertions, leave identifiers,
-    URLs, API and persisted data unchanged. If approved sooner, land this
-    dedicated PR before Items/Types copy.
+14. **Item → Item type.** Apply the owner-approved item type terminology
+    across navigation, pickers and item type details, including the 69
+    proposed replacements above. Update accessible names and copy assertions;
+    leave identifiers, URLs, API and persisted data unchanged. Keep genuine
+    physical-item wording unchanged; coordinate overlapping proposals with
+    the other batches.
 
 ## Counts by area
 
 Counts are table rows (one source location/rule group; alternatives may share a
 row). Accessible-name/issue/formatting cross-references are not counted again
-outside their area tables. The owner decision inventory is separate; an
+outside their area tables. The item type rename inventory is separate; an
 occurrence with an independent rule may also appear in its area.
 
 | Area | Findings |
 | --- | ---: |
 | Find | 59 |
 | Pack | 76 |
-| Items/Types | 107 |
+| Items and item types | 107 |
 | Places | 48 |
 | Boxes | 66 |
 | Stock and details | 197 |
@@ -1003,6 +1003,6 @@ occurrence with an independent rule may also appear in its area.
 | Scanner | 32 |
 | Dialogs | 6 |
 | Errors | 18 |
-| Item → Type (owner to confirm) | 69 |
+| Item → Item type | 69 |
 | **Area findings subtotal** | **673** |
-| **Total rows including owner-confirmation inventory** | **742** |
+| **Total rows including item type rename inventory** | **742** |

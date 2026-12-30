@@ -20,7 +20,7 @@ Use the word on the left. Never show the words on the right.
 
 | Say | Never in the UI |
 | --- | --- |
-| **Type** (a kind of thing: "USB-C cable") | catalogue, catalogue item, SKU, product record |
+| **Item type** (a specific kind of thing: "USB-C cable, 3 ft") | catalogue, catalogue item, SKU, product record, or "Type" on its own |
 | **Item** (things you have; ×N when several) | unit, segment, placement, stock record, record |
 | **Supply** (things measured, not counted: flour, screws by weight) | measured stock, quantity contract |
 | **Place** | location, location record |
@@ -35,7 +35,9 @@ Use the word on the left. Never show the words on the right.
 | **List** | collection |
 | **Saved** / **Save** | persisted, committed, submit |
 
-The current UI still says "Item" in places that mean Type (the Items list, "New item"). The audit flags each one. The rename lands as its own batch, after the owner confirms it.
+Category is the loose grouping ('Electronics'); an item type belongs to one.
+
+The current UI says 'Item' where it means item type. Batch 14 renames those.
 
 ## 3. Labels and hints
 
