@@ -2,7 +2,8 @@
 
 Privacy: a provider gets a barcode and a number of seconds, nothing else. So it
 cannot send a household, an account or a place, because it never sees one. The
-request has the barcode, the fixed field list and the User-Agent below.
+request has the barcode, the fixed field list, the User-Agent below and, only for
+UPCitemdb and only if the operator has set one, our key.
 
 Built on the standard library. It uses the server's proxy settings, verifies
 certificates and never follows a redirect.
@@ -19,6 +20,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 APP_NAME, APP_VERSION = "Comb", "0.1.0"
 CONTACT_VARIABLE = "BOXTRACK_LOOKUP_CONTACT_URL"
 DEFAULT_CONTACT_URL = "https://github.com/2myca/HomeInventory"
+UPCITEMDB_KEY_VARIABLE = "BOXTRACK_UPCITEMDB_KEY"
 MAX_ANSWER_BYTES = 512 * 1024
 NAME_LENGTH, DETAIL_LENGTH = 200, 100  # as barcode_lookup_cache
 
@@ -67,9 +69,18 @@ def user_agent(environ) -> str:
     return f"{APP_NAME}/{APP_VERSION} ({contact})"
 
 
+def upcitemdb_key(environ) -> str | None:
+    """The key of a paid plan, or None for the trial. The error never shows it."""
+    key = environ.get(UPCITEMDB_KEY_VARIABLE) or None
+    if key is not None and not re.fullmatch(r"[!-~]{1,200}", key):
+        raise ValueError(f"{UPCITEMDB_KEY_VARIABLE} must be a key without spaces")
+    return key
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *_args, **_kwargs):
-        return None  # so a redirect is an HTTPError, like any other unexpected status
+        # So a redirect is an HTTPError, like any other unexpected status, and a key goes nowhere else.
+        return None
 
 
 class JsonClient:
@@ -79,17 +90,19 @@ class JsonClient:
         self._headers = {"User-Agent": agent, "Accept": "application/json"}
         self._opener = build_opener(_NoRedirect())
 
-    def get(self, url: str, seconds: float) -> tuple[int, dict]:
+    def get(self, url: str, seconds: float, headers: dict | None = None) -> tuple[int, dict]:
         deadline = monotonic() + seconds
         try:
             try:
-                response = self._opener.open(Request(url, headers=self._headers), timeout=seconds)
+                response = self._opener.open(Request(url, headers={**self._headers, **(headers or {})}), timeout=seconds)
             except HTTPError as error:
                 response = error  # a status such as 404 comes with a body too
             with response:
                 status = response.status
                 if status == 429:
                     raise ProviderError("limit")
+                if status in (401, 403):
+                    raise ProviderError("refused")
                 if status not in (200, 400, 404):
                     raise ProviderError("status")
                 body = self._read(response, deadline)
@@ -166,17 +179,20 @@ class OpenFoodFacts:
 
 
 class UpcItemDb:
-    """https://www.upcitemdb.com/wp/docs/main/development/ (trial plan, without a key)"""
+    """https://www.upcitemdb.com/wp/docs/main/development/ The trial plan needs no key."""
     name, host = "upcitemdb", "api.upcitemdb.com"
-    limits = ((6, 60), (100, 24 * 60 * 60))  # for one address
+    limits = ((6, 60), (100, 24 * 60 * 60))  # the trial, for one address
 
-    def __init__(self, client: JsonClient, *, base: str = "https://api.upcitemdb.com"):
-        self._client, self._base = client, base
+    def __init__(self, client: JsonClient, *, key: str | None = None, base: str = "https://api.upcitemdb.com"):
+        self._client, self._base, self._plan, self._headers = client, base, "trial", {}
+        if key is not None:
+            self._plan, self._headers = "v1", {"user_key": key, "key_type": "3scale"}
+            self.limits = ((15, 30), (20_000, 24 * 60 * 60))  # DEV, the smaller paid plan
 
     def look_up(self, code, seconds):
         # It lists a product whose EAN starts with 0 under the 12-digit UPC.
         upc = code[1:] if len(code) == 13 and code[0] == "0" else code
-        status, answer = self._client.get(f"{self._base}/prod/trial/lookup?upc={upc}", seconds)
+        status, answer = self._client.get(f"{self._base}/prod/{self._plan}/lookup?upc={upc}", seconds, self._headers)
         if answer.get("code") in ("NOT_FOUND", "INVALID_UPC"):
             return None
         items = answer.get("items")
@@ -194,4 +210,4 @@ class UpcItemDb:
 def default_providers(environ) -> tuple[BarcodeProvider, ...]:
     """In the order in which they are asked. Nothing is sent before the first lookup."""
     client = JsonClient(user_agent(environ))
-    return OpenFoodFacts(client), UpcItemDb(client)
+    return OpenFoodFacts(client), UpcItemDb(client, key=upcitemdb_key(environ))

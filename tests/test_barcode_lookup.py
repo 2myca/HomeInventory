@@ -18,7 +18,7 @@ from uuid import UUID
 from services.boxtrack_application import barcode_lookup, barcode_providers
 from services.boxtrack_application.barcode_codes import equivalent_codes, is_product_code, normalized_code
 from services.boxtrack_application.barcode_lookup import (
-    BREAKER_FAILURES, BREAKER_SECONDS, CALLS_AT_ONCE, LOOKUPS_PER_MINUTE, OnlineLookup)
+    BREAKER_FAILURES, BREAKER_SECONDS, CALLS_AT_ONCE, LOOKUPS_PER_MINUTE, OnlineLookup, household_limit)
 from services.boxtrack_application.barcode_providers import (
     APP_NAME, APP_VERSION, BarcodeProvider, JsonClient, OpenFoodFacts, ProviderError, ProviderTimeout, Suggestion, UpcItemDb,
     clean_text, default_providers, user_agent)
@@ -139,6 +139,25 @@ class ProviderClientTests(unittest.TestCase):
             with self.subTest(contact=contact), self.assertRaisesRegex(ValueError, "BOXTRACK_LOOKUP_CONTACT_URL"):
                 default_providers({"BOXTRACK_LOOKUP_CONTACT_URL": contact})
 
+    def test_an_optional_key_goes_to_upcitemdb_alone(self):
+        key = "fixture-key"
+        trial, paid = (default_providers(environ) for environ in ({"BOXTRACK_UPCITEMDB_KEY": ""}, {"BOXTRACK_UPCITEMDB_KEY": key}))
+        self.assertEqual([provider.limits for provider in paid], [((15, 60),), ((15, 30), (20000, 86400))])
+        self.assertEqual(UpcItemDb.limits, trial[1].limits)  # a key changes one provider, not the class
+        self.assertEqual(trial[1]._headers, {})
+        self.assertNotIn(key, str(vars(paid[0])) + str(vars(paid[0]._client)))
+        found, server = self.ask(lambda client, base: UpcItemDb(client, key=key, base=base), (200, {"items": [{"title": "Lamp"}]}))
+        self.assertEqual(found, Suggestion("Lamp"))
+        line, *headers = server.requests[0].decode("ascii").split("\r\n\r\n")[0].split("\r\n")
+        self.assertEqual(line, f"GET /prod/v1/lookup?upc={UPC} HTTP/1.1")
+        sent = {name.lower(): value for name, value in (header.split(": ", 1) for header in headers)}
+        self.assertEqual({name: sent.pop(name) for name in ("user_key", "key_type")}, {"user_key": key, "key_type": "3scale"})
+        self.assertEqual(set(sent), {"host", "user-agent", "accept", "accept-encoding", "connection"})
+        for wrong in ("two words", "line\r\nX: 1", "schlüssel", "k" * 201):
+            with self.assertRaises(ValueError) as caught:
+                default_providers({"BOXTRACK_UPCITEMDB_KEY": wrong})
+            self.assertNotIn(wrong, str(caught.exception))
+
     def test_open_food_facts_answers(self):
         product = {"product_name": "Tomato ketchup", "generic_name": "Sauce", "brands": "Example, Other", "quantity": "570 g"}
         for change, expected in (
@@ -175,7 +194,9 @@ class ProviderClientTests(unittest.TestCase):
         page = b"<html>Sign in to this network</html>"
         for provider in (OpenFoodFacts, UpcItemDb):
             with self.subTest(provider=provider.name):
-                for status in (401, 403, 500, 502, 503):
+                for status in (401, 403):  # a wrong key, or an address that is blocked
+                    self.refused(provider, (status, {"code": "AUTH_ERR"}), "refused")
+                for status in (500, 502, 503):
                     self.refused(provider, (status, {"product": {"product_name": "No"}, "items": [{"title": "No"}]}), "status")
                 self.refused(provider, (429, {}), "limit")
                 for status, body in ((200, page), (404, page), (200, b"[]"), (200, b"\xff"), (200, b'{"product": '), (200, b"[" * 100000), (200, b"")):
@@ -333,6 +354,12 @@ class OnlineLookupTests(unittest.TestCase):
         self.clock.now += 60
         self.ask(OTHER)
         self.assertEqual(set(self.online._household._recent), {OTHER})  # nothing is kept of a household that stopped
+
+    def test_the_limit_of_a_household_can_be_set(self):
+        self.assertEqual([household_limit(environ) for environ in ({}, {"BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT": ""}, {"BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT": "5"})], [30, 30, 5])
+        for wrong in ("0", "-1", "05", "1.5", " 5", "many", "100000", "\uff15"):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT"):
+                household_limit({"BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT": wrong})
 
     def limited(self, first=((1_000_000, 60),), second=((1_000_000, 60),)):
         self.first.limits, self.second.limits = first, second

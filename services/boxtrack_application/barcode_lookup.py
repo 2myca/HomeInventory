@@ -17,6 +17,7 @@ from collections import deque
 from datetime import date, datetime, timedelta, timezone
 import logging
 from queue import Empty, SimpleQueue
+import re
 from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic
 from typing import Protocol
@@ -33,14 +34,23 @@ from .inventory_reads import InventoryReadService
 
 PROVIDER_SECONDS, TOTAL_SECONDS = 2.0, 4.0
 HIT_DAYS, NOT_FOUND_DAYS = 180, 7
-# Against one household that floods the service. What a provider allows is a limit
-# of the whole server and belongs to the provider (`BarcodeProvider.limits`).
+# Only for fairness: one household must not use up what all of them share. What a
+# provider allows is a limit of the whole server (`BarcodeProvider.limits`).
 LOOKUPS_PER_MINUTE = 30
+HOUSEHOLD_LIMIT_VARIABLE = "BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT"
 BREAKER_FAILURES, BREAKER_SECONDS = 3, 300
 CALLS_AT_ONCE = 4  # per provider
 LOG_SECONDS = 3600
 
 logger = logging.getLogger("boxtrack.barcode_lookup")
+
+
+def household_limit(environ) -> int:
+    """Online lookups of one household in a minute."""
+    value = environ.get(HOUSEHOLD_LIMIT_VARIABLE) or str(LOOKUPS_PER_MINUTE)
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", value):
+        raise ValueError(f"{HOUSEHOLD_LIMIT_VARIABLE} must be a whole number from 1 to 99999")
+    return int(value)
 
 
 class GlobalTypes(Protocol):
@@ -127,12 +137,12 @@ class OnlineLookup:
     household is only counted here; it never reaches a provider.
     """
 
-    def __init__(self, providers, *, clock=monotonic):
+    def __init__(self, providers, *, per_household: int = LOOKUPS_PER_MINUTE, clock=monotonic):
         self.providers = {provider.name: provider for provider in providers}
         self._clock = clock
         self._breakers = {name: CircuitBreaker(clock) for name in self.providers}
         self._slots = {name: BoundedSemaphore(CALLS_AT_ONCE) for name in self.providers}
-        self._household = RollingLimit((LOOKUPS_PER_MINUTE, 60), clock=clock)
+        self._household = RollingLimit((per_household, 60), clock=clock)
         # Providers count requests by address, so all households share these.
         self._service = {name: RollingLimit(*provider.limits, clock=clock) for name, provider in self.providers.items()}
         self.log = OccasionalLog(clock)
@@ -216,6 +226,7 @@ class OnlineLookup:
         else:
             self.log.warn(f"{provider.name}:{reason}", "Online barcode lookup: %s gave no usable answer (%s).",
                           provider.host, {"limit": "its request limit is reached", "status": "unexpected HTTP status",
+                                          "refused": "it refuses this server or its key",
                                           "answer": "unexpected answer", "busy": "too many calls at once"}.get(reason, "error"))
 
 

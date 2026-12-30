@@ -52,6 +52,7 @@ What leaves the server:
 - the barcode, in the address of the request
 - the fixed list of fields that we want back
 - `User-Agent: Comb/0.1.0 (<contact address>)`, which Open Food Facts asks for
+- to UPCitemdb only, and only if one is set: our key
 
 For an operator:
 
@@ -60,19 +61,39 @@ For an operator:
 | Network | Outbound HTTPS to both addresses. The usual `HTTPS_PROXY` and `NO_PROXY` variables work |
 | When it is blocked | Lookups go on with what the household and the cache know. The log has one line about it, at most once an hour |
 | `BOXTRACK_LOOKUP_CONTACT_URL` | Optional. An https address where the provider can reach whoever runs this server. Default: this repository. An invalid one stops the start |
+| `BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT` | Optional. Online lookups of one household in a minute, 30 by default. For fairness between households |
+| `BOXTRACK_UPCITEMDB_KEY` | Optional. The key of a paid UPCitemdb plan. Treat it as a password |
 | To turn it off | The household setting `onlineLookup`. It applies to new lookups at once |
 | A server that handles one request at a time | An online lookup can hold it for up to 4 seconds. The Mac preview is one |
 
-The limits are counted for the whole server, because both providers count by address. When one is used up, that provider is skipped until there is room again, and the log says so once an hour.
+The limits are counted for the whole server, because both providers count by address. When one is used up, that provider is skipped until there is room again, and the log says so once an hour. The counters are per process: a restart empties them, and several server processes would each allow the full number.
+
+### Is the UPCitemdb trial enough?
+
+For one household on normal days, yes. While packing for a move, the 100 a day can run out. Only a barcode that is new to the household and to the cache counts, but every item that is not food does, because Open Food Facts does not know it.
+
+| Limit of the trial | Likely to be reached? |
+| --- | --- |
+| 6 a minute | Rarely. That is a new product every 10 seconds, for a full minute |
+| 100 in 24 hours | On a day with more than 100 new barcodes, yes |
+
+When it is reached, New item opens with the barcode and without a name. Nothing is lost, and nothing is stored as "not found".
+
+| | Trial | DEV, with a key | PRO, with a key |
+| --- | --- | --- | --- |
+| Price, as published on 2026-12-29 | Free | 99 USD a month | 699 USD a month |
+| Lookups a day | 100 | 20,000 | 150,000; we use at most 20,000 |
+| Short limit | 6 a minute | 15 in 30 seconds | 12 a second; we use at most 15 in 30 seconds |
+| Products | The same | The same | The same |
 
 ### For a service with many households
 
-These limits are enough for one household. They are not for a hosted service. Checked on 2026-12-29, nothing decided:
+**Blocked** until the licences and the scale are settled (owner, 2026-12-29; [DECISIONS.md](DECISIONS.md)). What is published, checked on that day:
 
 | Provider | Way out | To know |
 | --- | --- | --- |
 | Open Food Facts | Load its nightly export into a table of our own and look there first, and use the API only for products that are newer | No limit, no waiting, and no barcode leaves the server. About 0.9 GB compressed and 9 GB as CSV, of which we need four fields. The project itself recommends this over many API requests |
-| UPCitemdb | Its DEV plan: 20,000 lookups a day, 99 USD a month | Needs a key, a setting for it, and other limits in `UpcItemDb` |
+| UPCitemdb | Its DEV plan: 20,000 lookups a day, 99 USD a month | The key can be set today |
 
 | Licence question | What the published terms say | Still open |
 | --- | --- | --- |

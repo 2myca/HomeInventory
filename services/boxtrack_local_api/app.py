@@ -1,7 +1,7 @@
 """Compose authenticated inventory reads and mutations without importing GroundCore."""
 import os
 
-from services.boxtrack_application.barcode_lookup import BarcodeLookupService, OnlineLookup
+from services.boxtrack_application.barcode_lookup import BarcodeLookupService, OnlineLookup, household_limit
 from services.boxtrack_application.barcode_providers import default_providers
 from services.boxtrack_application.inventory_reads import InventoryReadService
 from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
@@ -47,8 +47,9 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
     sessions = LocalSessionStore(auth_engine, environ=environ)
 
     # One for both versions: its limits are the instance's, not the contract's.
-    online = OnlineLookup(default_providers(os.environ if environ is None else environ)
-                          if barcode_providers is None else barcode_providers)
+    configured = os.environ if environ is None else environ
+    online = OnlineLookup(default_providers(configured) if barcode_providers is None else barcode_providers,
+                          per_household=household_limit(configured))
 
     def authenticate(request):
         return sessions.authenticate(read_session_cookie(request)).principal.account_id

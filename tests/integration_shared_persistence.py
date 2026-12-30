@@ -8567,6 +8567,19 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual((len(first.asked), len(second.asked)), (3, 5))
         self.assertIsNone(self._cached(code))  # one of them was not asked, so nobody can say "not found"
 
+    def test_a_household_cannot_use_up_what_all_of_them_share(self):
+        """The limit per household is for fairness, and an operator can set it."""
+        from test_barcode_lookup import Clock, FakeProvider
+        from services.boxtrack_application.barcode_lookup import OnlineLookup, household_limit
+        first, second = FakeProvider("openfoodfacts", None, (5, 60)), FakeProvider("upcitemdb")
+        online = OnlineLookup((first, second), per_household=household_limit({"BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT": "3"}), clock=Clock())
+        greedy, other = (self._lookup_household(online=online) for _ in range(2))
+        outcomes = lambda f: [outcome for _, outcome in f.steps(f.look_up(self._new_code()))[3:]]
+        self.assertEqual([outcomes(greedy) for _ in range(5)], [["miss", "miss"]] * 3 + [["rate_limited"] * 2] * 2)
+        with self.assertLogs("boxtrack.barcode_lookup", "WARNING"):  # what is left of 5, then the server's limit
+            self.assertEqual([outcomes(other) for _ in range(3)], [["miss", "miss"]] * 2 + [["rate_limited", "miss"]])
+        self.assertEqual((len(first.asked), len(second.asked)), (5, 6))
+
     def test_codes_that_are_no_product_code_are_never_sent(self):
         from services.boxtrack_application.barcode_providers import Suggestion
         f = self._lookup_household(Suggestion("Never"))

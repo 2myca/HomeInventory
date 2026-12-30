@@ -719,7 +719,6 @@ class LocalInventoryHttpTests(unittest.TestCase):
         from sqlalchemy import delete
         from uuid6 import uuid7
         from services.boxtrack_application.barcode_codes import is_product_code
-        from services.boxtrack_application.barcode_lookup import LOOKUPS_PER_MINUTE
         from services.boxtrack_application.barcode_providers import OpenFoodFacts, ProviderTimeout, Suggestion
         from services.boxtrack_persistence.models import BarcodeLookupCache, CreationReceipt, HouseholdSettings
         from test_barcode_lookup import FakeProvider
@@ -731,8 +730,9 @@ class LocalInventoryHttpTests(unittest.TestCase):
             attribution = OpenFoodFacts.attribution
         first, second = FakeFoodFacts("openfoodfacts"), FakeProvider("upcitemdb")
         # Both versions in one application, as in the measured preview: they share the providers' limits.
-        app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, environ=MODE, enable_candidate_v2=True,
-                                         barcode_providers=(first, second))
+        limit = 14  # set by the operator
+        app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, enable_candidate_v2=True,
+                                         environ={**MODE, "BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT": str(limit)}, barcode_providers=(first, second))
         browser, path = app.test_client(), "/barcodes/{code}/lookup"
         def look_up(prefix, code, status=200, group=GROUP, query="", media=None):
             result = self.validate(browser.get(f"{prefix}/groups/{group}/barcodes/{code}/lookup{query}", base_url=ORIGIN),
@@ -811,7 +811,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
             self.assertEqual(len(first.asked), asked)
             self.assertEqual(switch(V2_PREFIX, True, 2), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 3})
             # The limit is one for both versions.
-            for number in range(LOOKUPS_PER_MINUTE - lookups):
+            for number in range(limit - lookups):
                 self.assertEqual(outcomes(look_up(versions[number % 2], new_code()))[3:], ["miss"] * 2)
             for prefix in versions:
                 self.assertEqual(outcomes(look_up(prefix, new_code()))[3:], ["rate_limited"] * 2)
