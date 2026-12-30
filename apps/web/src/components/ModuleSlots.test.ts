@@ -96,6 +96,7 @@ describe('module slots', () => {
     try {
       expect(w.find('.module-teaser').exists()).toBe(false)
       const more = w.findAll('button').find(button => button.text() === 'More')!
+      more.element.focus()
       await more.trigger('click')
       const teaser = w.get('.module-teaser')
       expect(teaser.attributes('aria-label')).toBe('Fixture is off. Learn how to enable it')
@@ -109,7 +110,10 @@ describe('module slots', () => {
       await dialog.trigger('cancel')
       await nextTick()
       expect(w.find('.local-modal').exists()).toBe(false)
+      expect(w.get('.comb-sheet').attributes('open')).toBeDefined()
       expect(document.activeElement).toBe(teaser.element)
+      await w.get('.comb-sheet-close').trigger('click')
+      expect(document.activeElement).toBe(more.element)
     } finally { w.unmount(); window.innerWidth = oldWidth }
   })
 

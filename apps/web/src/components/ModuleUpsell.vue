@@ -9,6 +9,7 @@ const emit = defineEmits<{ close: [] }>()
 <template>
   <LocalModal :title="'Enable ' + state.module.name" @close="emit('close')">
     <p>{{ state.available ? state.module.name + ' is off for this household.' : state.module.name + ' is not available on this installation.' }}</p>
+    <p v-if="state.module.homeCard">{{ state.module.homeCard.description }}</p>
     <slot v-if="!state.available" name="offer" />
     <template v-else-if="role === 'owner'">
       <button type="button" class="local-primary" disabled>Enable</button>
