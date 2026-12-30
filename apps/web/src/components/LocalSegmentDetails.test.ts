@@ -366,10 +366,10 @@ describe('stock rows and details', () => {
     wrapper.unmount()
   })
 
-  it('edits measured stock as a whole without converting its exact quantity', async () => {
-    const item2: V2['CatalogueItem'] = { ...item, upc: null, category: null, quantityUnit: 'g' }
-    const quantity = { unit: 'g' as const, amount: '10.000001' }
-    const zero = { unit: 'g' as const, amount: '0.000000' }
+  for (const counted of [false, true]) it(counted ? 'sends a canonical counted v2 partial quantity' : 'edits measured stock as a whole without converting its exact quantity', async () => {
+    const item2: V2['CatalogueItem'] = { ...item, upc: null, category: null, quantityUnit: counted ? 'count' : 'g' }
+    const quantity = counted ? { unit: 'count' as const, amount: '12' } : { unit: 'g' as const, amount: '10.000001' }
+    const zero = counted ? { unit: 'count' as const, amount: '0' } : { unit: 'g' as const, amount: '0.000000' }
     const segment: V2['SearchMatch'] = { item: item2, placement: { ...fixture([3]).rows[0]!.placement, containerId: null, locationId: null, notes: null, locationNote: null, quantity },
       purpose: null, container: null, effectiveLocationId: null, details: [],
       displayGroup: { key: 'b'.repeat(64), label: 'Flour', quantity, byPurpose: { household: zero, sale: zero, unassigned: quantity } } }
@@ -379,7 +379,9 @@ describe('stock rows and details', () => {
       if (req.method === 'PATCH') {
         writes.push(await req.json())
         expect(url.pathname).toMatch(/\/group-details$/)
-        return json({ changeId: id(900), changes: [{ source: { placementId: segment.placement.id, version: 5, quantity }, created: null }] })
+        return json({ changeId: id(900), changes: [{ source: { placementId: segment.placement.id, version: 5,
+          quantity: counted ? { unit: 'count', amount: '10' } : quantity },
+          created: counted ? { placementId: id(901), version: 1, quantity: { unit: 'count', amount: '2' } } : null }] })
       }
       if (url.pathname.endsWith('/group-details')) {
         const data: V2['GroupDetails'] = { placementId: segment.placement.id, itemId: item.id, token: 'd'.repeat(64), memberCount: 1, quantity,
@@ -394,12 +396,15 @@ describe('stock rows and details', () => {
     })
     const wrapper = mount(LocalSegmentDetails, { props: { row: segment, inventory: createCandidateV2Api(fetcher).forSession(session) } })
     await flushPromises()
-    expect(wrapper.text()).toContain('Whole row')
-    expect(wrapper.find('#apply-detail-count').exists()).toBe(false)
+    if (counted) await wrapper.get('#apply-detail-count').setValue('02')
+    else {
+      expect(wrapper.text()).toContain('Whole row')
+      expect(wrapper.find('#apply-detail-count').exists()).toBe(false)
+    }
     await wrapper.get('#segment-purchaseStore').setValue('Market')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(writes).toEqual([{ purchaseStore: 'Market' }])
+    expect(writes).toEqual([{ purchaseStore: 'Market', ...(counted ? { quantity: { unit: 'count', amount: '2' } } : {}) }])
     wrapper.unmount()
   })
 })
