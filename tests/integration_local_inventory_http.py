@@ -1995,6 +1995,9 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 self.assertEqual(read(part)["data"], now)
                 with patch("services.boxtrack_application.inventory_reads.MAX_GROUP_SEGMENTS", 3), patch("services.boxtrack_application.detail_writes.MAX_GROUP_SEGMENTS", 3):
                     self.assertEqual((read(status=409)["reason"], write(store, 409, token=now["token"])["reason"]), ("group_limit", "group_limit"))
+                from services.boxtrack_persistence.inventory import InventoryReader
+                with patch.object(InventoryReader, "segment_facts", lambda *_: ()):  # members that are gone in every try
+                    self.assertNotIn("reason", read(status=409))
                 # One Undo for everything.
                 def undo(change, status=200, key="new"):
                     response = browser.post(base + f"/detail-changes/{change['changeId']}/undo", base_url=ORIGIN, headers={**HEADERS, "Idempotency-Key": uuid7().hex if key == "new" else key}, json={})

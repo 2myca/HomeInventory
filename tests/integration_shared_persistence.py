@@ -7593,6 +7593,54 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual([type(result) for result in results], [dict, dict])
                 self.assertEqual(f.colours(), ["white", "white", "red", "white"])
 
+    def test_a_group_read_covers_every_member_it_counts(self):
+        """A split is undone in the middle of the read, so a listed member no longer exists."""
+        from services.boxtrack_persistence.inventory import InventoryReader
+        facts, values = InventoryReader.segment_facts, InventoryReader.detail_values
+        for moment in ("before the facts", "before the values"):
+            with self.subTest(moment):
+                f = self._detail_fixture()
+                source = self._segment(f, 5, length=3, columns={"purchase_store": "Old"})
+                split = self._set(f, source, 1, quantity=2, purchaseStore="New", note="New")
+                pending = [split]
+                def vanish(ids):
+                    if len(ids) == 2 and pending:  # the whole group, not the anchor alone
+                        self._undo_details(f, pending.pop())
+                def late_facts(reader, ids):
+                    if moment == "before the facts":
+                        vanish(ids)
+                    return facts(reader, ids)
+                def late_values(reader, ids):
+                    if moment == "before the values":
+                        vanish(ids)
+                    return values(reader, ids)
+                with patch.object(InventoryReader, "segment_facts", late_facts), patch.object(InventoryReader, "detail_values", late_values):
+                    read = self._group(f, source)
+                self.assertEqual(pending, [])
+                shown = read["memberCount"], read["quantity"], read["purchaseStore"], next(d["mixed"] for d in read["details"] if d["definition"]["key"] == "remark")
+                after = (1, 5, {"mixed": False, "value": "Old"}, False)
+                # MariaDB reads one snapshot, so it still sees both. PostgreSQL has to read again.
+                self.assertEqual(shown, after if self.postgres else (2, 5, {"mixed": True, "value": None}, True))
+                self.assertEqual(self._group(f, source)["token"] == read["token"], self.postgres)
+        # On both engines: a read that stays incomplete is refused after three tries, and never answered.
+        f = self._detail_fixture()
+        ids = [self._segment(f, 2, length=3, columns={"purchase_store": store}) for store in ("Old", "New")]
+        for incomplete, readable in ((1, True), (2, True), (3, False), (99, False)):
+            with self.subTest(incomplete=incomplete):
+                tries = []
+                def short(reader, wanted):
+                    tries.append(wanted)
+                    found = facts(reader, wanted)
+                    return found[:1] if len(tries) <= incomplete else found
+                with patch.object(InventoryReader, "segment_facts", short):
+                    if readable:
+                        self.assertEqual(self._group(f, ids[0])["purchaseStore"], {"mixed": True, "value": None})
+                    else:
+                        with self.assertRaises(StockConflict) as caught:
+                            self._group(f, ids[0])
+                        self.assertIs(type(caught.exception), StockConflict)  # no reason, as other conflicts
+                self.assertEqual(len(tries), min(incomplete + 1, 3))
+
     # --- Household default currency (#251) ----------------------------------------
 
     def _currency_household(self, group=None):

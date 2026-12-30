@@ -16,7 +16,7 @@ from .records import location_record, container_record, catalogue_record, placem
 from .activity import activity_record
 from .label_codes import parse_label_code
 from .shared_media import encoded_image
-from .type_details import (MAX_GROUP_SEGMENTS, definition_state, group_details, group_segments, match_page,
+from .type_details import (GROUP_READS, MAX_GROUP_SEGMENTS, definition_state, group_details, group_segments, match_page,
                            match_records, member_page, type_page, type_record)
 
 
@@ -291,16 +291,22 @@ class InventoryReadService:
     def display_group_details(self, placement_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         """What the display group of one segment has in common, and the token
         that changes it as a whole (detail_writes.set_group_details)."""
+        from .stock_quantities import StockConflict
         from .type_detail_rules import DetailConflict
-        with self._detail_reader(account_id=account_id, group_id=group_id) as reader:
-            _require_uuidv7(placement_id, "placement ID")
-            match = reader.placement_information(placement_id)
-            if match is None:
-                raise InventoryNotFound("Inventory not found")
-            rows = group_segments(reader, match.placement)
-            if len(rows) > MAX_GROUP_SEGMENTS:
-                raise DetailConflict("group_limit")
-            return group_details(self, reader, match.placement, rows)
+        for _ in range(GROUP_READS):
+            # Each try is a whole read, in a transaction and with an access check of its own.
+            with self._detail_reader(account_id=account_id, group_id=group_id) as reader:
+                _require_uuidv7(placement_id, "placement ID")
+                match = reader.placement_information(placement_id)
+                if match is None:
+                    raise InventoryNotFound("Inventory not found")
+                rows = group_segments(reader, match.placement)
+                if len(rows) > MAX_GROUP_SEGMENTS:
+                    raise DetailConflict("group_limit")
+                result = group_details(self, reader, match.placement, rows)
+            if result is not None:
+                return result
+        raise StockConflict("The group changed during every read")
 
     def item_details(self, item_id: UUID, *, account_id: UUID, group_id: UUID,
                      page: int = 1, page_size: int = 50) -> Page[dict]:

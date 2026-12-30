@@ -14,6 +14,7 @@ from services.boxtrack_persistence.inventory import Page
 CHOICES = ("choice_single", "choice_multi")
 MAX_LISTED_MEMBERS = 50
 MAX_GROUP_SEGMENTS = 200  # read or changed together (#263)
+GROUP_READS = 3  # tries, when members disappear while they are read
 
 
 def _number(value: Decimal) -> str:
@@ -210,15 +211,21 @@ def _shared(values) -> dict:
     return {"mixed": mixed, "value": values[0] if values and not mixed else None}
 
 
-def group_details(service, reader, placement, rows) -> dict:
+def group_details(service, reader, placement, rows) -> dict | None:
     """What the members `rows` have in common: never the value of one of several.
 
     `rows`, with their versions, were read before anything here. If a member
     changes in between, the token is the older one and a change with it is
     refused; the other way round it would overwrite values nobody saw.
+
+    None if a member is gone, because its split was undone in between: what
+    the others share is not what all of them shared. The facts are read last,
+    so a member that has them also had its values.
     """
     ids = [row.id for row in rows]
-    facts, recorded = reader.segment_facts(ids), reader.detail_values(ids)
+    recorded, facts = reader.detail_values(ids), reader.segment_facts(ids)
+    if {fact.placement.id for fact in facts} != set(ids):
+        return None
     # An archived detail as long as a member has a value, which can be cleared.
     definitions = {row.id: row for row in reader.type_definitions([placement.item_id]).get(placement.item_id, ())}
     definitions.update((definition.id, definition) for pairs in recorded.values() for _, definition in pairs)
@@ -235,7 +242,7 @@ def group_details(service, reader, placement, rows) -> dict:
             "purchasedOn": _shared([fact.placement.purchased_on.isoformat() if fact.placement.purchased_on else None
                                     for fact in facts]),
             "purchaseStore": _shared([fact.placement.purchase_store for fact in facts]),
-            "records": _unit_records(service, facts[0]) if one_unit and facts else None,
+            "records": _unit_records(service, facts[0]) if one_unit else None,
             "recordCounts": _record_counts(facts)}
 
 

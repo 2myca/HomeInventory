@@ -565,6 +565,6 @@ segment, `PATCH /placements/{placementId}/details`, is unchanged.
 | 409 `group_limit` | More than 200 segments, for the read and for the write |
 | 409 `no_change` | All these units already have the requested values |
 | 409 `measured_whole_only`, `detail_archived` | As for one segment |
-| 409 without a `reason` | Too many units, used-up stock, a reused key, a refused Undo |
+| 409 without a `reason` | Too many units, used-up stock, a reused key, a refused Undo. For the read: segments disappeared during each of three tries, so read again |
 | 412 | The token is outdated. The same shape as an outdated version |
 | 428 | No `If-Match` |

@@ -13109,7 +13109,7 @@
             }
           },
           "409": {
-            "description": "group_limit: the group has more than 200 segments",
+            "description": "group_limit: the group has more than 200 segments. Without a reason: segments disappeared during each of three tries; read again",
             "content": {
               "application/problem+json": {
                 "schema": {
