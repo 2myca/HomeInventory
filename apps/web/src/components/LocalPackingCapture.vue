@@ -315,6 +315,7 @@ function queryChanged(value: string) {
   searchTimer = setTimeout(() => { if (active) void search() }, 250)
 }
 function submitSearch() {
+  if (barcode.value && !query.value.trim() && lookedUp === barcode.value) return
   if (!locked.value && !scopedBox.value && isStoredBarcode(query.value.trim())) {
     barcode.value = query.value.trim()
     query.value = ''
@@ -601,9 +602,9 @@ defineExpose({ processFile })
             </template>
 
             <template v-if="barcode && !query.trim() && !scopedBox && !selected && !types.length && !loading && !searchError">
-          <p v-if="lookingUp" role="status">Looking up…</p>
-          <BarcodeSuggestionCard v-for="(suggestion, index) in barcodeCards" :key="index" :suggestion="suggestion" :disabled="locked" @create="chooseSuggestion(suggestion)" />
-          <p class="subtle">Type a name</p>
+              <p v-if="lookingUp" role="status">Looking up…</p>
+              <BarcodeSuggestionCard v-for="(suggestion, index) in barcodeCards" :key="index" :suggestion="suggestion" :disabled="locked" @create="chooseSuggestion(suggestion)" />
+              <p class="subtle">Type a name</p>
             </template>
           </template>
         </SearchField>

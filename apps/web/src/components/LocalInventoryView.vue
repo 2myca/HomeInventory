@@ -1096,7 +1096,7 @@ function createBarcodeItem(suggestion?: Suggestion) {
   if (blockedNavigation() || !barcodeCode.value || query.value !== barcodeCode.value || barcodeDefinitions.value?.meta.totalCount !== 0 ||
       matches.value?.meta.totalCount !== 0 || householdBarcodeCount.value) return
   barcodeInitialName.value = suggestion ? suggestionName(suggestion) : ''
-  barcodeLookup.cancel()
+  if (barcodeLookingUp.value) barcodeLookup.cancel()
   setRoute({ kind: 'barcode', groupId: props.groupId, code: barcodeCode.value, create: true })
   barcodeCreating.value = true
 }

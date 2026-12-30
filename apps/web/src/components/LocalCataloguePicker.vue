@@ -55,7 +55,7 @@ function select(row: Item) {
   return true
 }
 async function load(number = 1, term = query.value.trim(), unique = false) {
-  if (!active || props.disabled) return
+  if (!active || props.disabled || (equivalent.value && exact.value)) return
   cancelTimer()
   const request = ++generation
   const code = exact.value
@@ -145,7 +145,7 @@ defineExpose({ select, validSelection, scanBarcode, reviewCreation })
 <template>
   <LocalRecordPicker :id="id" ref="picker" :label="label" :query="query" :selected-id="selected?.id" :options="options"
     :loading="loading" :disabled="disabled" scannable placeholder="Search name, UPC or category"
-    @query="changed" @choose="choose" @search="isStoredBarcode(query.trim()) && !exact ? scanBarcode(query.trim()) : load(1, exact || query.trim())" @scan="openScanner">
+    @query="changed" @choose="choose" @search="isStoredBarcode(query.trim()) && !exact ? scanBarcode(query.trim()) : (lookingUp ? undefined : load(1, exact || query.trim()))" @scan="openScanner">
     <template #results>
       <p v-if="exact" class="subtle">Exact barcode: {{ exact }}</p>
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(1, submitted)">Retry</button></p>

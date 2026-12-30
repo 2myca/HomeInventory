@@ -485,3 +485,26 @@ describe('scanner outline lifecycle', () => {
     expect(wrapper.emitted('code')).toBeUndefined()
   })
 })
+
+it('requests 1080p and renegotiates to 720p once a frame exceeds the budget', async () => {
+  frame(1920, 1080)
+  const applyConstraints = vi.fn(async () => { frame(1280, 720) })
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue({
+    getTracks: () => [{ stop: trackStop }],
+    getVideoTracks: () => [{ applyConstraints }],
+  } as unknown as MediaStream)
+  let clock = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  readSoftwareBarcodes.mockImplementation(async () => { clock += 100; return seen() })
+  await scanner()
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
+    audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+  })
+  await nextFrame()
+  expect(sizes()).toEqual([[960, 540], [1152, 378]])
+  expect(applyConstraints).toHaveBeenCalledWith({ width: { ideal: 1280 }, height: { ideal: 720 } })
+  await nextFrame()
+  await nextFrame()
+  expect(applyConstraints).toHaveBeenCalledTimes(1)
+  expect(sizes()).toContainEqual([768, 252])
+})

@@ -2,9 +2,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { lookupMatches, suggestions, suggestionName, useBarcodeSuggestions, type LookupAnswer } from './barcodeSuggestions'
+import type { LocalInventory } from './localApi'
 import BarcodeSuggestionCard from './components/BarcodeSuggestionCard.vue'
 
-const answer: LookupAnswer = {
+const answer: LocalInventory['BarcodeLookup'] = {
   code: '0036000291452', source: 'openfoodfacts', cached: false,
   household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
   suggestion: { name: ' <img src=x onerror=alert(1)> ', brand: ' Sample ', quantity: '400 g ' },
