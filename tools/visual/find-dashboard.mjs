@@ -395,6 +395,12 @@ async function captureStockDetails(page, groupId, name) {
   await row.locator('.stock-unit-list').scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-expanded-' + name + '.png'), animations: 'disabled' })
   const edit = row.getByRole('button', { name: /^Edit details,/ }).first()
+  const requests = []
+  const recordRequest = request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith(root + '/placements/') || path === root + typePath + '/details') requests.push({ method: request.method(), path })
+  }
+  page.on('request', recordRequest)
   await edit.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Edit details', exact: true })
@@ -402,22 +408,34 @@ async function captureStockDetails(page, groupId, name) {
   if (await dialog.getByLabel('Apply to how many?', { exact: true }).inputValue() !== '4') throw new Error('Group editor did not default to all')
   if (!await dialog.getByRole('button', { name: 'Save', exact: true }).isDisabled()) throw new Error('Unchanged editor enabled Save')
   await dialog.getByLabel('Apply to how many?', { exact: true }).fill('2')
-  await dialog.getByLabel('Store', { exact: true }).fill('New store')
-  await dialog.locator('.comb-sheet-content').evaluate(el => { el.scrollTop = 0 })
+  const store = dialog.getByLabel('Store', { exact: true })
+  if (await store.getAttribute('placeholder') !== 'Mixed' || await store.inputValue() !== '') throw new Error('Mixed store was not shown as a placeholder')
+  if (requests.length !== 1 || requests[0].method !== 'GET' || !requests[0].path.endsWith('/group-details'))
+    throw new Error('Group opening did not use exactly one read: ' + JSON.stringify(requests))
+  // Bring the actual mixed field and its explicit Clear into both viewports.
+  await store.locator('..').scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-edit-' + name + '.png'), animations: 'disabled' })
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   if (!await edit.evaluate(el => document.activeElement === el)) throw new Error('Stock details focus not restored')
+  requests.length = 0
   await edit.click()
   await dialog.getByLabel('Apply to how many?', { exact: true }).fill('2')
   await dialog.getByLabel('Store', { exact: true }).fill('New store')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
+  page.off('request', recordRequest)
+  if (requests.length !== 2 || requests[0].method !== 'GET' || requests[1].method !== 'PATCH' ||
+      requests.some(request => !request.path.endsWith('/group-details')))
+    throw new Error('Group edit did not use one read and one write: ' + JSON.stringify(requests))
   const toast = page.locator('.comb-toast').filter({ hasText: 'Details saved' })
   await toast.getByRole('button', { name: 'Undo', exact: true }).click()
   await page.locator('.comb-toast').filter({ hasText: 'Details restored' }).waitFor()
   const restored = await page.request.get(url('/placements/' + first.id))
-  if (!restored.ok() || (await restored.json()).data.purchaseStore !== 'Sample store') throw new Error('Stock detail Undo did not restore original value')
+  const restoredOther = await page.request.get(url('/placements/' + split.created.placementId))
+  if (!restored.ok() || (await restored.json()).data.purchaseStore !== 'Sample store' ||
+      !restoredOther.ok() || (await restoredOther.json()).data.purchaseStore !== 'Other store')
+    throw new Error('Stock detail Undo did not restore original values')
 }
 
 // #250: exercise both tabs and the shared currency search on a genuine
@@ -1101,5 +1119,6 @@ try {
   await writeFile(join(output, 'find-accessibility.json'), JSON.stringify(auditResults, null, 2) + '\n')
 }
 if (auditResults.some(result => result.violations.length)) throw new Error('Find accessibility violations; review find-accessibility.json')
+
 
 

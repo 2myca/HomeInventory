@@ -1,21 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory as V1 } from '../localApi'
+import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, isCounted, countedOne, quantityText, sameQuantity, type InventoryClient, type PackingMatch } from '../packingQuantity'
-import { GroupChanged, countAmount, exactAnchor, initialMembers, moreMembers, checkCompleteMembers, validateExact,
+import { GroupChanged, countAmount, exactAnchor, validateExact,
   detailPatch, nonemptyChange, equalValue, valueOf, type Member, type Exact, type Change, type Value } from '../stockDetailGroups'
 import BottomSheet from './ui/BottomSheet.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
 import LocalChoiceButtons from './LocalChoiceButtons.vue'
 
+type GroupRead = V1['GroupDetails'] | V2['GroupDetails']
 type Definition = V1['TypeDetailRecord']
 type Field = { id: string; label: string; kind: V1['DetailKind']; unit?: string | null; options?: Definition['options']; archived?: boolean }
 const props = defineProps<{ row: PackingMatch; inventory: InventoryClient; member?: Member; unit?: number; filtered?: boolean; segmentOnly?: boolean }>()
-const emit = defineEmits<{ close: []; expired: []; completed: [changeIds: string[], message: string]; review: [] }>()
+const emit = defineEmits<{ close: []; expired: []; completed: [changeId: string | null, message: string]; review: []; reloaded: [] }>()
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
-const records = shallowRef<Exact[]>([])
+const record = shallowRef<Exact | null>(null)
+const groupRead = shallowRef<GroupRead | null>(null)
+const groupMode = computed(() => !props.member && !props.segmentOnly)
+const loaded = computed(() => record.value !== null || groupRead.value !== null)
+const notice = ref('')
+const noticeElement = ref<HTMLElement | null>(null)
+const limit = ref(false)
+const groupLimitMessage = 'Too many rows to edit together. Expand the group to edit units.'
+const archivedDisplays = shallowRef<Record<string, string>>({})
 const fields = shallowRef<Field[]>([])
 const initial = shallowRef<Record<string, Value>>({})
 const mixed = shallowRef<Set<string>>(new Set())
@@ -25,11 +35,21 @@ const count = ref('1')
 const maximum = ref(1)
 const measured = computed(() => !isCounted(props.row.placement.quantity))
 const perUnit = computed(() => props.unit !== undefined)
+const mixedPlaceholder = (id: string) => mixed.value.has(id) && !touched.value.has(id) ? 'Mixed' : undefined
 const readonlyRows = shallowRef<{ label: string; value: string }[]>([])
 let active = true
 onBeforeUnmount(() => { active = false })
 const changedElsewhere = (cause: unknown) => cause instanceof GroupChanged ||
   cause instanceof LocalApiError && [404, 409, 412].includes(cause.status)
+function conflictReason(cause: unknown) {
+  return cause instanceof LocalApiError && cause.status === 409 && cause.problem && 'reason' in cause.problem
+    ? cause.problem.reason : undefined
+}
+async function announce(message: string) {
+  notice.value = message
+  await nextTick()
+  if (active) noticeElement.value?.focus()
+}
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) { emit('expired'); return true }
   return false
@@ -66,13 +86,15 @@ function validate(field: Field, value: Value) {
   return values.length > 0 && values.every(key => field.options?.some(option => option.key === key))
 }
 const quantityValid = computed(() => measured.value || /^\d+$/.test(count.value) &&
-  Number.isSafeInteger(Number(count.value)) && Number(count.value) >= 1 && Number(count.value) <= maximum.value)
+  Number.isSafeInteger(Number(count.value)) && Number(count.value) >= 1 && Number(count.value) <= maximum.value &&
+  (Number(count.value) === maximum.value || Number(count.value) <= 2147483647))
 const requested = computed<Change>(() => {
   const result: Change = {}
   const details: V1['SegmentDetailInput'][] = []
   for (const field of fields.value) {
     if (!touched.value.has(field.id)) continue
     const value = normalize(field, draft.value[field.id] ?? null)
+    if (!mixed.value.has(field.id) && equalValue(value, initial.value[field.id] ?? null)) continue
     if (field.id === 'purchasedOn') result.purchasedOn = typeof value === 'string' ? value : null
     else if (field.id === 'purchaseStore') result.purchaseStore = typeof value === 'string' ? value : null
     else details.push({ definitionId: field.id, value })
@@ -82,26 +104,9 @@ const requested = computed<Change>(() => {
 })
 const valid = computed(() => fields.value.every(field => !touched.value.has(field.id) ||
   validate(field, normalize(field, draft.value[field.id] ?? null))))
-// Select the first N units in the same stable member order as the disclosure.
-// Skip already-equal values per segment (but count its selected units).
-const plan = computed(() => {
-  if (!quantityValid.value) return []
-  let left = Number(count.value)
-  const result: { row: Exact; changes: Change; units?: number }[] = []
-  for (const row of records.value) {
-    const units = measured.value ? undefined : Math.min(left, countAmount(row.placement.quantity))
-    if (units === 0) break
-    if (units !== undefined) left -= units
-    const changes = detailPatch(row, requested.value)
-    if (Object.keys(changes).length) result.push({ row, changes, units })
-  }
-  return result
-})
-const canSave = computed(() => !loading.value && !saving.value && !error.value && valid.value && plan.value.length > 0)
-const archivedValues = (id: string) => {
-  const displays = [...new Set(records.value.map(row => row.details?.find(d => d.definitionId === id)?.display ?? 'Not recorded'))]
-  return displays.length === 1 ? displays[0] : 'Mixed: ' + displays.join(' · ')
-}
+const canSave = computed(() => loaded.value && !loading.value && !saving.value && !error.value &&
+  valid.value && quantityValid.value && Object.keys(requested.value).length > 0)
+const archivedValues = (id: string) => archivedDisplays.value[id] ?? 'Not recorded'
 function choiceValue(id: string) {
   const v = draft.value[id]
   return v === true ? 'yes' : v === false ? 'no' : mixed.value.has(id) && !touched.value.has(id) ? 'mixed' : 'unset'
@@ -156,145 +161,232 @@ async function readonlyValues(row: Exact) {
   }
   return values
 }
-async function load() {
+function setGroupRead(data: GroupRead) {
+  if (data.placementId !== props.row.placement.id || data.itemId !== props.row.item.id ||
+      props.row.placement.groupId !== props.inventory.groupId || props.row.item.groupId !== props.inventory.groupId ||
+      !/^[0-9a-f]{64}$/.test(data.token) || data.memberCount < 1 || data.memberCount > 200 ||
+      !Number.isInteger(data.memberCount) ||
+      (typeof data.quantity === 'number' ? isCandidate(props.inventory)
+        : !isCandidate(props.inventory) || typeof props.row.placement.quantity === 'number' ||
+          data.quantity.unit !== props.row.placement.quantity.unit || !/[1-9]/.test(data.quantity.amount))) throw new GroupChanged()
+  quantityText(data.quantity, true)
+  maximum.value = measured.value ? 1 : countAmount(data.quantity)
+  if (maximum.value < 1) throw new GroupChanged()
+  fields.value = [...data.details.map(detail => detail.definition), ...builtins]
+  const values: Record<string, Value> = {}
+  const different = new Set<string>()
+  const archived: Record<string, string> = {}
+  for (const detail of data.details) {
+    const id = detail.definition.id
+    values[id] = detail.mixed ? null : detail.value
+    if (detail.mixed) different.add(id)
+    if (detail.definition.archived) archived[id] = detail.mixed ? 'Mixed' : detail.display ?? 'Not recorded'
+  }
+  for (const field of builtins) {
+    const value = field.id === 'purchasedOn' ? data.purchasedOn : data.purchaseStore
+    values[field.id] = value.mixed ? null : value.value
+    if (value.mixed) different.add(field.id)
+  }
+  initial.value = values
+  mixed.value = different
+  archivedDisplays.value = archived
+  const records = data.records
+  const readOnlyFields = [
+    ['Serial number', 'serialNumber', records?.asset?.serialNumber],
+    ['Model number', 'modelNumber', records?.asset?.modelNumber],
+    ['Batch', 'batchCode', records?.lot?.batchCode],
+    ['Expiry', 'expiresOn', records?.lot?.expiresOn],
+    ['Purchase price', 'purchase', records?.purchase?.amount != null ? records.purchase.currency + ' ' + records.purchase.amount : null],
+    ['Warranty', 'warranty', records ? [records.purchase?.warrantyDuration != null ? records.purchase.warrantyDuration + ' ' + records.purchase.warrantyUnit : '',
+      records.purchase?.estimatedManufacturerExpiry ? 'Est. ' + records.purchase.estimatedManufacturerExpiry : '',
+      records.policy?.name, records.estimatedExtendedExpiry ? 'Est. ' + records.estimatedExtendedExpiry : ''].filter(Boolean).join(' · ') : null],
+  ] as const
+  readonlyRows.value = readOnlyFields.map(([label, key, value]) => ({
+    label, value: records ? value || 'Not recorded' : 'On ' + data.recordCounts[key] + ' of ' + data.memberCount,
+  }))
+  groupRead.value = data
+}
+async function load(preserve = false) {
+  const previousFields = fields.value
+  const previousDraft = { ...draft.value }
+  const previousTouched = new Set(touched.value)
+  const previousCount = count.value
+  const wasAll = previousCount === String(maximum.value)
   loading.value = true
   error.value = ''
+  limit.value = false
+  notice.value = ''
   try {
-    const exact = await exactAnchor(props.row, props.inventory)
-    if (!active) return
-    let members: Member[]
-    if (props.member) members = [props.member]
-    else if (props.segmentOnly) members = [{ placementId: exact.placement.id, quantity: exact.placement.quantity, purpose: exact.purpose ?? null, version: exact.placement.version }]
-    else {
-      members = initialMembers(exact)
-      const total = exact.displayGroup!.memberCount
-      while (members.length < total) {
-        members = await moreMembers(props.row, props.inventory, members, total)
-        if (!active) return
-      }
-      checkCompleteMembers(props.row, members)
-    }
-    const rows: Exact[] = []
-    const allReadonly: Awaited<ReturnType<typeof readonlyValues>>[] = []
-    for (const member of members) {
-      const row = member.placementId === exact.placement.id ? exact : (await props.inventory.placementInformation(member.placementId)).data
+    if (groupMode.value) {
+      const { data } = await props.inventory.groupDetails(props.row.placement.id)
       if (!active) return
-      validateExact(row, props.row, member, props.inventory)
-      rows.push(row)
-      allReadonly.push(await readonlyValues(row))
+      setGroupRead(data)
+    } else {
+      await loadSegment()
       if (!active) return
     }
-    const defs = await definitions()
-    if (!active) return
-    // A concurrent archive/restore or different definition set must be reviewed.
-    for (const row of rows) for (const value of row.details ?? []) {
-      const def = defs.find(d => d.id === value.definitionId)
-      if (!def || def.kind !== value.kind || def.archived !== value.archived) throw new GroupChanged()
-    }
-    fields.value = [...defs.filter(def => !def.archived || rows.some(row => valueOf(row, def.id) !== null)), ...builtins]
-    if (!rows.length) throw new GroupChanged()
-    const first = rows[0]!
-    const values: Record<string, Value> = {}
-    const different = new Set<string>()
-    for (const field of fields.value) {
-      const value = readValue(first, field.id)
-      if (rows.every(row => equalValue(readValue(row, field.id), value))) values[field.id] = value
-      else { values[field.id] = null; different.add(field.id) }
-    }
-    initial.value = values
-    draft.value = { ...values }
-    mixed.value = different
+    draft.value = { ...initial.value }
     touched.value = new Set()
-    readonlyRows.value = Object.entries(allReadonly[0]!).map(([label, value]) => ({
-      label, value: allReadonly.every(row => Object.entries(row).find(([key]) => key === label)?.[1] === value)
-        ? value || 'Not recorded' : 'Mixed',
-    }))
-    maximum.value = measured.value || perUnit.value ? 1 : rows.reduce((sum, row) => sum + countAmount(row.placement.quantity), 0)
-    if (!Number.isSafeInteger(maximum.value)) throw new Error('Count outside range')
     count.value = String(maximum.value)
-    records.value = rows
+    if (preserve) {
+      for (const field of fields.value) {
+        if (!previousTouched.has(field.id) || !previousFields.some(old => old.id === field.id && old.kind === field.kind)) continue
+        const value = previousDraft[field.id] ?? null
+        // A newly archived field is clear-only. Do not resubmit its old non-null edit.
+        if (field.archived && value !== null) continue
+        draft.value[field.id] = value
+        touched.value.add(field.id)
+      }
+      if (!wasAll && maximum.value > 1) count.value = previousCount
+    }
   } catch (cause) {
     if (active && !expired(cause)) {
-      if (changedElsewhere(cause)) emit('review')
+      if (groupMode.value && conflictReason(cause) === 'group_limit') {
+        limit.value = true
+        error.value = groupLimitMessage
+      } else if (changedElsewhere(cause)) emit('review')
       else error.value = 'Details unavailable.'
     }
   } finally { if (active) loading.value = false }
 }
+async function loadSegment() {
+  const exact = await exactAnchor(props.row, props.inventory)
+  if (!active) return
+  const member = props.member ?? { placementId: exact.placement.id, quantity: exact.placement.quantity,
+    purpose: exact.purpose ?? null, version: exact.placement.version }
+  const row = member.placementId === exact.placement.id ? exact : (await props.inventory.placementInformation(member.placementId)).data
+  if (!active) return
+  validateExact(row, props.row, member, props.inventory)
+  const readOnly = await readonlyValues(row)
+  if (!active) return
+  const defs = await definitions()
+  if (!active) return
+  for (const value of row.details ?? []) {
+    const def = defs.find(d => d.id === value.definitionId)
+    if (!def || def.kind !== value.kind || def.archived !== value.archived) throw new GroupChanged()
+  }
+  fields.value = [...defs.filter(def => !def.archived || valueOf(row, def.id) !== null), ...builtins]
+  initial.value = Object.fromEntries(fields.value.map(field => [field.id, readValue(row, field.id)]))
+  mixed.value = new Set()
+  archivedDisplays.value = Object.fromEntries((row.details ?? []).map(detail => [detail.definitionId, detail.display]))
+  readonlyRows.value = Object.entries(readOnly).map(([label, value]) => ({ label, value: value || 'Not recorded' }))
+  maximum.value = measured.value || perUnit.value ? 1 : countAmount(row.placement.quantity)
+  record.value = row
+}
+async function saveSegment(row: Exact, key: string) {
+  const changes = nonemptyChange(detailPatch(row, requested.value))
+  const units = measured.value ? undefined : Number(count.value)
+  const partial = units !== undefined && units < countAmount(row.placement.quantity)
+  const result = isCandidate(props.inventory)
+    ? await props.inventory.setSegmentDetails(row.placement.id, { ...changes,
+      ...(partial ? { quantity: { unit: 'count', amount: String(units) } } : {}) }, row.placement.version, key)
+    : await props.inventory.setSegmentDetails(row.placement.id, { ...changes,
+      ...(partial ? { quantity: units } : {}) }, row.placement.version, key)
+  const receipt = result.data
+  const source = receipt.source
+  const created = receipt.created
+  const quantity = row.placement.quantity
+  if (source.placementId !== row.placement.id || source.version <= row.placement.version || !receipt.changeId ||
+      (partial ? !created || created.placementId === source.placementId || created.version < 1 ||
+        !isCounted(source.quantity) || !isCounted(created.quantity) ||
+        countAmount(created.quantity) !== units ||
+        countAmount(source.quantity) !== countAmount(quantity) - (units ?? 0)
+        : created !== null || !sameQuantity(source.quantity, quantity))) throw new Error('Unexpected receipt')
+  return receipt.changeId
+}
+async function saveGroup(data: GroupRead, key: string) {
+  const changes = nonemptyChange(requested.value)
+  const partial = !measured.value && Number(count.value) < maximum.value
+  const result = isCandidate(props.inventory)
+    ? await props.inventory.setGroupDetails(data.placementId, { ...changes,
+      ...(partial ? { quantity: { unit: 'count', amount: String(Number(count.value)) } } : {}) }, data.token, key)
+    : await props.inventory.setGroupDetails(data.placementId, { ...changes,
+      ...(partial ? { quantity: Number(count.value) } : {}) }, data.token, key)
+  const receipt = result.data
+  if (!receipt.changeId || !receipt.changes.length || receipt.changes.length > data.memberCount ||
+      new Set(receipt.changes.map(change => change.source.placementId)).size !== receipt.changes.length ||
+      receipt.changes.filter(change => change.created !== null).length > (partial ? 1 : 0))
+    throw new Error('Unexpected receipt')
+  return receipt.changeId
+}
 async function save() {
   if (!canSave.value) return
   saving.value = true
-  const ids: string[] = []
+  notice.value = ''
   try {
-    // Each segment is independently versioned. No client-side rollback or
-    // blind retry on a partial/uncertain result; reload and offer receipt Undo.
-    for (const { row, changes, units } of plan.value) {
-      if (!active) return
-      const key = newActionKey()
-      const partial = units !== undefined && units < countAmount(row.placement.quantity)
-      const result = isCandidate(props.inventory)
-        ? await props.inventory.setSegmentDetails(row.placement.id, { ...nonemptyChange(changes),
-          ...(partial ? { quantity: { unit: 'count', amount: String(units) } } : {}) }, row.placement.version, key)
-        : await props.inventory.setSegmentDetails(row.placement.id, { ...nonemptyChange(changes),
-          ...(partial ? { quantity: units } : {}) }, row.placement.version, key)
-      if (!active) return
-      const receipt = result.data
-      const source = receipt.source
-      const created = receipt.created
-      const quantity = row.placement.quantity
-      if (source.placementId !== row.placement.id || source.version <= row.placement.version ||
-          !receipt.changeId || ids.includes(receipt.changeId) ||
-          (partial ? !created || created.placementId === source.placementId || created.version < 1 ||
-            !isCounted(source.quantity) || !isCounted(created.quantity) ||
-            countAmount(created.quantity) !== units ||
-            countAmount(source.quantity) !== countAmount(quantity) - (units ?? 0)
-            : created !== null || !sameQuantity(source.quantity, quantity)))
-        throw new Error('Unexpected receipt')
-      ids.push(result.data.changeId)
-    }
-    emit('completed', ids, 'Details saved')
+    const key = newActionKey()
+    const changeId = groupRead.value ? await saveGroup(groupRead.value, key) : await saveSegment(record.value!, key)
+    if (active) emit('completed', changeId, 'Details saved')
   } catch (cause) {
     if (!active || expired(cause)) return
-    const message = changedElsewhere(cause) ? 'Changed elsewhere. Reloaded.' : 'Save not confirmed. Reloaded.'
-    emit('completed', ids, ids.length ? 'Some details saved. ' + message : message)
+    if (groupMode.value) {
+      if (cause instanceof LocalApiError && cause.status === 412) {
+        emit('reloaded')
+        await load(true)
+        if (active && !error.value && loaded.value) await announce('Changed elsewhere. Reloaded.')
+        return
+      }
+      const reason = conflictReason(cause)
+      if (reason === 'no_change') { await announce('Nothing to change.'); return }
+      if (reason === 'measured_whole_only') { await announce('Measured stock can only be changed as a whole.'); return }
+      if (reason === 'detail_archived') {
+        emit('reloaded')
+        await load(true)
+        if (active && !error.value && loaded.value) await announce('An archived detail takes no new values.')
+        return
+      }
+      if (reason === 'group_limit') {
+        emit('reloaded')
+        limit.value = true
+        error.value = groupLimitMessage
+        return
+      }
+    }
+    // An uncertain result is never retried; the parent reloads stock before
+    // another edit and offers Undo only for a confirmed receipt.
+    emit('completed', null, changedElsewhere(cause) ? 'Changed elsewhere. Reloaded.' : 'Save not confirmed. Reloaded.')
   } finally { if (active) saving.value = false }
 }
-onMounted(load)
+onMounted(() => load())
 </script>
 <template>
   <BottomSheet open title="Edit details" :close-blocked="saving" @close="emit('close')">
-    <p class="segment-title"><strong>{{ row.displayGroup?.label || row.item.name }}</strong><span v-if="unit"> · Unit {{ unit }}</span></p>
+    <p class="segment-title"><strong>{{ groupMode ? row.item.name : row.displayGroup?.label || row.item.name }}</strong><span v-if="unit"> · Unit {{ unit }}</span></p>
     <p v-if="loading" role="status">Loading details…</p>
-    <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load">Retry</button></p>
-    <form v-if="records.length && !loading && !error" class="local-container-form segment-detail-form" @submit.prevent="save">
+    <p v-if="error" role="alert">{{ error }} <button v-if="!limit" type="button" class="small-action" @click="load(true)">Retry</button></p>
+    <p v-if="notice" ref="noticeElement" tabindex="-1" role="status">{{ notice }}</p>
+    <form v-if="loaded && !loading && !error" class="local-container-form segment-detail-form" @submit.prevent="save">
       <p v-if="filtered && !member && !segmentOnly" class="subtle">Whole group, not just filter matches.</p>
       <template v-if="!measured && !perUnit && maximum > 1">
         <label for="apply-detail-count">Apply to how many?</label>
         <LocalNumberStepper id="apply-detail-count" v-model="count" label="quantity" :max="maximum" :disabled="saving" />
-        <p class="subtle">{{ count === String(maximum) ? 'All ' + maximum + ' units' : 'First ' + count + ' of ' + maximum + ' units in group order' }}</p>
+        <p class="subtle">{{ Number(count) === maximum ? 'All ' + maximum + ' units' : 'First ' + count + ' of ' + maximum + ' units in group order' }}</p>
       </template>
-      <p v-else-if="measured" class="subtle">Whole row · {{ quantityText(member?.quantity ?? (segmentOnly ? row.placement.quantity : row.displayGroup?.quantity ?? row.placement.quantity), true) }}</p>
+      <p v-else-if="measured" class="subtle">Whole row · {{ quantityText(groupRead?.quantity ?? member?.quantity ?? row.placement.quantity, true) }}</p>
       <div v-for="field in fields" :key="field.id" class="segment-field">
         <component :is="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' || (field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5) ? 'span' : 'label'" :for="field.archived || field.kind === 'yes_no' || field.kind === 'choice_multi' || (field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5) ? undefined : 'segment-' + field.id" class="segment-field-label">{{ field.label }}<span v-if="field.unit"> ({{ field.unit }})</span><span v-if="field.archived"> · Archived</span></component>
         <p v-if="field.archived" :id="'segment-' + field.id" class="segment-recorded">{{ touched.has(field.id) ? 'Not recorded' : archivedValues(field.id) }}</p>
         <template v-else>
-          <p v-if="mixed.has(field.id) && !touched.has(field.id)" class="subtle">Mixed values · unchanged until edited</p>
-          <textarea v-if="field.kind === 'long_text'" :id="'segment-' + field.id" :value="textValue(field.id)" maxlength="2000" rows="3" :disabled="saving"
+          <p v-if="field.kind === 'date' && mixed.has(field.id)" :id="'segment-format-' + field.id" class="subtle">YYYY-MM-DD</p>
+          <p v-if="mixedPlaceholder(field.id) && ['yes_no', 'choice_multi', 'choice_single'].includes(field.kind)" class="subtle">Mixed</p>
+          <textarea v-if="field.kind === 'long_text'" :id="'segment-' + field.id" :value="textValue(field.id)" :placeholder="mixedPlaceholder(field.id)" maxlength="2000" rows="3" :disabled="saving"
             @input="setValue(field.id, ($event.target as HTMLTextAreaElement).value || null)" />
-          <LocalChoiceButtons v-else-if="field.kind === 'yes_no'" :id="'segment-' + field.id" :label="field.label" :model-value="choiceValue(field.id)"
+          <LocalChoiceButtons v-else-if="field.kind === 'yes_no'" :id="'segment-' + field.id" :label="field.label + (mixedPlaceholder(field.id) ? ' — Mixed' : '')" :model-value="choiceValue(field.id)"
             :options="[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unset', label: 'Not recorded' }]" :disabled="saving"
             @update:model-value="setValue(field.id, $event === 'unset' ? null : $event === 'yes')" />
-          <div v-else-if="field.kind === 'choice_multi'" :id="'segment-' + field.id" class="segment-options" role="group" :aria-label="field.label">
+          <div v-else-if="field.kind === 'choice_multi'" :id="'segment-' + field.id" class="segment-options" role="group" :aria-label="field.label + (mixedPlaceholder(field.id) ? ' — Mixed' : '')">
             <label v-for="option in field.options" :key="option.key"><input type="checkbox" :checked="chosen(field.id, option.key)" :disabled="saving"
               @change="toggleOption(field.id, option.key, ($event.target as HTMLInputElement).checked)" /> {{ option.label }}</label>
           </div>
           <LocalChoiceButtons v-else-if="field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5" :id="'segment-' + field.id"
-            :label="field.label" :model-value="textValue(field.id) || (mixed.has(field.id) && !touched.has(field.id) ? '!mixed' : '')"
+            :label="field.label + (mixedPlaceholder(field.id) ? ' — Mixed' : '')" :model-value="textValue(field.id) || (mixed.has(field.id) && !touched.has(field.id) ? '!mixed' : '')"
             :options="singleChoiceOptions(field)" :disabled="saving" @update:model-value="setValue(field.id, $event || null)" />
-          <select v-else-if="field.kind === 'choice_single'" :id="'segment-' + field.id" :value="textValue(field.id)" :disabled="saving"
+          <select v-else-if="field.kind === 'choice_single'" :id="'segment-' + field.id" :value="mixedPlaceholder(field.id) ? '!mixed' : textValue(field.id)" :disabled="saving"
             @change="setValue(field.id, ($event.target as HTMLSelectElement).value || null)">
-            <option value="">Not recorded</option><option v-for="option in field.options" :key="option.key" :value="option.key">{{ option.label }}</option>
+            <option v-if="mixedPlaceholder(field.id)" value="!mixed" disabled>Mixed</option><option value="">Not recorded</option><option v-for="option in field.options" :key="option.key" :value="option.key">{{ option.label }}</option>
           </select>
-          <input v-else :id="'segment-' + field.id" :value="textValue(field.id)" :type="field.kind === 'date' ? 'date' : 'text'"
+          <input v-else :id="'segment-' + field.id" :value="textValue(field.id)" :type="field.kind === 'date' && !mixed.has(field.id) ? 'date' : 'text'" :placeholder="mixedPlaceholder(field.id)"
+            :aria-describedby="field.kind === 'date' && mixed.has(field.id) ? 'segment-format-' + field.id : undefined"
             :inputmode="field.kind === 'number' ? 'decimal' : undefined" :maxlength="field.kind === 'short_text' ? 200 : undefined"
             :min="field.kind === 'date' ? '1000-01-01' : undefined" :max="field.kind === 'date' ? '9999-12-31' : undefined"
             :disabled="saving" @input="setValue(field.id, ($event.target as HTMLInputElement).value || null)" />

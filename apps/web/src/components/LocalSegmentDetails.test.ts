@@ -42,8 +42,23 @@ function fixture(quantities = [3, 1]) {
     quantity: quantities.reduce((a, b) => a+b, 0), byPurpose: { sale: quantities[0]!, household: quantities.slice(1).reduce((a,b) => a+b,0), unassigned: 0 } }
   const members = rows.map(row => ({ placementId: row.placement.id, quantity: row.placement.quantity, purpose: row.purpose ?? null }))
   for (const row of rows) row.displayGroup = group
-  const writes: { id: string; body: unknown; version: string | null; key: string | null }[] = []
+  const writes: { id: string; path: string; body: unknown; version: string | null; key: string | null }[] = []
   let refuse = 0
+  let reason: string | undefined
+  let readRefusal = false
+  let unknown = false
+  const groupData: V1['GroupDetails'] = {
+    placementId: rows[0]!.placement.id, itemId: item.id, token: 'b'.repeat(64),
+    memberCount: rows.length, quantity: group.quantity, byPurpose: group.byPurpose,
+    details: defs.map(def => {
+      const recorded = rows[0]!.details?.find(d => d.definitionId === def.id)
+      return { definition: def, mixed: false, value: recorded?.value ?? null, display: recorded?.display ?? null }
+    }),
+    purchasedOn: { mixed: false, value: null },
+    purchaseStore: { mixed: rows.length > 1, value: rows.length > 1 ? null : 'Shop' },
+    records: null, recordCounts: { serialNumber: 0, modelNumber: 0, batchCode: 1, expiresOn: 0, purchase: 0, warranty: 0 },
+  }
+  const problem = (status: number, reason?: string) => new Response(JSON.stringify({ reason }), { status, headers: { 'Content-Type': 'application/json' } })
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
     const req = request as Request, url = new URL(req.url), path = url.pathname
     const segment = rows.find(row => path.includes('/placements/' + row.placement.id))
@@ -51,9 +66,22 @@ function fixture(quantities = [3, 1]) {
       pageSize: Number(url.searchParams.get('pageSize') ?? 24), totalCount: total })
     if (req.method !== 'GET') {
       const body = await req.json()
-      writes.push({ id: segment?.placement.id ?? path.split('/').at(-2)!, body, version: req.headers.get('If-Match'), key: req.headers.get('Idempotency-Key') })
-      if (refuse) return json({}, refuse)
+      writes.push({ path, id: segment?.placement.id ?? path.split('/').at(-2)!, body, version: req.headers.get('If-Match'), key: req.headers.get('Idempotency-Key') })
+      if (unknown) throw new TypeError('Network failure')
+      if (refuse) return problem(refuse, reason)
       if (path.endsWith('/undo')) return json({ changeId: writes.at(-1)!.id, source: { placementId: rows[0]!.placement.id, version: 6, quantity: 3 } })
+      if (path.endsWith('/group-details')) {
+        let left = body.quantity ?? group.quantity
+        const changes = rows.flatMap(row => {
+          if (left <= 0) return []
+          const original = row.placement.quantity
+          const units = Math.min(left, original)
+          left -= units
+          return [{ source: { placementId: row.placement.id, version: 5, quantity: units < original ? original - units : original },
+            created: units < original ? { placementId: id(500), version: 1, quantity: units } : null }]
+        })
+        return json({ changeId: id(300 + writes.length), changes })
+      }
       const original = segment!.placement.quantity
       const quantity = typeof body.quantity === 'number' ? body.quantity : original
       return json({ changeId: id(300 + writes.length), source: { placementId: segment!.placement.id, version: 5,
@@ -67,6 +95,7 @@ function fixture(quantities = [3, 1]) {
       quantity: row.placement.quantity, purpose: row.purpose, lot: null, assetId: null })
     if (path.endsWith('/stock')) return page(rows.filter(row => !url.searchParams.has('purpose') || row.purpose === url.searchParams.get('purpose')).map(match => ({ match, details: stock(match) })))
     if (segment) {
+      if (path.endsWith('/group-details')) return readRefusal ? problem(409, 'group_limit') : json(groupData)
       if (path.endsWith('/group-members')) {
         const start = (Number(url.searchParams.get('page')) - 1) * 50
         return page(members.slice(start, start + 50).map(member => ({ ...member, version: 4 })), members.length)
@@ -78,7 +107,9 @@ function fixture(quantities = [3, 1]) {
     }
     throw Error('Unexpected request ' + path)
   })
-  return { inventory: createLocalApi(fetcher).forSession(session), rows, writes, fetcher, members, refuse: (status: number) => { refuse = status } }
+  return { inventory: createLocalApi(fetcher).forSession(session), rows, writes, fetcher, members, groupData,
+    refuse: (status: number, code?: string) => { refuse = status; reason = code },
+    refuseRead: () => { readRefusal = true }, loseResponse: () => { unknown = true } }
 }
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -108,7 +139,8 @@ describe('stock rows and details', () => {
     await dialog.get('#segment-purchaseStore').setValue('New shop')
     await dialog.get('form').trigger('submit')
     await flushPromises()
-    expect(f.writes[0]).toMatchObject({ id: f.rows[0]!.placement.id, body: { purchaseStore: 'New shop', quantity: 1 }, version: '"4"', key: expect.any(String) })
+    expect(f.fetcher.mock.calls.some(([req]) => (req as Request).url.endsWith('/group-details'))).toBe(false)
+    expect(f.writes[0]).toMatchObject({ path: expect.stringMatching(/\/details$/), id: f.rows[0]!.placement.id, body: { purchaseStore: 'New shop', quantity: 1 }, version: '"4"', key: expect.any(String) })
     expect(wrapper.find('dialog').exists()).toBe(false)
     expect(useToastStore().current?.message).toBe('Details saved')
     await useToastStore().runAction(useToastStore().current!.id)
@@ -139,14 +171,19 @@ describe('stock rows and details', () => {
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Old detail · Archived')
     expect(wrapper.text()).toContain('Legacy')
-    expect(wrapper.text()).toContain('Mixed values')
+    expect(wrapper.get('#segment-purchaseStore').attributes('placeholder')).toBe('Mixed')
+    expect(wrapper.text()).toContain('On 1 of 2')
+    expect(f.fetcher.mock.calls.map(([req]) => new URL((req as Request).url).pathname)).toEqual([
+      expect.stringMatching(/\/group-details$/),
+    ])
     await wrapper.get('[aria-label="Clear, Old detail"]').trigger('click')
     if (!all) await wrapper.get('#apply-detail-count').setValue('2')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(f.writes).toHaveLength(all ? 2 : 1)
+    expect(f.writes).toHaveLength(1)
+    expect(f.writes[0]).toMatchObject({ path: expect.stringMatching(/\/group-details$/), version: '"' + f.groupData.token + '"', key: expect.any(String) })
     expect(f.writes[0]!.body).toEqual({ details: [{ definitionId: defs[7]!.id, value: null }], ...(all ? {} : { quantity: 2 }) })
-    expect(wrapper.emitted('completed')?.[0]?.[1]).toBe('Details saved')
+    expect(wrapper.emitted('completed')?.[0]).toEqual([id(301), 'Details saved'])
     wrapper.unmount()
   })
 
@@ -191,15 +228,27 @@ describe('stock rows and details', () => {
     expect(wrapper.get('dialog button[type="submit"]').attributes('disabled')).toBeDefined()
     await wrapper.get('#segment-purchaseStore').setValue('New shop')
     f.refuse(412)
+    f.groupData.token = 'c'.repeat(64)
+    f.groupData.purchaseStore = { mixed: false, value: 'External shop' }
+    f.groupData.purchasedOn = { mixed: false, value: '2026-12-01' }
     await wrapper.get('dialog form').trigger('submit')
     await flushPromises()
-    expect(useToastStore().current?.message).toBe('Changed elsewhere. Reloaded.')
+    expect(wrapper.get('dialog').text()).toContain('Changed elsewhere. Reloaded.')
+    expect(document.activeElement?.textContent).toBe('Changed elsewhere. Reloaded.')
+    expect(wrapper.get('#segment-purchaseStore').element).toMatchObject({ value: 'New shop' })
     expect(f.writes).toHaveLength(1)
+    expect(wrapper.get('#segment-purchasedOn').element).toMatchObject({ value: '2026-12-01' })
+    expect(f.fetcher.mock.calls.filter(([req]) => (req as Request).method === 'GET' && (req as Request).url.endsWith('/group-details'))).toHaveLength(3)
+    f.refuse(0)
+    await wrapper.get('dialog form').trigger('submit')
+    await flushPromises()
+    expect(f.writes[1]).toMatchObject({ version: '"' + f.groupData.token + '"', body: { purchaseStore: 'New shop' } })
+    expect(f.writes[1]!.key).not.toBe(f.writes[0]!.key)
     wrapper.unmount()
   })
 
-  it('offers Undo only in the toast and reports a refusal', async () => {
-    const f = fixture([3])
+  for (const refused of [true, false]) it('offers one group Undo, ' + (refused ? 'refused' : 'allowed'), async () => {
+    const f = fixture()
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
       global: { stubs: { LocalMediaGallery: true } } })
     await flushPromises()
@@ -210,35 +259,152 @@ describe('stock rows and details', () => {
     await flushPromises()
     expect(wrapper.findAll('button').some(b => b.text() === 'Undo')).toBe(false)
     expect(useToastStore().current?.action?.label).toBe('Undo')
-    f.refuse(409)
+    expect(f.writes).toHaveLength(1)
+    if (refused) f.refuse(409)
     await useToastStore().runAction(useToastStore().current!.id)
-    expect(useToastStore().current?.message).toBe("Can't undo. Changed since.")
+    expect(useToastStore().current?.message).toBe(refused ? "Can't undo. Changed since." : 'Details restored')
+    expect(f.writes).toHaveLength(2)
+    expect(f.writes[1]).toMatchObject({ path: expect.stringMatching(new RegExp('/detail-changes/' + id(301) + '/undo$')), key: expect.any(String) })
     wrapper.unmount()
   })
 
-  it('edits measured stock as a whole without converting its exact quantity', async () => {
-    const item2: V2['CatalogueItem'] = { ...item, upc: null, category: null, quantityUnit: 'g' }
-    const quantity = { unit: 'g' as const, amount: '10.000001' }
-    const zero = { unit: 'g' as const, amount: '0.000000' }
+  it('clears a mixed field for all without sending other mixed values', async () => {
+    const f = fixture()
+    f.groupData.purchasedOn = { mixed: true, value: null }
+    f.groupData.details[3] = { definition: defs[3]!, mixed: true, value: null, display: null }
+    const wrapper = mount(LocalSegmentDetails, { props: { row: f.rows[0]!, inventory: f.inventory } })
+    await flushPromises()
+    expect(wrapper.get('#segment-' + defs[3]!.id).attributes('placeholder')).toBe('Mixed')
+    expect(wrapper.get('#segment-purchasedOn').attributes('placeholder')).toBe('Mixed')
+    await wrapper.get('[aria-label="Clear, Store"]').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(f.writes.map(w => w.body)).toEqual([{ purchaseStore: null }])
+    wrapper.unmount()
+  })
+
+  it('renders the single-unit values supplied by the group read', async () => {
+    const f = fixture([1])
+    f.groupData.records = { asset: null, lot: null, purchase: null, policy: null, estimatedExtendedExpiry: null }
+    f.groupData.recordCounts.batchCode = 0
+    const wrapper = mount(LocalSegmentDetails, { props: { row: f.rows[0]!, inventory: f.inventory } })
+    await flushPromises()
+    expect(wrapper.get('.segment-readonly').text()).toContain('Not recorded')
+    expect(wrapper.get('.segment-readonly').text()).not.toContain('On 0 of 1')
+    expect(f.fetcher).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('#apply-detail-count').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reloads a group without resurrecting a removed field or losing a surviving edit', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalSegmentDetails, { props: { row: f.rows[0]!, inventory: f.inventory } })
+    await flushPromises()
+    await wrapper.get('#segment-' + defs[3]!.id).setValue('Condition edit')
+    await wrapper.get('#segment-purchaseStore').setValue('Store edit')
+    await wrapper.get('#apply-detail-count').setValue('2')
+    f.refuse(412)
+    f.groupData.details = f.groupData.details.filter(detail => detail.definition.id !== defs[3]!.id)
+    f.groupData.token = 'e'.repeat(64)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('#segment-' + defs[3]!.id).exists()).toBe(false)
+    expect(wrapper.get('#segment-purchaseStore').element).toMatchObject({ value: 'Store edit' })
+    expect(wrapper.get('#apply-detail-count').element).toMatchObject({ value: '2' })
+    f.refuse(0)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(f.writes[1]).toMatchObject({ body: { purchaseStore: 'Store edit', quantity: 2 }, version: '"' + f.groupData.token + '"' })
+    wrapper.unmount()
+  })
+
+  it('does not open a form at the group member limit', async () => {
+    const f = fixture()
+    f.refuseRead()
+    const wrapper = mount(LocalSegmentDetails, { props: { row: f.rows[0]!, inventory: f.inventory } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Too many rows to edit together. Expand the group to edit units.')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(f.fetcher).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  for (const [reason, message] of [
+    ['no_change', 'Nothing to change.'],
+    ['measured_whole_only', 'Measured stock can only be changed as a whole.'],
+    ['detail_archived', 'An archived detail takes no new values.'],
+  ]) it('reports ' + reason + ' without repeating the write', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalSegmentDetails, { props: { row: f.rows[0]!, inventory: f.inventory } })
+    await flushPromises()
+    await wrapper.get('#segment-purchaseStore').setValue('New store')
+    f.refuse(409, reason)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain(message)
+    expect(f.writes).toHaveLength(1)
+    expect(wrapper.emitted('completed')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('refreshes the stock list after an unknown outcome without writing twice or offering Undo', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
+      global: { stubs: { LocalMediaGallery: true } } })
+    await flushPromises()
+    await wrapper.get('[aria-label^="Edit details, USB-C cable"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#segment-purchaseStore').setValue('New shop')
+    f.loseResponse()
+    await wrapper.get('dialog form').trigger('submit')
+    await flushPromises()
+    expect(f.writes).toHaveLength(1)
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    expect(useToastStore().current?.message).toBe('Save not confirmed. Reloaded.')
+    expect(useToastStore().current?.action).toBeUndefined()
+    expect(f.fetcher.mock.calls.filter(([req]) => (req as Request).url.includes('/placements?'))).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  for (const counted of [false, true]) it(counted ? 'sends a canonical counted v2 partial quantity' : 'edits measured stock as a whole without converting its exact quantity', async () => {
+    const item2: V2['CatalogueItem'] = { ...item, upc: null, category: null, quantityUnit: counted ? 'count' : 'g' }
+    const quantity = counted ? { unit: 'count' as const, amount: '12' } : { unit: 'g' as const, amount: '10.000001' }
+    const zero = counted ? { unit: 'count' as const, amount: '0' } : { unit: 'g' as const, amount: '0.000000' }
     const segment: V2['SearchMatch'] = { item: item2, placement: { ...fixture([3]).rows[0]!.placement, containerId: null, locationId: null, notes: null, locationNote: null, quantity },
       purpose: null, container: null, effectiveLocationId: null, details: [],
       displayGroup: { key: 'b'.repeat(64), label: 'Flour', quantity, byPurpose: { household: zero, sale: zero, unassigned: quantity } } }
     const writes: unknown[] = []
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
       const req = request as Request, url = new URL(req.url)
-      if (req.method === 'PATCH') { writes.push(await req.json()); return json({ changeId: id(900), source: { placementId: segment.placement.id, version: 5, quantity }, created: null }) }
+      if (req.method === 'PATCH') {
+        writes.push(await req.json())
+        expect(url.pathname).toMatch(/\/group-details$/)
+        return json({ changeId: id(900), changes: [{ source: { placementId: segment.placement.id, version: 5,
+          quantity: counted ? { unit: 'count', amount: '10' } : quantity },
+          created: counted ? { placementId: id(901), version: 1, quantity: { unit: 'count', amount: '2' } } : null }] })
+      }
+      if (url.pathname.endsWith('/group-details')) {
+        const data: V2['GroupDetails'] = { placementId: segment.placement.id, itemId: item.id, token: 'd'.repeat(64), memberCount: 1, quantity,
+          byPurpose: { household: zero, sale: zero, unassigned: quantity }, details: [],
+          purchasedOn: { mixed: false, value: null }, purchaseStore: { mixed: false, value: null }, records: null,
+          recordCounts: { serialNumber: 0, modelNumber: 0, batchCode: 0, expiresOn: 0, purchase: 0, warranty: 0 } }
+        return json(data)
+      }
       if (url.pathname.includes('/catalogue-items/')) return json([], 200, { page: 1, pageSize: 200, totalCount: 0 })
       if (url.pathname.endsWith('/stock-details')) return json({ placementId: segment.placement.id, itemId: item.id, version: 4, quantity, purpose: null, assetId: null, lot: null })
       return json({ ...segment, displayGroup: { ...segment.displayGroup, members: [{ placementId: segment.placement.id, quantity, purpose: null }], memberCount: 1, membersTruncated: false } })
     })
     const wrapper = mount(LocalSegmentDetails, { props: { row: segment, inventory: createCandidateV2Api(fetcher).forSession(session) } })
     await flushPromises()
-    expect(wrapper.text()).toContain('Whole row')
-    expect(wrapper.find('#apply-detail-count').exists()).toBe(false)
+    if (counted) await wrapper.get('#apply-detail-count').setValue('02')
+    else {
+      expect(wrapper.text()).toContain('Whole row')
+      expect(wrapper.find('#apply-detail-count').exists()).toBe(false)
+    }
     await wrapper.get('#segment-purchaseStore').setValue('Market')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(writes).toEqual([{ purchaseStore: 'Market' }])
+    expect(writes).toEqual([{ purchaseStore: 'Market', ...(counted ? { quantity: { unit: 'count', amount: '2' } } : {}) }])
     wrapper.unmount()
   })
 })
