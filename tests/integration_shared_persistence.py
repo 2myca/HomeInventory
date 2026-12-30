@@ -7307,6 +7307,7 @@ class PersistenceTests(unittest.TestCase):
         """The same IDs, equal change rows included, in two households and in both directions."""
         from uuid6 import uuid7
         from services.boxtrack_application.detail_writes import DetailWriteService
+        from services.boxtrack_application.lock_order import lock_rows
         from services.boxtrack_persistence.models import IndividualAsset, SegmentDetailChange, StockLot, TypeDetailDefinition
         ids = tuple(uuid7() for _ in range(4))
         mine, theirs = self._detail_fixture(ids=ids), self._detail_fixture(ids=ids)
@@ -7384,15 +7385,37 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(everything(other), before)
             self._undo_details(other, other.change, **account)
             self._set(household, pid, self._stored(household)[1][pid], shared="red" if household is mine else "black")
-        # The same change ID, for one segment here and for a group there.
+        # One segment ID in both, of a Type that only its own household has.
+        both = uuid7()
+        for household in (mine, theirs):
+            with inventory_session(self.engine, authorized_group_id=household.group) as session:
+                session.add(CatalogueItem(group_id=household.group, id=(own := uuid7()), name="Own Type"))
+                session.flush()
+                session.add(Placement(group_id=household.group, id=both, item_id=own, container_id=household.box, quantity=2))
+        for household in (mine, theirs):
+            self._undo_details(household, self._set(household, both, 1, purchaseStore="Own"))
+            self._undo_details(household, self._set_group(household, both, purchaseStore="Own"))
+        # The same change ID, for a group here and for one segment there, which only they have.
         for household, other in ((mine, theirs), (theirs, mine)):
-            pid = segments[2]
+            pid = self._segment(other, 2, length=88)
             single = self._set(other, pid, self._stored(other)[1][pid], scope={**other.scope, **account}, purchaseStore="One " + uuid7().hex)
             group = self._set_group(household, segments[0], quantity=6, scope={**household.scope, **account}, purchaseStore="All " + uuid7().hex)
             with inventory_session(self.engine, authorized_group_id=other.group) as session:
                 session.execute(table.update().where(table.c.group_id == other.group, table.c.id == UUID(single["changeId"])).values(id=UUID(group["changeId"])))
             self.assertEqual(len(self._undo_details(household, group, **account)["sources"]), 3)
             self.assertNotIn("sources", self._undo_details(other, group, **account))
+        # Locks stay at home as well: rows with the same IDs, held in one household, never make the other wait.
+        for household, other in ((mine, theirs), (theirs, mine)):
+            with ThreadPoolExecutor(1) as pool, inventory_session(self.engine, authorized_group_id=other.group) as session:
+                # As every write does it: a list could make MariaDB use another index and lock the gap between the households.
+                lock_rows(session, CatalogueItem, other.group, [other.item])
+                lock_rows(session, Placement, other.group, segments)
+                def write():
+                    self._undo_details(household, self._set_group(household, segments[0], purchaseStore="Free"))
+                    pid = segments[2]
+                    return household.stock.transfer_placement(pid, {"quantity": 1, "locationId": str(household.room)}, **household.scope,
+                                                              expected_version=self._stored(household)[1][pid], idempotency_key=uuid7().hex)
+                self.assertIsNotNone(pool.submit(write).result(5)["remaining"])
         # Without access or permission there is no answer and no change, and nothing is erased.
         before = everything(mine)
         for checks, error in ((dict(check_access=lambda *_: True, check_permission=lambda *_: False), InventoryWriteForbidden), (dict(check_access=lambda *_: False, check_permission=lambda *_: True), InventoryNotFound)):
@@ -7524,6 +7547,34 @@ class PersistenceTests(unittest.TestCase):
                         self.assertEqual(held, [], "holds a segment while it waits for the Type")
                 running.result(10)
                 self.assertEqual(waited, needs_type)
+
+    def test_a_split_never_copies_values_from_before_it_waited(self):
+        """On MariaDB its first read fixes what it sees, so a change saved before its lock refuses it,
+        even when the request already names the new version."""
+        from services.boxtrack_application import inventory_updates, stock_transfers
+        f = self._detail_fixture()
+        writes = {
+            "purpose": (inventory_updates, lambda pid, version: f.updates.update_stock_details(pid, {"action": "allocate", "quantity": 1, "purpose": "sale"}, **f.scope, expected_version=version)),
+            "identify one": (inventory_updates, lambda pid, version: f.updates.set_placement_asset(pid, {"serialNumber": "S", "modelNumber": None, "identifyOne": True}, **f.scope, expected_version=version)),
+            "move": (stock_transfers, lambda pid, version: f.stock.transfer_placement(pid, {"quantity": 1, "containerId": str(f.other_box)}, **f.scope, expected_version=version, idempotency_key=f"{pid}{version}"[-60:]))}
+        for name, (module, write) in writes.items():
+            for expected in (1, 2):
+                with self.subTest(name, expected=expected):
+                    source, share, pending = self._segment(f, 3, note="Before"), module.share_types, [True]
+                    def late(*arguments):
+                        if pending:
+                            pending.pop()
+                            self._set(f, source, 1, note="After")
+                        return share(*arguments)
+                    count = len(self._stored(f)[0])
+                    with patch.object(module, "share_types", late), self.assertRaises(InventoryVersionMismatch):
+                        write(source, expected)
+                    self.assertEqual((pending, len(self._stored(f)[0])), ([] if expected == 1 or module is inventory_updates else [True], count))
+            source = self._segment(f, 3, note="Copied")
+            before = set(self._stored(f)[0])
+            write(source, 1)
+            part, = set(self._stored(f)[0]) - before
+            self.assertEqual(self._stored(f)[0][part][1][f.note][1], "Copied")
 
     def test_detail_writes_of_one_type_validate_one_after_the_other(self):
         """Both writers pause after their checks and before they write. Without one lock for the
