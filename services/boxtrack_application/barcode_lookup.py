@@ -179,6 +179,74 @@ class NotAsked(Exception):
         self.outcome = outcome
 
 
+class ProviderRequest:
+    """One request to a provider, in a thread of its own.
+
+    A provider's own timeouts do not cover looking up the server's name: without
+    a network that alone can take 10 seconds or more. So we never wait for the
+    request itself. One that hangs ends by itself, and few can pile up.
+
+    It takes a slot and a part of the quota. The quota of a day is small, and a slot
+    that is lost is lost until the server restarts. So `_begun` decides, once, who is
+    responsible for them. As long as the thread has not begun, that is the one who asks:
+    whatever goes wrong, both are given back and nothing is sent. Once it has begun, the
+    request counts, and the thread frees the slot.
+    """
+
+    def __init__(self, name: str, provider, code: str, seconds: float, slots, quota: RollingLimit):
+        # All that needs memory comes first, while there is nothing to give back.
+        self._provider, self._code, self._seconds = provider, code, seconds
+        self._slots, self._quota, self._taken = slots, quota, None
+        self._begun, self._answers = Lock(), SimpleQueue()
+        self._thread = Thread(target=self._run, name=f"barcode-{name}", daemon=True)
+
+    def start(self) -> None:
+        if not self._slots.acquire(blocking=False):
+            raise NotAsked("error")
+        try:
+            self._taken = self._quota.take()
+            if self._taken is None:
+                raise NotAsked("rate_limited")
+            self._thread.start()
+        except BaseException as problem:
+            # `Thread.start` can also fail after the thread has begun. Then its answer counts.
+            if self._withdraw() or not isinstance(problem, Exception):
+                raise
+
+    def answer(self) -> Suggestion | None:
+        try:
+            suggestion, error = self._answers.get(timeout=self._seconds)
+        except Exception:
+            if self._withdraw():  # the thread has died, or never got its turn
+                raise NotAsked("error") from None
+            raise ProviderTimeout() from None
+        if error is not None:
+            raise error
+        return suggestion
+
+    def _withdraw(self) -> bool:
+        """Give back what was taken, unless the request has begun."""
+        if not self._begun.acquire(blocking=False):
+            return False
+        try:
+            if self._taken is not None:
+                self._quota.give_back(self._taken)
+        finally:
+            self._slots.release()
+        return True
+
+    def _run(self):
+        if not self._begun.acquire(blocking=False):
+            return  # withdrawn: nobody waits for it, and nothing was paid
+        try:
+            answer = self._provider.look_up(self._code, self._seconds), None
+        except Exception as error:
+            answer = None, error
+        finally:
+            self._slots.release()
+        self._answers.put(answer)
+
+
 class OnlineLookup:
     """Steps 4 and 5, with everything that protects the providers and us.
 
@@ -221,12 +289,14 @@ class OnlineLookup:
             return "circuit_open", None
         works = None  # unknown until it has been asked
         try:
-            answers = self._start(name, provider, code, seconds)
-            works = False  # asked: from here on, only an answer speaks for it
-            suggestion = self._receive(answers, seconds)
+            suggestion = self._request(name, provider, code, seconds)
             works = True
             return ("miss" if suggestion is None else "hit"), suggestion
         except NotAsked as skipped:
+            if skipped.outcome == "rate_limited":
+                self.log.warn(f"{name}:used_up", "Online barcode lookup: this server has used all requests that %s allows for now.", provider.host)
+            else:
+                self._report(provider, "busy")
             return skipped.outcome, None  # the next provider may have room
         except Exception as error:
             works = isinstance(error, ProviderDeclined)  # it answered, only not about this code
@@ -235,55 +305,17 @@ class OnlineLookup:
         finally:
             breaker.settle(admission, works)  # always: a trial that nobody settles would block all others
 
-    def _start(self, name, provider, code, seconds) -> SimpleQueue:
-        """Start one request beside this one, or raise NotAsked and leave no trace.
-
-        A provider's own timeouts do not cover looking up the server's name: without
-        a network that alone can take 10 seconds or more. So we never wait for the
-        request itself. One that hangs ends by itself, and few can pile up.
-
-        A request takes a slot and a part of the quota. The slot comes first, and both
-        are given back if the request does not start: the quota of a day is small, and
-        must not go to requests that were never made.
-        """
-        slots, quota = self._slots[name], self._service[name]
-        if not slots.acquire(blocking=False):
-            self._report(provider, "busy")
-            raise NotAsked("error")
-        taken = quota.take()
-        if taken is None:
-            slots.release()
-            self.log.warn(f"{name}:used_up", "Online barcode lookup: this server has used all requests that %s allows for now.", provider.host)
-            raise NotAsked("rate_limited")
-        answers = SimpleQueue()
-
-        def run():
-            try:
-                answer = provider.look_up(code, seconds), None
-            except Exception as error:
-                answer = None, error
-            finally:
-                slots.release()
-            answers.put(answer)
-
+    def _request(self, name, provider, code, seconds) -> Suggestion | None:
+        """The provider's answer or its failure. Whatever goes wrong before it has been
+        asked is NotAsked, also when this server has no memory or thread for a request."""
         try:
-            Thread(target=run, name=f"barcode-{name}", daemon=True).start()
-        except Exception:  # the system has no thread or memory for it
-            quota.give_back(taken)
-            slots.release()
-            self._report(provider, "busy")
+            request = ProviderRequest(name, provider, code, seconds, self._slots[name], self._service[name])
+            request.start()
+        except NotAsked:
+            raise
+        except Exception:
             raise NotAsked("error") from None
-        return answers
-
-    @staticmethod
-    def _receive(answers, seconds):
-        try:
-            result, error = answers.get(timeout=seconds)
-        except Empty:
-            raise ProviderTimeout() from None
-        if error is not None:
-            raise error
-        return result
+        return request.answer()
 
     def _report(self, provider, reason):
         """For the operator. Never the barcode, the household or the provider's words."""
@@ -297,7 +329,7 @@ class OnlineLookup:
                           provider.host, {"limit": "its request limit is reached", "status": "unexpected HTTP status",
                                           "refused": "it refuses this server or its key",
                                           "declined": "it did not take a code",
-                                          "answer": "unexpected answer", "busy": "too many calls at once"}.get(reason, "error"))
+                                          "answer": "unexpected answer", "busy": "this server has no room for another call"}.get(reason, "error"))
 
 
 def _today() -> date:

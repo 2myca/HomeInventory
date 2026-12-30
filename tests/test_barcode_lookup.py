@@ -624,6 +624,93 @@ class OnlineLookupTests(unittest.TestCase):
         self.clock.now += 1  # the day starts with the first real request
         self.assertEqual(self.requests_left(), quota)
 
+    def failures_before_a_request(self):
+        """Every step before the provider is asked, made to fail."""
+        quota = self.online._service["openfoodfacts"]
+        return {
+            "queue": patch.object(barcode_lookup, "SimpleQueue", side_effect=MemoryError()),
+            "lock": patch.object(barcode_lookup, "Lock", side_effect=MemoryError()),
+            "thread object": patch.object(barcode_lookup, "Thread", side_effect=MemoryError()),
+            "quota": patch.object(quota, "take", side_effect=MemoryError()),
+            "thread start": patch.object(barcode_lookup.Thread, "start", side_effect=RuntimeError("can't start new thread")),
+        }
+
+    def assert_untouched(self, calls):
+        """No call, and nothing is held: at once, not after a while."""
+        self.assertEqual(len(self.first.asked), calls)
+        self.assertEqual(self.online._slots["openfoodfacts"]._value, CALLS_AT_ONCE)
+        self.assertEqual(len(self.online._service["openfoodfacts"]._recent.get(None, ())), calls)
+
+    def test_a_failure_before_a_request_leaves_no_trace(self):
+        """Review of #270, finding 4: a queue that could not be made cost a slot for good,
+        a part of the day's quota, and counted as the provider's failure."""
+        quota = 5
+        for step in self.failures_before_a_request():
+            with self.subTest(step=step):
+                self.limited(first=((1000, 60), (quota, 86400)))
+                self.first.asked.clear()
+                with self.failures_before_a_request()[step]:
+                    for _ in range(BREAKER_FAILURES + CALLS_AT_ONCE + quota):
+                        self.assertEqual(self.ask()[0][0], "error")
+                self.assert_untouched(calls=0)
+                self.first.answer = Suggestion("Found")  # the very next lookup works, at the same moment
+                self.assertEqual(self.ask(), (["hit"], Suggestion("Found")))
+                self.assertEqual(self.requests_left(), quota - 1)
+                self.assertEqual(len(self.first.asked), quota)
+
+    def test_a_failure_before_a_trial_leaves_no_trace(self):
+        quota = BREAKER_FAILURES + 3
+        for step in self.failures_before_a_request():
+            with self.subTest(step=step):
+                self.limited(first=((1000, 60), (quota, 86400)))
+                self.first.asked.clear()
+                self.open_circuit()
+                self.free_slots()
+                self.clock.now += BREAKER_SECONDS
+                with self.failures_before_a_request()[step]:
+                    for _ in range(CALLS_AT_ONCE + 2):  # each one is the trial, and is not made
+                        self.assertEqual(self.ask()[0][0], "error")
+                self.assert_untouched(calls=BREAKER_FAILURES)
+                self.first.answer = Suggestion("Found")  # no longer wait: this is the trial, and it closes the circuit
+                self.assertEqual([self.ask()[0] for _ in range(2)], [["hit"]] * 2)
+                self.assertEqual(self.requests_left(), 1)
+                self.assertEqual(len(self.first.asked), quota)
+
+    def test_a_request_counts_once_it_has_begun_even_if_its_start_fails(self):
+        """`Thread.start` waits for the new thread, and can run out of memory while it does."""
+        self.limited(first=((1000, 60), (5, 86400)))
+        self.first.answer = Suggestion("Found")
+        start = barcode_lookup.Thread.start
+        def start_then_fail(thread):
+            start(thread)
+            for _ in range(500):
+                if self.first.asked:
+                    break
+                sleep(0.01)
+            raise MemoryError()
+        with patch.object(barcode_lookup.Thread, "start", start_then_fail):
+            self.assertEqual(self.ask(), (["hit"], Suggestion("Found")))
+        self.free_slots()
+        self.assert_untouched(calls=1)  # one call, paid once, and its slot is free once
+        self.assertEqual(self.requests_left(), 4)
+
+    def test_a_request_that_was_given_up_is_never_sent_later(self):
+        self.limited(first=((1000, 60), (5, 86400)))
+        self.first.answer = Suggestion("Never")
+        for problem in (None, MemoryError()):  # the thread never gets its turn, or its start fails
+            threads = []
+            def start(thread):
+                threads.append(thread)
+                if problem is not None:
+                    raise problem
+            with self.subTest(problem=problem), patch.object(barcode_lookup, "PROVIDER_SECONDS", 0.05), patch.object(barcode_lookup.Thread, "start", start):
+                for _ in range(BREAKER_FAILURES + CALLS_AT_ONCE):
+                    self.assertEqual(self.ask()[0][0], "error")
+            for thread in threads:  # and now they do run
+                thread.run()
+            self.assert_untouched(calls=0)
+        self.assertEqual(self.ask()[0], ["hit"])
+
     def test_quota_and_requests_agree_when_many_ask_at_once(self):
         quota = 25
         self.limited(first=((1000, 60), (quota, 86400)))
