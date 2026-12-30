@@ -417,7 +417,7 @@ class OnlineLookupTests(unittest.TestCase):
 
     def limited(self, first=((1_000_000, 60),), second=((1_000_000, 60),)):
         self.first.limits, self.second.limits = first, second
-        self.online = OnlineLookup((self.first, self.second), clock=self.clock)
+        self.online = OnlineLookup((self.first, self.second), per_household=1000, clock=self.clock)
 
     def test_the_limit_of_a_provider_is_shared_by_all_households(self):
         self.limited(first=((4, 60),))
@@ -459,6 +459,81 @@ class OnlineLookupTests(unittest.TestCase):
             self.assertEqual(self.ask()[0], ["rate_limited", "miss"])
         self.clock.now += 86400
         self.assertEqual(self.ask()[0], ["miss", "miss"])
+
+    def requests_left(self):
+        """What the provider would still take today, by asking it. Its own count of calls decides."""
+        self.first.answer = None
+        before = len(self.first.asked)
+        while self.ask()[0][0] == "miss":
+            self.assertLess(len(self.first.asked) - before, 100)
+        return len(self.first.asked) - before
+
+    def free_slots(self):
+        for _ in range(200):  # a call that hung gives its slot back a moment after it ends
+            if self.online._slots["openfoodfacts"]._value == CALLS_AT_ONCE:
+                return
+            sleep(0.01)
+        self.fail("A slot was not given back")
+
+    def test_full_slots_cost_no_quota(self):
+        released, quota = Event(), CALLS_AT_ONCE + 3
+        self.addCleanup(released.set)
+        self.limited(first=((1000, 60), (quota, 86400)))
+        self.first.answer = lambda: released.wait(30) and None
+        with patch.object(barcode_lookup, "PROVIDER_SECONDS", 0.05), patch.object(barcode_lookup, "BREAKER_FAILURES", 99):
+            outcomes = [self.ask()[0][0] for _ in range(CALLS_AT_ONCE + 10)]
+        self.assertEqual(outcomes, ["timeout"] * CALLS_AT_ONCE + ["error"] * 10)
+        self.assertEqual(len(self.first.asked), CALLS_AT_ONCE)
+        released.set()
+        self.free_slots()
+        self.assertEqual(self.requests_left(), 3)  # those that hung were made and count, the others do not
+        self.assertEqual(len(self.first.asked), quota)
+        self.clock.now += 86399
+        self.assertEqual(self.requests_left(), 0)
+        self.clock.now += 1
+        self.assertEqual(self.requests_left(), quota)
+
+    def test_a_request_that_cannot_start_costs_no_quota(self):
+        quota = 5
+        self.limited(first=((1000, 60), (quota, 86400)))
+        self.first.answer = Suggestion("Never")
+        for problem in (RuntimeError("can't start new thread"), MemoryError()):
+            with patch.object(barcode_lookup.Thread, "start", side_effect=problem):
+                for _ in range(BREAKER_FAILURES + quota + CALLS_AT_ONCE):
+                    self.assertEqual(self.ask(), (["error", "error"], None))
+        self.assertEqual(self.first.asked, [])
+        self.free_slots()
+        self.assertEqual(self.requests_left(), quota)  # all of the day, and no circuit has opened
+        self.clock.now += 86399
+        self.assertEqual(self.requests_left(), 0)
+        self.clock.now += 1  # the day starts with the first real request
+        self.assertEqual(self.requests_left(), quota)
+
+    def test_quota_and_requests_agree_when_many_ask_at_once(self):
+        quota = 25
+        self.limited(first=((1000, 60), (quota, 86400)))
+        self.first.answer = lambda: sleep(0.002)
+        start, started, go = barcode_lookup.Thread.start, [], Event()
+        def sometimes(thread):
+            started.append(thread)
+            if len(started) % 3 == 0:
+                raise RuntimeError("can't start new thread")
+            start(thread)
+        def scan(number):
+            go.wait(30)
+            for _ in range(6):
+                self.online.ask(EAN, group_id=UUID(int=number))
+        scans = [Thread(target=scan, args=(number,)) for number in range(12)]
+        for each in scans:
+            each.start()
+        with patch.object(barcode_lookup.Thread, "start", sometimes):
+            go.set()
+            for each in scans:
+                each.join(30)
+        self.assertGreater(len(started), 3)  # so some of them did fail
+        self.free_slots()
+        self.requests_left()
+        self.assertEqual(len(self.first.asked), quota)  # not one more, and not one less
 
     def test_a_provider_that_hangs_costs_two_seconds_and_all_of_them_four(self):
         online = OnlineLookup((self.first, self.second))  # the real clock

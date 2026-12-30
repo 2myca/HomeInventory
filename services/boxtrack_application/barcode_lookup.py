@@ -97,7 +97,8 @@ class RollingLimit:
         self._clock, self._lock = clock, Lock()
         self._recent: dict[object, deque[float]] = {}
 
-    def take(self, key=None) -> bool:
+    def take(self, key=None) -> float | None:
+        """What was taken, for `give_back`, or None when there is no room."""
         with self._lock:
             now = self._clock()
             # Also forgets households that have stopped, so this cannot grow.
@@ -109,9 +110,15 @@ class RollingLimit:
                     del self._recent[known]
             times = self._recent.get(key, ())
             if any(sum(moment > now - seconds for moment in times) >= count for count, seconds in self._rules):
-                return False
+                return None
             self._recent.setdefault(key, deque()).append(now)
-            return True
+            return now
+
+    def give_back(self, taken: float, key=None) -> None:
+        with self._lock:
+            times = self._recent.get(key, ())
+            if taken in times:  # otherwise it is so old that it no longer counts
+                times.remove(taken)
 
 
 class OccasionalLog:
@@ -128,6 +135,14 @@ class OccasionalLog:
                 return
             self._last[problem] = now
         logger.warning(message + " Reported at most once an hour.", *values)
+
+
+class NotAsked(Exception):
+    """No request was started. So it costs no quota, and says nothing about the provider."""
+
+    def __init__(self, outcome: str):
+        super().__init__(outcome)
+        self.outcome = outcome
 
 
 class OnlineLookup:
@@ -152,7 +167,7 @@ class OnlineLookup:
 
     def ask(self, code: str, *, group_id: UUID) -> tuple[str | None, Suggestion | None, list[dict]]:
         """The provider that knew the code, its suggestion, and how each one answered."""
-        if not self._household.take(group_id):
+        if self._household.take(group_id) is None:
             return None, None, self.skipped("rate_limited")
         attempts, deadline = [], self._clock() + TOTAL_SECONDS
         for name, provider in self.providers.items():
@@ -169,11 +184,12 @@ class OnlineLookup:
         breaker = self._breakers[name]
         if not breaker.allows():
             return "circuit_open", None
-        if not self._service[name].take():
-            self.log.warn(f"{name}:used_up", "Online barcode lookup: this server has used all requests that %s allows for now.", provider.host)
-            return "rate_limited", None  # not a failure, and the next provider may have room
         try:
-            suggestion = self._within(seconds, name, lambda: provider.look_up(code, seconds))
+            answers = self._start(name, provider, code, seconds)
+        except NotAsked as skipped:
+            return skipped.outcome, None  # the next provider may have room
+        try:
+            suggestion = self._receive(answers, seconds)
         except Exception as error:
             breaker.record(isinstance(error, ProviderDeclined))  # it works, and answered
             reason = error.reason if isinstance(error, ProviderError) else "answer"
@@ -182,21 +198,31 @@ class OnlineLookup:
         breaker.record(True)
         return ("miss" if suggestion is None else "hit"), suggestion
 
-    def _within(self, seconds, name, call):
-        """Never wait longer than this for a provider.
+    def _start(self, name, provider, code, seconds) -> SimpleQueue:
+        """Start one request beside this one, or raise NotAsked and leave no trace.
 
-        Its own timeouts do not cover looking up the server's name: without a
-        network that alone can take 10 seconds or more. So the call runs beside
-        the request. A call that hangs ends by itself, and few can pile up.
+        A provider's own timeouts do not cover looking up the server's name: without
+        a network that alone can take 10 seconds or more. So we never wait for the
+        request itself. One that hangs ends by itself, and few can pile up.
+
+        A request takes a slot and a part of the quota. The slot comes first, and both
+        are given back if the request does not start: the quota of a day is small, and
+        must not go to requests that were never made.
         """
-        slots = self._slots[name]
+        slots, quota = self._slots[name], self._service[name]
         if not slots.acquire(blocking=False):
-            raise ProviderError("busy")
+            self._report(provider, "busy")
+            raise NotAsked("error")
+        taken = quota.take()
+        if taken is None:
+            slots.release()
+            self.log.warn(f"{name}:used_up", "Online barcode lookup: this server has used all requests that %s allows for now.", provider.host)
+            raise NotAsked("rate_limited")
         answers = SimpleQueue()
 
         def run():
             try:
-                answer = call(), None
+                answer = provider.look_up(code, seconds), None
             except Exception as error:
                 answer = None, error
             finally:
@@ -205,9 +231,15 @@ class OnlineLookup:
 
         try:
             Thread(target=run, name=f"barcode-{name}", daemon=True).start()
-        except RuntimeError:
+        except Exception:  # the system has no thread or memory for it
+            quota.give_back(taken)
             slots.release()
-            raise ProviderError("busy") from None
+            self._report(provider, "busy")
+            raise NotAsked("error") from None
+        return answers
+
+    @staticmethod
+    def _receive(answers, seconds):
         try:
             result, error = answers.get(timeout=seconds)
         except Empty:
