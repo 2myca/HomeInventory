@@ -45,21 +45,64 @@ class QuantityHouseholdMode(Base):
 
 
 class HouseholdSettings(Base):
-    """Settings of one household (0040). No row means CAD, online lookup on, version 1.
+    """Version of one household's settings document (0040). No row means version 1.
 
-    The default currency prefills new money entries; it says nothing about an
-    amount that is already stored. Read and lock it with household_settings.py.
+    The settings themselves are in setting_values since 0042. This row counts
+    changes of the document as a whole, and every write of one of its settings
+    locks it first. Use household_settings.py.
     """
     __tablename__ = "household_settings"
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
     __mapper_args__ = {"version_id_col": version}
-    default_currency: Mapped[str] = mapped_column(String(3))
-    # Whether a barcode may be looked up at an online provider (0041, #237).
-    online_lookup: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    __table_args__ = (CheckConstraint("version > 0", name="ck_household_settings_version"),)
+
+
+class SettingTypeRow(Base):
+    """A declared setting (0042, #274), copied from setting_types.py by migrate.upgrade.
+
+    Of the instance, not of a household, so without row-level security. The code
+    never reads it back: the declaration is what counts.
+    """
+    __tablename__ = "setting_types"
+    key: Mapped[str] = mapped_column(ascii_text(64), primary_key=True)
+    value_type: Mapped[str] = mapped_column(ascii_text(16))
+    constraints: Mapped[dict] = mapped_column(JSON)
+    default_value: Mapped[object] = mapped_column(JSON)
+    allowed_levels: Mapped[list] = mapped_column(JSON)
+    lockable: Mapped[bool] = mapped_column(Boolean)
+    tab: Mapped[str] = mapped_column(ascii_text(32))
+    group_name: Mapped[str] = mapped_column(ascii_text(32))
+    position: Mapped[int] = mapped_column(Integer)
+    label_key: Mapped[str] = mapped_column(ascii_text(128))
+    description_key: Mapped[str] = mapped_column(ascii_text(128))
     __table_args__ = (
-        CheckConstraint("version > 0", name="ck_household_settings_version"),
-        CheckConstraint("LENGTH(default_currency) = 3 AND ASCII(SUBSTRING(default_currency, 1, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(default_currency, 2, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(default_currency, 3, 1)) BETWEEN 65 AND 90", name="ck_household_default_currency"),
+        CheckConstraint("value_type IN ('bool','string','enum','number','currency')", name="ck_setting_type_value_type"),
+    )
+
+
+class SettingValue(Base):
+    """One setting at one level (0042, #274). Read and write it with setting_values.py.
+
+    Global rows have the zero UUID as household and scope, household rows the
+    household twice, user rows the household and the account. The check of that
+    is in the migration, because the zero UUID is written differently on each engine.
+    """
+    __tablename__ = "setting_values"
+    group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    scope_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)
+    level: Mapped[str] = mapped_column(ascii_text(16), primary_key=True)
+    type_key: Mapped[str] = mapped_column(ascii_text(64), primary_key=True)
+    value: Mapped[object | None] = mapped_column(JSON(none_as_null=True))
+    locked: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
+    updated_by: Mapped[UUID | None] = mapped_column(UUID_TYPE)
+    updated_at_ms: Mapped[int | None] = mapped_column(BigInteger)
+    __mapper_args__ = {"version_id_col": version}
+    __table_args__ = (
+        ForeignKeyConstraint(["type_key"], [f"{SCHEMA}.setting_types.key"], name="fk_setting_value_type"),
+        CheckConstraint("version > 0", name="ck_setting_value_version"),
+        CheckConstraint("NOT locked OR value IS NOT NULL", name="ck_setting_value_lock"),
     )
 
 

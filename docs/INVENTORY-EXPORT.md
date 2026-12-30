@@ -42,7 +42,7 @@ Media bytes live in database columns, so they are included.
 
 | Exported (household inventory data) |
 |---|
-| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, **household_settings**, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, **placement_detail_values**, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, stock_acquisitions, stock_lots, **type_barcodes**, **type_detail_definitions**, warranty_policies |
+| asset_purchases, catalogue_items, container_number_sequences, **container_packing_states**, containers, cost_household_modes, **household_settings**, individual_assets, inventory_activity, item_photos, locations, material_cost_debits, material_cost_destinations, material_cost_operations, media_assets, media_links, placement_cost_components, placement_cost_states, **placement_detail_values**, placements, production_cost_events, production_cost_outputs, production_events, production_inputs, production_outputs, production_recipes, purchase_warranty_snapshots, quantity_household_modes, recipe_components, recipe_revisions, **setting_values**, stock_acquisitions, stock_lots, **type_barcodes**, **type_detail_definitions**, warranty_policies |
 
 | Excluded | Reason |
 |---|---|
@@ -52,9 +52,13 @@ Media bytes live in database columns, so they are included.
 | creation_receipts | Transient 24-hour idempotency receipts |
 | segment_detail_changes | Undo state of detail changes, for 24 hours. It can hold values that were replaced, which an archive should not bring back |
 | quantity_contract_gate | Global schema marker, not household data |
+| setting_types | Declared in the code and copied from it (#274) |
 | barcode_lookup_cache | Online barcode answers of the whole instance (#237). An archive of one household must not carry what others looked up |
 
-No exported table has a foreign key into an excluded table (unit-tested).
+No exported table has a foreign key into an excluded table (unit-tested), except
+`setting_values` into `setting_types`, which every instance has. `setting_values`
+holds the settings of the household and of its accounts; global values belong to
+the instance and are left out.
 The excluded personal and transient choices beyond decision 5 are
 implementation choices for owner review.
 
@@ -65,7 +69,7 @@ tables of that revision, so an archive stays verifiable after later migrations.
 
 | Archive | Result |
 |---|---|
-| Made at 0037 (31 tables), at 0038 or 0039 (34), or at 0040 or later (35) | Verified with this version |
+| Made at 0037 (31 tables), at 0038 or 0039 (34), at 0040 or 0041 (35), or at 0042 or later (36) | Verified with this version |
 | Made at a revision this version does not know, or without one | Refused. Use the BoxTrack version that made it, or a later one |
 
 A migration that creates an exported table adds it to `TABLES_ADDED_AT`; a unit
@@ -78,7 +82,7 @@ can be written without loss. One part exists, for it to call:
 
 | Function | Restores | Rules |
 |---|---|---|
-| `household_settings.restore_household_settings(session, archive)` | The default currency (#251), online lookup (#237) and their version | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings. An archive without the table or the row changes nothing, and the household reads as CAD with online lookup on. An archive made at 0040 restores with online lookup on |
+| `household_settings.restore_household_settings(session, archive)` | The settings of the household and of its accounts (#251, #237, #274), with their locks and versions | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings, then restores nothing at all. An archive without settings changes nothing, and the household reads as the instance's values or the defaults. Archives made at 0040 or 0041 restore like the migration; one made at 0040 has online lookup on. Account IDs are kept |
 
 It is not wired to a command or an HTTP route.
 

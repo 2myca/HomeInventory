@@ -37,6 +37,9 @@ def identifier(n):
 
 
 SETTINGS_AT_0040 = identifier(995)
+# Settings saved at 0041: currency, online lookup and version.
+SETTINGS_AT_0041 = {identifier(990): ("CAD", False, 2), identifier(991): ("JPY", True, 1),
+                    identifier(992): ("BGN", False, 2_147_483_646)}  # a code that has been withdrawn since
 
 
 @contextmanager
@@ -178,13 +181,21 @@ class PersistenceTests(unittest.TestCase):
                     for number, upc in codes.items()])
         upgrade(cls.engine, revision="0040_household_settings")
         # Settings that a household saved before online lookup existed, with its receipt.
-        from services.boxtrack_persistence.models import HouseholdSettings
+        from sqlalchemy import Boolean, Integer, String, column, table
+        from services.boxtrack_persistence.models import UUID_TYPE
+        # The table as it was before 0042, when the settings were its columns.
+        settings = table("household_settings", column("group_id", UUID_TYPE), column("version", Integer), schema="boxtrack_inventory")
+        settings.append_column(column("default_currency", String))
         with migration_fixture_session(cls.engine, SETTINGS_AT_0040) as session:
-            session.execute(HouseholdSettings.__table__.insert().inline().values(
-                group_id=SETTINGS_AT_0040, default_currency="USD", version=2))
+            session.execute(settings.insert().values(group_id=SETTINGS_AT_0040, default_currency="USD", version=2))
             session.add(CreationReceipt(group_id=SETTINGS_AT_0040, account_id=identifier(996), operation="updateHouseholdSettings",
                 key_digest=digest("before-0041"), expires_at=9999999999, response={"defaultCurrency": "USD", "version": 2},
                 payload_digest=digest(json.dumps({"expectedVersion": 1, "defaultCurrency": "USD"}, sort_keys=True, separators=(",", ":")))))
+        upgrade(cls.engine, revision="0041_barcode_lookup")
+        settings.append_column(column("online_lookup", Boolean))
+        for group, (currency, online, version) in SETTINGS_AT_0041.items():
+            with migration_fixture_session(cls.engine, group) as session:
+                session.execute(settings.insert().values(group_id=group, default_currency=currency, online_lookup=online, version=version))
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
@@ -4082,7 +4093,8 @@ class PersistenceTests(unittest.TestCase):
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid "
                 "WHERE n.nspname='boxtrack_inventory' AND relrowsecurity AND relforcerowsecurity"
             )).scalars())
-            self.assertEqual(len(protected), 44)
+            self.assertEqual(len(protected), 45)
+            self.assertIn("setting_values", protected)  # 0042
             self.assertIn("household_settings", protected)  # 0040
             self.assertIn("segment_detail_changes", protected)  # 0039
             self.assertTrue({"type_detail_definitions", "placement_detail_values", "type_barcodes"} <= protected)  # 0038
@@ -4096,6 +4108,7 @@ class PersistenceTests(unittest.TestCase):
             self.assertIn("quantity_household_modes", protected)
             self.assertNotIn("quantity_contract_gate", protected)  # global singleton has no tenant data
             self.assertNotIn("barcode_lookup_cache", protected)  # 0041: the instance's, with no tenant data either
+            self.assertNotIn("setting_types", protected)  # 0042: declared in the code
             self.assertTrue({"production_events", "production_inputs", "production_outputs"} <= protected)
             self.assertTrue({"production_recipes", "recipe_revisions", "recipe_components"} <= protected)
             self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)
@@ -4690,7 +4703,7 @@ class PersistenceTests(unittest.TestCase):
                 command.downgrade(config, "0037_packing_sessions")
         with self.engine.connect() as connection:
             self.assertEqual(connection.execute(text("SELECT version_num FROM boxtrack_inventory.alembic_version")).scalar_one(),
-                             "0041_barcode_lookup")
+                             "0042_settings_registry")
 
     def test_type_detail_definition_checks(self):
         from uuid6 import uuid7
@@ -5552,12 +5565,13 @@ class PersistenceTests(unittest.TestCase):
         """Against the real 0037 schema, not a list (#246 review 6)."""
         from services.boxtrack_persistence.inventory_export import EXCLUDED_TABLES, EXPORTED_TABLES, exported_tables_at
         at_0037 = exported_tables_at("0037_packing_sessions")
-        excluded_later = {"segment_detail_changes", "barcode_lookup_cache"}  # 0039, 0041
+        excluded_later = {"segment_detail_changes", "barcode_lookup_cache", "setting_types"}  # 0039, 0041, 0042
         self.assertEqual(set(at_0037) | set(EXCLUDED_TABLES) - excluded_later | {"alembic_version"}, self.tables_at_0037)
         for revision in ("0038_type_details", "0039_segment_detail_changes"):
-            self.assertEqual(set(exported_tables_at(revision)), set(EXPORTED_TABLES) - {"household_settings"})
+            self.assertEqual(set(exported_tables_at(revision)), set(EXPORTED_TABLES) - {"household_settings", "setting_values"})
         for revision in ("0040_household_settings", "0041_barcode_lookup"):
-            self.assertEqual(exported_tables_at(revision), EXPORTED_TABLES)
+            self.assertEqual(set(exported_tables_at(revision)), set(EXPORTED_TABLES) - {"setting_values"})
+        self.assertEqual(exported_tables_at("0042_settings_registry"), EXPORTED_TABLES)
 
     def test_household_export_includes_type_details(self):
         import tempfile
@@ -7776,11 +7790,13 @@ class PersistenceTests(unittest.TestCase):
         from services.boxtrack_application.household_settings import HouseholdSettingsService
         f = SimpleNamespace(group=group or uuid7(), owner=uuid7(), member=uuid7())
         member = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
-        granted = {f.owner: member | {"boxtrack.household.manage"}, f.member: member}
+        # The admin of the instance is here only a member of the household, to keep the two apart (#274).
+        f.admin = uuid7()
+        granted = {f.owner: member | {"boxtrack.household.manage"}, f.member: member, f.admin: member | {"boxtrack.instance.manage"}}
         f.allow = dict(check_access=lambda a, g: g == f.group and a in granted,
                        check_permission=lambda a, g, p: g == f.group and p in granted.get(a, ()))
         f.settings = HouseholdSettingsService(self.engine, **f.allow)
-        f.as_owner, f.as_member = ({"group_id": f.group, "account_id": account} for account in (f.owner, f.member))
+        f.as_owner, f.as_member, f.as_admin = ({"group_id": f.group, "account_id": account} for account in (f.owner, f.member, f.admin))
         def change(code, version, key=None, **scope):
             return f.settings.update({"defaultCurrency": code}, **{**f.as_owner, **scope}, expected_version=version,
                                      idempotency_key=key or uuid7().hex)
@@ -7788,13 +7804,22 @@ class PersistenceTests(unittest.TestCase):
         return f
 
     def _currency_rows(self, group):
-        """Stored settings, and what a change writes next to them."""
-        from services.boxtrack_persistence.models import HouseholdSettings
+        """The household's own currency with the document's version, and what a change writes next to them."""
+        from services.boxtrack_persistence.models import HouseholdSettings, SettingValue
         with inventory_session(self.engine, authorized_group_id=group) as session:
-            row = session.execute(select(HouseholdSettings.default_currency, HouseholdSettings.version).where(
-                HouseholdSettings.group_id == group)).one_or_none()
+            version = session.scalar(select(HouseholdSettings.version).where(HouseholdSettings.group_id == group))
+            own = dict(session.execute(select(SettingValue.type_key, SettingValue.value).where(
+                SettingValue.group_id == group, SettingValue.level == "household")).all())
+            self.assertFalse(own and version is None, "a value without its document")
             count = lambda model: session.scalar(select(func.count()).select_from(model).where(model.group_id == group))
-            return tuple(row) if row else None, count(InventoryActivity), count(CreationReceipt)
+            return (own.get("household.currency"), version) if version else None, count(InventoryActivity), count(CreationReceipt)
+
+    def _forget_settings(self, group):
+        """As if the household had never changed a setting. Those of its accounts stay."""
+        from services.boxtrack_persistence.models import HouseholdSettings, SettingValue
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            session.execute(SettingValue.__table__.delete().where(SettingValue.group_id == group, SettingValue.level == "household"))
+            session.execute(HouseholdSettings.__table__.delete().where(HouseholdSettings.group_id == group))
 
     def test_household_currency_is_read_by_members_and_changed_by_the_owner(self):
         from uuid6 import uuid7
@@ -7901,28 +7926,23 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(conn.execute(select(func.count()).select_from(table)).scalar_one(), 0)
             with inventory_session(self.engine, authorized_group_id=mine.group) as session:
                 self.assertEqual(session.scalars(select(table.c.group_id)).all(), [mine.group])
-                self.assertEqual(session.execute(table.update().values(default_currency="EUR").where(
+                self.assertEqual(session.execute(table.update().values(version=9).where(
                     table.c.group_id == theirs.group)).rowcount, 0)
             with self.assertRaises(DBAPIError):
                 with inventory_session(self.engine, authorized_group_id=mine.group) as session:
-                    session.execute(table.insert().values(group_id=self._currency_household().group, default_currency="EUR"))
+                    session.execute(table.insert().values(group_id=self._currency_household().group, version=1))
 
-    def test_household_currency_database_checks(self):
+    def test_settings_document_database_checks(self):
         from services.boxtrack_persistence.models import HouseholdSettings
         table, group = HouseholdSettings.__table__, self._currency_household().group
         def insert(**values):
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 session.execute(table.insert().values(group_id=group, **values))
-        # Core inserts skip the service, so the database itself must refuse.
-        for values in (dict(default_currency="cad"), dict(default_currency="CAd"), dict(default_currency="CA"), dict(default_currency="CA "),
-                       dict(default_currency="C4D"), dict(default_currency=""), dict(default_currency="CAD", version=0)):
-            with self.subTest(values=values):
-                self.assert_constraint_violation(lambda: insert(**values), kind="check")
-        with self.assertRaises((IntegrityError, OperationalError)):
-            insert(default_currency=None)
-        insert(default_currency="CAD")
-        self.assertEqual(self._currency_rows(group)[0], ("CAD", 1))
-        self.assert_constraint_violation(lambda: insert(default_currency="USD"), kind="unique")
+        # Core inserts skip the service, so the database itself must refuse. For the values: test_setting_value_checks.
+        self.assert_constraint_violation(lambda: insert(version=0), kind="check")
+        insert()
+        self.assertEqual(self._currency_rows(group)[0], (None, 1))
+        self.assert_constraint_violation(lambda: insert(), kind="unique")
 
     def test_household_currency_changes_no_recorded_amount(self):
         from decimal import Decimal
@@ -7950,7 +7970,7 @@ class PersistenceTests(unittest.TestCase):
                 purchased[placement] = currency
         def recorded():
             tables = capture(self.engine, f.group)["tables"]
-            return {name: rows for name, rows in tables.items() if name not in ("household_settings", "inventory_activity")}
+            return {name: rows for name, rows in tables.items() if name not in ("household_settings", "setting_values", "inventory_activity")}
         before = recorded()
         self.assertEqual(len(before["asset_purchases"]), 4)
         for version, code in enumerate(("USD", "JPY", "CAD"), 1):
@@ -8019,12 +8039,12 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 return restore_household_settings(session, path)
         def forget():
-            with inventory_session(self.engine, authorized_group_id=f.group) as session:
-                session.delete(session.get(HouseholdSettings, f.group))
+            self._forget_settings(f.group)
         with tempfile.TemporaryDirectory() as directory:
             snapshot = capture(self.engine, f.group)
             path = write_archive(snapshot, f"{directory}/new")
-            self.assertEqual(verify_archive(path)["tableCounts"]["household_settings"], 1)
+            counts = verify_archive(path)["tableCounts"]
+            self.assertEqual((counts["household_settings"], counts["setting_values"]), (1, 1))
             forget()
             self.assertEqual(f.settings.get(**f.as_owner)["defaultCurrency"], "CAD")
             self.assertTrue(restore(path))
@@ -8045,20 +8065,25 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(untouched.settings.get(**untouched.as_owner), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 1})
             # An export from before 0040 has no such table.
             older = {**snapshot, "schemaRevision": "0039_segment_detail_changes",
-                     "tables": {name: rows for name, rows in snapshot["tables"].items() if name != "household_settings"}}
+                     "tables": {name: rows for name, rows in snapshot["tables"].items() if name not in ("household_settings", "setting_values")}}
             self.assertFalse(restore(write_archive(older, f"{directory}/older")))
             self.assertEqual(self._currency_rows(f.group)[0], ("JPY", 4))
 
             forget()
-            def altered(name, **values):
-                row, = snapshot["tables"]["household_settings"]
-                return write_archive({**snapshot, "tables": {**snapshot["tables"], "household_settings": [{**row, **values}]}}, f"{directory}/{name}")
-            for number, values in enumerate((dict(default_currency="eur"), dict(default_currency=None), dict(version=0), dict(version="3"))):
-                with self.subTest(values=values), self.assertRaises(InventoryExportError):
-                    restore(altered(f"bad{number}", **values))
+            def altered(name, table="setting_values", **values):
+                row, = snapshot["tables"][table]
+                return write_archive({**snapshot, "tables": {**snapshot["tables"], table: [{**row, **values}]}}, f"{directory}/{name}")
+            for number, (table, values) in enumerate((
+                    ("household_settings", dict(version=0)), ("household_settings", dict(version="3")), ("household_settings", dict(version=True)),
+                    *(("setting_values", values) for values in (
+                        dict(value="eur"), dict(value=True), dict(version=0), dict(version="3"), dict(locked=1), dict(locked=True),
+                        dict(level="global"), dict(level="user"), dict(level="device"), dict(type_key="household.colour"),
+                        dict(scope_id=untouched.group), dict(scope_id="x"), dict(level="global", scope_id=f.member), dict(level="global", scope_id=UUID(int=0)), dict(updated_at_ms="now"), dict(updated_by="me"))))):
+                with self.subTest(table=table, values=values), self.assertRaises(InventoryExportError):
+                    restore(altered(f"bad{number}", table, **values))
             self.assertIsNone(self._currency_rows(f.group)[0])
             # A code that was active when it was saved comes back, even if it has been withdrawn since.
-            self.assertTrue(restore(altered("withdrawn", default_currency="BGN")))
+            self.assertTrue(restore(altered("withdrawn", value="BGN")))
             self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "BGN", "onlineLookup": True, "canManage": True, "version": 3})
             self.assertEqual(f.change("EUR", 3), {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": 4})
 
@@ -8085,8 +8110,7 @@ class PersistenceTests(unittest.TestCase):
                 theirs.change("EUR", 2)
                 path, other = (inventory_export.write_archive(inventory_export.capture(self.engine, f.group), f"{directory}/{name}")
                                for name, f in (("mine", mine), ("theirs", theirs)))
-                with inventory_session(self.engine, authorized_group_id=mine.group) as session:
-                    session.delete(session.get(HouseholdSettings, mine.group))
+                self._forget_settings(mine.group)
                 def verify_then_replace(archive):
                     manifest = verify(archive)
                     replace(Path(path), other.read_bytes())
@@ -8102,6 +8126,563 @@ class PersistenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(inventory_export.InventoryExportError, "another household"):
                     restore()  # the other archive, now that it is verified itself
                 self.assertEqual(self._currency_rows(mine.group)[0], ("USD", 2))
+
+    # --- Settings registry (#274) ---------------------------------------------
+
+    @staticmethod
+    def _every_level(**changes):
+        """The declared settings, but with all three levels and a lock. No declared
+        one has a user level yet."""
+        from dataclasses import replace
+        from services.boxtrack_persistence.setting_types import SETTING_TYPES, Level
+        return patch.dict(SETTING_TYPES, {key: replace(setting, levels=tuple(Level), lockable=True, **changes)
+                                          for key, setting in SETTING_TYPES.items()})
+
+    def _settings_household(self, f=None):
+        """A household with the registry. Global values are the whole database's, so they go afterwards."""
+        from uuid6 import uuid7
+        from services.boxtrack_application.settings import SettingsService
+        from services.boxtrack_persistence.setting_types import Level, SettingKey
+        f = f or self._currency_household()
+        f.registry = SettingsService(self.engine, **f.allow)
+        actors = {"global": f.as_admin, "household": f.as_owner, "user": f.as_member}
+        def put(key, level, value, version, *, receipt=None, by=None, **options):
+            return f.registry.update(SettingKey(key), Level(level), {"value": value, **options}, **(by or actors[level]),
+                                     expected_version=version, idempotency_key=receipt or uuid7().hex)
+        def seen(key, by=None):
+            """The effective value, its source, whether it is locked, and where the account may change it."""
+            row, = (row for row in f.registry.list(**(by or f.as_member))["settings"] if row["key"] == key)
+            return row["value"], row["source"], row["locked"], [level["level"] for level in row["levels"] if level["canChange"]]
+        f.put, f.seen = put, seen
+        self.addCleanup(self._forget_global_settings)
+        return f
+
+    def _forget_global_settings(self):
+        from services.boxtrack_persistence.models import SettingValue
+        with Session(self.engine) as session, session.begin():
+            if self.postgres:
+                session.execute(text("SELECT set_config('boxtrack.settings_admin', 'on', true)"))
+            session.execute(SettingValue.__table__.delete().where(SettingValue.level == "global"))
+
+    def _setting_rows(self, group):
+        """Every stored value of the household, its accounts and the instance, as the export would see them."""
+        from services.boxtrack_persistence.models import SettingValue
+        from services.boxtrack_persistence.setting_values import NOBODY, allow_transfer
+        with inventory_session(self.engine, authorized_group_id=group) as session:
+            allow_transfer(session.connection())
+            return {(row.level, row.scope_id, row.type_key): (row.value, row.locked, row.version) for row in session.scalars(
+                select(SettingValue).where(SettingValue.group_id.in_([group, NOBODY])))}
+
+    def test_setting_resolution_at_every_level(self):
+        from services.boxtrack_application.settings import SettingContext, SettingLocked, get_setting
+        from services.boxtrack_persistence.setting_types import SettingKey
+        key = "household.currency"
+        with self._every_level():
+            f = self._settings_household()
+            other = self._settings_household()
+            def effective(by):
+                with inventory_session(self.engine, authorized_group_id=by["group_id"]) as session:
+                    return get_setting(SettingKey(key), SettingContext(session, by["account_id"]))
+            def check(member, owner, elsewhere):
+                """Value and source for the member who has an own value, for the owner who has none, and in another household."""
+                for (value, source, locked, _), by, household in ((member, f.as_member, f), (owner, f.as_owner, f), (elsewhere, other.as_member, other)):
+                    self.assertEqual(household.seen(key, by)[:3], (value, source, locked))
+                    self.assertEqual(effective(by), value)
+            default = ("CAD", "default", False, None)
+            check(default, default, default)
+            self.assertEqual(self._setting_rows(f.group), {})  # reading stores nothing
+            f.put(key, "global", "USD", 1)
+            check(*[("USD", "global", False, None)] * 3)
+            f.put(key, "household", "EUR", 1)
+            check(("EUR", "household", False, None), ("EUR", "household", False, None), ("USD", "global", False, None))
+            f.put(key, "user", "JPY", 1)
+            check(("JPY", "user", False, None), ("EUR", "household", False, None), ("USD", "global", False, None))
+            self.assertEqual((f.seen(key)[3], f.seen(key, f.as_owner)[3], f.seen(key, f.as_admin)[3]),
+                             (["user"], ["household", "user"], ["global", "user"]))
+
+            # A lock ends the search there. What is stored below stays, but does not count and cannot change.
+            f.put(key, "household", "EUR", 2, locked=True)
+            check(("EUR", "household", True, None), ("EUR", "household", True, None), ("USD", "global", False, None))
+            self.assertEqual((f.seen(key)[3], f.seen(key, f.as_owner)[3]), ([], ["household"]))
+            for value in ("GBP", None):
+                with self.assertRaises(SettingLocked):
+                    f.put(key, "user", value, 2)
+            f.put(key, "global", "USD", 2, locked=True)
+            check(*[("USD", "global", True, None)] * 3)
+            self.assertEqual((f.seen(key)[3], f.seen(key, f.as_owner)[3], f.seen(key, f.as_admin)[3]), ([], [], ["global"]))
+            for level, version in (("household", 3), ("user", 2)):
+                with self.assertRaises(SettingLocked):
+                    f.put(key, level, "GBP", version)
+            f.put(key, "global", "CHF", 3)  # the lock stays when it is not mentioned
+            check(*[("CHF", "global", True, None)] * 3)
+            f.put(key, "global", "CHF", 4, locked=False)
+            check(("EUR", "household", True, None), ("EUR", "household", True, None), ("CHF", "global", False, None))
+
+            # A reset says nothing at that level again, and takes the lock with it.
+            f.put(key, "household", None, 3)
+            check(("JPY", "user", False, None), ("CHF", "global", False, None), ("CHF", "global", False, None))
+            f.put(key, "user", None, 2)
+            f.put(key, "global", None, 5)
+            check(default, default, default)
+            # The rows remain for their versions, so an old If-Match stays old.
+            from services.boxtrack_persistence.setting_values import NOBODY
+            self.assertEqual(self._setting_rows(f.group), {("global", NOBODY, key): (None, False, 6), ("household", f.group, key): (None, False, 4),
+                                                           ("user", f.member, key): (None, False, 3)})
+            for level in ("global", "household", "user"):
+                with self.assertRaises(InventoryVersionMismatch):
+                    f.put(key, level, "USD", 1)
+
+    def test_setting_changes_that_are_refused(self):
+        from services.boxtrack_application.settings import SettingContext, get_setting
+        from services.boxtrack_persistence.setting_types import SettingKey
+        from uuid6 import uuid7
+        f = self._settings_household()
+        currency, online, nobody = "household.currency", "lookup.online", {**f.as_owner, "account_id": uuid7()}
+        # Neither of the two permissions covers the other, and a user level that a setting does not have is not reachable.
+        for level, by, error in (("household", f.as_member, InventoryWriteForbidden), ("household", f.as_admin, InventoryWriteForbidden),
+                                 ("global", f.as_member, InventoryWriteForbidden), ("global", f.as_owner, InventoryWriteForbidden),
+                                 *((level, nobody, InventoryNotFound) for level in ("global", "household", "user")),
+                                 *((level, {**f.as_owner, "group_id": uuid7()}, InventoryNotFound) for level in ("global", "household", "user"))):
+            with self.subTest(level=level, by=by), self.assertRaises(error):
+                f.put(online, level, False, 1, by=by)
+        with self.assertRaises(InventoryNotFound):
+            f.registry.list(**nobody)
+        for key, level, value, options in (
+                *((currency, "household", value, {}) for value in ("usd", "USD ", "ZZZ", "BGN", "", 840, True, ["USD"], {"code": "USD"})),
+                *((online, "household", value, {}) for value in (0, 1, "false", "", [], {})),
+                (online, "user", False, {}), (currency, "user", "USD", {}),  # no such level
+                (online, "household", False, {"locked": True}),  # nothing below it
+                (currency, "global", "USD", {"locked": True}),  # not lockable
+                (online, "global", None, {"locked": True}),  # nothing to lock
+                *((online, "global", False, {"locked": value}) for value in (None, 0, 1, "true")),
+                (online, "household", False, {"accountId": str(f.member)}), (online, "household", False, {"canChange": True})):
+            with self.subTest(key=key, level=level, value=value, options=options), self.assertRaises(ValueError):
+                f.put(key, level, value, 1, **options)
+        for payload in ({}, None, [], {"locked": True}, "USD"):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                f.registry.update(SettingKey.LOOKUP_ONLINE, "global", payload, **f.as_admin, expected_version=1, idempotency_key="k")
+        with self.assertRaises(InventoryPreconditionRequired):
+            f.put(online, "household", False, None)
+        with self.assertRaises(InventoryVersionMismatch):
+            f.put(online, "household", False, 2)
+        with self.assertRaises(ValueError):
+            f.registry.update(SettingKey.LOOKUP_ONLINE, "household", {"value": False}, **f.as_owner, expected_version=1)
+        with self.assertRaises(TypeError):  # plain text is no key, also when it is spelled right
+            f.registry.update(online, "household", {"value": False}, **f.as_owner, expected_version=1, idempotency_key="k")
+        with inventory_session(self.engine, authorized_group_id=f.group) as session, self.assertRaises(TypeError):
+            get_setting(online, SettingContext(session))
+        self.assertEqual((self._setting_rows(f.group), self._currency_rows(f.group)), ({}, (None, 0, 0)))
+
+        # Only an explicit True is a permission, asked for exactly this account and household.
+        from services.boxtrack_application.settings import SettingsService
+        asked = []
+        for answer in (False, None, 1, "yes"):
+            service = SettingsService(self.engine, check_access=f.allow["check_access"],
+                                      check_permission=lambda *question: asked.append(question) or answer)
+            for level in ("global", "household"):
+                with self.assertRaises(InventoryWriteForbidden):
+                    service.update(SettingKey.LOOKUP_ONLINE, level, {"value": False}, **f.as_owner, expected_version=1, idempotency_key="k")
+            self.assertEqual({level["canChange"] for row in service.list(**f.as_owner)["settings"] for level in row["levels"]}, {False})
+        self.assertEqual(set(asked), {(f.owner, f.group, "boxtrack.instance.manage"), (f.owner, f.group, "boxtrack.household.manage")})
+
+    def test_setting_changes_are_versioned_recorded_and_saved_once(self):
+        f = self._settings_household()
+        saved = f.put("lookup.online", "household", False, 1, receipt="same")
+        self.assertEqual(saved, {"key": "lookup.online", "level": "household", "value": False, "locked": False, "version": 2})
+        f.put("lookup.online", "household", True, 2)
+        self.assertEqual(f.put("lookup.online", "household", False, 1, receipt="same"), saved)  # still the original answer
+        for key, level, value, version in (("lookup.online", "household", True, 1), ("lookup.online", "household", False, 3),
+                                           ("household.currency", "household", "USD", 1)):
+            with self.assertRaises(CreationConflict):
+                f.put(key, level, value, version, receipt="same")
+        with self.assertRaises(InventoryWriteForbidden):  # a retry is authorized again
+            f.put("lookup.online", "household", False, 1, receipt="same", by=f.as_member)
+        f.put("lookup.online", "global", False, 1, locked=True)
+        self.assertEqual(f.put("lookup.online", "household", False, 1, receipt="same"), saved)  # it was made before the lock
+        f.put("lookup.online", "global", None, 2)
+        with patch("services.boxtrack_application.settings.append_activity", side_effect=RuntimeError("fixture")):
+            with self.assertRaises(RuntimeError):
+                f.put("household.currency", "household", "USD", 1, receipt="failed")
+        self.assertEqual(self._currency_rows(f.group), ((None, 3), 4, 4))
+        f.put("household.currency", "household", "USD", 1, receipt="failed")
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            events = session.scalars(select(InventoryActivity).where(InventoryActivity.group_id == f.group).order_by(InventoryActivity.id)).all()
+        self.assertEqual({(e.kind, e.subject_type, e.subject_id) for e in events}, {("metadata_changed", "household", f.group)})
+        online = {"fields": ["lookup.online"], "level": "household"}
+        self.assertEqual([(e.actor_id, e.details) for e in events], [
+            (f.owner, {**online, "previousValue": None, "value": False, "version": 2}),
+            (f.owner, {**online, "previousValue": False, "value": True, "version": 3}),
+            (f.admin, {**online, "level": "global", "previousValue": None, "value": False, "previousLocked": False, "locked": True, "version": 2}),
+            (f.admin, {**online, "level": "global", "previousValue": False, "value": None, "previousLocked": True, "locked": False, "version": 3}),
+            (f.owner, {"fields": ["household.currency"], "level": "household", "previousValue": None, "value": "USD", "version": 2})])
+        # The same value again is an edit too, also by the same account within the same millisecond.
+        with patch("services.boxtrack_persistence.setting_values.time_ns", return_value=1_800_000_000_000_000_000):
+            self.assertEqual([f.put("lookup.online", "household", True, version)["version"] for version in (3, 4)], [4, 5])
+        # Who and when, next to the value.
+        from services.boxtrack_persistence.models import SettingValue
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            row = session.scalars(select(SettingValue).where(SettingValue.group_id == f.group, SettingValue.type_key == "household.currency")).one()
+            self.assertEqual(row.updated_by, f.owner)
+            self.assertAlmostEqual(row.updated_at_ms, events[-1].occurred_at_ms, delta=5000)
+
+    def test_personal_settings_stay_out_of_the_history(self):
+        with self._every_level():
+            f = self._settings_household()
+            f.put("household.currency", "user", "JPY", 1)
+            self.assertEqual(self._currency_rows(f.group), (None, 0, 1))  # nor does it touch the household's document
+            self.assertNotIn("JPY", str(f.registry.list(**f.as_owner)))
+        # A household's free text is named, never quoted.
+        with self._every_level(value_type="string", default="None"):
+            f = self._settings_household()
+            f.put("household.currency", "household", "Grandma's house", 1)
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                details = session.scalars(select(InventoryActivity.details).where(InventoryActivity.group_id == f.group)).all()
+            self.assertEqual(details, [{"fields": ["household.currency"], "level": "household", "version": 2}])
+
+    def test_household_settings_answer_from_the_registry(self):
+        """Both contracts change the same values. The older one keeps its own version."""
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_application.settings import SettingLocked
+        f = self._settings_household(self._lookup_household(Suggestion("Online")))
+        document = lambda: tuple(f.settings.get(**f.as_member)[name] for name in ("defaultCurrency", "onlineLookup", "version"))
+        f.change("USD", 1)
+        self.assertEqual(document(), ("USD", True, 2))
+        self.assertEqual(f.seen("household.currency"), ("USD", "household", False, []))
+        # A change in the registry makes an older If-Match of the document outdated.
+        f.put("lookup.online", "household", False, 1)
+        self.assertEqual(document(), ("USD", False, 3))
+        with self.assertRaises(InventoryVersionMismatch):
+            f.change("EUR", 2)
+        # And the other way around, for the setting that was changed only.
+        f.settings.update({"onlineLookup": True}, **f.as_owner, expected_version=3, idempotency_key="on")
+        with self.assertRaises(InventoryVersionMismatch):
+            f.put("lookup.online", "household", False, 2)
+        f.put("household.currency", "household", None, 2)
+        self.assertEqual(document(), ("CAD", True, 5))
+
+        # A global value applies to households that chose nothing, and is no change of theirs.
+        f.put("household.currency", "global", "GBP", 1)
+        self.assertEqual(document(), ("GBP", True, 5))
+        self.assertEqual(f.change("USD", 5)["version"], 6)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            last = session.scalars(select(InventoryActivity).where(InventoryActivity.group_id == f.group).order_by(InventoryActivity.id.desc())).first()
+        self.assertEqual(last.details, {"fields": ["defaultCurrency"], "previousCurrency": "GBP", "defaultCurrency": "USD", "version": 6})
+
+        # Locked off for the instance: no provider is asked, and the older contract cannot turn it on either.
+        f.put("lookup.online", "global", False, 1, locked=True)
+        self.assertEqual(document(), ("USD", False, 6))
+        self.assertEqual([outcome for step, outcome in f.steps(f.look_up(self._new_code()))][-2:], ["disabled", "disabled"])
+        self.assertEqual(f.asked(), [])
+        before = self._setting_rows(f.group), self._currency_rows(f.group)
+        for body in ({"onlineLookup": True}, {"onlineLookup": False}, {"defaultCurrency": "EUR", "onlineLookup": True}):
+            with self.assertRaises(SettingLocked):
+                f.settings.update(body, **f.as_owner, expected_version=6, idempotency_key="locked")
+        self.assertEqual((self._setting_rows(f.group), self._currency_rows(f.group)), before)  # and the currency did not change alone
+        self.assertEqual(f.change("EUR", 6)["version"], 7)  # the other setting is not locked
+        self.assertIs(f.settings.get(**f.as_owner)["canManage"], True)
+
+    def test_an_unreadable_stored_setting_is_never_replaced_by_the_default(self):
+        """The default would turn online lookup back on."""
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_persistence.models import SettingValue
+        from services.boxtrack_persistence.setting_types import UnreadableSetting
+        f = self._settings_household(self._lookup_household(Suggestion("Online")))
+        f.put("lookup.online", "household", False, 1)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.execute(SettingValue.__table__.update().where(SettingValue.group_id == f.group).values(value="off"))
+        for call in (lambda: f.settings.get(**f.as_owner), lambda: f.registry.list(**f.as_owner), lambda: f.look_up(self._new_code())):
+            with self.assertRaises(UnreadableSetting):
+                call()
+        self.assertEqual(f.asked(), [])
+
+    def test_setting_changes_at_once(self):
+        """At every level, also the first change, when there is no row to lock yet."""
+        key = "household.currency"
+        with self._every_level():
+            f = self._settings_household()
+            for level in ("global", "household", "user"):
+                for version in range(1, 5):
+                    barrier = Barrier(2, timeout=10)
+                    def attempt(code):
+                        barrier.wait()
+                        try:
+                            return f.put(key, level, code, version)["value"]
+                        except InventoryVersionMismatch:
+                            return "stale"
+                    with ThreadPoolExecutor(2) as pool:
+                        results = list(pool.map(attempt, ("USD", "EUR")))
+                    self.assertEqual(results.count("stale"), 1, (level, results))
+                    winner, = set(results) - {"stale"}
+                    self.assertEqual(f.seen(key)[:2], (winner, level))
+                with ThreadPoolExecutor(3) as pool:
+                    retried = list(pool.map(lambda _: f.put(key, level, "CHF", 5, receipt="one key " + level), range(3)))
+                self.assertEqual(retried, [{"key": key, "level": level, "value": "CHF", "locked": False, "version": 6}] * 3)
+        # Through both contracts: one of them sees the other's version, and nothing is counted twice.
+        f = self._settings_household()
+        barrier = Barrier(2, timeout=10)
+        def older():
+            barrier.wait()
+            try:
+                return f.settings.update({"onlineLookup": False}, **f.as_owner, expected_version=1, idempotency_key="older")["version"]
+            except InventoryVersionMismatch:
+                return "stale"
+        def registry():
+            barrier.wait()
+            try:
+                return f.put("lookup.online", "household", False, 1)["version"]
+            except InventoryVersionMismatch:
+                return "stale"
+        with ThreadPoolExecutor(2) as pool:
+            results = [future.result() for future in (pool.submit(older), pool.submit(registry))]
+        self.assertEqual(sorted(map(str, results)), ["2", "stale"])
+        self.assertEqual(self._currency_rows(f.group), ((None, 2), 1, 1))
+
+    def test_settings_are_isolated_between_households_and_accounts(self):
+        from services.boxtrack_persistence.models import SettingValue
+        from services.boxtrack_persistence.setting_types import Level, SettingKey
+        from services.boxtrack_persistence.setting_values import NOBODY, read_settings
+        key = "household.currency"
+        with self._every_level():
+            mine, theirs = self._settings_household(), self._settings_household()
+            theirs.put(key, "household", "JPY", 1, receipt="key")
+            theirs.put(key, "user", "EUR", 1, receipt="user key")
+            self.assertEqual(mine.seen(key)[:2], ("CAD", "default"))
+            self.assertEqual(theirs.seen(key, theirs.as_owner)[:2], ("JPY", "household"))  # not the member's own
+            mine.put(key, "household", "USD", 1, receipt="key")  # version and receipt key belong to one household
+            mine.put(key, "user", "GBP", 1, receipt="user key")
+            mine.put(key, "user", "CHF", 1, receipt="user key", by=mine.as_owner)  # and here to one account
+            mine.put(key, "global", "SEK", 1)
+            self.assertEqual([mine.seen(key, by)[0] for by in (mine.as_member, mine.as_owner, mine.as_admin)], ["GBP", "CHF", "USD"])
+            self.assertEqual([theirs.seen(key, by)[0] for by in (theirs.as_member, theirs.as_owner)], ["EUR", "JPY"])
+            for call in (lambda: mine.registry.list(**{**mine.as_owner, "group_id": theirs.group}),
+                         lambda: mine.put(key, "household", "EUR", 2, by={**mine.as_owner, "group_id": theirs.group}),
+                         lambda: mine.put(key, "user", "EUR", 2, by={**mine.as_member, "group_id": theirs.group})):
+                with self.assertRaises(InventoryNotFound):
+                    call()
+            # The same account in another household has other values there.
+            with inventory_session(self.engine, authorized_group_id=theirs.group) as session:
+                _, stored = read_settings(session, [SettingKey(key)], account_id=mine.member)
+                self.assertEqual({level: row.value for level, row in stored[SettingKey(key)].items()}, {Level.GLOBAL: "SEK", Level.HOUSEHOLD: "JPY"})
+            with inventory_session(self.engine, authorized_group_id=mine.group) as session:  # without an account, no account's values
+                self.assertNotIn(Level.USER, read_settings(session, [SettingKey(key)])[1][SettingKey(key)])
+        if not self.postgres:
+            return
+        # Row-level security alone, with statements that name no scope or a wrong one.
+        table = SettingValue.__table__
+        def rows(group=None, **config):
+            with Session(self.engine) as session, session.begin():
+                if group is not None:
+                    config["group_id"] = str(group)
+                for name, value in config.items():
+                    session.execute(text("SELECT set_config(:name, :value, true)"), {"name": "boxtrack." + name, "value": value})
+                return {(row.level, row.scope_id) for row in session.execute(select(table).where(table.c.group_id.in_([mine.group, theirs.group, NOBODY])))}
+        shared, own = ("global", NOBODY), ("household", mine.group)
+        self.assertEqual(rows(), {shared})
+        self.assertEqual(rows(mine.group), {shared, own})
+        self.assertEqual(rows(settings_account_id=str(mine.member)), {shared})  # an account without a household
+        self.assertEqual(rows(mine.group, settings_account_id=str(mine.member)), {shared, own, ("user", mine.member)})
+        self.assertEqual(rows(mine.group, settings_account_id=str(theirs.member)), {shared, own})
+        self.assertEqual(rows(mine.group, settings_transfer="on"), {shared, own, ("user", mine.member), ("user", mine.owner)})
+        self.assertEqual(rows(mine.group, settings_transfer="off"), {shared, own})
+        def write(statement, **config):
+            with Session(self.engine) as session, session.begin():
+                for name, value in {"group_id": str(mine.group), **config}.items():
+                    session.execute(text("SELECT set_config(:name, :value, true)"), {"name": "boxtrack." + name, "value": value})
+                return session.execute(statement).rowcount
+        change = table.update().values(value="DKK")
+        account = {"settings_account_id": str(mine.member)}
+        for scope, allowed in ((shared, {"settings_admin": "on"}), (own, {}), (("user", mine.member), account),
+                               (("user", mine.owner), {"settings_account_id": str(mine.owner)})):
+            statement = change.where(table.c.level == scope[0], table.c.scope_id == scope[1])
+            for config in ({}, account, {"settings_transfer": "on"}, {"settings_admin": "yes"}, {"settings_admin": "on"}):
+                self.assertEqual(write(statement, **config), int(allowed.items() <= config.items()), (scope, config))
+        for scope in (("household", theirs.group), ("user", theirs.member)):
+            self.assertEqual(write(change.where(table.c.level == scope[0], table.c.scope_id == scope[1]), settings_admin="on",
+                                   settings_transfer="on", settings_account_id=str(theirs.member)), 0)
+        for level, group, scope, config in (("global", NOBODY, NOBODY, {}), ("household", theirs.group, theirs.group, {"settings_admin": "on"}),
+                                            ("user", mine.group, mine.admin, account), ("user", theirs.group, mine.member, account)):
+            with self.subTest(level=level, group=group), self.assertRaisesRegex(DBAPIError, "row-level security"):
+                write(table.insert().values(group_id=group, scope_id=scope, level=level, type_key="lookup.online", value=False), **config)
+
+    def test_setting_value_checks(self):
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import SettingValue
+        from services.boxtrack_persistence.setting_values import NOBODY
+        self.addCleanup(self._forget_global_settings)
+        group, account = uuid7(), uuid7()
+        def insert(level="household", scope=group, household=group, **values):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                if self.postgres:  # so that the checks refuse, and not the policies
+                    for name, value in (("settings_admin", "on"), ("settings_account_id", str(scope)), ("group_id", str(household))):
+                        session.execute(text("SELECT set_config(:name, :value, true)"), {"name": "boxtrack." + name, "value": value})
+                session.execute(SettingValue.__table__.insert().values(**{
+                    "group_id": household, "scope_id": scope, "level": level, "type_key": "lookup.online", "value": False, **values}))
+        for values in (dict(level="global", household=NOBODY), dict(level="global", scope=NOBODY), dict(scope=account),
+                       dict(level="household", household=NOBODY, scope=NOBODY), dict(level="user", scope=NOBODY),
+                       dict(level="user", household=NOBODY, scope=account), dict(version=0), dict(locked=True, value=None)):
+            with self.subTest(values=values):
+                self.assert_constraint_violation(lambda: insert(**values), kind="check")
+        for values in (dict(type_key="lookup.offline"), dict(type_key="Lookup.Online")):  # not declared
+            with self.subTest(values=values):
+                self.assert_constraint_violation(lambda: insert(**values), kind="foreign_key")
+        for level in ("device", "HOUSEHOLD"):  # PostgreSQL has no policy for these, so that refuses first
+            with self.subTest(level=level), self.assertRaisesRegex(DBAPIError, "row-level security|ck_setting_value_scope"):
+                insert(level=level)
+        for values in (dict(), dict(level="user", scope=account), dict(level="global", household=NOBODY, scope=NOBODY)):
+            insert(**values)
+            self.assert_constraint_violation(lambda: insert(**values), kind="unique")
+
+    def test_settings_migration_moves_every_value(self):
+        from services.boxtrack_persistence.models import HouseholdSettings, SettingTypeRow, SettingValue
+        from services.boxtrack_persistence.setting_types import SETTING_TYPES
+        from services.boxtrack_persistence.setting_values import sync_setting_types
+        columns = {column["name"] for column in inspect(self.engine).get_columns("household_settings", schema="boxtrack_inventory")}
+        self.assertEqual(columns, {"group_id", "version"})
+        for group, (currency, online, version) in {**SETTINGS_AT_0041, SETTINGS_AT_0040: ("USD", True, 2)}.items():
+            with self.subTest(currency=currency):
+                f = self._settings_household(self._currency_household(group))
+                self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": currency, "onlineLookup": online, "canManage": False, "version": version})
+                self.assertEqual(self._setting_rows(group), {("household", group, "household.currency"): (currency, False, version),
+                                                             ("household", group, "lookup.online"): (online, False, version)})
+                with inventory_session(self.engine, authorized_group_id=group) as session:  # nobody is known to have done it
+                    self.assertEqual(set(session.execute(select(SettingValue.updated_by, SettingValue.updated_at_ms).where(
+                        SettingValue.group_id == group))), {(None, None)})
+                    self.assertEqual(session.scalars(select(HouseholdSettings.version).where(HouseholdSettings.group_id == group)).all(), [version])
+        # The older contract goes on from the version it had, up to the last one.
+        self.assertEqual(f.settings.get(**f.as_owner)["version"], 2)
+        last = self._currency_household(identifier(992))
+        self.assertEqual(last.change("EUR", 2_147_483_646), {"defaultCurrency": "EUR", "onlineLookup": False, "canManage": True, "version": 2_147_483_647})
+        with self.assertRaises(OverflowError):
+            last.change("USD", 2_147_483_647)
+        # Households without a row did not get one, and still read as the defaults.
+        for group in (A, B, *self.LEGACY_UPC):
+            f = self._settings_household(self._currency_household(group))
+            self.assertEqual((self._setting_rows(group), self._currency_rows(group)[0]), ({}, None))
+            self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": False, "version": 1})
+
+        # The type table says what the code says, and each upgrade corrects it.
+        def declared():
+            with Session(self.engine) as session:
+                return {row.key: (row.value_type, row.constraints, row.default_value, row.allowed_levels, row.lockable, row.tab, row.group_name,
+                                  row.position, row.label_key, row.description_key) for row in session.scalars(select(SettingTypeRow))}
+        expected = {str(key): (s.value_type, dict(s.constraints), s.default, [str(level) for level in s.levels], s.lockable, s.tab, s.group,
+                               s.order, s.label_key, s.description_key) for key, s in SETTING_TYPES.items()}
+        self.assertEqual(declared(), expected)
+        with self._every_level(tab="elsewhere"):
+            sync_setting_types(self.engine)
+        self.assertNotEqual(declared(), expected)
+        upgrade(self.engine)  # no migration to run
+        self.assertEqual(declared(), expected)
+
+    def test_settings_of_a_household_and_its_accounts_are_exported_and_restored(self):
+        import tempfile
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, restore_household_settings
+        from services.boxtrack_persistence.inventory_export import InventoryExportError, capture, verify_archive, write_archive
+        with self._every_level(), tempfile.TemporaryDirectory() as directory:
+            f, other = self._settings_household(), self._settings_household()
+            f.put("household.currency", "global", "SEK", 1)
+            f.put("household.currency", "household", "USD", 1, locked=True)
+            f.put("household.currency", "household", "USD", 2, locked=False)
+            f.put("lookup.online", "household", False, 1, locked=True)
+            f.put("household.currency", "user", "JPY", 1)
+            f.put("household.currency", "user", "EUR", 1, by=f.as_owner)
+            f.put("household.currency", "user", None, 2, by=f.as_owner)  # a reset keeps its version
+            other.put("household.currency", "user", "GBP", 1)
+            snapshot = capture(self.engine, f.group)
+            rows = snapshot["tables"]["setting_values"]
+            self.assertEqual({(row["level"], row["scope_id"], row["type_key"], row["value"], row["locked"], row["version"]) for row in rows},
+                             {("household", f.group, "household.currency", "USD", False, 3), ("household", f.group, "lookup.online", False, True, 2),
+                              ("user", f.member, "household.currency", "JPY", False, 2), ("user", f.owner, "household.currency", None, False, 3)})
+            path = write_archive(snapshot, f"{directory}/all")
+            self.assertIn("declared in the code", verify_archive(path)["excludedTables"]["setting_types"])
+            def restore(path, group=f.group):
+                with inventory_session(self.engine, authorized_group_id=group) as session:
+                    return restore_household_settings(session, path)
+            def forget():
+                from services.boxtrack_persistence.models import SettingValue
+                for account in (f.member, f.owner):
+                    with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                        if self.postgres:
+                            session.execute(text("SELECT set_config('boxtrack.settings_account_id', :account, true)"), {"account": str(account)})
+                        session.execute(SettingValue.__table__.delete().where(SettingValue.group_id == f.group, SettingValue.scope_id == account))
+                self._forget_settings(f.group)
+            forget()
+            self.assertEqual(f.seen("household.currency")[:2], ("SEK", "global"))
+            self.assertTrue(restore(path))
+            self.assertEqual(capture(self.engine, f.group)["tables"]["setting_values"], rows)
+            self.assertTrue(restore(path))  # again changes nothing
+            self.assertEqual((f.seen("household.currency")[:2], f.seen("lookup.online")[:3]), (("JPY", "user"), (False, "household", True)))
+            with self.assertRaisesRegex(InventoryExportError, "another household"):
+                restore(path, other.group)
+            # The same values, but the document has moved on or back since.
+            document, = snapshot["tables"]["household_settings"]
+            moved = {**snapshot, "tables": {**snapshot["tables"], "household_settings": [{**document, "version": document["version"] + 1}]}}
+            with self.assertRaises(HouseholdSettingsConflict):
+                restore(write_archive(moved, f"{directory}/moved"))
+            # What an account has in another household is no reason to refuse, and stays as it is.
+            forget()
+            from services.boxtrack_application.settings import SettingsService
+            from services.boxtrack_persistence.setting_types import Level, SettingKey
+            SettingsService(self.engine, check_access=lambda *_: True, check_permission=lambda *_: False).update(
+                SettingKey.HOUSEHOLD_CURRENCY, Level.USER, {"value": "NOK"}, account_id=f.member, group_id=other.group,
+                expected_version=1, idempotency_key="elsewhere")
+            self.assertTrue(restore(path))
+            self.assertEqual(capture(self.engine, f.group)["tables"]["setting_values"], rows)
+            self.assertEqual(self._setting_rows(other.group)["user", f.member, "household.currency"], ("NOK", False, 2))
+            f.put("household.currency", "user", "CHF", 2)  # a later choice of one account is kept, and then nothing is restored
+            self._forget_settings(f.group)
+            with self.assertRaises(HouseholdSettingsConflict):
+                restore(path)
+            self.assertEqual({scope for _, scope, _ in self._setting_rows(f.group)} - {UUID(int=0)}, {f.member, f.owner})
+
+            # Only accounts have settings here: there is no document to restore.
+            alone = write_archive(capture(self.engine, other.group), f"{directory}/alone")
+            counts = verify_archive(alone)["tableCounts"]
+            self.assertEqual((counts["household_settings"], counts["setting_values"], restore(alone, other.group)), (0, 2, True))
+            self.assertEqual(self._currency_rows(other.group)[0], None)
+
+    def test_provisioning_a_currency_next_to_a_global_one(self):
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, initialize_default_currency
+        def provision(f, code):
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                initialize_default_currency(session, code)
+        f, changed = self._settings_household(), self._settings_household()
+        f.put("household.currency", "global", "GBP", 1)
+        provision(f, "USD")  # the instance's default is no choice of the household
+        provision(f, "USD")
+        self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 1})
+        changed.put("lookup.online", "household", False, 1)
+        provision(changed, "GBP")
+        with self.assertRaises(HouseholdSettingsConflict):  # as before 0042: this household already has settings
+            provision(changed, "USD")
+        self.assertEqual(self._currency_rows(changed.group)[0], (None, 2))
+        # The export of a provisioned household fits the same household when it is provisioned again.
+        import tempfile
+        from services.boxtrack_persistence.household_settings import restore_household_settings
+        from services.boxtrack_persistence.inventory_export import capture, write_archive
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_archive(capture(self.engine, f.group), f"{directory}/out")
+            for code, result in (("USD", True), ("EUR", None)):
+                self._forget_settings(f.group)
+                provision(f, code)
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    if result:
+                        self.assertTrue(restore_household_settings(session, path))
+                    else:
+                        with self.assertRaises(HouseholdSettingsConflict):
+                            restore_household_settings(session, path)
+
+    def test_settings_of_a_household_with_the_paused_costing_stay_closed(self):
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        from services.boxtrack_persistence.models import CostHouseholdMode, QuantityContractGate
+        f = self._settings_household()
+        with migration_fixture_session(self.engine, f.group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
+        for call in (lambda: f.registry.list(**f.as_owner), lambda: f.put("lookup.online", "household", False, 1),
+                     lambda: f.put("lookup.online", "global", False, 1)):
+            with self.assertRaises(QuantityContractRequired):
+                call()
 
     # --- Barcode lookup (#237) ------------------------------------------------
 
@@ -8479,7 +9060,7 @@ class PersistenceTests(unittest.TestCase):
                 {"fields": ["defaultCurrency"], "previousCurrency": "CAD", "defaultCurrency": "USD", "version": 3},
                 {"fields": ["defaultCurrency", "onlineLookup"], "previousCurrency": "USD", "defaultCurrency": "EUR",
                  "previousOnlineLookup": False, "onlineLookup": True, "version": 4}])
-            self.assertIs(session.get(HouseholdSettings, f.group).online_lookup, True)
+        self.assertIs(f.settings.online_lookup(**f.as_member), True)
 
     def test_settings_say_whether_the_caller_may_change_them(self):
         """`canManage` (owner, 2026-12-29) is about the caller, not the household, and grants nothing."""
@@ -8544,17 +9125,17 @@ class PersistenceTests(unittest.TestCase):
         snapshot = capture(self.engine, f.group)
         self.assertNotIn("barcode_lookup_cache", snapshot["tables"])
         self.assertNotIn("Cached for everyone", str(snapshot))
-        def restore(name, revision=None, drop=(), **values):
-            row, = snapshot["tables"]["household_settings"]
-            row = {key: value for key, value in {**row, **values}.items() if key not in drop}
-            path = write_archive({**snapshot, "schemaRevision": revision or snapshot["schemaRevision"],
-                                  "tables": {**snapshot["tables"], "household_settings": [row]}}, f"{directory}/{name}")
+        def restore(name, revision="0041_barcode_lookup", drop=(), **values):
+            """An archive made before 0042, when the settings were columns."""
+            row = {**snapshot["tables"]["household_settings"][0], "default_currency": "CAD", "online_lookup": False, **values}
+            row = {key: value for key, value in row.items() if key not in drop}
+            tables = {name: rows for name, rows in snapshot["tables"].items() if name != "setting_values"}
+            path = write_archive({**snapshot, "schemaRevision": revision, "tables": {**tables, "household_settings": [row]}}, f"{directory}/{name}")
             self.assertIn("instance-wide", verify_archive(path)["excludedTables"]["barcode_lookup_cache"])
             with inventory_session(self.engine, authorized_group_id=f.group) as session:
                 return restore_household_settings(session, path)
         def forget():
-            with inventory_session(self.engine, authorized_group_id=f.group) as session:
-                session.delete(session.get(HouseholdSettings, f.group))
+            self._forget_settings(f.group)
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(HouseholdSettingsConflict):  # the same version with another choice is another choice
                 restore("other", online_lookup=True)

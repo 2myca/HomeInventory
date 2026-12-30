@@ -538,6 +538,49 @@ A household that never changed it has CAD at version 1, so the first change
 sends `If-Match: "1"`. `CurrencyCode` lists the codes that can be chosen. The
 answer allows any three capitals, because a saved code can be withdrawn later.
 
+## Local v1 draft.45 and v2 candidate draft.10 — Settings registry (#274 phase 1)
+
+Additive, and the same in both versions. The hosted contract stays at draft.8 and
+local auth at draft.1. `GET` and `PATCH /household-settings` keep their requests
+and answers, and now use the same stored values.
+
+| Operation | Who | Request | Answer |
+| --- | --- | --- | --- |
+| `GET /settings` | Any member | | `settings[]`, see below |
+| `PATCH /settings/{settingKey}/global` | `boxtrack.instance.manage` | If-Match, key, `{"value": …, "locked": …}` | `key`, `level`, `value`, `locked`, `version` |
+| `PATCH /settings/{settingKey}/household` | `boxtrack.household.manage` | The same | The same |
+| `PATCH /settings/{settingKey}/user` | The account itself | The same | The same |
+
+| Setting | Type | Default | Levels | Lockable |
+| --- | --- | --- | --- | --- |
+| `household.currency` | currency | `CAD` | global, household | No |
+| `lookup.online` | bool | `true` | global, household | Yes |
+
+| In `settings[]` | Meaning |
+| --- | --- |
+| `value` | What applies to the calling account |
+| `source` | Where it comes from: `default`, `global`, `household` or `user` |
+| `locked` | The level it comes from has locked it |
+| `levels[]` | For each level that the setting has: its own `value` or null, `locked`, `version` for If-Match, and `canChange` for the calling account |
+| `valueType`, `constraints`, `default`, `lockable` | What it may hold |
+| `tab`, `group`, `order`, `labelKey`, `descriptionKey` | Where and how a screen shows it |
+
+| Status | When |
+| --- | --- |
+| 400 | Unknown setting or level, a level the setting does not have, a value that does not fit, a lock that is not possible, another field, or no key |
+| 403 | No permission for this level |
+| 404 | Not a member |
+| 409 | The key was used for another change, or a higher level has locked the setting (`reason: "setting_locked"`) |
+| 412, 428 | Outdated or missing If-Match |
+
+- `value: null` resets a level, so that the next higher one applies again. It also removes the lock.
+- `locked` left out: the lock stays as it is.
+- A level that never had a value is at version 1, so the first change sends `If-Match: "1"`.
+- The answer to a change says what that level holds now. For the value that applies, read the settings again.
+- `canChange` is for showing or hiding the controls. It grants nothing: every `PATCH` is authorized again.
+- New: `PATCH /household-settings` can also answer 409 with `setting_locked`, once an admin has locked `lookup.online`.
+- A change of either setting for the household advances the `version` of `/household-settings`, whichever endpoint made it.
+
 ## Local v1 draft.44 and v2 candidate draft.9 — Barcode lookup (#237)
 
 Additive. The same in both versions; v2 uses quantity objects in `stock`. The

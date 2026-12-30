@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory v2 — candidate",
-    "version": "2.0.0-draft.9",
+    "version": "2.0.0-draft.10",
     "description": "Candidate contract for explicitly opted-in isolated local composition only. Exact canonical quantity objects and immutable catalogue basis. Existing cookie, scope, Origin/CSRF and versions remain. Default composition serves v1 only. Measured activation forbidden until coordinated rollout. No deployed endpoint."
   },
   "servers": [
@@ -13073,7 +13073,312 @@
             }
           },
           "409": {
-            "description": "Receipt conflict or version exhaustion",
+            "description": "Receipt conflict, version exhaustion, or a setting that is locked for the whole instance (reason setting_locked)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Resource version mismatch",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 4096 bytes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "If-Match required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Store unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{groupId}/settings": {
+      "get": {
+        "operationId": "listSettings",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "description": "Every setting that exists, with the value that applies to the calling account, where it comes from, and what each level says. Any member can read them. The most specific level with a value wins, in the order global, household, user, up to the first locked one; without any, the default. Nothing is stored by reading."
+      }
+    },
+    "/groups/{groupId}/settings/{settingKey}/{level}": {
+      "patch": {
+        "operationId": "updateSetting",
+        "description": "Set one setting at one level, or reset it there with the value null. Global needs boxtrack.instance.manage, household boxtrack.household.manage; the user level is always the calling account's own. If-Match is the version of that level in the read, 1 if it never had a value. Every accepted change advances it, also with the same value. There is no Undo: changing it back is the same edit. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison. A household change of household.currency or lookup.online also advances the version of the household settings.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "settingKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingKey"
+            }
+          },
+          {
+            "name": "level",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingLevel"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact configured HTTPS origin"
+          },
+          {
+            "name": "X-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[\\x20-\\x2b\\x2d-\\x7e]+$"
+            },
+            "description": "Opaque ASCII key without comma, blank or controls"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,9}\"$"
+            },
+            "description": "One strong quoted current version. Missing 428, stale 412 except authorized same-key replay."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSetting"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation or original authorized replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingChangeEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown setting or level, a value that does not fit, a level or lock that the setting does not have, or an invalid header or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin/CSRF denied, or no permission for this level",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible household",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Receipt conflict, version exhaustion, or locked at a higher level (reason setting_locked)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13941,9 +14246,10 @@
               "no_change",
               "group_limit",
               "barcode_used",
-              "barcode_limit"
+              "barcode_limit",
+              "setting_locked"
             ],
-            "description": "Additive machine-readable reason on packing-session conflicts (#215) and on conflicts of detail and barcode writes (#178, #263); group_limit also on the group read. Absent on every other problem, including the legacy continuation endpoint and a refused Undo."
+            "description": "Additive machine-readable reason on packing-session conflicts (#215) and on conflicts of detail and barcode writes (#178, #263); group_limit also on the group read; setting_locked on a change of a setting that a higher level has locked (#274). Absent on every other problem, including the legacy continuation endpoint and a refused Undo."
           }
         },
         "required": [
@@ -19046,6 +19352,283 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/HouseholdSettings"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "SettingKey": {
+        "type": "string",
+        "enum": [
+          "household.currency",
+          "lookup.online"
+        ],
+        "description": "The declared settings. A client must ignore a key that it does not know."
+      },
+      "SettingLevel": {
+        "type": "string",
+        "enum": [
+          "global",
+          "household",
+          "user"
+        ],
+        "description": "Least specific first. The device level belongs to the client and never reaches the server."
+      },
+      "SettingLevelState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level",
+          "value",
+          "locked",
+          "version",
+          "canChange"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/SettingLevel"
+          },
+          "value": {
+            "type": [
+              "boolean",
+              "string",
+              "number",
+              "null"
+            ],
+            "description": "What this level says, or null when it says nothing."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Whether this level forbids the levels below it to have a value of their own."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "For If-Match. 1 while this level never had a value."
+          },
+          "canChange": {
+            "type": "boolean",
+            "description": "Whether the calling account may change it here now: it has the permission, and no higher level has locked it. It tells a screen what to offer and grants nothing: every change is authorized again."
+          }
+        }
+      },
+      "Setting": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "valueType",
+          "constraints",
+          "default",
+          "lockable",
+          "tab",
+          "group",
+          "order",
+          "labelKey",
+          "descriptionKey",
+          "value",
+          "source",
+          "locked",
+          "levels"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/SettingKey"
+          },
+          "valueType": {
+            "type": "string",
+            "enum": [
+              "bool",
+              "string",
+              "enum",
+              "number",
+              "currency"
+            ],
+            "description": "A currency is chosen from CurrencyCode. A saved code is still returned after ISO 4217 withdraws it."
+          },
+          "constraints": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Of an enum"
+              },
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "maxLength": {
+                "type": "integer"
+              }
+            }
+          },
+          "default": {
+            "type": [
+              "boolean",
+              "string",
+              "number"
+            ]
+          },
+          "lockable": {
+            "type": "boolean"
+          },
+          "tab": {
+            "type": "string",
+            "description": "Where the settings screen shows it: tab, then group, then order."
+          },
+          "group": {
+            "type": "string"
+          },
+          "order": {
+            "type": "integer"
+          },
+          "labelKey": {
+            "type": "string",
+            "description": "The client has the text."
+          },
+          "descriptionKey": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "boolean",
+              "string",
+              "number"
+            ],
+            "description": "The value that applies to the calling account."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "default",
+              "global",
+              "household",
+              "user"
+            ],
+            "description": "Where that value comes from."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Whether the level it comes from has locked it."
+          },
+          "levels": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/SettingLevelState"
+            },
+            "description": "Only the levels that this setting has, least specific first."
+          }
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Setting"
+            }
+          }
+        }
+      },
+      "SettingsEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "SetSetting": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {
+            "type": [
+              "boolean",
+              "string",
+              "number",
+              "null"
+            ],
+            "description": "Null resets this level, so that the next higher one applies again."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Only for a setting that is lockable, with a value, and at a level that has another one below it. Left out, the lock stays as it is; a reset removes it."
+          }
+        }
+      },
+      "SettingChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "level",
+          "value",
+          "locked",
+          "version"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/SettingKey"
+          },
+          "level": {
+            "$ref": "#/components/schemas/SettingLevel"
+          },
+          "value": {
+            "type": [
+              "boolean",
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "For the next If-Match at this level."
+          }
+        },
+        "description": "What the changed level says now. Read the settings again for the value that applies."
+      },
+      "SettingChangeEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SettingChange"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"

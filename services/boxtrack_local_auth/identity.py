@@ -23,7 +23,11 @@ PASSWORD_METHOD = "scrypt:32768:8:3"
 # household.manage is for everything that only the household owner may do: settings today
 # (#251), later also workspaces, members and billing. GroundCore's registration does not
 # have it yet, so a hosted caller never gets it.
-OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update", "boxtrack.household.manage"})
+# instance.manage is for what concerns every household of the installation: global settings
+# (#274). Here the one owner was created by whoever operates the server, so it is the same
+# person. Where households share a server it must never follow from household.manage.
+OWNER_PERMISSIONS = frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update", "boxtrack.household.manage",
+                               "boxtrack.instance.manage"})
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}", re.ASCII)
 
 

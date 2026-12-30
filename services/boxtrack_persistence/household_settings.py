@@ -1,61 +1,47 @@
-"""Stored settings of one household: default currency (#251), online lookup (#237).
+"""The household's settings document: default currency (#251) and online lookup (#237).
 
-A household without a row has CAD and online lookup on, at version 1. So no
-migration has to find households, and creating one needs no write here. The
-first change stores a row.
+Since 0042 its two settings are values of the settings registry (#274). What is
+stored here is the version of the document, which counts a change of both
+settings once. Every write of one of them locks this row first and advances it,
+whichever way it came in, so an old If-Match never overwrites a newer choice.
+
+A household without a row is at version 1. So no migration has to find
+households, and creating one needs no write here. The first change stores a row.
 
 These functions decide no permission. They need an already scoped transaction.
 """
 import json
 from pathlib import Path
-from typing import NamedTuple
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.orm import Session
 
-from .currencies import DEFAULT_CURRENCY, is_currency_format, require_currency
+from .currencies import require_currency
 from .models import HouseholdSettings
+from .setting_types import FIRST_VERSION, SETTING_TYPES, Level, SettingKey, resolve
+from .setting_values import (household_scope, insert_transferred, lock_setting, read_settings,
+                             read_transferred, store_setting)
 
-FIRST_VERSION = 1
-
-
-class StoredSettings(NamedTuple):
-    """The defaults are what a household without a row reads as."""
-    default_currency: str = DEFAULT_CURRENCY
-    online_lookup: bool = True
-    version: int = FIRST_VERSION
+# The settings of the document, by their name in it.
+DOCUMENT = {"defaultCurrency": SettingKey.HOUSEHOLD_CURRENCY, "onlineLookup": SettingKey.LOOKUP_ONLINE}
 
 
 class HouseholdSettingsConflict(ValueError):
     """The household already has other settings; they are never overwritten."""
 
 
-def _scope(session: Session):
-    group = session.info.get("boxtrack_group_id")
-    if group is None or not session.in_transaction():
-        raise RuntimeError("Household settings require a scoped transaction")
-    return group
-
-
-def read_household_settings(session: Session) -> StoredSettings:
-    """The settings and their version. Stores nothing."""
-    table = HouseholdSettings
-    row = session.execute(select(table.default_currency, table.online_lookup, table.version).where(
-        table.group_id == _scope(session))).one_or_none()
-    return StoredSettings() if row is None else StoredSettings(*row)
-
-
-def lock_household_settings(session: Session, first: StoredSettings = StoredSettings()) -> HouseholdSettings:
-    """The household's row, locked. Without one, it is added with these values.
+def lock_household_settings(session: Session, first_version: int = FIRST_VERSION) -> HouseholdSettings:
+    """The document's row, locked. Without one, it is added at this version.
 
     Two first changes at once wait for each other here, so the second one sees
     the version that the first one saved.
     """
-    group = _scope(session)
+    group = household_scope(session)
     table = HouseholdSettings.__table__
-    values = {"group_id": group, **first._asdict()}
+    values = {"group_id": group, "version": first_version}
     dialect = session.get_bind().dialect.name
     if dialect == "postgresql":
         statement = postgres_insert(table).values(**values).on_conflict_do_nothing(index_elements=[table.c.group_id])
@@ -73,19 +59,31 @@ def initialize_default_currency(session: Session, currency: str) -> None:
     """Trusted provisioning only; never from a user request.
 
     Running it again with the same code changes nothing. Another code than the
-    household already has, for example from a restored export, is refused.
+    household already has, for example from a restored export, is refused. The
+    instance's own default is no choice of the household, so it does not count.
     """
-    if lock_household_settings(session, StoredSettings(require_currency(currency))).default_currency != currency:
+    require_currency(currency)
+    document = lock_household_settings(session)
+    _, stored = read_settings(session, DOCUMENT.values())
+    if document.version == FIRST_VERSION and not any(Level.HOUSEHOLD in levels for levels in stored.values()):
+        # The document stays at version 1: what a household starts with is no change of it.
+        store_setting(session, lock_setting(session, SettingKey.HOUSEHOLD_CURRENCY, Level.HOUSEHOLD), currency,
+                      locked=False, account_id=None)
+    elif resolve(SETTING_TYPES[SettingKey.HOUSEHOLD_CURRENCY], stored[SettingKey.HOUSEHOLD_CURRENCY]).value != currency:
         raise HouseholdSettingsConflict("The household already has another default currency")
 
 
 def restore_household_settings(session: Session, archive) -> bool:
     """Trusted import only: the settings part of a verified household export.
 
-    Restores into the household of the export, settings and version as they were.
+    Restores into the household of the export: its own settings, those of its
+    accounts, and every version, as they were. Global values are the instance's
+    and are never in an export. Whoever imports for accounts with other IDs has
+    to map them first (#261).
+
     Returns False when the export has no stored settings, because it is older
-    than 0040 or the household never changed them; both read as the defaults.
-    An export made at 0040 has no online lookup setting: it was on for everyone.
+    than 0040 or nobody ever changed them; both read as the defaults. An export
+    made at 0040 has no online lookup setting: it was on for everyone.
 
     ``archive`` is a path or the archive's bytes. A file is read once: what is
     verified is what is restored, also when the file is replaced meanwhile. An
@@ -94,17 +92,69 @@ def restore_household_settings(session: Session, archive) -> bool:
     from .inventory_export import InventoryExportError, open_archive, verify_archive
     data = archive if isinstance(archive, bytes) else Path(archive).read_bytes()
     manifest = verify_archive(data)
-    if manifest["groupId"] != str(_scope(session)):
+    group = household_scope(session)
+    if manifest["groupId"] != str(group):
         raise InventoryExportError("The export belongs to another household")
-    if not manifest["tableCounts"].get(HouseholdSettings.__tablename__):
-        return False
     with open_archive(data) as members:
-        row, = json.loads(members.read(f"tables/{HouseholdSettings.__tablename__}.json"))
-    saved = StoredSettings(row["default_currency"], row.get("online_lookup", True), row["version"])
-    if (not is_currency_format(saved.default_currency) or type(saved.online_lookup) is not bool
-            or type(saved.version) is not int or saved.version < FIRST_VERSION):
-        raise InventoryExportError("Invalid household settings in the export")
-    stored = lock_household_settings(session, saved)
-    if (stored.default_currency, stored.online_lookup, stored.version) != saved:
-        raise HouseholdSettingsConflict("The household already has other settings")
-    return True
+        def table(name):
+            return json.loads(members.read(f"tables/{name}.json")) if manifest["tableCounts"].get(name) else []
+        documents, rows = table("household_settings"), table("setting_values")
+    try:
+        document, = documents or [None]
+        version = None if document is None else _version(document["version"])
+        if document is not None and "setting_values" not in manifest["tableCounts"]:
+            # Made before 0042, with the settings in the document's own row. As the migration moves them.
+            rows = [{"type_key": key, "level": "household", "scope_id": document["group_id"], "value": value, "locked": False,
+                     "version": version, "updated_by": None, "updated_at_ms": None}
+                    for key, value in ((SettingKey.HOUSEHOLD_CURRENCY, document["default_currency"]),
+                                       (SettingKey.LOOKUP_ONLINE, document.get("online_lookup", True)))]
+            if any(row["value"] is None for row in rows):
+                raise ValueError("A setting of the document always had a value")
+        archived = {}
+        for row in rows:
+            level, scope, values = _archived_value(row, group)
+            archived.setdefault((level, scope), {})[values["type_key"]] = values
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise InventoryExportError("Invalid household settings in the export") from None
+
+    if version is not None:
+        archived.setdefault((Level.HOUSEHOLD, group), {})
+        if lock_household_settings(session, version).version != version:
+            raise HouseholdSettingsConflict("The household already has other settings")
+    current = read_transferred(session)
+    for (level, scope), values in sorted(archived.items()):
+        existing = current.get((level, scope), {})
+        if not existing:
+            insert_transferred(session, level, scope, values.values())
+        elif _choices(existing) != _choices(values):
+            raise HouseholdSettingsConflict("The household already has other settings")
+    return bool(archived)
+
+
+def _choices(rows) -> dict:
+    """Without who saved it and when: provisioning again saves the same choice later."""
+    return {key: (row["value"], row["locked"], row["version"]) for key, row in rows.items()}
+
+
+def _version(value) -> int:
+    if type(value) is not int or not FIRST_VERSION <= value <= 2_147_483_647:
+        raise ValueError("Invalid version")
+    return value
+
+
+def _uuid(value) -> UUID:
+    if value["$type"] != "uuid":
+        raise ValueError("Invalid ID")
+    return UUID(value["value"])
+
+
+def _archived_value(row, group) -> tuple[Level, UUID, dict]:
+    """One exported row, checked like a stored one: a withdrawn currency comes back."""
+    setting, level, scope = SETTING_TYPES[SettingKey(row["type_key"])], Level(row["level"]), _uuid(row["scope_id"])
+    value, locked, moment = row["value"], row["locked"], row["updated_at_ms"]
+    if (level not in setting.levels or level is Level.GLOBAL or scope.version != 7 or (level is Level.HOUSEHOLD) != (scope == group)
+            or (value is not None and not setting.is_readable(value)) or type(locked) is not bool
+            or (locked and (value is None or not setting.can_lock_at(level))) or type(moment) not in (int, type(None))):
+        raise ValueError("Invalid setting value")
+    return level, scope, {"type_key": str(setting.key), "value": value, "locked": locked, "version": _version(row["version"]),
+                          "updated_by": None if row["updated_by"] is None else _uuid(row["updated_by"]), "updated_at_ms": moment}

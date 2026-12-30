@@ -2972,3 +2972,49 @@ Looked into on 2026-12-29 and left for an issue of its own. The arithmetic is sm
 For the issue: the person can see which kind it is, so ask when both are possible, or show both answers. The camera already refuses UPC-E, so this is about typed codes only.
 
 Existing tests changed: the exact comparisons of household settings, which now have `onlineLookup` and `canManage`; the head revision; the excluded tables of the export; the path parameters in the HTTP route parity check; and the fake server in `HouseholdCurrencySettings.test.ts`, because a change may now leave the currency out.
+
+## 2026-12-30 — Settings registry: types, values and levels (#274 phase 1)
+
+Settings are declared in code, stored per level, and resolved by one rule. The design is the owner's, in #274, and is not repeated here. Endpoints: [API-VERSIONING.md](API-VERSIONING.md).
+
+| Level | Who may change it | Where the value is |
+| --- | --- | --- |
+| Global | `boxtrack.instance.manage` | One row for the instance, with the zero UUID as household and scope |
+| Household | `boxtrack.household.manage` | One row per household |
+| User | The account itself | One row per account **in a household** |
+| Device | The browser | Never on the server |
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where a setting is declared | `setting_types.py`: `SettingKey` names it, `SETTING_TYPES` says the rest | A typo in Python is an AttributeError, and in the web app a type error, because both contracts list the keys. A test walks through the code for keys that are not declared, and another compares the contracts |
+| When `setting_types` is written | By `migrate.upgrade`, after the migrations and also when there was none to run. Never by the API at startup | A new setting needs no migration. That the API writes no schema or catalogue at startup is an existing rule |
+| What reads `setting_types` | Nothing but the foreign key of the values. The declaration in the code counts | A second source could disagree with the first. A type that is no longer declared stays, because values may refer to it |
+| Resolution | Global, household, user: the most specific level with a value wins, up to the first locked one. Without any, the default. A level that the type does not have is ignored | #274 |
+| Lock | Only where the type is lockable, with a value, and with another level below. Values below a lock stay stored, do not count, and cannot be changed or reset: 409 with the reason `setting_locked`. They count again once it is unlocked | An unlock then restores what everyone had |
+| Reset | `value: null`. The row stays, without a value | Its version goes on. If the row were deleted, the version would start again at 1 and an old If-Match could fit |
+| No row | Reads as version 1, so the first change sends `If-Match: "1"` | As in #251: no backfill, and two first changes at once cannot overwrite each other |
+| A stored value that does not fit its type | An error, never the default | The default would, for example, turn online lookups back on. A withdrawn currency still fits, as in #251 |
+| **Old columns: dropped** | `household_settings` keeps only the household and the version | A second copy would go stale without anyone noticing. An old server that still runs now fails, instead of writing where nobody reads. Every value is read back and compared before the columns go. The way back is the backup, as for every migration |
+| Version of the household settings | Stays in `household_settings`. Every change of one of its two settings advances it, through either contract | A `PATCH` of both settings counts once, which cannot be computed from the versions of the values. It is also the row that such changes lock first |
+| Which households the migration touches | Those with a row in `household_settings`. Both values move, with the version of the row, also when they equal the default | A row without a change is not distinguishable from a choice. Every household keeps its answer, also if a global value is set later. A reset lets it inherit |
+| Household settings and a global value | The older read returns the value that applies. `canManage` still only says who has the permission. A `PATCH` of a setting that is locked for the instance gets the 409 above, and changes nothing else either | Without a global value, nothing differs from before |
+| Who administers an HA-local instance | Proposal: the local owner, through the new permission `boxtrack.instance.manage` | There is exactly one account, and whoever operates the server created it. It is a permission of its own, never implied by `household.manage`, so that a hosted household owner does not get it. To confirm, see below |
+| Row-level security | Forced, with one policy per level. Everyone reads global rows; writing them needs a marker that only the admin's write sets. An account's rows need the household and the account | On MariaDB every statement names its scope. As with `boxtrack.group_id`, the server sets these markers, so they guard against a wrong query, not against a wrong permission check |
+| User values belong to an account in a household | As `workspace_preferences` and `recent_views` | The export of a household can contain them, and no household learns anything about an account elsewhere. In a hosted app with several households, a person would choose for each. To confirm, see below |
+| History | Household and global changes: the key, the level, the version and the values. Of free text only the key. Changes of an account's own values: nothing | Every member may read the household's history |
+| Where a global change is recorded | Receipt and history are in the household through which the admin made it. The value itself has the account and the time | Both tables belong to households. With one household this is complete. A hosted instance needs a history of its own first |
+| Export | `setting_values` of the household and its accounts. Not the global ones, and not `setting_types` | They belong to the instance |
+| Import | `restore_household_settings` now restores all of it. It takes older archives as the migration would. Each scope is restored as a whole, or refused when it has other settings | Account IDs are kept. An importer for other accounts has to map them (#261). An archive from before 0042 is refused after provisioning with `--currency`: provision without it before an import |
+| Foreign key into a table that is not exported | Allowed for this one pair, by name, in the unit test | Every instance has the declared types, and the import refuses a key that is not declared |
+| The two new local endpoints | Under a household, also for a global value | The session, the admission checks, receipts and history all belong to a household |
+
+**To confirm by the owner**
+
+1. The local owner is the admin of an HA-local instance.
+2. A user value belongs to an account in a household, not to the account everywhere.
+
+- **After the upgrade** an older server version no longer works with the database. Stop it first, as for every migration.
+- **Costing.** A household with the paused costing marker refuses these endpoints too, also for a global value.
+- **Labels.** The registry names the texts by key. The texts themselves come with the generated screen (phase 2).
+
+Existing tests changed: fixtures that wrote the two old columns, or read them; the checks of the dropped columns, now on `setting_values`; the PostgreSQL RLS table count 44 → 45; the head revision; the table sets and the foreign key rule of the export; the path parameters in the HTTP route parity check. No comparison of an answer, receipt or history entry of the household settings changed.

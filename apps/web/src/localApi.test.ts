@@ -244,6 +244,30 @@ describe('multi-box transport (Amendment 3)', () => {
     const wrong: [LocalInventory['SetHouseholdSettings'], V2['SetHouseholdSettings']] = [{ defaultCurrency: 'usd' }, { defaultCurrency: 'usd' }]
     expect(wrong).toHaveLength(2)
   })
+  it('reads the settings and changes one at one level with its version and receipt key', async () => {
+    const { fetcher, api, last } = transport()
+    const client = api.forSession(session)
+    const path = '/api/boxtrack/v1/groups/' + session.groupId + '/settings'
+    fetcher.mockResolvedValueOnce(json({ data: { settings: [] }, meta: { requestId: 'fixture' } }))
+    expect((await client.settings()).data.settings).toEqual([])
+    expect([last().method, new URL(last().url).pathname]).toEqual(['GET', path])
+    const change: LocalInventory['SettingChange'] = { key: 'lookup.online', level: 'global', value: false, locked: true, version: 4 }
+    fetcher.mockResolvedValueOnce(json({ data: change, meta: { requestId: 'fixture' } }))
+    expect((await client.updateSetting('lookup.online', 'global', { value: false, locked: true }, 3, 'k')).data).toEqual(change)
+    expect([last().method, new URL(last().url).pathname]).toEqual(['PATCH', path + '/lookup.online/global'])
+    expect(['If-Match', 'Idempotency-Key', 'X-CSRF'].map(name => last().headers.get(name))).toEqual(['"3"', 'k', '1'])
+    expect(await last().json()).toEqual({ value: false, locked: true })
+    fetcher.mockResolvedValueOnce(json({ data: { ...change, value: null, locked: false }, meta: { requestId: 'fixture' } }))
+    await client.updateSetting('lookup.online', 'global', { value: null }, 4, 'k2')
+    expect(await last().json()).toEqual({ value: null })  // a reset is sent, not left out
+    // @ts-expect-error only declared settings, in both versions
+    const key: [LocalInventory['SettingKey'], V2['SettingKey']] = ['lookup.offline', 'lookup.offline']
+    // @ts-expect-error the device level never reaches the server
+    const level: LocalInventory['SettingLevel'] = 'device'
+    // @ts-expect-error a lock alone changes nothing
+    const alone: LocalInventory['SetSetting'] = { locked: true }
+    expect([key, level, alone]).toHaveLength(3)
+  })
   it('turns online lookup off and looks up a barcode without a write', async () => {
     const { fetcher, api, last } = transport()
     const client = api.forSession(session)
