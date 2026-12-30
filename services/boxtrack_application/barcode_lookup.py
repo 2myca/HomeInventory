@@ -28,7 +28,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from services.boxtrack_persistence.barcode_cache import CachedAnswer, read_answer, store_answer
 from .barcode_codes import equivalent_codes, is_product_code, normalized_code
-from .barcode_providers import ProviderError, ProviderTimeout, Suggestion
+from .barcode_providers import ProviderDeclined, ProviderError, ProviderTimeout, Suggestion
 from .household_settings import HouseholdSettingsService
 from .inventory_reads import InventoryReadService
 
@@ -175,7 +175,7 @@ class OnlineLookup:
         try:
             suggestion = self._within(seconds, name, lambda: provider.look_up(code, seconds))
         except Exception as error:
-            breaker.record(False)
+            breaker.record(isinstance(error, ProviderDeclined))  # it works, and answered
             reason = error.reason if isinstance(error, ProviderError) else "answer"
             self._report(provider, reason)
             return ("timeout" if isinstance(error, ProviderTimeout) else "error"), None
@@ -227,6 +227,7 @@ class OnlineLookup:
             self.log.warn(f"{provider.name}:{reason}", "Online barcode lookup: %s gave no usable answer (%s).",
                           provider.host, {"limit": "its request limit is reached", "status": "unexpected HTTP status",
                                           "refused": "it refuses this server or its key",
+                                          "declined": "it did not take a code",
                                           "answer": "unexpected answer", "busy": "too many calls at once"}.get(reason, "error"))
 
 
@@ -297,7 +298,7 @@ class BarcodeLookupService:
         if suggestion is not None:
             self._store(key, CachedAnswer(provider, suggestion.name, suggestion.brand, suggestion.quantity), HIT_DAYS)
             return suggest(provider, suggestion)
-        # Only when every provider said so. One that did not answer may know it.
+        # Only when every provider has searched for it. One that did not may know it.
         if asked and all(attempt["outcome"] == "miss" for attempt in asked):
             self._store(key, CachedAnswer(None), NOT_FOUND_DAYS)
         return answer

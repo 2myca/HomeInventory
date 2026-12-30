@@ -46,6 +46,14 @@ class ProviderTimeout(ProviderError):
         super().__init__("timeout")
 
 
+class ProviderDeclined(ProviderError):
+    """The provider works, but will not say whether it knows this code. It is no miss,
+    because nobody has searched for it, and no reason to leave the provider alone."""
+
+    def __init__(self):
+        super().__init__("declined")
+
+
 class BarcodeProvider(Protocol):
     """Add a provider by writing one of these and listing it in `default_providers`."""
     name: str  # in the response, in the OpenAPI enum and in the cache
@@ -53,8 +61,10 @@ class BarcodeProvider(Protocol):
     limits: tuple[tuple[int, int], ...]  # (requests, seconds) it allows this whole server
 
     def look_up(self, code: str, seconds: float) -> Suggestion | None:
-        """None when the provider answers that it does not know this code. No answer
-        in time is a ProviderTimeout, and anything else a ProviderError."""
+        """None only for an answer that is known to mean "searched, and not found", or
+        for a product without a name: when every provider says so, it is stored for days.
+        No answer in time is a ProviderTimeout, a code that the provider does not take is
+        ProviderDeclined, and anything else, however friendly it looks, a ProviderError."""
 
     def attribution(self, code: str) -> dict | None:
         """What its licence asks to show next to a suggestion."""
@@ -147,8 +157,17 @@ def clean_text(value, limit: int) -> str | None:
     return " ".join(kept.split())[:limit].rstrip() or None
 
 
+def _id(value) -> str | None:
+    """Open Food Facts names results and messages as {"id": ...}."""
+    return value.get("id") if isinstance(value, dict) else None
+
+
 class OpenFoodFacts:
-    """https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/ (API v3)"""
+    """https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/ (API v3)
+
+    The envelope is from the project's own server code and its expected test answers
+    (openfoodfacts-server, APIProductRead.pm), because the documentation does not show it.
+    """
     name, host = "openfoodfacts", "world.openfoodfacts.org"
     limits = ((15, 60),)  # for one address; it may block one that goes over
 
@@ -159,10 +178,19 @@ class OpenFoodFacts:
         # The normalised form is also how Open Food Facts stores its codes.
         status, answer = self._client.get(
             f"{self._base}/api/v3/product/{code}?fields=product_name,generic_name,brands,quantity", seconds)
-        if status == 404:
-            return None
-        product = answer.get("product")
-        if status != 200 or not isinstance(product, dict):
+        result, product = _id(answer.get("result")), answer.get("product")
+        if status == 404 and answer.get("status") == "failure":
+            # In one of its other databases, such as cosmetics, which are not asked here.
+            if result == "product_found_with_a_different_product_type":
+                raise ProviderDeclined()
+            if result == "product_not_found":
+                errors = answer.get("errors")
+                # A code that it cannot read gets the same result, with one more error.
+                if isinstance(errors, list) and any(isinstance(error, dict) and _id(error.get("message")) == "invalid_code" for error in errors):
+                    raise ProviderDeclined()
+                return None
+        if (status != 200 or result != "product_found" or not isinstance(product, dict)
+                or answer.get("status") not in ("success", "success_with_warnings", "success_with_errors")):
             raise ProviderError("answer")
         name = clean_text(product.get("product_name"), NAME_LENGTH) or clean_text(product.get("generic_name"), NAME_LENGTH)
         if name is None:
@@ -179,7 +207,12 @@ class OpenFoodFacts:
 
 
 class UpcItemDb:
-    """https://www.upcitemdb.com/wp/docs/main/development/ The trial plan needs no key."""
+    """https://www.upcitemdb.com/wp/docs/main/development/ The trial plan needs no key.
+
+    Not found is its success code with no items. Its 404 NOT_FOUND is documented as "no
+    matched item was found or wrong endpoint path", so it may just as well mean that the
+    address has changed, for every code.
+    """
     name, host = "upcitemdb", "api.upcitemdb.com"
     limits = ((6, 60), (100, 24 * 60 * 60))  # the trial, for one address
 
@@ -193,14 +226,19 @@ class UpcItemDb:
         # It lists a product whose EAN starts with 0 under the 12-digit UPC.
         upc = code[1:] if len(code) == 13 and code[0] == "0" else code
         status, answer = self._client.get(f"{self._base}/prod/{self._plan}/lookup?upc={upc}", seconds, self._headers)
-        if answer.get("code") in ("NOT_FOUND", "INVALID_UPC"):
-            return None
-        items = answer.get("items")
-        if status != 200 or not isinstance(items, list):
+        result, items = answer.get("code"), answer.get("items")
+        if result in ("EXCEED_LIMIT", "TOO_FAST"):
+            raise ProviderError("limit")
+        if (status, result) in ((400, "INVALID_UPC"), (404, "NOT_FOUND")):
+            raise ProviderDeclined()
+        if status != 200 or result != "OK" or not isinstance(items, list):
             raise ProviderError("answer")
-        for item in items:
-            if isinstance(item, dict) and (name := clean_text(item.get("title"), NAME_LENGTH)):
-                return Suggestion(name, clean_text(item.get("brand"), DETAIL_LENGTH), clean_text(item.get("size"), DETAIL_LENGTH))
+        products = [item for item in items if isinstance(item, dict)]
+        if items and not products:
+            raise ProviderError("answer")
+        for product in products:
+            if name := clean_text(product.get("title"), NAME_LENGTH):
+                return Suggestion(name, clean_text(product.get("brand"), DETAIL_LENGTH), clean_text(product.get("size"), DETAIL_LENGTH))
         return None
 
     def attribution(self, code):

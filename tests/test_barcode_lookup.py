@@ -20,7 +20,7 @@ from services.boxtrack_application.barcode_codes import equivalent_codes, is_pro
 from services.boxtrack_application.barcode_lookup import (
     BREAKER_FAILURES, BREAKER_SECONDS, CALLS_AT_ONCE, LOOKUPS_PER_MINUTE, OnlineLookup, household_limit)
 from services.boxtrack_application.barcode_providers import (
-    APP_NAME, APP_VERSION, BarcodeProvider, JsonClient, OpenFoodFacts, ProviderError, ProviderTimeout, Suggestion, UpcItemDb,
+    APP_NAME, APP_VERSION, BarcodeProvider, JsonClient, OpenFoodFacts, ProviderDeclined, ProviderError, ProviderTimeout, Suggestion, UpcItemDb,
     clean_text, default_providers, user_agent)
 from services.boxtrack_persistence.models import BarcodeLookupCache
 
@@ -87,6 +87,46 @@ def reply(status, body, *headers):
     return lambda connection, _server: connection.sendall("\r\n".join(head).encode() + b"\r\n\r\n" + body)
 
 
+def off_error(message, result="product_not_found", *more):
+    """An Open Food Facts failure, as its server builds it (APIProductRead.pm)."""
+    return {"code": EAN, "status": "failure", "warnings": [], "result": {"id": result, "name": "Fixture"},
+            "errors": [{"message": {"id": name}, "field": {"id": "code", "value": EAN}, "impact": {"id": "failure"}} for name in (*more, message)]}
+
+
+def off_product(**product):
+    return {"code": EAN, "status": "success", "warnings": [], "errors": [], "result": {"id": "product_found", "name": "Product found"}, "product": product}
+
+
+def upc_items(*items):
+    return {"code": "OK", "total": len(items), "offset": 0, "items": list(items)}
+
+
+# What each provider sends when it has searched and found nothing. Only this may be stored as "not found".
+NOT_FOUND = {"openfoodfacts": (404, off_error("product_not_found")), "upcitemdb": (200, upc_items())}
+A_PRODUCT = {"openfoodfacts": (200, off_product(product_name="Recovered")), "upcitemdb": (200, upc_items({"title": "Recovered"}))}
+NO_NAME = {"openfoodfacts": (200, off_product(brands="Example")), "upcitemdb": (200, upc_items({"title": "", "brand": "Example"}))}
+# The provider works, but has not said whether it knows the code.
+DECLINED = {
+    "openfoodfacts": ((404, off_error("product_found_with_a_different_product_type", "product_found_with_a_different_product_type")),
+                      (404, off_error("product_not_found", "product_not_found", "invalid_code"))),
+    "upcitemdb": ((400, {"code": "INVALID_UPC", "message": "x"}), (404, {"code": "NOT_FOUND", "message": "x"})),
+}
+# Friendly looking answers of something else, or of a provider in trouble: (reason, status, body).
+UNUSABLE = {
+    "openfoodfacts": (
+        ("answer", 404, {"message": "route not found"}), ("answer", 404, {}), ("answer", 404, {"status": 0, "status_verbose": "product not found"}),
+        ("answer", 404, {"status": "failure"}), ("answer", 404, {"result": {"id": "product_not_found"}}), ("answer", 404, {"status": "failure", "result": "product_not_found"}),
+        ("answer", 404, off_error("invalid_api_method", "unknown")), ("answer", 200, NOT_FOUND["openfoodfacts"][1]), ("answer", 400, NOT_FOUND["openfoodfacts"][1]),
+        ("answer", 200, {}), ("answer", 200, {"product": {}}), ("answer", 200, {**off_product(), "status": "failure"}), ("answer", 200, {**off_product(), "result": None}),
+        ("answer", 200, {**off_product(), "product": None}), ("answer", 200, {**off_product(), "product": []}), ("answer", 404, off_product())),
+    "upcitemdb": (
+        ("limit", 200, {"code": "EXCEED_LIMIT", "items": []}), ("limit", 200, {"code": "TOO_FAST", "items": []}), ("answer", 200, {"code": "SERVER_ERR", "items": []}),
+        ("answer", 200, {"items": []}), ("answer", 200, {"code": "ok", "items": []}), ("answer", 200, {"code": ["OK"], "items": []}), ("answer", 200, {"code": "NEW", "items": []}),
+        ("answer", 200, {"code": "NOT_FOUND", "items": []}), ("answer", 200, {"code": "OK"}), ("answer", 200, {"code": "OK", "items": None}), ("answer", 200, {"code": "OK", "items": ["text"]}),
+        ("answer", 404, {"message": "route not found"}), ("answer", 404, upc_items()), ("answer", 400, {"code": "INVALID_QUERY", "message": "x"}), ("answer", 400, upc_items())),
+}
+
+
 class ProviderClientTests(unittest.TestCase):
     def ask(self, provider, answer, code=EAN, seconds=2.0):
         """The provider's result, and the server that saw the request."""
@@ -111,7 +151,7 @@ class ProviderClientTests(unittest.TestCase):
                 (OpenFoodFacts, PLAIN, f"/api/v3/product/{PLAIN}?fields=product_name,generic_name,brands,quantity"),
                 (UpcItemDb, EAN, f"/prod/trial/lookup?upc={UPC}"), (UpcItemDb, PLAIN, f"/prod/trial/lookup?upc={PLAIN}")):
             with self.subTest(provider=provider.name, code=code):
-                _, server = self.ask(provider, (404, {"code": "NOT_FOUND"}), code)
+                _, server = self.ask(provider, NOT_FOUND[provider.name], code)
                 request, = server.requests  # one request, no retry
                 head, body = request.decode("ascii").split("\r\n\r\n")
                 line, *headers = head.split("\r\n")
@@ -146,7 +186,7 @@ class ProviderClientTests(unittest.TestCase):
         self.assertEqual(UpcItemDb.limits, trial[1].limits)  # a key changes one provider, not the class
         self.assertEqual(trial[1]._headers, {})
         self.assertNotIn(key, str(vars(paid[0])) + str(vars(paid[0]._client)))
-        found, server = self.ask(lambda client, base: UpcItemDb(client, key=key, base=base), (200, {"items": [{"title": "Lamp"}]}))
+        found, server = self.ask(lambda client, base: UpcItemDb(client, key=key, base=base), (200, upc_items({"title": "Lamp"})))
         self.assertEqual(found, Suggestion("Lamp"))
         line, *headers = server.requests[0].decode("ascii").split("\r\n\r\n")[0].split("\r\n")
         self.assertEqual(line, f"GET /prod/v1/lookup?upc={UPC} HTTP/1.1")
@@ -168,27 +208,31 @@ class ProviderClientTests(unittest.TestCase):
                 ({"product_name": None, "generic_name": None}, None),  # a brand alone is no name
                 ({"product_name": "A\u0000B\n\tC\ud800 " + "d" * 300}, Suggestion("A B C " + "d" * 194, "Example", "570 g"))):
             with self.subTest(change=change):
-                found, _ = self.ask(OpenFoodFacts, (200, {"code": EAN, "status": "success", "product": {**product, **change}}))
+                found, _ = self.ask(OpenFoodFacts, (200, off_product(**{**product, **change})))
                 self.assertEqual(found, expected)
-        missing = {"code": EAN, "status": "failure", "result": {"id": "product_not_found"}}
-        self.assertIsNone(self.ask(OpenFoodFacts, (404, missing))[0])
-        for body in ({}, {"product": None}, {"product": []}):
-            self.refused(OpenFoodFacts, (200, body), "answer")
-        self.refused(OpenFoodFacts, (400, missing), "answer")
+        for status in ("success_with_warnings", "success_with_errors"):  # such as a code that it had to normalise
+            self.assertEqual(self.ask(OpenFoodFacts, (200, {**off_product(product_name="Ketchup"), "status": status}))[0], Suggestion("Ketchup"))
 
     def test_upcitemdb_answers(self):
         item = {"title": "Tomato ketchup", "brand": "Example", "size": "20 oz", "offers": [{"merchant": "x" * 9000}], "images": ["https://x.test/1"]}
         for items, expected in (([item], Suggestion("Tomato ketchup", "Example", "20 oz")),
                                 ([{**item, "title": ""}, "text", {**item, "title": "Second", "brand": "", "size": None}], Suggestion("Second")),
-                                ([], None), ([{**item, "title": None}], None)):
+                                ([{**item, "title": None}], None)):
             with self.subTest(expected=expected):
-                self.assertEqual(self.ask(UpcItemDb, (200, {"code": "OK", "items": items}))[0], expected)
-        for status, code in ((404, "NOT_FOUND"), (400, "INVALID_UPC")):
-            self.assertIsNone(self.ask(UpcItemDb, (status, {"code": code, "message": "x"}))[0])
-        for status, body in ((200, {}), (200, {"items": None}), (400, {"code": "INVALID_QUERY"}), (404, {"message": "no such page"})):
-            self.refused(UpcItemDb, (status, body), "answer")
+                self.assertEqual(self.ask(UpcItemDb, (200, upc_items(*items)))[0], expected)
         for code in ("EXCEED_LIMIT", "TOO_FAST"):
             self.refused(UpcItemDb, (429, {"code": code}, "X-RateLimit-Remaining: 0"), "limit")
+
+    def test_only_a_searched_and_not_found_answer_is_a_miss(self):
+        for provider in (OpenFoodFacts, UpcItemDb):
+            for answer in (NOT_FOUND[provider.name], NO_NAME[provider.name]):
+                self.assertIsNone(self.ask(provider, answer)[0])
+            for answer in DECLINED[provider.name]:
+                with self.subTest(provider=provider.name, answer=answer), self.assertRaises(ProviderDeclined):
+                    self.ask(provider, answer)
+            for reason, *answer in UNUSABLE[provider.name]:
+                with self.subTest(provider=provider.name, answer=answer):
+                    self.refused(provider, answer, reason)
 
     def test_failures_of_the_server_and_the_network(self):
         page = b"<html>Sign in to this network</html>"
@@ -326,6 +370,16 @@ class OnlineLookupTests(unittest.TestCase):
             self.first.answer = answer
             self.assertNotIn("circuit_open", self.ask()[0])
             self.clock.now += 10
+
+    def test_a_declined_code_is_an_error_but_not_the_providers_failure(self):
+        """Three shampoos in a row must not switch off the lookup of food."""
+        self.first.answer = ProviderDeclined()
+        for _ in range(BREAKER_FAILURES * 2):
+            self.assertEqual(self.ask()[0], ["error", "miss"])
+        self.first.answer = Suggestion("Ketchup")
+        self.assertEqual(self.ask()[0], ["hit"])
+        line, = self.lines()
+        self.assertIn("openfoodfacts.example.test gave no usable answer (it did not take a code)", line)
 
     def test_only_one_trial_at_a_time(self):
         self.first.answer = ProviderTimeout()

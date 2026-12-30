@@ -8339,6 +8339,49 @@ class PersistenceTests(unittest.TestCase):
             f.first.answer, code = Suggestion("Back"), self._new_code()
             self.assertEqual(f.look_up(code)["source"], "openfoodfacts")
 
+    def test_an_unusable_answer_never_hides_a_product_from_later_lookups(self):
+        """The real clients, a fake server for each, the service and the cache (review of #270):
+        a proxy's or an overloaded provider's answer must not become seven days of "not found"."""
+        from datetime import timedelta
+        from test_barcode_lookup import A_PRODUCT, AGENT, DECLINED, NO_NAME, NOT_FOUND, UNUSABLE, Clock, FakeServer, reply
+        from services.boxtrack_application.barcode_lookup import OnlineLookup
+        from services.boxtrack_application.barcode_providers import JsonClient, OpenFoodFacts, UpcItemDb
+        environment = patch.dict("os.environ", {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"})
+        environment.start()
+        self.addCleanup(environment.stop)
+        now, providers, names = {}, [], ("openfoodfacts", "upcitemdb")
+        for provider in (OpenFoodFacts, UpcItemDb):
+            server = FakeServer(lambda connection, _, name=provider.name: reply(*now[name])(connection, _))
+            self.addCleanup(server.close)
+            providers.append(provider(JsonClient(AGENT), base=server.base))
+        f = self._lookup_household(online=OnlineLookup(providers, per_household=1000, clock=(clock := Clock())))
+        def look_up(code, **answers):
+            clock.now += 1000  # the providers' own limits are not what this is about
+            now.update(answers)
+            answer = f.look_up(code)
+            return answer["source"], answer["cached"], [outcome for _, outcome in f.steps(answer)[3:]]
+        logger = self.assertLogs("boxtrack.barcode_lookup", "WARNING")
+        logger.__enter__()
+        self.addCleanup(logger.__exit__, None, None, None)
+        for name, other in (names, names[::-1]):
+            outcomes = lambda one, two: [one, two] if name == names[0] else [two, one]
+            for status, body in [answer[1:] for answer in UNUSABLE[name]] + list(DECLINED[name]) + [(404, b"<html>Not here</html>"), (503, {}), (429, {})]:
+                with self.subTest(provider=name, status=status, body=body):
+                    code = self._new_code()
+                    self.assertEqual(look_up(code, **{name: (status, body), other: NOT_FOUND[other]}), ("none", False, outcomes("error", "miss")))
+                    self.assertIsNone(self._cached(code))
+                    # The provider is itself again, and the same code is found at once.
+                    self.assertEqual(look_up(code, **{name: A_PRODUCT[name]})[:2], (name, False))
+                    self.assertEqual(self._cached(code)[:2], (name, "Recovered"))
+        # Both searched, or knew only a product without a name: this is stored, and for seven days nobody is asked.
+        for answers in (NOT_FOUND, NO_NAME, {**NOT_FOUND, names[0]: NO_NAME[names[0]]}):
+            code = self._new_code()
+            self.assertEqual(look_up(code, **answers), ("none", False, ["miss", "miss"]))
+            self.assertIsNone(self._cached(code)[0])
+            self.assertEqual(look_up(code, **A_PRODUCT), ("none", True, []))
+            f.today += timedelta(days=7)
+            self.assertEqual(look_up(code), (names[0], False, ["hit"]))
+
     def test_the_barcode_cache_and_the_providers_learn_nothing_about_a_household(self):
         from services.boxtrack_application.barcode_providers import Suggestion
         f, other = self._lookup_household(Suggestion("Shared")), self._lookup_household(Suggestion("Not asked"))
