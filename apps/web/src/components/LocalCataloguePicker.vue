@@ -76,7 +76,7 @@ async function load(number = 1, term = query.value.trim(), unique = false) {
         loading.value = false
         const answer = await lookup.lookup(props.inventory, code)
         if (!active || request !== generation || exact.value !== code) return
-        if (answer?.household.typeCount) {
+        if (answer && (answer.household.typeCount || answer.household.types.length)) {
           equivalent.value = true
           foundTypes.value = answer.household.types.filter(eligible)
         }

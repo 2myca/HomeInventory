@@ -1067,14 +1067,14 @@ async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, cr
         if (query.value !== code) return
         const answer = await barcodeLookup.lookup(props.inventory, code)
         if (!active || request !== viewGeneration || query.value !== code || barcodeCreating.value) return
-        if (answer?.household.typeCount) {
+        if (answer && (answer.household.typeCount || answer.household.types.length)) {
           const found = answer.household.types
           for (const row of found) {
             validateItem(row)
             if (!lookupMatches(row, code)) throw new Error('Unexpected barcode match')
           }
           householdBarcodeTypes.value = found
-          householdBarcodeCount.value = answer.household.typeCount
+          householdBarcodeCount.value = Math.max(answer.household.typeCount, found.length)
         }
         if (create && !householdBarcodeCount.value) {
           barcodeInitialName.value = barcodeCards.value[0] ? suggestionName(barcodeCards.value[0]) : ''

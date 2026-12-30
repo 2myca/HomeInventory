@@ -275,7 +275,7 @@ async function search(page = 1) {
       loading.value = false
       const answer = await lookup.lookup(props.inventory, code)
       if (!active || request !== searchGeneration || query.value || barcode.value !== code) return
-      if (answer?.household.typeCount) {
+      if (answer && (answer.household.typeCount || answer.household.types.length)) {
         for (const row of answer.household.types) {
           validateItem(row)
           if (!lookupMatches(row, code)) throw new Error('Unexpected barcode match')
@@ -336,7 +336,9 @@ function chooseSuggestion(suggestion: Suggestion) {
 function editNewName(event: Event) {
   if (locked.value || selected.value?.kind !== 'new') return
   const name = (event.target as HTMLInputElement).value
+  const destination = chosenBox.value
   selected.value = { kind: 'new', id: 'new', name, label: '+ New item: ' + name }
+  chosenBox.value = destination
 }
 function clearBarcode() {
   if (locked.value) return

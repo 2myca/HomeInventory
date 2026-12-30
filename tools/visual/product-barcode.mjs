@@ -37,6 +37,10 @@ try {
     globalThis.cameraModulePixels = 2.4
     globalThis.cameraPortrait = false
     globalThis.cameraHigh = false
+    globalThis.cameraScreenshotDelay = false
+    const setTimer = window.setTimeout.bind(window)
+    window.setTimeout = (callback, delay, ...args) =>
+      setTimer(callback, globalThis.cameraScreenshotDelay && delay === 150 ? 400 : delay, ...args)
     globalThis.cameraFallbacks = 0
     globalThis.decodeTimings = []
     new PerformanceObserver(list => {
@@ -165,6 +169,7 @@ try {
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.waitFor({ state: 'visible' })
   const scan = page.getByRole('button', { name: 'Scan QR to search', exact: true })
+  const navScan = navigation.getByRole('button', { name: 'Scan', exact: true })
   const dialog = page.getByRole('dialog', { name: 'Scan QR or product barcode' })
   const close = dialog.getByRole('button', { name: 'Close dialog' })
   const camera = dialog.getByRole('button', { name: 'Stop camera' })
@@ -192,7 +197,7 @@ try {
     await page.setViewportSize(profile === 'desktop' ? { width: 1280, height: 900 } : { width: 390, height: 844 })
     for (const high of [false, true]) {
       await page.evaluate(high => { globalThis.cameraHigh = high; globalThis.decodeTimings = []; globalThis.cameraFallbacks = 0 }, high)
-      await scan.click()
+      await (profile === 'desktop' ? scan : navScan).click()
       await guide.waitFor({ state: 'visible' })
       let samples = []
       for (let attempt = 0; attempt < 120 && samples.length < 12; attempt++) {
@@ -219,11 +224,16 @@ try {
   assert.ok((await dialog.boundingBox()).width < 1280, 'Desktop dialog must not be full screen')
   assert.equal(await dialog.locator('video').evaluate(el => getComputedStyle(el).objectFit), 'contain')
   assert.ok((await manual.boundingBox()).y < (await dialog.locator('video').boundingBox()).y)
+  await close.click()
+  assert.ok(await focused(scan), 'Desktop scanner should restore focus')
+  await page.evaluate(() => { globalThis.cameraScreenshotDelay = true })
+  await scan.click()
+  await guide.waitFor({ state: 'visible' })
   await page.evaluate(modules => { globalThis.cameraModulePixels = 2.4; globalThis.cameraModules = modules }, eanModules(symbols[0][1]))
   await page.locator('.scanner-overlay[data-state="pending"] .scanner-outline-colour').waitFor({ state: 'visible' })
   await page.screenshot({ path: join(output, 'scanner-pending-desktop.png') })
   await page.waitForURL(url => url.hash.includes(symbols[0][1]))
-  await page.evaluate(() => { globalThis.cameraModules = '' })
+  await page.evaluate(() => { globalThis.cameraModules = ''; globalThis.cameraScreenshotDelay = false })
   const card = page.locator('.barcode-suggestion')
   // Use a known synthetic unmatched barcode for the card, independent of fixture stock.
   await page.locator('#modern-search').fill('000999')
@@ -234,8 +244,10 @@ try {
   assert.equal(await page.locator('#pack-create-name').inputValue(), 'Sample oats · Sample pantry · 400 g')
   await page.getByRole('button', { name: 'Cancel creation' }).click()
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('#modern-search').fill('000998')
-  await page.locator('#modern-search').press('Enter')
+  await navScan.click()
+  await typeCode.click()
+  await manual.fill('000998')
+  await dialog.getByRole('button', { name: 'Find label' }).click()
   await card.waitFor({ state: 'visible' })
   await page.screenshot({ path: join(output, 'scanner-find-suggestion-mobile.png') })
   await navigation.getByRole('button', { name: 'Find', exact: true }).click()
@@ -243,7 +255,6 @@ try {
 
   // The phone dialog takes the entire viewport, but the header never scrolls
   // with its contents. Test the navigation opener, not just the search icon.
-  const navScan = navigation.getByRole('button', { name: 'Scan', exact: true })
   await navScan.click()
   await guide.waitFor({ state: 'visible' })
   assert.ok(await focused(close), 'Phone scanner should focus Close when opened')
@@ -296,7 +307,7 @@ try {
   const amberOutlines = page.locator('.scanner-overlay[data-state="ambiguous"] .scanner-outline-colour')
   for (const [name, code] of symbols) {
     await navigation.getByRole('button', { name: 'Find', exact: true }).click()
-    await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
+    await navScan.click()
     await page.getByText('Line the barcode up inside the box', { exact: false }).waitFor({ state: 'visible' })
     if (name === 'UPC-A') {
       await guide.waitFor({ state: 'visible' })
@@ -323,9 +334,10 @@ try {
       // before resizing the synthetic symbol. Avoid waitForFunction, whose
       // string evaluation is correctly blocked by the served CSP.
       try {
-        await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
+        await page.evaluate(() => { globalThis.cameraScreenshotDelay = true; globalThis.cameraModulePixels = 2.4 })
         await page.locator('.scanner-overlay[data-state="pending"] .scanner-outline-colour').waitFor({ state: 'visible' })
         await page.screenshot({ path: join(output, 'scanner-pending-mobile.png') })
+        await page.evaluate(() => { globalThis.cameraScreenshotDelay = false })
         await page.evaluate(() => new Promise((resolve, reject) => {
           const selector = '.scanner-overlay[data-state="accepted"] .scanner-outline-colour'
           if (document.querySelector(selector)) { resolve(); return }
@@ -357,7 +369,7 @@ try {
   // EAN-13 can look the same. Typing it still works.
   const short = '96385074'
   await navigation.getByRole('button', { name: 'Find', exact: true }).click()
-  await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
+  await navScan.click()
   await page.getByText('Line the barcode up inside the box', { exact: false }).waitFor({ state: 'visible' })
   await page.evaluate(modules => { globalThis.cameraModules = modules }, ean8Modules(short))
   await page.getByText('Short barcode: type it in instead.', { exact: true }).waitFor({ state: 'visible' })
