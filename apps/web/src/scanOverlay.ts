@@ -30,11 +30,11 @@ export function toFrameRead(read: CameraRead, region: Region, pixelW: number, pi
 }
 
 export type OutlineState = 'accepted' | 'ambiguous' | 'small' | 'short' | 'pending' | 'clear'
-export const FOUND_MS = 300
+export const FOUND_MS = 600
 export const CLEAR_MS = 600
 const messages: Record<OutlineState, string> = {
   accepted: 'Barcode found', ambiguous: 'Two barcodes, aim at one',
-  small: 'Move closer', short: 'Short barcode: type it in instead.', pending: '', clear: '',
+  small: 'Move closer', short: 'Short barcode: type it in instead.', pending: 'Hold still', clear: '',
 }
 
 /** Presentation only: no change to pass planning or the confirmation decision.
@@ -67,7 +67,7 @@ export function useScanOutline() {
     const matches = (codes: string[]) => (read.symbols ?? []).filter(symbol => codes.includes(symbol.code))
     if (accepted) show('accepted', matches([accepted]))
     else if (read.codes.length > 1) show('ambiguous', matches(read.codes))
-    else if (read.codes.length === 1) show('pending', [])
+    else if (read.codes.length === 1) show('pending', matches(read.codes))
     else if (read.tooSmall) show('small', matches([read.tooSmall]))
     else if (read.shortSeen) show('short', [])
   }

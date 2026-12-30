@@ -36,14 +36,23 @@ try {
     globalThis.cameraSecondModules = ''
     globalThis.cameraModulePixels = 2.4
     globalThis.cameraPortrait = false
+    globalThis.cameraHigh = false
+    globalThis.cameraFallbacks = 0
+    globalThis.decodeTimings = []
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) if (entry.name === 'comb-scanner-decode')
+        globalThis.decodeTimings.push({ ...entry.detail, ms: entry.duration })
+    }).observe({ type: 'measure' })
     globalThis.cameraStarts = 0
     globalThis.cameraStops = 0
-    navigator.mediaDevices.getUserMedia = async () => {
+    navigator.mediaDevices.getUserMedia = async constraints => {
       globalThis.cameraStarts++
       const canvas = document.createElement('canvas')
       // Keep the same 720p pixels in either orientation.
-      canvas.width = globalThis.cameraPortrait ? 720 : 1280
-      canvas.height = globalThis.cameraPortrait ? 1280 : 720
+      if (constraints.video.width.ideal !== 1920 || constraints.video.height.ideal !== 1080) throw new Error('Expected 1080p ideal')
+      const long = globalThis.cameraHigh ? 1920 : 1280, short = globalThis.cameraHigh ? 1080 : 720
+      canvas.width = globalThis.cameraPortrait ? short : long
+      canvas.height = globalThis.cameraPortrait ? long : short
       const context = canvas.getContext('2d')
       const draw = () => {
         context.fillStyle = '#d2d2d2'
@@ -64,6 +73,12 @@ try {
       const timer = setInterval(draw, 50)
       const stream = canvas.captureStream(20)
       const [track] = stream.getTracks(), stop = track.stop.bind(track)
+      // Keep the requested size during the benchmark to measure both sizes
+      // independently, even if the scanner requests a downgrade.
+      track.applyConstraints = async constraints => {
+        if (constraints.width.ideal === 1280 && constraints.height.ideal === 720) globalThis.cameraFallbacks++
+        throw new Error('Synthetic fixed-size camera')
+      }
       track.stop = () => { if (track.readyState === 'live') globalThis.cameraStops++; clearInterval(timer); stop() }
       return stream
     }
@@ -159,6 +174,43 @@ try {
   const guide = page.locator('.scanner-brackets')
   const focused = locator => locator.evaluate(el => document.activeElement === el)
   await navigation.getByRole('button', { name: 'Find', exact: true }).click()
+  // Never ask real providers from a synthetic screenshot.
+  await page.route('**/barcodes/*/lookup', route => {
+    const code = new URL(route.request().url()).pathname.split('/').at(-2)
+    return route.fulfill({ json: { data: {
+      code: code.length === 12 ? '0' + code : code, source: 'openfoodfacts', cached: false,
+      household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
+      suggestion: { name: 'Sample oats', brand: 'Sample pantry', quantity: '400 g' },
+      attribution: { text: 'Open Food Facts', url: 'https://world.openfoodfacts.org/product/' + code, licenseUrl: 'https://opendatacommons.org/licenses/odbl/' },
+      attempts: [{ provider: 'openfoodfacts', outcome: 'hit' }],
+    }, meta: { requestId: 'synthetic' } } })
+  })
+  // Measure actual capture + jsQR + WASM passes on the production scanner.
+  const cdp = await context.newCDPSession(page)
+  for (const [profile, rate] of [['desktop', 1], ['slow-phone', 4]]) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate })
+    await page.setViewportSize(profile === 'desktop' ? { width: 1280, height: 900 } : { width: 390, height: 844 })
+    for (const high of [false, true]) {
+      await page.evaluate(high => { globalThis.cameraHigh = high; globalThis.decodeTimings = []; globalThis.cameraFallbacks = 0 }, high)
+      await scan.click()
+      await guide.waitFor({ state: 'visible' })
+      let samples = []
+      for (let attempt = 0; attempt < 120 && samples.length < 12; attempt++) {
+        await page.waitForTimeout(250)
+        samples = await page.evaluate(() => globalThis.decodeTimings)
+      }
+      assert.ok(samples.length >= 12, 'Expected at least 12 complete frame measurements')
+      const values = samples.slice(0, 12).map(row => row.ms).sort((a,b) => a-b)
+      const fallbacks = await page.evaluate(() => globalThis.cameraFallbacks)
+      console.log('DECODE #276 ' + profile + ' ' + (high ? '1080p' : '720p') + ' n=12 median=' + values[6].toFixed(1) + 'ms max=' + values.at(-1).toFixed(1) + 'ms fallbackRequests=' + fallbacks)
+      if (high && samples.some(row => row.ms > 150)) assert.equal(fallbacks, 1, 'Over-budget 1080p must request 720p once')
+      await close.click()
+    }
+  }
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  await cdp.detach()
+  await page.evaluate(() => { globalThis.cameraHigh = false })
+  await page.setViewportSize({ width: 1280, height: 900 })
   await scan.click()
   await guide.waitFor({ state: 'visible' })
   assert.ok(await focused(close), 'Desktop scanner should focus Close when opened')
@@ -167,8 +219,26 @@ try {
   assert.ok((await dialog.boundingBox()).width < 1280, 'Desktop dialog must not be full screen')
   assert.equal(await dialog.locator('video').evaluate(el => getComputedStyle(el).objectFit), 'contain')
   assert.ok((await manual.boundingBox()).y < (await dialog.locator('video').boundingBox()).y)
-  await close.click()
-  assert.ok(await focused(scan), 'Desktop scanner should restore focus')
+  await page.evaluate(modules => { globalThis.cameraModulePixels = 2.4; globalThis.cameraModules = modules }, eanModules(symbols[0][1]))
+  await page.locator('.scanner-overlay[data-state="pending"] .scanner-outline-colour').waitFor({ state: 'visible' })
+  await page.screenshot({ path: join(output, 'scanner-pending-desktop.png') })
+  await page.waitForURL(url => url.hash.includes(symbols[0][1]))
+  await page.evaluate(() => { globalThis.cameraModules = '' })
+  const card = page.locator('.barcode-suggestion')
+  // Use a known synthetic unmatched barcode for the card, independent of fixture stock.
+  await page.locator('#modern-search').fill('000999')
+  await page.locator('#modern-search').press('Enter')
+  await card.waitFor({ state: 'visible' })
+  await page.screenshot({ path: join(output, 'scanner-find-suggestion-desktop.png') })
+  await card.getByRole('button', { name: 'Create item type' }).click()
+  assert.equal(await page.locator('#pack-create-name').inputValue(), 'Sample oats · Sample pantry · 400 g')
+  await page.getByRole('button', { name: 'Cancel creation' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('#modern-search').fill('000998')
+  await page.locator('#modern-search').press('Enter')
+  await card.waitFor({ state: 'visible' })
+  await page.screenshot({ path: join(output, 'scanner-find-suggestion-mobile.png') })
+  await navigation.getByRole('button', { name: 'Find', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
 
   // The phone dialog takes the entire viewport, but the header never scrolls
@@ -249,12 +319,16 @@ try {
     await page.waitForTimeout(1000) // Several more frames: it must stay refused.
     assert.ok(!new URL(page.url()).hash.includes(code), 'The camera accepted a barcode that is too small')
     if (name === 'UPC-A') {
-      // The actual accepted hold is only 300 ms. Observe the DOM mutation
+      // The accepted hold is 600 ms. Observe the DOM mutation
       // before resizing the synthetic symbol. Avoid waitForFunction, whose
       // string evaluation is correctly blocked by the served CSP.
       try {
+        await page.evaluate(() => { globalThis.cameraModulePixels = 2.4 })
+        await page.locator('.scanner-overlay[data-state="pending"] .scanner-outline-colour').waitFor({ state: 'visible' })
+        await page.screenshot({ path: join(output, 'scanner-pending-mobile.png') })
         await page.evaluate(() => new Promise((resolve, reject) => {
           const selector = '.scanner-overlay[data-state="accepted"] .scanner-outline-colour'
+          if (document.querySelector(selector)) { resolve(); return }
           const observer = new MutationObserver(() => {
             if (document.querySelector(selector)) {
               clearTimeout(timeout)

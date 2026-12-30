@@ -23,12 +23,13 @@ const placement: LocalInventory['Placement'] = { id: id(8), groupId: session.gro
   containerId: sourceBox.id, locationId: null, locationNote: null, quantity: 5, notes: null }
 const match: LocalInventory['SearchMatch'] = { item, placement, container: sourceBox, effectiveLocationId: null }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
-function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatch'][][] = [[match]], exactStock: LocalInventory['SearchMatch'][] = [match]) {
+function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatch'][][] = [[match]], exactStock: LocalInventory['SearchMatch'][] = [match], lookup?: LocalInventory['BarcodeLookup']) {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
     const req = request as Request
     const url = new URL(req.url)
     const page = (data: unknown[]) => json({ data, meta: { requestId: 'fixture', page: 1, pageSize: 16, totalCount: data.length } })
     const envelope = (data: unknown) => json({ data, meta: { requestId: 'fixture' } })
+    if (url.pathname.endsWith('/lookup') && lookup) return envelope(lookup)
     if (url.pathname.endsWith('/labels/resolve')) return envelope({ kind: 'container', container: url.searchParams.get('code') === labelCode('container', box) ? box : sourceBox })
     if (url.pathname.endsWith('/catalogue-items/by-barcode')) return page(url.searchParams.get('q') === '000123' ? barcodeMatches : [])
     if (url.pathname.endsWith('/catalogue-items')) return page([item, unrelated])
@@ -91,7 +92,7 @@ describe('packing scan selection', () => {
     await f.scan('000999')
     expect(f.wrapper.find('.comb-capture-choice').exists()).toBe(false)
     expect(f.wrapper.findAll('[role=option]').some(option => option.text().startsWith('+ New item'))).toBe(false)
-    expect(f.wrapper.text()).toContain('Type a name to create a new item with this barcode.')
+    expect(f.wrapper.text()).toContain('Type a name')
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
@@ -188,4 +189,39 @@ describe('packing scan selection', () => {
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     f.wrapper.unmount()
   })
+})
+
+it('shows an online suggestion for an unknown barcode, edits its name without saving, and calls lookup once', async () => {
+  const f = fixture([], [], [], {
+    code: '0036000291452', source: 'openfoodfacts', cached: false,
+    household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
+    suggestion: { name: 'Sample oats', brand: 'Sample brand', quantity: '400 g' },
+    attribution: { text: 'Open Food Facts', url: 'https://world.openfoodfacts.org/product/0036000291452', licenseUrl: 'https://opendatacommons.org/licenses/odbl/' },
+    attempts: [{ provider: 'openfoodfacts', outcome: 'hit' }],
+  })
+  await flushPromises()
+  await f.enter('036000291452')
+  expect(f.wrapper.get('.barcode-suggestion').text()).toContain('Sample oats · Sample brand · 400 g')
+  await f.wrapper.get('.barcode-suggestion button').trigger('click')
+  expect((f.wrapper.get('#capture-new-name').element as HTMLInputElement).value).toContain('Sample oats')
+  await f.wrapper.get('#capture-new-name').setValue('Edited name')
+  expect(f.wrapper.get('.comb-capture-choice').text()).toContain('Edited name')
+  expect(f.requests().filter(req => req.url.endsWith('/lookup'))).toHaveLength(1)
+  expect(f.requests().every(req => req.method === 'GET')).toBe(true)
+  f.wrapper.unmount()
+})
+
+it('returns all household equivalents without auto-selecting one', async () => {
+  const types = [item, duplicate].map(row => ({ ...row, upc: '0036000291452', barcodes: ['0036000291452'] }))
+  const f = fixture([], [], [], {
+    code: '0036000291452', source: 'household', cached: false,
+    household: { types, typeCount: 2, stock: [], stockCount: 0 }, global: [], suggestion: null, attribution: null,
+    attempts: [{ provider: 'household', outcome: 'hit' }],
+  })
+  await flushPromises()
+  await f.enter('036000291452')
+  expect(f.wrapper.findAll('[role=option]').filter(option => option.text().includes('add another'))).toHaveLength(2)
+  expect(f.submit().attributes('disabled')).toBeDefined()
+  expect(f.wrapper.find('.barcode-suggestion').exists()).toBe(false)
+  f.wrapper.unmount()
 })

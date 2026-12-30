@@ -8,7 +8,9 @@ import { entryUnits, parseQuantityEntry, convertQuantityEntry, compareQuantities
 import { buildCaptureRows, rowEffect, type CaptureRow, type CaptureSaved, type CaptureStart } from '../packingRows'
 import { encodePhoto, PACKING_PHOTO, photoDecodeError } from '../imageUpload'
 import { isLabelCode } from '../labelCode'
-import { isStoredBarcode } from '../productBarcode'
+import { isStoredBarcode, hasTypeBarcode } from '../productBarcode'
+import { lookupMatches, suggestionName, useBarcodeSuggestions, type Suggestion } from '../barcodeSuggestions'
+import BarcodeSuggestionCard from './BarcodeSuggestionCard.vue'
 import { usePackingStore } from '../stores/packing'
 import { suggestedBox, type SessionBox } from '../packingSession'
 import type { PackingHistory } from '../packingQuantity'
@@ -53,6 +55,10 @@ const field = ref<InstanceType<typeof SearchField> | null>(null)
 // "What is it?" search state.
 const query = ref('')
 const barcode = ref('')
+const lookup = useBarcodeSuggestions()
+const { loading: lookingUp, cards: barcodeCards } = lookup
+let lookedUp = ''
+watch(barcode, () => { lookup.cancel(); lookedUp = '' }, { flush: 'sync' })
 const scopedBox = shallowRef<Box | null>(null)
 const types = shallowRef<PackingItem[]>([])
 const stock = shallowRef<PackingMatch[]>([])
@@ -187,7 +193,7 @@ function validateMatch(row: PackingMatch, scope: Box | null, itemId?: string) {
       (scope && row.placement.containerId !== scope.id)) throw new Error('Unexpected source stock')
 }
 function matchesTerm(row: PackingMatch, term: string, code: string) {
-  if (code) return row.item.upc === code
+  if (code) return hasTypeBarcode(row.item, code)
   const words = term.toLowerCase().split(/\s+/).filter(Boolean)
   const haystack = [row.item.name, row.item.upc, row.item.category, row.placement.locationNote, row.placement.notes]
     .filter(Boolean).join(' ').toLowerCase()
@@ -235,7 +241,7 @@ async function search(page = 1) {
       if (!active || request !== searchGeneration) return
       for (const row of response.data) {
         validateItem(row)
-        if (row.upc !== code) throw new Error('Unexpected barcode match')
+        if (!hasTypeBarcode(row, code)) throw new Error('Unexpected barcode match')
       }
       nextTypes = response.data
       meta = response.meta
@@ -264,6 +270,24 @@ async function search(page = 1) {
     stock.value = nextStock
     typeMeta.value = meta
     scopePages.value = nextPages
+    if (code && !term && !scope && meta?.totalCount === 0 && lookedUp !== code) {
+      lookedUp = code
+      loading.value = false
+      const answer = await lookup.lookup(props.inventory, code)
+      if (!active || request !== searchGeneration || query.value || barcode.value !== code) return
+      if (answer?.household.typeCount) {
+        for (const row of answer.household.types) {
+          validateItem(row)
+          if (!lookupMatches(row, code)) throw new Error('Unexpected barcode match')
+        }
+        const ids = new Set(answer.household.types.map(row => row.id))
+        const matchedStock = answer.household.stock.filter(row => ids.has(row.item.id))
+        for (const row of matchedStock) validateMatch(row, null)
+        types.value = answer.household.types
+        stock.value = matchedStock
+        typeMeta.value = null
+      }
+    }
     if (code && !term && !scope && meta?.totalCount === 1 && nextTypes.length === 1 && nextStock.length === 0 && !barcodeHasStock) {
       const item = nextTypes[0]!
       selected.value = { kind: 'type', id: 'type:' + item.id, item, label: item.name + ' · add another' }
@@ -282,12 +306,36 @@ async function search(page = 1) {
 }
 function queryChanged(value: string) {
   if (locked.value) return
+  lookup.cancel()
   query.value = value
   selected.value = null
   ++searchGeneration
   loading.value = true
   cancelSearchTimer()
   searchTimer = setTimeout(() => { if (active) void search() }, 250)
+}
+function submitSearch() {
+  if (!locked.value && !scopedBox.value && isStoredBarcode(query.value.trim())) {
+    barcode.value = query.value.trim()
+    query.value = ''
+    lookedUp = ''
+  }
+  void search()
+}
+function chooseSuggestion(suggestion: Suggestion) {
+  if (locked.value || !barcode.value || query.value || lookingUp.value) return
+  const name = suggestionName(suggestion)
+  selected.value = { kind: 'new', id: 'new', name, label: '+ New item: ' + name }
+  quantity.value = '1'
+  notes.value = ''
+  entryUnit.value = quantityBasis.value
+  field.value?.close()
+  void nextTick(() => document.getElementById('capture-new-name')?.focus())
+}
+function editNewName(event: Event) {
+  if (locked.value || selected.value?.kind !== 'new') return
+  const name = (event.target as HTMLInputElement).value
+  selected.value = { kind: 'new', id: 'new', name, label: '+ New item: ' + name }
 }
 function clearBarcode() {
   if (locked.value) return
@@ -440,6 +488,7 @@ async function settle(outcome: Awaited<ReturnType<typeof write.run>>) {
 // Scan: product barcode → exact lookup; another box's QR → that box's stock.
 function openScanner() {
   if (locked.value) return
+  lookup.cancel()
   cancelSearchTimer()
   scanError.value = ''
   scanning.value = true
@@ -459,8 +508,9 @@ async function scan(code: string) {
     // Inside a scanned box the barcode filters that box's stock only.
     scanning.value = false
     barcode.value = code
+    lookedUp = ''
     query.value = ''
-    await search()
+    void search()
     await nextTick()
     field.value?.focus()
     return
@@ -537,7 +587,7 @@ defineExpose({ processFile })
         </div>
         <SearchField id="capture-what" ref="field" label="What is it?" :query="query" :selected-id="selected?.id" :loading="loading" :disabled="locked"
           :options="rows.map(row => ({ id: row.id, label: row.label, detail: rowEffect(row) }))"
-          placeholder="Name, barcode or category" scannable @scan="openScanner" @query="queryChanged" @choose="choose" @search="search()">
+          placeholder="Name, barcode or category" scannable @scan="openScanner" @query="queryChanged" @choose="choose" @search="submitSearch">
           <template #results>
             <p v-if="searchError" role="alert">{{ searchError }} <button type="button" class="small-action" @click="search()">Retry</button></p>
             <LocalPageNav v-if="typeMeta" :meta="typeMeta" label="Item matches" :busy="loading" @page="search($event)" />
@@ -549,7 +599,12 @@ defineExpose({ processFile })
                 <button type="button" class="small-action" :disabled="scopePages.last >= scopePages.pages" @click="search(scopePages.last + 1)">Next</button>
               </nav>
             </template>
-            <p v-if="barcode && !query.trim() && !scopedBox" class="subtle">Type a name to create a new item with this barcode.</p>
+
+            <template v-if="barcode && !query.trim() && !scopedBox && !selected && !types.length && !loading && !searchError">
+          <p v-if="lookingUp" role="status">Looking up…</p>
+          <BarcodeSuggestionCard v-for="(suggestion, index) in barcodeCards" :key="index" :suggestion="suggestion" :disabled="locked" @create="chooseSuggestion(suggestion)" />
+          <p class="subtle">Type a name</p>
+            </template>
           </template>
         </SearchField>
         <div v-if="selected && openBoxes?.length" class="comb-open-boxes" aria-label="Into box">
@@ -567,6 +622,10 @@ defineExpose({ processFile })
         </div>
         <form class="comb-capture-form" @submit.prevent="save">
           <fieldset :disabled="locked || !selected">
+            <template v-if="selected?.kind === 'new'">
+              <label for="capture-new-name">Item type name</label>
+              <input id="capture-new-name" :value="selected.name" maxlength="200" required @input="editNewName" />
+            </template>
             <LocalQuantityBasis v-if="candidate && selected?.kind === 'new'" v-model="basis" :disabled="locked" />
             <template v-if="candidate && selected">
               <LocalChoiceButtons v-if="unitOptions.length > 1" label="Entry unit" :model-value="entryUnit"

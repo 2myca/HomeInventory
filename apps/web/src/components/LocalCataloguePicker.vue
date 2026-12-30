@@ -5,6 +5,8 @@ import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertPackingItem, catalogueBasis, type InventoryClient, type PackingItem } from '../packingQuantity'
 import { isStoredBarcode, hasTypeBarcode } from '../productBarcode'
 import LocalRecordPicker from './LocalRecordPicker.vue'
+import BarcodeSuggestionCard from './BarcodeSuggestionCard.vue'
+import { lookupMatches, suggestionName, useBarcodeSuggestions, type Suggestion } from '../barcodeSuggestions'
 import LocalPageNav from './LocalPageNav.vue'
 
 type Item = PackingItem
@@ -17,6 +19,11 @@ const picker = ref<InstanceType<typeof LocalRecordPicker> | null>(null)
 const selected = shallowRef<Item | null>(null)
 const query = ref('')
 const exact = ref('')
+const lookup = useBarcodeSuggestions()
+const { loading: lookingUp, cards } = lookup
+const foundTypes = shallowRef<Item[]>([])
+let lookedUp = ''
+const equivalent = ref(false)
 const submitted = ref('')
 const page = shallowRef<LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const loading = ref(false)
@@ -27,15 +34,15 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const eligible = (row: Item) => {
   try { assertPackingItem(row, isCandidate(props.inventory)) }
   catch { return false }
-  return row.groupId === props.inventory.groupId && (!exact.value || hasTypeBarcode(row, exact.value))
+  return row.groupId === props.inventory.groupId && (!exact.value || (equivalent.value ? lookupMatches(row, exact.value) : hasTypeBarcode(row, exact.value)))
 }
-const rows = computed(() => (page.value?.data ?? (submitted.value || exact.value || error.value || loading.value ? [] : props.catalogue)).filter(eligible))
+const rows = computed(() => (equivalent.value ? foundTypes.value : page.value?.data ?? (submitted.value || exact.value || error.value || loading.value ? [] : props.catalogue)).filter(eligible))
 const options = computed(() => {
   const list = selected.value && !rows.value.some(row => row.id === selected.value?.id) ? [selected.value, ...rows.value] : rows.value
   return list.map(row => ({ id: row.id, label: row.name, detail: [row.upc ? 'UPC ' + row.upc : '', row.category, isCandidate(props.inventory) ? catalogueBasis(row) : ''].filter(Boolean).join(' · ') }))
 })
 function cancelTimer() { if (timer !== undefined) clearTimeout(timer); timer = undefined }
-function invalidate() { ++generation; cancelTimer(); loading.value = false }
+function invalidate() { lookup.cancel(); ++generation; cancelTimer(); loading.value = false }
 function clearSelection() { selected.value = null; emit('selected', null) }
 function select(row: Item) {
   if (!eligible(row)) return false
@@ -64,6 +71,16 @@ async function load(number = 1, term = query.value.trim(), unique = false) {
     if (active && request === generation) {
       if (response.data.some(row => !eligible(row))) throw new Error('Unexpected catalogue match')
       page.value = response
+      if (code && response.meta.totalCount === 0 && props.allowCreate && lookedUp !== code) {
+        lookedUp = code
+        loading.value = false
+        const answer = await lookup.lookup(props.inventory, code)
+        if (!active || request !== generation || exact.value !== code) return
+        if (answer?.household.typeCount) {
+          equivalent.value = true
+          foundTypes.value = answer.household.types.filter(eligible)
+        }
+      }
       if (unique && response.meta.totalCount === 1 && response.data.length === 1) select(response.data[0]!)
     }
   } catch (cause) {
@@ -78,6 +95,9 @@ function changed(value: string) {
   clearSelection()
   query.value = value
   exact.value = ''
+  lookedUp = ''
+  equivalent.value = false
+  foundTypes.value = []
   page.value = null
   error.value = ''
   submitted.value = value.trim()
@@ -103,11 +123,11 @@ async function scanBarcode(code: string) {
   picker.value?.focus()
   await load(1, code, true)
 }
-function openCreation() {
+function openCreation(suggestion?: Suggestion) {
   if (props.disabled || !props.allowCreate || loading.value || error.value) return
   invalidate()
   picker.value?.close()
-  emit('create', { name: selected.value || exact.value ? '' : query.value.trim(), upc: exact.value })
+  emit('create', { name: suggestion ? suggestionName(suggestion) : selected.value || exact.value ? '' : query.value.trim(), upc: exact.value })
 }
 async function reviewCreation(name: string, code = '') {
   await nextTick()
@@ -125,16 +145,18 @@ defineExpose({ select, validSelection, scanBarcode, reviewCreation })
 <template>
   <LocalRecordPicker :id="id" ref="picker" :label="label" :query="query" :selected-id="selected?.id" :options="options"
     :loading="loading" :disabled="disabled" scannable placeholder="Search name, UPC or category"
-    @query="changed" @choose="choose" @search="load(1, exact || query.trim())" @scan="openScanner">
+    @query="changed" @choose="choose" @search="isStoredBarcode(query.trim()) && !exact ? scanBarcode(query.trim()) : load(1, exact || query.trim())" @scan="openScanner">
     <template #results>
       <p v-if="exact" class="subtle">Exact barcode: {{ exact }}</p>
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="load(1, submitted)">Retry</button></p>
       <template v-else-if="!loading">
         <p v-if="!options.length" class="subtle">No matching definitions.</p>
-        <LocalPageNav v-if="page" :meta="page.meta" label="Item matches" @page="load($event, submitted)" />
+        <LocalPageNav v-if="page && !equivalent" :meta="page.meta" label="Item matches" @page="load($event, submitted)" />
         <button v-if="!page || submitted || exact" type="button" class="small-action" @click="browse">Browse all items</button>
         <p v-if="lookupWarning && !page" class="subtle">Cached choices may be incomplete. Search or browse all items.</p>
-        <button v-if="allowCreate" type="button" class="small-action" @click="openCreation">+ New item{{ exact ? ' · UPC ' + exact : !selected && query.trim() ? ': ' + query.trim() : '' }}</button>
+        <p v-if="lookingUp" role="status">Looking up…</p>
+        <BarcodeSuggestionCard v-for="(suggestion, index) in cards" :key="index" :suggestion="suggestion" @create="openCreation(suggestion)" />
+        <button v-if="allowCreate && !equivalent" type="button" class="small-action" @click="openCreation()">{{ exact && !options.length ? 'Type a name' : '+ New item' + (!selected && query.trim() ? ': ' + query.trim() : '') }}</button>
       </template>
     </template>
   </LocalRecordPicker>

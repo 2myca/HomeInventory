@@ -739,6 +739,33 @@ async function capturePacking(page) {
   await scanSheet.getByRole('button', { name: 'Close dialog', exact: true }).click()
   await scanSheet.waitFor({ state: 'hidden' })
   console.log('PASS #247: packing scanner stacks above Add item and restores field focus')
+  await page.route('**/barcodes/*/lookup', route => {
+    const code = new URL(route.request().url()).pathname.split('/').at(-2)
+    return route.fulfill({ json: { data: { code, source: 'openfoodfacts', cached: false,
+      household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
+      suggestion: { name: 'Sample oats', brand: 'Sample pantry', quantity: '400 g' },
+      attribution: { text: 'Open Food Facts', url: 'https://world.openfoodfacts.org/product/' + code, licenseUrl: 'https://opendatacommons.org/licenses/odbl/' },
+      attempts: [{ provider: 'openfoodfacts', outcome: 'hit' }],
+    }, meta: { requestId: 'synthetic' } } })
+  })
+  for (const [name, width, height] of [['mobile', 390, 844], ['desktop', 1280, 900]]) {
+    await page.setViewportSize({ width, height })
+    await screen.getByRole('button', { name: 'Scan', exact: true }).click()
+    await page.locator('#selector-code').fill('000999')
+    await scanner.getByRole('button', { name: 'Find code' }).click()
+    const card = scanSheet.locator('.barcode-suggestion')
+    await card.waitFor({ state: 'visible' })
+    await page.screenshot({ path: join(output, 'find-pack-barcode-suggestion-' + name + '.png'), animations: 'disabled' })
+    await card.getByRole('button', { name: 'Create item type' }).click()
+    const nameInput = scanSheet.locator('#capture-new-name')
+    if (await nameInput.inputValue() !== 'Sample oats · Sample pantry · 400 g') throw new Error('Suggestion not prefilled')
+    if (!(await nameInput.evaluate(el => document.activeElement === el))) throw new Error('Suggestion name must receive focus')
+    await scanSheet.getByRole('button', { name: 'Close dialog', exact: true }).click()
+    await scanSheet.waitFor({ state: 'hidden' })
+  }
+  await page.unroute('**/barcodes/*/lookup')
+  await page.setViewportSize({ width: 390, height: 844 })
+
   await add.click()
   const sheet = page.getByRole('region', { name: 'Quick capture' })
   await sheet.waitFor({ state: 'visible' })

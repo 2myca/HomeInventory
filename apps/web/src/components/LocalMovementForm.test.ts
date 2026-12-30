@@ -156,7 +156,7 @@ describe('local movement forms with generated transport', () => {
     f.fetcher.mockResolvedValueOnce(json({ data: [], meta: { requestId: 'fixture', page: 1, pageSize: 24, totalCount: 0 } }))
     wrapper.getComponent(LocalCameraScanner).vm.$emit('code', '000987')
     await flushPromises()
-    const create = () => wrapper.findAll('button').find(button => button.text().startsWith('+ New item'))!
+    const create = () => wrapper.findAll('button').find(button => button.text() === 'Type a name')!
     await create().trigger('click')
     expect((wrapper.get('#pack-create-upc').element as HTMLInputElement).value).toBe('000987')
     expect(wrapper.get('#pack-create-upc').attributes('readonly')).toBeDefined()
@@ -165,7 +165,7 @@ describe('local movement forms with generated transport', () => {
     await create().trigger('click')
     await wrapper.get('#pack-create-name').setValue('Tent pegs')
     await wrapper.get('.local-movement-form > form').trigger('submit')
-    expect(f.requests()).toHaveLength(1)
+    expect(f.requests()).toHaveLength(2)
     f.fetcher.mockRejectedValueOnce(new TypeError('response lost'))
     await wrapper.get('.quick-pack-create-form').trigger('submit')
     await flushPromises()

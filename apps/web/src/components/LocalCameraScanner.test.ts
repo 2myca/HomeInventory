@@ -64,7 +64,7 @@ async function nextFrame() {
   await flushPromises()
 }
 async function finishAccepted() {
-  vi.advanceTimersByTime(300)
+  vi.advanceTimersByTime(600)
   await flushPromises()
 }
 const sizes = () => readSoftwareBarcodes.mock.calls.map(([pixels]) => [pixels.width, pixels.height])
@@ -463,10 +463,11 @@ describe('scanner outline lifecycle', () => {
     expect(status.text()).toBe('')
     readSoftwareBarcodes.mockResolvedValue({ ...seen(a), symbols: [{ code: a, corners }] })
     await nextFrame()
+    expect(status.text()).toBe('Hold still')
     await nextFrame()
     expect(status.text()).toBe('Barcode found')
     expect(wrapper.emitted('code')).toBeUndefined()
-    vi.advanceTimersByTime(299)
+    vi.advanceTimersByTime(599)
     await flushPromises()
     expect(wrapper.emitted('code')).toBeUndefined()
     vi.advanceTimersByTime(1)

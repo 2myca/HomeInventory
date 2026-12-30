@@ -108,8 +108,8 @@ export function createLocalApi(fetcher?: typeof fetch) {
         },
         // What is known about a scanned barcode: household first, online providers last (#237).
         // Transport only; the screens follow. It can take about 4 seconds, and it writes nothing.
-        async lookUpBarcode(code: string) {
-          return requireSuccess(await inventory.GET('/groups/{groupId}/barcodes/{code}/lookup', { params: { path: { groupId, code } } }))
+        async lookUpBarcode(code: string, signal?: AbortSignal) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/barcodes/{code}/lookup', { params: { path: { groupId, code } }, signal }))
         },
         // Household default currency (#251) and online lookup (#237). Transport only; the settings screen follows in #240.
         async householdSettings() {

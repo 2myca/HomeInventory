@@ -58,3 +58,18 @@ export function createConfirmation() {
     return null
   }
 }
+
+/** Prefer detail on fixed-focus cameras, but never repeatedly renegotiate.
+ * The overview is unchanged; measure the whole decode (capture + both passes).
+ * Only a source above 720p benefits from a resolution downgrade. */
+export function createResolutionFallback() {
+  let attempted = false
+  return (width: number, height: number, elapsed: number): boolean => {
+    if (attempted || Math.max(width, height) <= 1280 || elapsed <= FRAME_INTERVAL_MS) return false
+    attempted = true
+    return true
+  }
+}
+export const cameraResolution = (high: boolean) => ({
+  width: { ideal: high ? 1920 : 1280 }, height: { ideal: high ? 1080 : 720 },
+})
