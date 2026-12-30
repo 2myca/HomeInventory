@@ -23,6 +23,7 @@ from .packing_history import record_addition, scope_history, timestamp
 from .packing_states import (BOX_NOT_OPEN, PackingSessionConflict, lock_session, require_session,
                              stock_added, stock_removed)
 
+from .lock_order import share_types
 from .quantities import MAX_COUNT as MAX_QUANTITY, require_count
 from .segment_identity import (carried_columns, copy_detail_values, delete_detail_values,
                                has_segment_details, may_merge)
@@ -187,6 +188,9 @@ class StockTransferService:
                     source_box = source.container_id
                     packing_kind, packing_box = (_packing_kind(locked, container, source_box)
                                                  if locked is not None else (None, None))
+                    # Before the source is changed. If it changed while this
+                    # waited, its version predicate below refuses the move.
+                    share_types(session, group_id, [source.item_id])
                     unit = catalogue_basis(session, group_id, source.item_id)
                     change = debit_stock(source, requested, unit, allow_full_asset=True)
                     if container is not None:

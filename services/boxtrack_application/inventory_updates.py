@@ -11,6 +11,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.models import CatalogueItem, Container, Location, MediaLink, MediaAsset, Placement, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot
 from services.boxtrack_persistence.creation_receipts import create_once
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
+from .lock_order import lock_rows, share_types
 from .records import (catalogue_record, catalogue_text_record, location_record, container_record, container_snapshot,
                       CONTAINER_DETAIL_FIELDS, placement_asset_record, asset_purchase_record)
 from .write_validation import (PermissionCheck, authorize_write, normalize_text,
@@ -183,9 +184,7 @@ class InventoryUpdateService:
         try:
             with inventory_session(self._engine, authorized_group_id=group_id,
                                    quantity_contract=2 if self._canonical_quantities else 1) as session:
-                source = session.scalar(select(Placement).where(
-                    Placement.group_id == group_id, Placement.id == placement_id,
-                ).with_for_update())
+                source = self._asset_placement(session, group_id, placement_id)
                 if source is None:
                     raise InventoryNotFound("Inventory not found")
                 if source.version != expected_version:
@@ -264,9 +263,18 @@ class InventoryUpdateService:
                                  quantity_contract=2 if self._canonical_quantities else 1)
 
     def _asset_placement(self, session, group_id, placement_id):
-        return session.scalar(select(Placement).where(
-            Placement.group_id == group_id, Placement.id == placement_id,
-        ).with_for_update())
+        """The locked segment, after its Type: a batch, an asset or a split needs both."""
+        seen = session.execute(select(Placement.item_id, Placement.version).where(
+            Placement.group_id == group_id, Placement.id == placement_id)).one_or_none()
+        if seen is None:
+            return None
+        share_types(session, group_id, [seen.item_id])
+        placement = lock_rows(session, Placement, group_id, [placement_id])[placement_id]
+        # On MariaDB the read above fixes what later plain reads see, such as the
+        # values that a split copies. So refuse a change made while this waited.
+        if placement is not None and placement.version != seen.version:
+            raise InventoryVersionMismatch("Inventory version changed")
+        return placement
 
     def set_asset_purchase(self, placement_id: UUID, payload: Mapping, *, account_id: UUID,
                            group_id: UUID, expected_version: int | None = None) -> dict:

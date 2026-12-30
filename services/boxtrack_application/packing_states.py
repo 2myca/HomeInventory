@@ -2,8 +2,8 @@
 
 Shared by the session service and by stock writes. Callers own the
 transaction and authorization. Lock order everywhere is:
-continuation -> session boxes by container ID -> placements by ID; the box
-Closed-state row is written last.
+continuation -> session boxes by container ID -> Types and then placements,
+each by ID (lock_order.py); the box Closed-state row is written last.
 
 A personal session is the account's current ``packing_continuations`` row.
 Its open boxes are its ``packing_session_boxes`` rows with no

@@ -1,8 +1,7 @@
 """Writes for Type details, barcodes and Item details (#178 phase 6b).
 
-Lock order, everywhere: segments by ID, then the Type, then anything else.
-Writers of definitions and barcodes hold the Type exclusively; writers of
-values share it (see `lock_type`).
+Every write here holds its Type exclusively before it locks anything else, so
+the writes of one Type follow each other: see lock_order.py.
 
 A change of a whole display group (#263) is a change of several segments under
 one change ID: one row for each segment, linked through `previous_values`.
@@ -18,7 +17,7 @@ import re
 from time import time_ns
 from uuid import UUID
 
-from sqlalchemy import bindparam, or_, select
+from sqlalchemy import and_, bindparam, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm.exc import StaleDataError
 from uuid6 import uuid7
@@ -33,11 +32,12 @@ from .activity import append_activity
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .inventory_updates import (MAX_VERSION, UPDATE_PERMISSION, InventoryPreconditionRequired, InventoryVersionMismatch,
                                 require_expected_version)
+from .lock_order import lock_rows, lock_type
 from .packing_history import timestamp
 from .quantities import Quantity
 from .segment_identity import merge_back, split_segment
 from .stock_quantities import StockConflict, receipt_amount, require_basis, requested_quantity, stored_quantity
-from .type_detail_rules import (DetailConflict, calendar_date, edit_definition, lock_type, new_definition, parse_value,
+from .type_detail_rules import (DetailConflict, calendar_date, edit_definition, new_definition, parse_value,
                                 single_line, value_fields)
 from .type_details import MAX_GROUP_SEGMENTS, canonical_value, definition_state, group_segments, group_token
 from .write_validation import PermissionCheck, authorize_write, normalize_idempotency_key, parse_body_uuid
@@ -99,6 +99,16 @@ class DetailWriteService:
     def _transaction(self, group_id):
         return inventory_session(self._engine, authorized_group_id=group_id,
                                  quantity_contract=2 if self._canonical_quantities else 1)
+
+    def _look(self, group_id, read):
+        """Find out which Type and rows a write is about, before it locks any.
+
+        In a transaction of its own: on MariaDB the first plain read fixes what
+        all later ones see, and what counts is read again with the locks held.
+        Never refuses, so that a retry still gets its first answer.
+        """
+        with self._transaction(group_id) as session:
+            return read(session)
 
     def _once(self, operation, change, *, account_id, group_id, key, payload):
         """One transaction with its receipt. A retry with the same key returns
@@ -219,12 +229,15 @@ class DetailWriteService:
         wanted = _requested_values(payload)
         quantity = (requested_quantity(payload["quantity"], canonical=self._canonical_quantities)
                     if "quantity" in payload else None)
+        type_id = self._look(group_id, lambda session: session.scalar(select(Placement.item_id).where(
+            Placement.group_id == group_id, Placement.id == placement_id)))
 
         def change(session):
-            source = session.scalar(select(Placement).where(
-                Placement.group_id == group_id, Placement.id == placement_id).with_for_update())
+            if type_id is None:
+                raise InventoryNotFound("Inventory not found")
+            unit = lock_type(session, group_id, type_id)
+            source = lock_rows(session, Placement, group_id, [placement_id])[placement_id]
             _require_current(source, expected_version)
-            unit = lock_type(session, group_id, source.item_id, shared=True)
             available = stored_quantity(source.quantity, unit)
             if available.amount == 0:
                 raise StockConflict("Used-up stock takes no new details")
@@ -263,24 +276,27 @@ class DetailWriteService:
         wanted = _requested_values(payload)
         quantity = (requested_quantity(payload["quantity"], canonical=self._canonical_quantities)
                     if "quantity" in payload else None)
-        # In a transaction of its own: on MariaDB the first plain read fixes what
-        # all later ones see, and the members are checked again below, with the
-        # locks held. Decides nothing, so that a retry still gets its answer.
-        with self._transaction(group_id) as session:
+
+        def members_of(session):
             anchor = session.scalar(select(Placement).where(Placement.group_id == group_id, Placement.id == placement_id))
-            listed = [row.id for row in group_segments(InventoryReader(session), anchor)] if anchor is not None else []
+            if anchor is None:
+                return None, []
+            return anchor.item_id, [row.id for row in group_segments(InventoryReader(session), anchor)]
+        type_id, listed = self._look(group_id, members_of)
 
         def change(session):
             if len(listed) > MAX_GROUP_SEGMENTS:
                 raise DetailConflict("group_limit")
-            locked = _locked(session, Placement, group_id, {placement_id, *listed})
+            if type_id is None:
+                raise InventoryNotFound("Inventory not found")
+            unit = lock_type(session, group_id, type_id)
+            locked = lock_rows(session, Placement, group_id, {placement_id, *listed})
             anchor = locked[placement_id]
             if anchor is None:
                 raise InventoryNotFound("Inventory not found")
-            unit = lock_type(session, group_id, anchor.item_id, shared=True)
             rows = group_segments(InventoryReader(session), anchor)
-            # The second test: a detail that stopped and again started to split
-            # the display can bring back members that were not listed above.
+            # The second test: between the look and the lock, a detail can start and
+            # again stop splitting the display, so that too few members were listed.
             if group_token(rows) != expected_token or not {row.id for row in rows} <= set(locked):
                 raise InventoryVersionMismatch("Inventory version changed")
             members = [locked[row.id] for row in rows]
@@ -324,21 +340,29 @@ class DetailWriteService:
             raise ValueError("Undo has no fields")
         record = SegmentDetailChange
 
-        def undo(session):
-            # The IDs first and without a lock, because segments are locked first.
-            head = session.execute(select(record.previous_values).where(
-                record.group_id == group_id, record.id == change_id, record.account_id == account_id)).one_or_none()
+        def touched(session):
+            """The Type, the rows of the change and its segments; None if there is no such change."""
+            head = session.execute(select(record.previous_values, Placement.item_id).join(
+                Placement, and_(Placement.group_id == record.group_id, Placement.id == record.placement_id),
+            ).where(record.group_id == group_id, record.id == change_id, record.account_id == account_id)).one_or_none()
             kept = head.previous_values or {} if head is not None else {}
             if head is None or PART_OF in kept:  # a part's own ID is never given to anyone
+                return None
+            row_ids = [change_id, *map(UUID, kept.get(PARTS, ()))]
+            found = session.execute(select(record.placement_id, record.created_placement_id).where(
+                record.group_id == group_id, record.id.in_(row_ids))).all()
+            return head.item_id, row_ids, {segment_id for ids in found for segment_id in ids if segment_id}, len(found) == len(row_ids)
+        about = self._look(group_id, touched)
+
+        def undo(session):
+            if about is None:
                 raise InventoryNotFound("Inventory not found")
-            change_ids = [change_id, *map(UUID, kept.get(PARTS, ()))]
-            touched = session.execute(select(record.placement_id, record.created_placement_id).where(
-                record.group_id == group_id, record.id.in_(change_ids))).all()
-            segments = _locked(session, Placement, group_id, {segment_id for ids in touched for segment_id in ids if segment_id})
-            if len(touched) != len(change_ids) or None in segments.values():
+            type_id, row_ids, segment_ids, complete = about
+            unit = lock_type(session, group_id, type_id)
+            segments = lock_rows(session, Placement, group_id, segment_ids)
+            if not complete or None in segments.values():
                 raise StockConflict("Stock changed since this change")
-            unit = lock_type(session, group_id, segments[touched[0].placement_id].item_id, shared=True)
-            rows = list(_locked(session, record, group_id, change_ids).values())
+            rows = list(lock_rows(session, record, group_id, row_ids).values())
             changed = []  # in member order, as the IDs of the rows ascend
             for row in rows:
                 if row.previous_values is None or row.undoable_until_ms <= arrived:
@@ -381,14 +405,6 @@ class DetailWriteService:
                     **({"sources": restored} if len(restored) > 1 else {})}
         return self._once("undoSegmentDetails", undo, account_id=account_id, group_id=group_id, key=idempotency_key,
                           payload={"changeId": str(change_id)})
-
-
-def _locked(session, model, group_id, ids) -> dict:
-    """Lock rows one by one in ascending ID order, None for a missing one. So two
-    writers never wait for each other in a circle, and MariaDB, which could
-    choose another index for a list, locks nothing but these rows."""
-    return {row_id: session.scalar(select(model).where(
-        model.group_id == group_id, model.id == row_id).with_for_update()) for row_id in sorted(ids)}
 
 
 def _first_units(members, amount, unit) -> list:

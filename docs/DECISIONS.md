@@ -2795,7 +2795,7 @@ Implements the write side of Proposal v1.1 on the 6a schema. How it behaves is d
 | Undo after the option was removed | Refused | The old value would have no label |
 | Short text and Store | One line; a line break is refused | "Single-line text" in decision 5 of v1.1 |
 | Receipts | A detail or barcode receipt returns IDs, versions, quantities and counts, not the values | 6a's rule. The client knows what it sent and can read the rest |
-| Lock order | Segments by ID, then the Type, then the rest. Definition and barcode writers hold the Type exclusively; value writers share it | No option can be removed while a value that uses it is being saved, and two writers cannot both take the last of the 20 places |
+| Lock order | Segments by ID, then the Type, then the rest. Definition and barcode writers hold the Type exclusively; value writers share it. **Replaced on 2026-12-29: see "Lock order for Types and segments" below (#263)** | No option can be removed while a value that uses it is being saved, and two writers cannot both take the last of the 20 places |
 
 - **`upc` rule.** `upc` is the first barcode, or null. Text that is no barcode stays in `upc` until someone edits `upc` itself; barcodes are kept beside it. The rule sits on the mapper, so the unmounted cost metadata service follows it too. Its code is unchanged.
 - **Costing.** No costing file changed. The new service opens ordinary sessions, which already refuse a household with the costing contract; a test covers each write. The Undo guards that 6a added cover details written here.
@@ -2847,7 +2847,7 @@ Parts A and B of #263. A row `×N` can be several segments, and 6b's write chang
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Group token | A SHA-256 hash of the member IDs and versions, not the list itself | 200 members are more than 5 KB, which does not fit safely in a header. Nothing can be read from it. The server lists the members itself |
-| Where the token is checked | Members are listed in a short transaction of their own, then locked one by one in ID order. Then they are listed again, and that list must match the token | On MariaDB the first plain read of a transaction fixes what all later ones see. Listing and checking in one transaction would miss a segment that joined while the write waited for a lock |
+| Where the token is checked | Members are listed in a short transaction of their own. Then the Type is locked, then the members one by one in ID order. Then they are listed again, and that list must match the token | On MariaDB the first plain read of a transaction fixes what all later ones see. Listing and checking in one transaction would miss a segment that joined while the write waited for a lock |
 | A member that was not locked | 412, even when the token matches | Switching a splitting detail off and on changes no segment version, so the first list can be too short |
 | No migration | `segment_detail_changes` is reused: one row for each touched segment. The first row's ID is the change ID. The rows name each other in `previous_values` | That column holds what Undo needs, for as long as it needs it. Expiry, 6b's rules and the exclusion from the export apply without a change |
 | Undo with a missing row | Refused | The first row lists the others, so an incomplete change is noticed and never undone in part |
@@ -2864,3 +2864,32 @@ Parts A and B of #263. A row `×N` can be several segments, and 6b's write chang
 | Shared code | Both writes use one function that splits, writes and records | Two versions of the same rules would drift apart. 6b's tests pass unchanged |
 
 No costing file, hosted contract, permission or screen changed.
+
+### Lock order for Types and segments (second review of #265)
+
+Owner, 2026-12-29. Every write locks in this order, described in `lock_order.py`:
+
+1. The receipt and, for packing, the session and its boxes.
+2. The Type, or several by ID.
+3. Segments, by ID.
+4. Everything else.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Detail writes | Hold their Type exclusively: a segment, a group, Undo, a detail of the Type, barcodes. So the detail writes of one Type follow each other | Two group writes lock different segments. With a shared Type, reds to white and whites to red could both pass the membership check and swap. Now the second one gets 412 |
+| Cost of that | Accepted by the owner | Fine for a household. Other Types are not affected, and reads never wait |
+| Other writes that need the Type | Share it, before their segment | A new segment, batch or asset makes the database lock the Type anyway, for the foreign key. That came after the segment, so such a write and a detail write could each wait for the other |
+| Finding the Type first | Read without a lock. Detail writes do it in a transaction of their own. The others compare the version again after locking, and refuse with 412 if it moved | A segment's Type never changes. On MariaDB, later plain reads of the same transaction would otherwise be outdated |
+
+| Write | The Type | Order before |
+| --- | --- | --- |
+| Details of a segment or a group, and their Undo | Exclusive | Segments first |
+| Details of a Type, its barcodes, name and text | Exclusive | Never locks a segment |
+| Move, all or some units | Shared | Some units: segment first, then the foreign key |
+| Purpose, batch, serial number, identify one, purchase, warranty | Shared | Segment first, then the foreign key of a new segment, batch or asset |
+| Production | Shared, every Type of its sources and results | Sources first, then the foreign keys |
+| Add stock | Shared, by the foreign key alone | No conflict: it locks no existing segment |
+| Use, and Undo of a packing action | None | No conflict: they never need the Type. They change or remove segments and add none |
+| Costing services | Not changed | No conflict: they accept only households with the costing marker, and detail writes refuse those |
+
+The test `test_every_write_locks_the_type_before_segments` runs each of these writes, except costing, while someone else holds the Type. It fails if one waits for the Type and already holds a segment.

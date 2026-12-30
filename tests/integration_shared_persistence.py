@@ -6034,7 +6034,7 @@ class PersistenceTests(unittest.TestCase):
         results = race(lambda: self._undo_details(f, change), edit_part)
         self.assertEqual([isinstance(result, dict) for result in results].count(True), 1)
         self.assertEqual(sum(self._stored(f)[0][pid][0]["quantity"] for pid in (source, part) if pid in self._stored(f)[0]), 6)
-        # Changes of neighbouring segments never wait for or fail each other.
+        # Changes of neighbouring segments follow each other and never fail each other.
         for _ in range(5):
             pair = [self._segment(f, 2, colour="red") for _ in range(4)]
             results = race(*(lambda pid=pid: self._set(f, pid, 1, quantity=1, colour="white", note="n") for pid in pair))
@@ -7041,32 +7041,43 @@ class PersistenceTests(unittest.TestCase):
             results = race(*(lambda ids=ids: self._undo_details(f, self._set_group(f, ids[1], quantity=5, purchaseStore="New")) for ids in groups))
             self.assertEqual(kinds(results), ["dict"] * 4)
 
-    def test_a_group_write_sees_what_was_saved_while_it_waited(self):
+    def test_a_group_write_sees_what_was_saved_before_its_first_lock(self):
         """A segment that joins changes no version of the others, so only the members can tell."""
-        f = self._detail_fixture()
+        from services.boxtrack_application import detail_writes
+        f, lock = self._detail_fixture(), detail_writes.lock_type
         ids = [self._segment(f, 2, length=3) for _ in range(3)]
         elsewhere = self._segment(f, 2, length=3, box=f.other_box)
-        def while_waiting(change, *, error=None):
-            token = self._group(f, ids[0])["token"]
-            with ThreadPoolExecutor(1) as pool:
-                with inventory_session(self.engine, authorized_group_id=f.group) as session:
-                    # Locked and not changed: the writer has listed the members and waits here.
-                    session.execute(select(Placement.id).where(Placement.group_id == f.group, Placement.id == ids[1]).with_for_update())
-                    waiting = pool.submit(self._set_group, f, ids[0], token, note="Mine")
-                    with self.assertRaises(FutureTimeout):
-                        waiting.result(1)
-                    change()
+        def after_listing(change, *, error=None):
+            """`change` is saved after the write has listed the members and before it holds anything."""
+            token, pending = self._group(f, ids[0])["token"], [change]
+            def late(*arguments):
+                if pending:
+                    pending.pop()()
+                return lock(*arguments)
+            with patch.object(detail_writes, "lock_type", late):
                 if error is None:
-                    return waiting.result(10)
+                    return self._set_group(f, ids[0], token, note="Mine")
                 with self.assertRaises(error):
-                    waiting.result(10)
+                    self._set_group(f, ids[0], token, note="Mine")
         before = self._stored(f)
-        while_waiting(lambda: f.stock.transfer_placement(elsewhere, {"quantity": 2, "containerId": str(f.box)}, **f.scope, expected_version=1, idempotency_key="join"), error=InventoryVersionMismatch)
+        after_listing(lambda: f.stock.transfer_placement(elsewhere, {"quantity": 2, "containerId": str(f.box)}, **f.scope, expected_version=1, idempotency_key="join"), error=InventoryVersionMismatch)
         self.assertEqual({pid: fact[1] for pid, fact in self._stored(f)[0].items()}, {pid: fact[1] for pid, fact in before[0].items()})
         self.assertEqual(self._group(f, ids[0])["memberCount"], 4)
-        while_waiting(lambda: self._set(f, ids[2], 1, note="Theirs"), error=InventoryVersionMismatch)
-        self.assertEqual(self._shown(f, ids[0])["remark"], (True, None))
-        self.assertEqual(len(while_waiting(lambda: None)["changes"]), 4)
+        after_listing(lambda: f.stock.consume_placement(ids[2], {"quantity": 2}, **f.scope, expected_version=1, idempotency_key="leave"), error=InventoryVersionMismatch)
+        self.assertEqual((self._group(f, ids[0])["memberCount"], self._shown(f, ids[0])["remark"]), (3, (False, None)))
+        self.assertEqual(len(after_listing(lambda: None)["changes"]), 3)
+        # Stock can be used up without the Type, so also while the write already waits for that segment.
+        token = self._group(f, ids[0])["token"]
+        with ThreadPoolExecutor(1) as pool:
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                row = session.scalar(select(Placement).where(Placement.group_id == f.group, Placement.id == ids[1]).with_for_update())
+                waiting = pool.submit(self._set_group, f, ids[0], token, note="Later")
+                with self.assertRaises(FutureTimeout):
+                    waiting.result(0.5)
+                row.quantity = 1
+            with self.assertRaises(InventoryVersionMismatch):
+                waiting.result(10)
+        self.assertEqual(self._shown(f, ids[0])["remark"], (False, "Mine"))
         # And the other way round: another writer waits for the whole group.
         ids = [self._segment(f, 2, length=5) for _ in range(3)]
         with self._held("setGroupDetails", lambda: self._set_group(f, ids[0], purchaseStore="New")):
@@ -7438,6 +7449,149 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(sizes[60], sizes[2])
         self.assertLessEqual(sizes[1], sizes[2])
         self.assertLessEqual(sizes[2], 13)
+
+    # Second review of #265: one lock order, whole reads, and rows that are missing.
+
+    def test_every_write_locks_the_type_before_segments(self):
+        """While someone else holds the Type, no write may already hold a segment: a detail write
+        holds the Type and waits for segments, so the two would wait for each other forever.
+        Not only explicit locks count. A new segment, batch or asset locks its Type for the foreign key."""
+        from uuid6 import uuid7
+        from services.boxtrack_application.packing_sessions import PackingSessionService
+        from services.boxtrack_application.production_events import ProductionEventService
+        allow = dict(check_access=lambda *_: True, check_permission=lambda *_: True)
+        f = self._detail_fixture()
+        creates, production = InventoryCreateService(self.engine, **allow), ProductionEventService(self.engine, **allow)
+        token = PackingSessionService(self.engine, display_names=lambda ids: {}, **allow).open(f.box, None, **f.scope)["sessionId"]
+        product = UUID(creates.create_catalogue_item({"name": "Product"}, **f.scope)["id"])
+        policy = creates.create_warranty_policy({"name": "Card", "mode": "double", "fixedDuration": None, "fixedUnit": None, "capDuration": 1, "capUnit": "years", "capBasis": "additional"}, **f.scope, idempotency_key="policy")
+        lengths = iter(range(1, 1000))
+        new = lambda quantity=4, **options: self._segment(f, quantity, length=next(lengths), **options)
+        version = lambda pid: self._stored(f)[1][pid]
+        move = lambda pid, quantity, **more: f.stock.transfer_placement(pid, {"quantity": quantity, "containerId": str(f.other_box), **more}, **f.scope, expected_version=version(pid), idempotency_key=uuid7().hex)
+        details = lambda pid, **body: f.updates.update_stock_details(pid, body, **f.scope, expected_version=version(pid))
+        batch = {"batchCode": "B", "producedOn": None, "expiresOn": None}
+        asset = lambda pid, **more: f.updates.set_placement_asset(pid, {"serialNumber": "S", "modelNumber": None, **more}, **f.scope, expected_version=version(pid))
+        purchase = lambda pid: f.updates.set_asset_purchase(pid, {"purchaseDate": "2024-02-29", "amount": None, "currency": None, "store": None, "warrantyDuration": 1, "warrantyUnit": "years"}, **f.scope, expected_version=version(pid))
+        type_version = lambda: f.reads.item_barcodes(f.item, **f.scope)["version"]
+        def packed(source, box, **more):
+            f.stock.transfer_placement(source, {"quantity": 1, "containerId": str(box), "packingSessionId": token, **more}, **f.scope, expected_version=1, idempotency_key=uuid7().hex)
+            return self._additions(f.group, f.account, UUID(token))[0]
+        def acquired():
+            f.stock.create_packed_placement(f.box, {"itemId": str(f.item), "quantity": 1, "packingSessionId": token}, **f.scope, idempotency_key=uuid7().hex)
+            return self._additions(f.group, f.account, UUID(token))[0]
+        undo = lambda addition: self._undo(f.stock, f.group, f.account, token, addition, uuid7().hex)
+        def group():
+            ids = [new()]
+            return [*ids, self._segment(f, 4, length=self._stored(f)[0][ids[0]][1][f.length][2])]
+        def make(pid):
+            line = {"itemId": str(product), "quantity": 1, "containerId": str(f.box), "locationId": None, "purpose": None, "batchCode": None, "producedOn": "2026-01-01", "expiresOn": None}
+            return production.complete({"recipe": None, "inputs": [{"placementId": str(pid), "version": version(pid), "quantity": 1}], "outputs": [line]}, **f.scope, idempotency_key=uuid7().hex)
+        # Name: what it needs first, the write, and whether it needs the Type at all.
+        writes = {
+            "details of a segment": (new, lambda pid: self._set(f, pid, version(pid), note="x"), True), "details of some units": (new, lambda pid: self._set(f, pid, version(pid), quantity=1, note="x"), True),
+            "details of a group": (group, lambda ids: self._set_group(f, ids[0], quantity=5, note="x"), True),
+            "undo of a detail change": (lambda: self._set_group(f, group()[0], quantity=5, note="x"), lambda change: self._undo_details(f, change), True),
+            "edit a detail": (lambda: None, lambda _: self._edit(f, f.note, 1, label="Renamed"), True), "add a barcode": (type_version, lambda number: self._barcode(f, number, action="add", code="77"), True),
+            "rename the Type": (type_version, lambda number: f.updates.update_catalogue_item(f.item, {"name": "Renamed"}, **f.scope, expected_version=number), True),
+            "move all": (new, lambda pid: move(pid, 4), True), "move some": (new, lambda pid: move(pid, 1), True), "use": (new, lambda pid: f.stock.consume_placement(pid, {"quantity": 1}, **f.scope, expected_version=1, idempotency_key=uuid7().hex), False),
+            "add stock": (lambda: None, lambda _: f.stock.create_packed_placement(f.box, {"itemId": str(f.item), "quantity": 1}, **f.scope), True),
+            "undo added stock": (acquired, undo, False), "undo packing in": (lambda: packed(new(box=f.other_box), f.box), undo, False), "undo taking out": (lambda: packed(new(), f.other_box), undo, False),
+            "purpose of all": (new, lambda pid: details(pid, action="allocate", quantity=4, purpose="sale"), True), "purpose of some": (new, lambda pid: details(pid, action="allocate", quantity=1, purpose="sale"), True),
+            "create a batch": (new, lambda pid: details(pid, action="createLot", **batch), True), "edit a batch": (lambda: UUID(details(new(), action="createLot", **batch)["placementId"]), lambda pid: details(pid, action="editLot", lotVersion=1, **batch), True),
+            "identify one": (new, lambda pid: asset(pid, identifyOne=True), True), "first serial number": (lambda: new(1), asset, True),
+            "first purchase": (lambda: new(1), purchase, True), "edit a purchase": (lambda: UUID(purchase(new(1))["placementId"]), purchase, True),
+            "warranty": (lambda: UUID(purchase(new(1))["placementId"]), lambda pid: f.updates.set_purchase_warranty(pid, {"policyId": policy["id"], "policyVersion": 1}, **f.scope, expected_version=version(pid)), True),
+            "production, input": (new, make, True), "production, output": (new, make, True)}
+        for name, (prepare, write, needs_type) in writes.items():
+            with self.subTest(name), ThreadPoolExecutor(1) as pool:
+                prepared = prepare()
+                stored = list(self._stored(f)[0])
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    session.execute(select(CatalogueItem.id).where(CatalogueItem.group_id == f.group, CatalogueItem.id == (product if name == "production, output" else f.item)).with_for_update())
+                    running = pool.submit(write, prepared)
+                    try:
+                        running.result(0.5)
+                        waited = False
+                    except FutureTimeout:
+                        waited, held = True, []
+                        for pid in stored:
+                            try:
+                                with inventory_session(self.engine, authorized_group_id=f.group) as other:
+                                    other.execute(select(Placement.id).where(Placement.group_id == f.group, Placement.id == pid).with_for_update(nowait=True))
+                            except DBAPIError:
+                                held.append(pid)
+                        self.assertEqual(held, [], "holds a segment while it waits for the Type")
+                running.result(10)
+                self.assertEqual(waited, needs_type)
+
+    def test_detail_writes_of_one_type_validate_one_after_the_other(self):
+        """Both writers pause after their checks and before they write. Without one lock for the
+        whole Type both get there, because they lock different segments, and both are saved."""
+        from threading import BrokenBarrierError
+        from services.boxtrack_application import detail_writes
+        original = detail_writes._write_values
+        def race(first, second):
+            """Start `first`, and `second` once it is there or cannot come any further."""
+            barrier, arrived = Barrier(2), []
+            def paused(*arguments):
+                arrived.append(True)
+                try:
+                    barrier.wait(1.5)
+                except BrokenBarrierError:
+                    pass  # nobody else can come this far
+                return original(*arguments)
+            def run(operation):
+                try:
+                    return operation()
+                except (InventoryVersionMismatch, StockConflict) as error:
+                    return error
+            with patch.object(detail_writes, "_write_values", paused), ThreadPoolExecutor(2) as pool:
+                one = pool.submit(run, first)
+                while not arrived:
+                    self.assertFalse(one.done())
+                other = pool.submit(run, second)
+                return one.result(15), other.result(15)
+        def fixture():
+            f = self._detail_fixture()
+            f.reds, f.whites = ([self._segment(f, 2, colour=colour) for _ in range(2)] for colour in ("red", "white"))
+            f.colours = lambda: [self._stored(f)[0][pid][1][f.colour][1] for pid in (*f.reds, *f.whites)]
+            f.tokens = {ids[0]: self._group(f, ids[0])["token"] for ids in (f.reds, f.whites)}
+            f.turn = lambda ids, colour: lambda: self._set_group(f, ids[0], f.tokens[ids[0]], colour=colour)
+            return f
+        # Reds to white against whites to red: whoever is first joins the other row, so the other token is outdated.
+        for swapped in (False, True):
+            with self.subTest("two groups", swapped=swapped):
+                f = fixture()
+                writers = [f.turn(f.reds, "white"), f.turn(f.whites, "red")]
+                won, lost = race(*(reversed(writers) if swapped else writers))
+                self.assertIsInstance(won, dict)
+                self.assertIs(type(lost), InventoryVersionMismatch)
+                self.assertEqual(f.colours(), ["red" if swapped else "white"] * 4)
+        # One white segment turns red, by a write of its own or by Undo, and so joins the reds.
+        def single(f):
+            return lambda: self._set(f, f.whites[0], 1, colour="red")
+        def undoing(f):
+            change = self._set(f, f.whites[0], self._stored(f)[1][f.whites[0]], colour="white")
+            f.tokens[f.reds[0]] = self._group(f, f.reds[0])["token"]
+            return lambda: self._undo_details(f, change)
+        for name, joining in {"a segment": single, "an Undo": undoing}.items():
+            with self.subTest(name, first=True):
+                f = fixture()
+                if joining is undoing:
+                    self._set(f, f.whites[0], 1, colour="red")
+                won, lost = race(joining(f), f.turn(f.reds, "white"))
+                self.assertIsInstance(won, dict)
+                self.assertIs(type(lost), InventoryVersionMismatch)
+                self.assertEqual(f.colours(), ["red", "red", "red", "white"])
+            with self.subTest(name, first=False):  # it checks only its own segment, so after the group it is fine
+                f = fixture()
+                if joining is undoing:
+                    self._set(f, f.whites[0], 1, colour="red")
+                join = joining(f)
+                results = race(f.turn(f.reds, "white"), join)
+                self.assertEqual([type(result) for result in results], [dict, dict])
+                self.assertEqual(f.colours(), ["white", "white", "red", "white"])
 
     # --- Household default currency (#251) ----------------------------------------
 

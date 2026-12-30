@@ -14,8 +14,8 @@ from sqlalchemy import Text, cast, or_, select
 from uuid6 import uuid7
 
 from services.boxtrack_persistence.detail_columns import MAX_BARCODES, OPTION_KEY
-from services.boxtrack_persistence.models import CatalogueItem, PlacementDetailValue, TypeDetailDefinition
-from .inventory_reads import InventoryNotFound
+from services.boxtrack_persistence.models import PlacementDetailValue, TypeDetailDefinition
+from .lock_order import lock_type
 from .stock_quantities import StockConflict
 from .type_details import CHOICES, MAX_GROUP_SEGMENTS
 from .write_validation import normalize_text
@@ -46,20 +46,6 @@ class DetailConflict(StockConflict):
     def __init__(self, reason: str):
         super().__init__(self.REASONS[reason])
         self.reason = reason
-
-
-def lock_type(session, group_id, type_id, *, shared=False) -> str:
-    """Lock the Type's row and return its stock unit.
-
-    A writer of definitions holds it exclusively, so that the limit cannot be
-    raced. A writer of values shares it, so that no option it uses is removed
-    at the same time.
-    """
-    unit = session.scalar(select(CatalogueItem.quantity_unit).where(
-        CatalogueItem.group_id == group_id, CatalogueItem.id == type_id).with_for_update(read=shared))
-    if unit is None:
-        raise InventoryNotFound("Type not found")
-    return unit
 
 
 def _require_free_slot(session, group_id, type_id) -> int:
