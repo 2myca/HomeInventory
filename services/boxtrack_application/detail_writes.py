@@ -351,18 +351,20 @@ class DetailWriteService:
             row_ids = [change_id, *map(UUID, kept.get(PARTS, ()))]
             found = session.execute(select(record.placement_id, record.created_placement_id).where(
                 record.group_id == group_id, record.id.in_(row_ids))).all()
-            return head.item_id, row_ids, {segment_id for ids in found for segment_id in ids if segment_id}, len(found) == len(row_ids)
+            return head.item_id, row_ids, {segment_id for ids in found for segment_id in ids if segment_id}
         about = self._look(group_id, touched)
 
         def undo(session):
             if about is None:
                 raise InventoryNotFound("Inventory not found")
-            type_id, row_ids, segment_ids, complete = about
+            type_id, row_ids, segment_ids = about
             unit = lock_type(session, group_id, type_id)
             segments = lock_rows(session, Placement, group_id, segment_ids)
-            if not complete or None in segments.values():
+            found = lock_rows(session, record, group_id, row_ids)
+            # Gone before the look, or while this waited for a segment.
+            if None in segments.values() or None in found.values():
                 raise StockConflict("Stock changed since this change")
-            rows = list(lock_rows(session, record, group_id, row_ids).values())
+            rows = list(found.values())
             changed = []  # in member order, as the IDs of the rows ascend
             for row in rows:
                 if row.previous_values is None or row.undoable_until_ms <= arrived:

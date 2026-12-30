@@ -7641,6 +7641,44 @@ class PersistenceTests(unittest.TestCase):
                         self.assertIs(type(caught.exception), StockConflict)  # no reason, as other conflicts
                 self.assertEqual(len(tries), min(incomplete + 1, 3))
 
+    def test_undo_is_refused_when_one_of_its_rows_is_missing(self):
+        """Gone before Undo looks, or while it waits for a segment. Never an error, never a part of the Undo."""
+        from services.boxtrack_persistence.models import SegmentDetailChange
+        table = SegmentDetailChange.__table__
+        f = self._detail_fixture()
+        def changed(members):
+            length = len(self._stored(f)[0]) + 1
+            ids = [self._segment(f, 2, length=length, note=f"Note {n}") for n in range(members)]
+            change = self._set_group(f, ids[0], note="New", quantity=2 * members - 1)
+            rows = [row for row, (placement, *_) in self._changes(f)[0].items() if placement in ids]
+            self.assertEqual((len(rows), str(rows[0])), (members, change["changeId"]))
+            return ids, change, rows
+        remove = lambda session, row: session.execute(table.delete().where(table.c.group_id == f.group, table.c.id == row))
+        for members in (1, 3):
+            for position in range(members):
+                with self.subTest("before", members=members, position=position):
+                    ids, change, rows = changed(members)
+                    with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                        remove(session, rows[position])
+                    before = self._stored(f), self._changes(f)
+                    # Without the first row nothing has this change ID any more, as for any unknown ID.
+                    with self.assertRaises(StockConflict if position else InventoryNotFound):
+                        self._undo_details(f, change)
+                    self.assertEqual((self._stored(f), self._changes(f)), before)
+                with self.subTest("while waiting", members=members, position=position):
+                    ids, change, rows = changed(members)
+                    before = self._stored(f)
+                    with ThreadPoolExecutor(1) as pool:
+                        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                            session.execute(select(Placement.id).where(Placement.group_id == f.group, Placement.id == ids[-1]).with_for_update())
+                            waiting = pool.submit(self._undo_details, f, change)
+                            with self.assertRaises(FutureTimeout):
+                                waiting.result(0.5)
+                            remove(session, rows[position])
+                        with self.assertRaisesRegex(StockConflict, "changed since"):
+                            waiting.result(10)
+                    self.assertEqual(self._stored(f), before)
+
     # --- Household default currency (#251) ----------------------------------------
 
     def _currency_household(self, group=None):
