@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLocalRoute, localRouteHash } from './localRoutes'
+import { parseLocalRoute, localRouteHash, defaultSettingsTab, settingsTabs } from './localRoutes'
 
 const groupId = '018f0000-0000-7000-8000-000000000001'
 const id = '018f0000-0000-7000-8000-00000000000a'
@@ -60,6 +60,14 @@ describe('local shareable routes', () => {
     for (const bad of ['recipes/new/save', 'recipes/' + id + '/revisions/0', 'recipes/' + id + '/revisions/2147483648',
       'recipes/' + id + '/edit?save=true', 'events/' + id + '/delete', 'events/new/submit', 'events/new?quantity=1', 'events/new/recipes/' + id + '/revisions/0', 'events/new/recipes/' + id + '/revisions/2147483648', 'lots/' + id + '?submit=true'])
       expect(parseLocalRoute(root + bad)).toBeNull()
+  })
+  it('prefers Household without changing tab order and falls back to the first visible tab', () => {
+    expect(settingsTabs).toEqual(['account', 'household', 'workspaces', 'scanner'])
+    expect(defaultSettingsTab()).toBe('household')
+    expect(defaultSettingsTab(['workspaces', 'household', 'scanner'])).toBe('household')
+    expect(defaultSettingsTab(['account', 'workspaces', 'scanner'])).toBe('account')
+    expect(defaultSettingsTab(['scanner', 'workspaces'])).toBe('scanner')
+    expect(defaultSettingsTab([])).toBeUndefined()
   })
   it('round trips the scoped Settings list and each working tab only', () => {
     const root = '#/groups/' + groupId + '/settings'

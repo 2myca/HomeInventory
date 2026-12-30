@@ -20,7 +20,10 @@ export type LocalTaskRoute =
 export const settingsTabs = ['account', 'household', 'workspaces', 'scanner'] as const
 export type SettingsTab = typeof settingsTabs[number]
 export type SettingsRoute = { kind: 'settings'; groupId: string; tab?: SettingsTab }
-export const firstSettingsTab = settingsTabs[0]
+// Entry preference is independent of the visible navigation order.
+export function defaultSettingsTab(visibleTabs: readonly SettingsTab[] = settingsTabs): SettingsTab | undefined {
+  return visibleTabs.includes('household') ? 'household' : visibleTabs[0]
+}
 export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; policyId?: string; operation?: 'new' | 'edit' }
 export type ItemStockFilters = Pick<StockViewRoute, 'purpose' | 'expiry' | 'expiresBy' | 'q' | 'containerId' | 'barcode'>
 export const itemStockFilterKeys = ['purpose', 'expiry', 'expiresBy', 'q', 'containerId', 'barcode'] as const

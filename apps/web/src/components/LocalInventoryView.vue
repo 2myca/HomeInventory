@@ -30,7 +30,7 @@ import { useBoxPackingStates } from '../composables/useBoxPackingStates'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { firstSettingsTab, itemStockFilters, type ItemStockFilters, localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
+import { defaultSettingsTab, itemStockFilters, type ItemStockFilters, localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
 
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
@@ -421,7 +421,7 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
     else if (route.page === 'items') openManager('catalogue', null, null, false, false)
     else if (route.page === 'settings') {
       task.value = 'settings'
-      setRoute({ kind: 'settings', groupId: props.groupId, tab: firstSettingsTab }, true)
+      setRoute({ kind: 'settings', groupId: props.groupId, tab: defaultSettingsTab() }, true)
     } else if (route.page === 'labels') task.value = route.page
     return
   }
@@ -438,7 +438,7 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
   if (route.kind === 'settings' || route.kind === 'warranty-policy') {
     task.value = 'settings'
     if (route.kind === 'settings' && !route.tab && window.innerWidth > 700)
-      setRoute({ ...route, tab: firstSettingsTab }, true)
+      setRoute({ ...route, tab: defaultSettingsTab() }, true)
     if (route.kind === 'settings' && route.tab === 'workspaces') void loadPreferences()
     return
   }
@@ -794,7 +794,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
   barcodeDefinitions.value = null
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
-  else if (destination === 'settings') { routeStore.requestNavigation({ kind: 'settings', groupId: props.groupId, ...(window.innerWidth > 700 ? { tab: firstSettingsTab } : {}) }) }
+  else if (destination === 'settings') { routeStore.requestNavigation({ kind: 'settings', groupId: props.groupId, tab: defaultSettingsTab() }) }
   else if (destination === 'labels') { workspace('labels'); closeBox(); task.value = 'labels' }
   else if (destination === 'boxes') { workspace('pack'); task.value = 'pack'; packQuery.value = ''; boxFilter.value = ''; void browse() }
   else {
