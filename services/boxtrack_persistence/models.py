@@ -588,8 +588,8 @@ class SegmentDetailChange(HouseholdRecord, Base):
     change again, or after 24 hours. The rest is IDs.
 
     A change of a whole display group (#263) has one row for each segment. For
-    as long as they can be undone, they also name each other in
-    `previous_values`: see PARTS in detail_writes.py.
+    as long as they can be undone, each also lists all of them in
+    `previous_values`: see ROWS in detail_writes.py.
     """
     __tablename__ = "segment_detail_changes"
     account_id: Mapped[UUID] = mapped_column(UUID_TYPE)

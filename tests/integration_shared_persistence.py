@@ -7679,6 +7679,24 @@ class PersistenceTests(unittest.TestCase):
                             waiting.result(10)
                     self.assertEqual(self._stored(f), before)
 
+    def test_replaced_values_go_together_also_when_a_row_is_missing(self):
+        """Whichever row is gone, a change of any other segment finds and erases the rest."""
+        from services.boxtrack_persistence.models import SegmentDetailChange
+        table = SegmentDetailChange.__table__
+        for missing in range(3):
+            for edited in {0, 1, 2} - {missing}:
+                with self.subTest(missing=missing, edited=edited):
+                    f = self._detail_fixture()
+                    ids = [self._segment(f, 2, length=3, note=f"Secret {n}") for n in range(3)]
+                    self._set_group(f, ids[0], note="New")
+                    rows = list(self._changes(f)[0])
+                    with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                        session.execute(table.delete().where(table.c.group_id == f.group, table.c.id == rows[missing]))
+                    self._set(f, ids[edited], 2, purchaseStore="Shop")
+                    kept = {row: values for row, (_, _, _, values, _) in self._changes(f)[0].items() if values is not None}
+                    self.assertEqual([set(values) for values in kept.values()], [{"details", "purchaseStore"}])
+                    self.assertNotIn("Secret", json.dumps(list(kept.values())))
+
     # --- Household default currency (#251) ----------------------------------------
 
     def _currency_household(self, group=None):

@@ -345,10 +345,11 @@ class DetailWriteService:
             head = session.execute(select(record.previous_values, Placement.item_id).join(
                 Placement, and_(Placement.group_id == record.group_id, Placement.id == record.placement_id),
             ).where(record.group_id == group_id, record.id == change_id, record.account_id == account_id)).one_or_none()
-            kept = head.previous_values or {} if head is not None else {}
-            if head is None or PART_OF in kept:  # a part's own ID is never given to anyone
+            if head is None:
                 return None
-            row_ids = [change_id, *map(UUID, kept.get(PARTS, ()))]
+            row_ids = [UUID(row_id) for row_id in (head.previous_values or {}).get(ROWS, [str(change_id)])]
+            if row_ids[0] != change_id:  # the ID of a later row is never given to anyone
+                return None
             found = session.execute(select(record.placement_id, record.created_placement_id).where(
                 record.group_id == group_id, record.id.in_(row_ids))).all()
             return head.item_id, row_ids, {segment_id for ids in found for segment_id in ids if segment_id}
@@ -423,10 +424,11 @@ def _first_units(members, amount, unit) -> list:
     return chosen
 
 
-# How the rows of one group change know each other, for as long as it can be
-# undone. The first row has the change ID that the caller gets, and lists the
-# others, so that Undo notices a missing one. Neither key names a value.
-PARTS, PART_OF = "parts", "partOf"
+# In `previous_values` of a group change: the IDs of all its rows, in every row
+# and for as long as the change can be undone. The first one is the change ID
+# that the caller gets. So Undo notices a missing row, and any row that is left
+# finds the others. No name of a value.
+ROWS = "rows"
 
 
 def _change_segments(session, account_id, chosen, unit, definitions, values, previous):
@@ -443,12 +445,8 @@ def _change_segments(session, account_id, chosen, unit, definitions, values, pre
     session.flush()
     now, ids = _now_ms(), sorted(uuid7() for _ in changed)
     change_id = str(ids[0])
+    link = {ROWS: [str(row_id) for row_id in ids]} if len(ids) > 1 else {}  # one segment: stored as before #263
     for (source, part), row_id in zip(changed, ids):
-        link = {}  # a change of one segment is stored as before #263
-        if row_id != ids[0]:
-            link = {PART_OF: change_id}
-        elif len(ids) > 1:
-            link = {PARTS: [str(other) for other in ids[1:]]}
         session.add(SegmentDetailChange(
             group_id=source.group_id, id=row_id, account_id=account_id, placement_id=source.id,
             placement_version=source.version, created_placement_id=part.id if part is not None else None,
@@ -586,12 +584,9 @@ def _forget_superseded(session, segments) -> None:
     record, ids = SegmentDetailChange, [segment.id for segment in segments]
     kept = select(record).where(record.group_id == segments[0].group_id, record.previous_values.is_not(None))
     rows = session.scalars(kept.where(or_(record.placement_id.in_(ids), record.created_placement_id.in_(ids)))).all()
-    heads = {UUID(row.previous_values[PART_OF]) for row in rows if PART_OF in row.previous_values}
-    if heads:
-        rows += session.scalars(kept.where(record.id.in_(heads))).all()
-    parts = {UUID(part) for row in rows for part in row.previous_values.get(PARTS, ())}
-    if parts:
-        rows += session.scalars(kept.where(record.id.in_(parts))).all()
+    linked = {UUID(row_id) for row in rows for row_id in row.previous_values.get(ROWS, ())}
+    if linked:
+        rows += session.scalars(kept.where(record.id.in_(linked))).all()
     for row in rows:
         row.previous_values = row.undoable_until_ms = None
     session.flush()
