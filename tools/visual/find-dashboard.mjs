@@ -452,19 +452,19 @@ async function captureSettings(page, groupId, name) {
     throw new Error('Unexpected visible Settings tabs')
   if (mobile) {
     if (await section.locator('.settings-groups').count()) throw new Error('Phone Settings must open as a list')
-    await page.screenshot({ path: join(output, 'settings-list-mobile.png'), animations: 'disabled' })
+    await page.screenshot({ path: join(output, 'find-settings-list-mobile.png'), animations: 'disabled' })
   } else if (!page.url().endsWith(root + '/account')) throw new Error('Legacy Settings did not redirect')
   for (const tab of names) {
     await nav.getByRole('button', { name: tab, exact: true }).click()
     if (!page.url().endsWith(root + '/' + tab.toLowerCase())) throw new Error('Wrong Settings URL for ' + tab)
-    if (mobile && await nav.count()) throw new Error('Phone Settings group must hide the list')
+    if (mobile) await nav.waitFor({ state: 'hidden' })
     if (tab === 'Household') {
       await section.getByLabel('Currency', { exact: true }).waitFor()
       await section.getByLabel('Currency', { exact: true }).selectOption('more')
-      await section.getByLabel('Search currencies', { exact: true }).waitFor()
-      await section.getByLabel('Search currencies', { exact: true }).fill('Swedish krona')
+      await section.getByRole('combobox', { name: 'Search currencies', exact: true }).waitFor()
+      await section.getByRole('combobox', { name: 'Search currencies', exact: true }).fill('Swedish krona')
       await section.getByRole('option', { name: /SEK/ }).waitFor()
-      await page.screenshot({ path: join(output, 'settings-currency-picker-' + name + '.png'), animations: 'disabled' })
+      await page.screenshot({ path: join(output, 'find-settings-currency-picker-' + name + '.png'), animations: 'disabled' })
       await section.getByRole('button', { name: 'Cancel currency search' }).click()
     } else if (tab === 'Workspaces') {
       await section.getByRole('region', { name: 'Visible workspaces' }).getByRole('switch').first().waitFor()
@@ -475,7 +475,11 @@ async function captureSettings(page, groupId, name) {
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
       throw new Error('Settings horizontal overflow: ' + tab + ' ' + name)
     await page.evaluate(() => window.scrollTo(0, 0))
-    await page.screenshot({ path: join(output, 'settings-' + tab.toLowerCase() + '-' + name + '.png'), animations: 'disabled' })
+    await page.screenshot({ path: join(output, 'find-settings-' + tab.toLowerCase() + '-' + name + '.png'), animations: 'disabled' })
+    if (tab === 'Workspaces' && mobile) {
+      await section.getByRole('region', { name: 'Warranty policies' }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(output, 'find-settings-workspaces-mobile-bottom.png'), animations: 'disabled' })
+    }
     if (mobile) {
       await section.getByRole('button', { name: 'Back', exact: true }).click()
       await nav.waitFor()
