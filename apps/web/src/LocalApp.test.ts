@@ -797,6 +797,9 @@ describe('modern authenticated Vue entry', () => {
       const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
       await nav('Labels').trigger('click')
       expect(window.location.hash).toBe(settingsRoot + '/workspaces')
+      expect(wrapper.get('[data-tab=household]').attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-tab=household]').trigger('click')
+      expect(window.location.hash).toBe(settingsRoot + '/workspaces')
       await wrapper.get('a[aria-label="Comb home"]').trigger('click')
       expect(window.location.hash).toBe(settingsRoot + '/workspaces')
       expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
@@ -813,6 +816,8 @@ describe('modern authenticated Vue entry', () => {
       await flushPromises()
       expect(window.location.hash).toBe('#/home')
       await nav('Settings').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-tab=workspaces]').trigger('click')
       await flushPromises()
       expect((settings().get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
       const saves = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
