@@ -14,6 +14,8 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [REVIEW-WORKFLOW.md](REVIEW-WORKFLOW.md) | Who reviews what, how findings are posted and answered (owner rule, required) |
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and nonfunctional requirements |
 | [UX.md](UX.md) | Task-first responsive UI and adaptive item presentation |
+| [UI-COPY.md](UI-COPY.md) | Comb voice guide and copy checklist |
+| [UI-COPY-AUDIT.md](UI-COPY-AUDIT.md) | App-wide copy audit and proposed fix batches (#252) |
 | [UI-DESIGN.md](UI-DESIGN.md) | Original mockup direction, owner feedback, deferred visual redesign |
 | [MODERN-MAC.md](MODERN-MAC.md) | Actual modern Mac testing, observed startup gotchas and safe recovery |
 | [SCANNING-LABELS.md](SCANNING-LABELS.md) | UPC/QR workflows, Niimbot B1, shelf labels and audits |
