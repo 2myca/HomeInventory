@@ -1,4 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
+import { computed, nextTick, ref } from 'vue'
+import { moduleStates, moduleStatesKey, workspaces } from '../workspaces'
+import LocalStockView from './LocalStockView.vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LocalItemInformation from './LocalItemInformation.vue'
 import ItemStockFilters from './ItemStockFilters.vue'
@@ -46,6 +49,30 @@ function fixture(stockResponse = (data: typeof rows, _params: URLSearchParams) =
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('item stock filters', () => {
+  it('hides disabled module markers on item and stock rows without hiding any stock; Shown is personal only', async () => {
+    const f = fixture()
+    const off = ref(false)
+    const modules = computed(() => moduleStates({ showUpcoming: true, disabledWorkspaces: ['make-sell'] },
+      workspaces, module => !off.value || module.id !== 'make-sell'))
+    const global = { stubs: { LocalMediaGallery: true }, provide: { [moduleStatesKey as symbol]: modules } }
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false }, global })
+    const stock = mount(LocalStockView, { props: { inventory: f.inventory, locations: [], route: { kind: 'stock-view', groupId: session.groupId, view: 'all' } }, global })
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale', 'Household'])
+      expect(stock.findAll('.stock-view-row')[0]!.text()).toContain('For sale')
+      expect(wrapper.find('.module-teaser').exists()).toBe(false)
+      off.value = true
+      await nextTick()
+      expect(wrapper.findAll('.item-use-pill').map(pill => pill.text())).toEqual(['Household'])
+      expect(wrapper.findAll('.item-stock-row')).toHaveLength(4)
+      expect(stock.findAll('.stock-view-row')).toHaveLength(3)
+      expect(stock.findAll('.stock-view-row')[0]!.text()).not.toContain('For sale')
+      expect(stock.findAll('.stock-view-row')[1]!.text()).toContain('Household use')
+      expect(wrapper.get('.module-teaser').attributes('aria-label')).toBe('Make & Sell is off. Learn how to enable it')
+    } finally { wrapper.unmount(); stock.unmount() }
+  })
+
   it('keeps the unfiltered placement read (including used-up rows), applies each stock filter and shows use, pills, totals and empty state', async () => {
     const f = fixture()
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },

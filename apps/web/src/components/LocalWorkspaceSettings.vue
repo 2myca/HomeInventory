@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { workspaces } from '../workspaces'
+import { computed, ref, watch } from 'vue'
+import { moduleStates } from '../workspaces'
 import type { LocalInventory } from '../localApi'
 const props = defineProps<{ preferences: LocalInventory['WorkspacePreferences'] | null; loading: boolean; saving: boolean; error: string }>()
 const emit = defineEmits<{ save: [LocalInventory['WorkspacePreferences']]; retry: [] }>()
@@ -9,7 +9,11 @@ const disabled = ref<string[]>([])
 watch(() => props.preferences, value => {
   if (value) { upcoming.value = value.showUpcoming; disabled.value = [...value.disabledWorkspaces] }
 }, { immediate: true })
+// The preference switch itself remains editable for upcoming modules, even
+// when their previews are hidden by the separate Show upcoming switch.
+const states = computed(() => moduleStates({ showUpcoming: true, disabledWorkspaces: disabled.value }))
 function toggle(id: string, event: Event) {
+  if (id === 'storage') return
   const checked = (event.target as HTMLInputElement).checked
   disabled.value = checked ? disabled.value.filter(value => value !== id) : [...disabled.value, id]
 }
@@ -27,9 +31,9 @@ function save() {
     <form v-if="preferences" @submit.prevent="save">
       <fieldset :disabled="saving || loading">
         <label class="workspace-setting-row"><span><strong>Show upcoming workspaces</strong><small>Preview features that are not available yet.</small></span><input v-model="upcoming" type="checkbox" role="switch" class="local-switch" /></label>
-        <label v-for="workspace in workspaces" :key="workspace.id" class="workspace-setting-row">
-          <span><strong>{{ workspace.name }}</strong><small>{{ workspace.id === 'storage' ? 'Core workspace · always visible' : workspace.available ? 'Available' : 'Coming later · visibility preference only' }}</small></span>
-          <input type="checkbox" role="switch" class="local-switch" :checked="!disabled.includes(workspace.id)" :disabled="workspace.id === 'storage'" @change="toggle(workspace.id, $event)" />
+        <label v-for="state in states" :key="state.module.id" class="workspace-setting-row">
+          <span><strong>{{ state.module.name }}</strong><small>{{ state.module.id === 'storage' ? 'Core workspace · always visible' : state.available ? 'Available' : 'Coming later · visibility preference only' }}</small></span>
+          <input type="checkbox" role="switch" class="local-switch" :checked="state.shown" :disabled="state.module.id === 'storage'" @change="toggle(state.module.id, $event)" />
         </label>
         <button type="submit" class="local-primary">{{ saving ? 'Saving…' : 'Save' }}</button>
       </fieldset>

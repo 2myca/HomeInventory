@@ -5,6 +5,7 @@ import type { InventoryClient } from '../packingQuantity'
 import { isLabelCode } from '../labelCode'
 import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
+import ModuleScanActions from './ModuleScanActions.vue'
 import LocalCameraScanner from './LocalCameraScanner.vue'
 
 const props = defineProps<{ inventory: InventoryClient; locations: LocalInventory['Location'][]; selectionKind?: 'container' | 'location'; openLocations?: boolean; searchMode?: boolean; hideClose?: boolean; autoStartCamera?: boolean; productCodes?: boolean }>()
@@ -119,6 +120,7 @@ onBeforeUnmount(() => { ++generation; window.removeEventListener('resize', resiz
           <p class="subtle">{{ resultPath }}</p>
           <button v-if="!selectionKind && openLocations" type="button" class="small-action" @click="result && result.kind === 'location' && emit('location', result.location)">Open location</button>
         </template>
+        <ModuleScanActions v-if="!selectionKind" :resolution="result" :disabled="busy" />
       </div>
     </template>
   </section>

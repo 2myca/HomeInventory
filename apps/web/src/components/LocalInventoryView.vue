@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue'
+import { moduleStates, moduleStatesKey, workspaceRouteEnabled } from '../workspaces'
 import { storeToRefs } from 'pinia'
 import { useRouteStore } from '../stores/route'
 import { usePackingFlow } from '../composables/usePackingFlow'
@@ -43,6 +44,8 @@ const emit = defineEmits<{ expired: []; signOut: [] }>()
 const findArtwork = createFindArtwork()
 provide(findArtworkKey, findArtwork)
 const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
+const modules = computed(() => moduleStates(preferences.value))
+provide(moduleStatesKey, modules)
 const preferencesLoading = ref(false)
 const preferencesSaving = ref(false)
 const preferencesError = ref('')
@@ -429,6 +432,7 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
     routeError.value = 'This link belongs to a different household.'
     return
   }
+  if (!workspaceRouteEnabled(modules.value, route)) { routeError.value = 'This workspace is unavailable.'; return }
   if (route.kind === 'production') { productionRoute.value = route; return }
   if (route.kind === 'stock-view') { stockViewRoute.value = route; return }
   if (route.kind === 'barcode') {
@@ -692,6 +696,7 @@ function openManager(kind: 'locations' | 'catalogue', item: CatalogueItem | null
   }
 }
 function openStockView(view: StockViewRoute['view'] = 'all', itemId?: string) {
+  if (!workspaceRouteEnabled(modules.value, { kind: 'stock-view', groupId: props.groupId, view })) return
   if (blockedNavigation()) return
   productionRoute.value = null
   if (manager.value) closeManager(false, false)
@@ -706,7 +711,7 @@ function openStockView(view: StockViewRoute['view'] = 'all', itemId?: string) {
   setRoute(stockViewRoute.value)
 }
 function changeStockView(route: StockViewRoute) {
-  if (route.groupId !== props.groupId || blockedNavigation()) return
+  if (route.groupId !== props.groupId || blockedNavigation() || !workspaceRouteEnabled(modules.value, route)) return
   stockViewRoute.value = route
   setRoute(route)
 }
@@ -771,7 +776,7 @@ function closeManager(restore = true, refresh = true) {
   }
 }
 function openProduction(route: ProductionRoute) {
-  if (route.groupId !== props.groupId) return
+  if (route.groupId !== props.groupId || !workspaceRouteEnabled(modules.value, route)) return
   productionRoute.value = route
   stockViewRoute.value = null
   returnStockView.value = null
@@ -1127,7 +1132,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell ref="shell" @navigate="navigate($event, true)" @scan="scanFromNavigation">
+  <AppShell ref="shell" :group-id="groupId" @navigate="navigate($event, true)" @scan="scanFromNavigation">
     <template #account><slot name="account" /></template>
     <template #search>
       <form class="search-form" role="search" @submit.prevent="submitSearch">

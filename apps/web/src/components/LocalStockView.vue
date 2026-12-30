@@ -6,6 +6,7 @@ import { isCandidate, assertPackingMatch, sameQuantity, positivePackingAmount, s
 import type { StockViewRoute } from '../localRoutes'
 import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
+import { productionLinks, purposeLabel, stockPages, useFilterValues, useModuleStates, workspaceRouteEnabled } from '../workspaces'
 import LocalChoiceButtons from './LocalChoiceButtons.vue'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalCodePicker from './LocalCodePicker.vue'
@@ -27,8 +28,14 @@ const scanTrigger = ref<HTMLButtonElement | null>(null)
 let active = true
 let generation = 0
 let scanGeneration = 0
-const title = computed(() => props.route.view === 'pantry' ? 'Pantry' : props.route.view === 'make-sell' ? 'Make & Sell' : 'Recorded stock')
-const scopePurpose = computed(() => props.route.view === 'pantry' ? 'household' : props.route.view === 'make-sell' ? 'sale' : props.route.purpose)
+const modules = useModuleStates()
+const pages = computed(() => stockPages(modules.value))
+const workspace = computed(() => pages.value.find(({ page }) => page.view === props.route.view))
+const title = computed(() => workspace.value?.page.purpose ? workspace.value.module.name : 'Recorded stock')
+const scopePurpose = computed(() => workspace.value?.page.purpose ?? props.route.purpose)
+const stockOptions = computed(() => pages.value.map(({ page }) => ({ value: page.view, label: page.label })))
+const useOptions = computed(() => [{ value: 'all' as const, label: 'All' }, ...useFilterValues(modules.value)])
+const production = computed(() => productionLinks(modules.value))
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) { active = false; emit('expired'); return true }
   return false
@@ -40,6 +47,7 @@ async function load() {
   page.value = null
   loading.value = true
   error.value = ''
+  if (!workspaceRouteEnabled(modules.value, route)) { loading.value = false; error.value = 'This workspace is unavailable.'; return }
   try {
     const result = await props.inventory.stockView({ page: route.page ?? 1, pageSize: 24,
       ...(wantedPurpose ? { purpose: wantedPurpose } : {}),
@@ -83,7 +91,7 @@ function apply() {
   if (expiry.value === 'before' && !/^\d{4}-\d{2}-\d{2}$/.test(cutoff.value)) { error.value = 'Choose a cutoff date.'; return }
   const route = { ...props.route }
   delete route.purpose; delete route.q; delete route.expiresBy; delete route.expiry; delete route.page
-  if (route.view === 'all' && purpose.value !== 'all') route.purpose = purpose.value
+  if (route.view === 'all' && purpose.value !== 'all' && useOptions.value.some(option => option.value === purpose.value)) route.purpose = purpose.value
   if (q.value.trim()) route.q = q.value.trim()
   if (expiry.value === 'unknown') route.expiry = 'unknown'
   else if (expiry.value === 'before') route.expiresBy = cutoff.value
@@ -139,7 +147,6 @@ function where(row: LocalInventory['StockViewRow'] | V2['StockViewRow']) {
   return [match.container ? 'Box ' + match.container.number + (match.container.label ? ' · ' + match.container.label : '') : '',
     match.effectiveLocationId ? locationPath(match.effectiveLocationId, props.locations) : 'Location not recorded'].filter(Boolean).join(' · ')
 }
-function useLabel(value: string | null) { return value === 'sale' ? 'For sale' : value === 'household' ? 'Household use' : 'Unassigned' }
 onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
 </script>
 
@@ -147,12 +154,11 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
   <section class="local-stock-view" :aria-label="title">
     <button type="button" class="text-button" @click="emit('back')">← Find</button>
     <h1>{{ title }}</h1>
-    <p class="subtle">{{ route.view === 'pantry' ? 'Stock explicitly allocated for household use. No food classification is inferred.' : route.view === 'make-sell' ? 'Stock marked for sale. Intended use does not confirm sale eligibility or availability for a particular customer.' : 'All positive recorded stock, including unassigned stock.' }}</p>
-    <div class="local-form-actions">
-      <button type="button" class="small-action" @click="emit('production', 'recipes')">Recipes</button>
-      <button type="button" class="small-action" @click="emit('production', 'events')">Production history</button>
+    <p class="subtle">{{ workspace?.page.description }}</p>
+    <div v-if="production.length" class="local-form-actions">
+      <button v-for="link in production" :key="link.value" type="button" class="small-action" @click="emit('production', link.value)">{{ link.label }}</button>
     </div>
-    <LocalChoiceButtons label="Stock workspace" :model-value="route.view" :options="[{ value: 'all', label: 'All stock' }, { value: 'pantry', label: 'Pantry' }, { value: 'make-sell', label: 'Make & Sell' }]" @update:model-value="changeView" />
+    <LocalChoiceButtons label="Stock workspace" :model-value="route.view" :options="stockOptions" @update:model-value="changeView" />
     <form class="detail local-container-form stock-view-filters" aria-label="Stock filters" @submit.prevent="apply">
       <label for="stock-view-query">Search stock</label>
       <div class="stock-view-query">
@@ -165,7 +171,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
         <button v-if="route.itemId" type="button" class="small-action" @click="clearScope('itemId')">Clear selected item ×</button>
       </div>
       <template v-if="route.view === 'all'">
-        <LocalChoiceButtons label="Intended use" v-model="purpose" :options="[{ value: 'all', label: 'All' }, { value: 'household', label: 'Household' }, { value: 'sale', label: 'For sale' }, { value: 'unassigned', label: 'Unassigned' }]" />
+        <LocalChoiceButtons label="Intended use" v-model="purpose" :options="useOptions" />
       </template>
       <LocalChoiceButtons label="Expiry filter" :model-value="expiry" :options="[{ value: 'all', label: 'Any expiry' }, { value: 'before', label: 'Expiring by date' }, { value: 'unknown', label: 'No expiry recorded' }]" @update:model-value="chooseExpiry" />
       <div v-if="expiry === 'before'" class="stock-view-cutoff">
@@ -189,14 +195,14 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
           <div class="stock-view-row-title"><strong>{{ row.match.item.name }}</strong><span>{{ stockQuantityText(row.details.quantity) }}</span></div>
           <p class="subtle">{{ where(row) }}</p>
           <div class="item-field-grid">
-            <div><span>Intended use</span><strong>{{ useLabel(row.details.purpose) }}</strong></div>
+            <div v-if="purposeLabel(modules, row.details.purpose)"><span>Intended use</span><strong>{{ purposeLabel(modules, row.details.purpose) }}</strong></div>
             <div><span>Expiry date</span><strong>{{ row.details.lot?.expiresOn || 'Not recorded' }}</strong></div>
             <div><span>Batch</span><strong>{{ row.details.lot?.batchCode || 'Not recorded' }}</strong></div>
             <div><span>Production date</span><strong>{{ row.details.lot?.producedOn || 'Not recorded' }}</strong></div>
           </div>
           <div class="local-form-actions">
             <button type="button" class="small-action" @click="emit('open', row.match.item.id, row.details.placementId)">View stock record</button>
-            <button v-if="row.details.lot" type="button" class="small-action" @click="emit('producer', row.details.lot.id)">Batch lineage</button>
+            <button v-if="row.details.lot && production.some(link => link.value === 'events')" type="button" class="small-action" @click="emit('producer', row.details.lot.id)">Batch lineage</button>
           </div>
         </li>
       </ul>

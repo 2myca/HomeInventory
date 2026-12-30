@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { shownModules, useModuleStates } from '../workspaces'
+import ModuleTeasers from './ModuleTeasers.vue'
 import BottomSheet from './ui/BottomSheet.vue'
 import LocalIcon from './LocalIcon.vue'
 import ToastHost from './ui/ToastHost.vue'
@@ -8,6 +10,7 @@ import { localRouteHash, type LocalRoute, type Workspace } from '../localRoutes'
 import { usePackingStore } from '../stores/packing'
 import { useRouteStore } from '../stores/route'
 
+const props = defineProps<{ groupId?: string }>()
 const emit = defineEmits<{ navigate: [destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 'labels' | 'settings']; scan: [] }>()
 const dev = import.meta.env.DEV
 const routeStore = useRouteStore()
@@ -85,11 +88,20 @@ const destinations = [
 ] as const
 const sectionName = computed(() => destinations.find(entry => entry.page === activeNav.value)?.label ?? 'Find')
 const moreDestinations = destinations.slice(3)
-const moreActive = computed(() => moreDestinations.some(item => item.page === activeNav.value))
+const modules = useModuleStates()
+const moduleNav = computed(() => props.groupId ? shownModules(modules.value).flatMap(module =>
+  module.navEntry ? [{ module, icon: module.navEntry.icon, route: module.navEntry.route(props.groupId!) }] : []) : [])
+const moduleActive = computed(() => moduleNav.value.find(entry => localRouteHash(entry.route) === routeStore.acceptedHash))
+const moreActive = computed(() => !!moduleActive.value || moreDestinations.some(item => item.page === activeNav.value))
+function selectModule(route: LocalRoute) {
+  if (!routeStore.allowNavigation()) return
+  moreOpen.value = false
+  routeStore.requestNavigation(route)
+}
 const mobileDestinations = [destinations[0], destinations[1], { page: 'scan', label: 'Scan', icon: 'qr' }, destinations[2], { page: 'more', label: 'More', icon: 'plus' }] as const
 const navItems = computed(() => phone.value ? mobileDestinations : destinations)
 function current(page: Workspace | 'scan' | 'more') {
-  return page === 'more' ? moreActive.value && !moreOpen.value : page === activeNav.value
+  return page === 'more' ? moreActive.value && !moreOpen.value : !moduleActive.value && page === activeNav.value
 }
 function select(page: Workspace | 'scan' | 'more', event: MouseEvent) {
   if (!routeStore.allowNavigation()) return
@@ -127,15 +139,29 @@ onBeforeUnmount(() => window.removeEventListener('resize', resize))
           :disabled="routeStore.navigationLocked" type="button" @click="select(entry.page, $event)">
           <LocalIcon :name="entry.icon" /> {{ entry.label }}
         </button>
+        <template v-if="!phone">
+          <button v-for="entry in moduleNav" :key="entry.module.id" type="button" class="nav-link"
+            :class="{ active: moduleActive === entry }" :aria-current="moduleActive === entry ? 'page' : undefined"
+            :disabled="routeStore.navigationLocked" @click="selectModule(entry.route)">
+            <LocalIcon :name="entry.icon" /> {{ entry.module.name }}
+          </button>
+          <ModuleTeasers place="nav" :disabled="routeStore.navigationLocked" />
+        </template>
       </nav>
       <BottomSheet v-if="moreOpen" :open="moreOpen" title="More" @close="moreOpen = false">
         <nav class="comb-more-nav" aria-label="More destinations">
           <button v-for="entry in moreDestinations" :key="entry.page" type="button" class="comb-more-link"
-            :class="{ active: activeNav === entry.page && moreOpen }"
-            :aria-current="activeNav === entry.page && moreOpen ? 'page' : undefined"
+            :class="{ active: !moduleActive && activeNav === entry.page && moreOpen }"
+            :aria-current="!moduleActive && activeNav === entry.page && moreOpen ? 'page' : undefined"
             :disabled="routeStore.navigationLocked" @click="select(entry.page, $event)">
             <LocalIcon :name="entry.icon" /> {{ entry.label }}
           </button>
+          <button v-for="entry in moduleNav" :key="entry.module.id" type="button" class="comb-more-link"
+            :class="{ active: moduleActive === entry }" :aria-current="moduleActive === entry ? 'page' : undefined"
+            :disabled="routeStore.navigationLocked" @click="selectModule(entry.route)">
+            <LocalIcon :name="entry.icon" /> {{ entry.module.name }}
+          </button>
+          <ModuleTeasers place="nav" :disabled="routeStore.navigationLocked" />
         </nav>
         <p v-if="routeStore.navigationLocked" class="local-nav-note">Finish or cancel the current action to switch sections.</p>
       </BottomSheet>
