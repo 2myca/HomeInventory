@@ -7,9 +7,10 @@ in integration_shared_persistence.py, the HTTP contract in integration_local_inv
 import inspect
 import json
 from pathlib import Path
+from queue import SimpleQueue
 import re
 import socket
-from threading import Event, Thread
+from threading import Event, Semaphore, Thread, current_thread
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
@@ -18,7 +19,7 @@ from uuid import UUID
 from services.boxtrack_application import barcode_lookup, barcode_providers
 from services.boxtrack_application.barcode_codes import equivalent_codes, is_product_code, normalized_code
 from services.boxtrack_application.barcode_lookup import (
-    BREAKER_FAILURES, BREAKER_SECONDS, CALLS_AT_ONCE, LOOKUPS_PER_MINUTE, OnlineLookup, household_limit)
+    BREAKER_FAILURES, BREAKER_SECONDS, CALLS_AT_ONCE, LOOKUPS_PER_MINUTE, CircuitBreaker, OnlineLookup, household_limit)
 from services.boxtrack_application.barcode_providers import (
     APP_NAME, APP_VERSION, BarcodeProvider, JsonClient, OpenFoodFacts, ProviderDeclined, ProviderError, ProviderTimeout, Suggestion, UpcItemDb,
     clean_text, default_providers, user_agent)
@@ -392,6 +393,120 @@ class OnlineLookupTests(unittest.TestCase):
         self.first.answer = slow
         self.assertEqual(self.ask()[0], ["miss", "miss"])
         self.assertEqual(during, [["circuit_open", "miss"]])
+
+    def open_circuit(self):
+        self.first.answer = ProviderTimeout()
+        for _ in range(BREAKER_FAILURES):
+            self.assertEqual(self.ask()[0][0], "timeout")
+        self.assertEqual(self.ask()[0][0], "circuit_open")
+
+    def test_a_trial_that_is_not_made_does_not_keep_the_circuit_open(self):
+        """The day's quota is still used up when the circuit may be tried, and has room a moment later."""
+        self.limited(first=((BREAKER_FAILURES, 1000),))
+        self.open_circuit()  # with the last requests of the quota, all at the same moment
+        self.clock.now += 999
+        self.first.answer = None
+        for _ in range(3):  # each could be the trial, and none is made
+            self.assertEqual(self.ask()[0], ["rate_limited", "miss"])
+        self.assertEqual(len(self.first.asked), BREAKER_FAILURES)
+        self.clock.now += 1
+        self.assertEqual([self.ask()[0] for _ in range(2)], [["miss", "miss"]] * 2)  # the trial, and closed again
+
+    def test_a_trial_that_cannot_start_does_not_keep_the_circuit_open(self):
+        self.limited()
+        self.open_circuit()
+        self.clock.now += BREAKER_SECONDS
+        with patch.object(barcode_lookup.Thread, "start", side_effect=RuntimeError("can't start new thread")):
+            self.assertEqual(self.ask()[0], ["error", "error"])
+        self.assertEqual(self.ask()[0][0], "timeout")  # the real trial, which fails
+        self.assertEqual(self.ask()[0][0], "circuit_open")  # and that does count
+        self.clock.now += BREAKER_SECONDS - 1
+        self.assertEqual(self.ask()[0][0], "circuit_open")
+        self.clock.now += 1
+        self.first.answer = None
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
+
+    def overlapping(self, count):
+        """`count` lookups that have all been sent, each waiting for its own answer.
+        `finish(number, answer)` lets one end, waits for it and returns its outcome."""
+        self.limited()
+        arrived, answers, outcomes = Semaphore(0), [SimpleQueue() for _ in range(count)], [None] * count
+        def answer():
+            number = int(current_thread().name)
+            arrived.release()
+            return answers[number].get(timeout=30)
+        real_thread, scans = Thread, []
+        def scan(number):
+            outcomes[number] = self.ask()[0][0]
+        def named(*args, **options):  # the call's own thread, by the number of its scan
+            return real_thread(*args, **{**options, "name": current_thread().name})
+        self.first.answer = answer
+        patches = (patch.object(barcode_lookup, "Thread", named), patch.object(barcode_lookup, "PROVIDER_SECONDS", 20), patch.object(barcode_lookup, "TOTAL_SECONDS", 40))
+        for each in patches:
+            each.start()
+            self.addCleanup(each.stop)
+        for number in range(count):
+            scans.append(real_thread(target=scan, args=(number,), name=str(number), daemon=True))
+            scans[-1].start()
+            self.assertTrue(arrived.acquire(timeout=10))
+        def finish(number, result):
+            answers[number].put(result)
+            scans[number].join(10)
+            self.assertFalse(scans[number].is_alive())
+            return outcomes[number]
+        return finish
+
+    def test_a_late_answer_does_not_close_a_circuit_that_opened_after_its_request(self):
+        finish = self.overlapping(4)  # all sent while the circuit was closed
+        self.assertEqual([finish(number, ProviderError("status")) for number in range(3)], ["error"] * 3)
+        self.assertEqual(finish(3, None), "miss")  # its own scan still gets the answer
+        self.first.answer = None
+        self.assertEqual(self.ask()[0], ["circuit_open", "miss"])
+        self.clock.now += BREAKER_SECONDS - 1
+        self.assertEqual(self.ask()[0], ["circuit_open", "miss"])
+        self.assertEqual(len(self.first.asked), 4)
+        self.clock.now += 1  # only a trial closes it
+        self.assertEqual([self.ask()[0] for _ in range(2)], [["miss", "miss"]] * 2)
+
+    def test_a_late_failure_does_not_keep_a_circuit_open_or_open_it_again(self):
+        finish = self.overlapping(4)
+        for number in range(3):
+            finish(number, ProviderError("status"))
+        self.clock.now += BREAKER_SECONDS - 1
+        self.assertEqual(finish(3, ProviderError("status")), "error")  # just before the trial is due
+        self.clock.now += 1
+        self.first.answer = None
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
+
+    def test_answers_from_before_do_not_count_after_a_trial_closed_the_circuit(self):
+        breaker = CircuitBreaker(self.clock)
+        early = [breaker.admit() for _ in range(BREAKER_FAILURES * 2)]
+        for admission in early[:BREAKER_FAILURES]:
+            breaker.settle(admission, False)
+        self.assertIsNone(breaker.admit())
+        self.clock.now += BREAKER_SECONDS
+        trial = breaker.admit()
+        self.assertTrue(trial.trial)
+        self.assertIsNone(breaker.admit())  # one trial, however long it takes
+        self.clock.now += BREAKER_SECONDS * 10
+        self.assertIsNone(breaker.admit())
+        breaker.settle(early[-1], True)  # not the trial's answer
+        self.assertIsNone(breaker.admit())
+        breaker.settle(trial, True)
+        for admission in early[BREAKER_FAILURES:-1]:
+            breaker.settle(admission, False)
+        self.assertFalse(breaker.admit().trial)
+        # A trial is settled once. Its admission means nothing for a later one.
+        for admission in [breaker.admit() for _ in range(BREAKER_FAILURES)]:
+            breaker.settle(admission, False)
+        breaker.settle(trial, True)
+        self.assertIsNone(breaker.admit())
+        self.clock.now += BREAKER_SECONDS
+        second = breaker.admit()
+        breaker.settle(trial, True)
+        self.assertIsNone(breaker.admit())
+        breaker.settle(second, None)  # cancelled: the next request is the trial, at once
+        self.assertTrue(breaker.admit().trial)
 
     def test_a_household_has_a_limit_and_the_others_do_not_notice(self):
         for _ in range(LOOKUPS_PER_MINUTE):

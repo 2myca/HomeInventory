@@ -65,28 +65,62 @@ class NoGlobalTypes:
         return ()
 
 
+class Admission:
+    """Leave to ask a provider once. Settled exactly once, by who got it."""
+
+    def __init__(self, opened: int, trial: bool):
+        self.opened, self.trial = opened, trial
+
+
 class CircuitBreaker:
-    """Leaves a provider alone for a while after several failures in a row."""
+    """Leaves a provider alone for a while after several failures in a row.
+
+    | State | A request | How it ends |
+    | --- | --- | --- |
+    | Closed | Is admitted | BREAKER_FAILURES failures in a row open it |
+    | Open | Is refused | After BREAKER_SECONDS one request is admitted, the trial |
+    | Trial | Is refused, all but the one | Its answer closes the circuit, its failure opens it anew |
+
+    Requests overlap. So an answer counts only for the state in which its request was
+    admitted: one from before the circuit opened neither closes it nor keeps it open.
+    """
 
     def __init__(self, clock=monotonic):
         self._clock, self._lock = clock, Lock()
-        self._failures, self._next_trial = 0, 0.0
+        self._failures = 0
+        self._opened = 0  # how often; tells requests from before and after apart
+        self._trial_from: float | None = None  # None while it is closed
+        self._trial: Admission | None = None
 
-    def allows(self) -> bool:
+    def admit(self) -> Admission | None:
         with self._lock:
-            if self._failures < BREAKER_FAILURES:
-                return True
-            if self._clock() < self._next_trial:
-                return False
-            # One trial. The others keep skipping until it has succeeded.
-            self._next_trial = self._clock() + BREAKER_SECONDS
-            return True
+            if self._trial_from is None:
+                return Admission(self._opened, trial=False)
+            if self._trial is not None or self._clock() < self._trial_from:
+                return None
+            self._trial = Admission(self._opened, trial=True)
+            return self._trial
 
-    def record(self, succeeded: bool) -> None:
+    def settle(self, admission: Admission, works: bool | None) -> None:
+        """`works` is None when the provider was not asked after all: nothing is known,
+        so nothing changes, and the next request can be the trial at once."""
         with self._lock:
-            self._failures = 0 if succeeded else self._failures + 1
-            if self._failures >= BREAKER_FAILURES:
-                self._next_trial = self._clock() + BREAKER_SECONDS
+            if admission.trial:
+                if admission is not self._trial:
+                    return
+                self._trial = None
+                if works:
+                    self._failures, self._trial_from = 0, None
+                elif works is False:
+                    self._open()
+            elif works is not None and admission.opened == self._opened:
+                self._failures = 0 if works else self._failures + 1
+                if self._failures >= BREAKER_FAILURES:
+                    self._open()
+
+    def _open(self):
+        self._opened += 1
+        self._trial_from = self._clock() + BREAKER_SECONDS
 
 
 class RollingLimit:
@@ -182,21 +216,24 @@ class OnlineLookup:
         if seconds <= 0:
             return "timeout", None  # our time is up; that says nothing about this provider
         breaker = self._breakers[name]
-        if not breaker.allows():
+        admission = breaker.admit()
+        if admission is None:
             return "circuit_open", None
+        works = None  # unknown until it has been asked
         try:
             answers = self._start(name, provider, code, seconds)
+            works = False  # asked: from here on, only an answer speaks for it
+            suggestion = self._receive(answers, seconds)
+            works = True
+            return ("miss" if suggestion is None else "hit"), suggestion
         except NotAsked as skipped:
             return skipped.outcome, None  # the next provider may have room
-        try:
-            suggestion = self._receive(answers, seconds)
         except Exception as error:
-            breaker.record(isinstance(error, ProviderDeclined))  # it works, and answered
-            reason = error.reason if isinstance(error, ProviderError) else "answer"
-            self._report(provider, reason)
+            works = isinstance(error, ProviderDeclined)  # it answered, only not about this code
+            self._report(provider, error.reason if isinstance(error, ProviderError) else "answer")
             return ("timeout" if isinstance(error, ProviderTimeout) else "error"), None
-        breaker.record(True)
-        return ("miss" if suggestion is None else "hit"), suggestion
+        finally:
+            breaker.settle(admission, works)  # always: a trial that nobody settles would block all others
 
     def _start(self, name, provider, code, seconds) -> SimpleQueue:
         """Start one request beside this one, or raise NotAsked and leave no trace.
