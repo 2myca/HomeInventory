@@ -52,6 +52,7 @@ Media bytes live in database columns, so they are included.
 | creation_receipts | Transient 24-hour idempotency receipts |
 | segment_detail_changes | Undo state of detail changes, for 24 hours. It can hold values that were replaced, which an archive should not bring back |
 | quantity_contract_gate | Global schema marker, not household data |
+| barcode_lookup_cache | Online barcode answers of the whole instance (#237). An archive of one household must not carry what others looked up |
 
 No exported table has a foreign key into an excluded table (unit-tested).
 The excluded personal and transient choices beyond decision 5 are
@@ -64,7 +65,7 @@ tables of that revision, so an archive stays verifiable after later migrations.
 
 | Archive | Result |
 |---|---|
-| Made at 0037 (31 tables), at 0038 or 0039 (34), or at 0040 (35) | Verified with this version |
+| Made at 0037 (31 tables), at 0038 or 0039 (34), or at 0040 or later (35) | Verified with this version |
 | Made at a revision this version does not know, or without one | Refused. Use the BoxTrack version that made it, or a later one |
 
 A migration that creates an exported table adds it to `TABLES_ADDED_AT`; a unit
@@ -77,7 +78,7 @@ can be written without loss. One part exists, for it to call:
 
 | Function | Restores | Rules |
 |---|---|---|
-| `household_settings.restore_household_settings(session, archive)` | The default currency and its version (#251) | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings. An archive without the table or the row changes nothing, and the household reads as CAD |
+| `household_settings.restore_household_settings(session, archive)` | The default currency (#251), online lookup (#237) and their version | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings. An archive without the table or the row changes nothing, and the household reads as CAD with online lookup on. An archive made at 0040 restores with online lookup on |
 
 It is not wired to a command or an HTTP route.
 

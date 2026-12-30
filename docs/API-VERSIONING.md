@@ -538,6 +538,44 @@ A household that never changed it has CAD at version 1, so the first change
 sends `If-Match: "1"`. `CurrencyCode` lists the codes that can be chosen. The
 answer allows any three capitals, because a saved code can be withdrawn later.
 
+## Local v1 draft.44 and v2 candidate draft.9 — Barcode lookup (#237)
+
+Additive. The same in both versions; v2 uses quantity objects in `stock`. The
+hosted contract stays at draft.8 and local auth at draft.1. The existing barcode
+reads are unchanged.
+
+| Operation | Who | Request | Answer |
+| --- | --- | --- | --- |
+| `GET /barcodes/{code}/lookup` | Any member | 1 to 64 digits, as scanned | See below |
+| `GET /household-settings` | Any member | | Also `onlineLookup` and `canManage` |
+| `PATCH /household-settings` | Owner (`boxtrack.household.manage`) | `defaultCurrency`, `onlineLookup` or both | As the read, with the new `version` |
+
+| In the answer | Meaning |
+| --- | --- |
+| `code` | The normalised code: a 12-digit UPC-A gets a leading 0 |
+| `source` | `household`, `global`, `openfoodfacts`, `upcitemdb` or `none` |
+| `cached` | The answer is an earlier online one. `source` is then the original provider, or `none` when no provider knew the code |
+| `household` | `types` and `stock`, the first 50 of each, with `typeCount` and `stockCount` |
+| `global` | Empty until #238 |
+| `suggestion` | `name`, `brand` and `quantity` (the size on the package) to prefill a new item, or null. Nothing is created |
+| `attribution` | `text`, `url` and `licenseUrl` to show with the suggestion, or null |
+| `attempts` | The steps that were reached, in order, each with `provider` and `outcome` |
+
+| `outcome` | Meaning |
+| --- | --- |
+| `hit`, `miss` | It knew the code, or not |
+| `error`, `timeout` | No usable answer, or the provider does not take this code. It may still know the product |
+| `disabled` | The household turned online lookup off |
+| `circuit_open` | The provider failed several times and is left alone for 5 minutes |
+| `rate_limited` | The whole server has used the requests that this provider allows for now, or this household asked for more online lookups in a minute than the server is set to, 30 by default |
+| `unsupported` | Not a product barcode, so it was not sent |
+
+- A provider that fails never makes the request fail: the status is 200. 400 is for anything but digits, 404 for another household.
+- The online steps can take about 4 seconds together.
+- A `PATCH` with only `defaultCurrency` works as before. An empty one is refused.
+- `canManage` says whether the calling account may change the household's settings. It is for showing or hiding the controls. It grants nothing: every `PATCH` is authorized again, and one that sends `canManage` is refused.
+- `onlineLookup` and `canManage` are optional in both contracts, although the server always returns them, so that clients typed against the previous drafts stay valid.
+
 ## Local v1 draft.43 and v2 candidate draft.8 — One read and one write for a display group (#263)
 
 Additive. The same operations in both versions; v2 uses quantity objects. The

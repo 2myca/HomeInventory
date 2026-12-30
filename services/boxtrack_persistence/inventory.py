@@ -118,13 +118,13 @@ class InventoryReader:
         ).order_by(Container.id)
         return self._page(statement, page, page_size)
 
-    def _barcode_predicate(self, code: str):
-        """An exact barcode; several Types may share one."""
-        if not is_barcode(code):
+    def _barcode_predicate(self, codes: tuple[str, ...]):
+        """Any of these exact barcodes; several Types may share one."""
+        if not codes or not all(is_barcode(code) for code in codes):
             raise ValueError("Barcode must be 1 to 64 ASCII digits")
         if not self._all_barcodes:
-            return and_(CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code))
-        return self._has_barcode(TypeBarcode.code == code)
+            return or_(*(and_(CatalogueItem.upc == code, func.length(CatalogueItem.upc) == len(code)) for code in codes))
+        return self._has_barcode(or_(*(TypeBarcode.code == code for code in codes)))
 
     def _has_barcode(self, predicate):
         return CatalogueItem.id.in_(select(TypeBarcode.type_id).where(
@@ -138,15 +138,15 @@ class InventoryReader:
             found.append(self._has_barcode(TypeBarcode.code.contains(query)))
         return or_(*found)
 
-    def catalogue_by_barcode(self, code: str, *, page: int = 1,
+    def catalogue_by_barcode(self, *codes: str, page: int = 1,
                              page_size: int = 50) -> Page[CatalogueItem]:
         self._check_scope()
         statement = select(CatalogueItem).where(
-            CatalogueItem.group_id == self._group, self._barcode_predicate(code),
+            CatalogueItem.group_id == self._group, self._barcode_predicate(codes),
         ).order_by(CatalogueItem.id)
         return self._page(statement, page, page_size)
 
-    def stock_by_barcode(self, code: str, *, page: int = 1,
+    def stock_by_barcode(self, *codes: str, page: int = 1,
                          page_size: int = 50) -> Page[SearchMatch]:
         self._check_scope()
         statement = (select(CatalogueItem, Placement, Container)
@@ -156,7 +156,7 @@ class InventoryReader:
             .outerjoin(Container, and_(Container.group_id == Placement.group_id,
                                       Container.id == Placement.container_id))
             .where(Placement.group_id == self._group, Placement.quantity > 0,
-                   self._barcode_predicate(code))
+                   self._barcode_predicate(codes))
             .order_by(Placement.id))
         return self._page(statement, page, page_size, search=True)
 

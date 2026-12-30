@@ -2894,3 +2894,81 @@ Owner, 2026-12-29. Every write locks in this order, described in `lock_order.py`
 | Costing services | Not changed | No conflict: they accept only households with the costing marker, and detail writes refuse those |
 
 The test `test_every_write_locks_the_type_before_segments` runs each of these writes, except costing, while someone else holds the Type. It fails if one waits for the Type and already holds a segment.
+
+## 2026-12-29 — Barcode lookup: household, cache, online providers (#237)
+
+One call per scanned barcode. The steps run in order, and the first hit ends it. The owner decisions in #237 are not repeated here. Endpoint and answer: [API-VERSIONING.md](API-VERSIONING.md). What an operator needs to know: [INTEGRATIONS.md](INTEGRATIONS.md).
+
+| Step | Source | Runs |
+| --- | --- | --- |
+| 1 | The household's Types, by any of their barcodes, and their stock | Always |
+| 2 | Global types: an interface with an empty answer, until #238 | Always |
+| 3 | The instance-wide cache | Always |
+| 4, 5 | Open Food Facts, UPCitemdb | Unless the household turned online lookup off |
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Same product, two codes | Only a 12-digit UPC-A and the same digits with a leading 0. Step 1 looks for both, exactly as stored | Settled. No other zeros are ignored. UPC-E is not expanded; see below |
+| Normalised form | A 12-digit code gets a leading 0. Every other code stays as it is. It is the cache's key, and `code` in the answer | It is also how Open Food Facts stores its codes. The database refuses a 12-digit key, so one product cannot have two rows |
+| What is sent online | Only a GTIN-8, -12, -13 or -14 with a correct check digit. Otherwise the online steps say `unsupported` | The camera also reads numeric Code 128, which can be a parcel, a serial or a membership number. Those are nobody else's business. It also saves requests for typing mistakes |
+| Row-level security of the cache | None on `barcode_lookup_cache` (0041), as for `quantity_contract_gate` | It has no `group_id`. A policy would have to let every household in, and would only look like protection. What protects households is that the table cannot say anything about them |
+| What the cache holds | Code, provider, name, brand, quantity, and the day on which the answer expires. A test lists the columns | No household, no account, no moment. The functions take no household, and run outside any household's transaction. The day tells a person with database access roughly when the answer was last fetched; no API returns it |
+| How long | 180 days for a suggestion, 7 days for "nobody knows it" | #237. "Nobody knows it" is stored only when every provider has searched and found nothing, never after an error, a timeout, a skipped provider or the limit |
+| What counts as "searched and found nothing" | Open Food Facts: 404 with its `product_not_found` envelope. UPCitemdb: 200 with its success code `OK` and no items. Any other answer is an `error`, also one that looks friendly | Second review, 2026-12-30. The 404 of a proxy, or an overloaded provider that sends an empty list, would otherwise hide a product for 7 days after the provider has recovered |
+| A code that a provider does not take | An `error`, never stored, but no failure for the circuit breaker: UPCitemdb's `INVALID_UPC` and `NOT_FOUND`, Open Food Facts' `invalid_code` and its answer for a product of one of its other databases, such as cosmetics | The provider works. Three shampoos in a row must not switch off the lookup of food for 5 minutes |
+| UPCitemdb's 404 `NOT_FOUND` | Not a miss | It is documented as "no matched item was found or wrong endpoint path", so it may mean that the address has changed, for every code. If the real service sends it for ordinary unknown products, those say `error` and are asked again at every scan. To check in the preview |
+| Expired answers | Never used. Up to 20 are dropped each time an answer is stored | No background job. Each row is locked by its code first, in order. A `DELETE` with the date in its condition deadlocked on MariaDB with lookups that were storing an answer |
+| Cache not available | The step says `error` and the lookup goes on | It is only a cache |
+| Where the setting is | `online_lookup` in `household_settings`, true by default and without a row | Settled. The PATCH now takes one setting or both. A change of the currency alone keeps its request, receipt and history exactly |
+| `canManage` in the settings answer | True when the calling account holds `boxtrack.household.manage`, otherwise false. Any member can read it | Owner, 2026-12-29. A screen can show a member the settings without the controls, instead of finding out from a 403. It grants nothing: the update authorizes every change itself |
+| Where `canManage` comes from | Asked again for every answer, never stored: not in the household's row, a receipt or an export. The answer to a change has it too, and it is always true there | It is about the caller, and a permission can be taken away. A screen replaces its copy of the settings with the answer to a change, and would otherwise lose it |
+| New fields in the settings answer | Optional in both contracts, although always returned | As in 6a: clients typed against the previous drafts stay valid |
+| Off, but the cache knows that nobody knows it | The online steps still say `disabled` | The client can then say why there is no suggestion |
+| Circuit breaker | Three failures in a row leave a provider alone for 5 minutes. Then one request, the trial, tries it; the others keep skipping it until that one succeeds. HTTP 429 counts as a failure. An answer counts only for the state in which its request was admitted, so a late one from before the circuit opened changes nothing. A trial that is not made after all is cancelled, and the next request can be the trial at once | Lookups overlap, and the quota can be used up just when a trial is due (second review, 2026-12-30). It is in this process, so it is empty after a restart, and several server processes each have their own. The cost is a few extra requests. A table would mean a write for every request |
+| Limit of a provider | For the whole server, shared by all households: Open Food Facts 15 a minute, UPCitemdb 6 a minute and 100 in 24 hours. When it is used up, that provider says `rate_limited`, the next one is still asked, and the log says so once an hour | Owner, 2026-12-29. Providers count by address, and all households share the server's. The first version had 15 per household, so two households together could go over it, and Open Food Facts says that it may block such an address |
+| Limit of a household | 30 online lookups in any 60 seconds. `BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT` changes it | Owner, 2026-12-29. Only for fairness: one household should not use up what all of them share. It protects no provider. It matters for a hosted service, where it should be set well below the limits of the providers. With one household, those come first |
+| What costs a provider's quota | A request that has begun. Everything that needs memory is set up first. Then it takes one of the provider's 4 places, then the quota. Whatever goes wrong before the request's thread has begun, both are given back, nothing is sent and the provider is not blamed | Second review and its re-check, 2026-12-30. While calls were hanging, scans used up the day without asking once. And a place that was lost while memory was short stayed lost until a restart |
+| Where the limits are counted | In this process, like the circuit breaker. Answers from steps 1 to 3 do not count, nor does a provider that was skipped | A restart forgets the count of the day; UPCitemdb then answers 429, which counts as a failure. With several server processes each would allow the full number, so they need one shared count first |
+| Time | 2 seconds per provider and 4 for all. Each request runs beside the lookup, at most 4 per provider | The standard library cannot limit how long finding a server's address takes, which without a network can be 10 seconds or more |
+| No database transaction during a request | Step 1, the cache and the setting are read in short transactions of their own | A slow provider must not hold a connection |
+| HTTP client | `urllib` from the standard library. No new dependency | One GET with a fixed form. Certificates are verified, a redirect is an error, and an answer has a size limit. It uses the server's proxy settings |
+| UPCitemdb | The trial, without a key. `BOXTRACK_UPCITEMDB_KEY` switches to the paid address and to the limits of DEV, the smaller paid plan | Owner, 2026-12-29: only if it is small, and it is. The key is sent to UPCitemdb alone, never follows a redirect and never appears in a log or an error |
+| Open Food Facts | API v3 | Its documentation recommends v3 for new integrations and calls v2 deprecated |
+| Product without a name | A miss | A brand alone is no name for an item, and the next provider may know more |
+| Text from a provider | One line, no control characters, at most 200 or 100 characters | Anyone can edit Open Food Facts |
+| New outcomes in `attempts` | `circuit_open`, `rate_limited`, `unsupported` | #237 lists hit, miss, error, timeout and disabled. The screen needs to tell "try again later" from "nobody knows it" |
+| Credit | `attribution` has a text, a link to the product and the licence, only for Open Food Facts | Its licence (ODbL) asks for it. Screens must show it with the suggestion |
+| Size of the answer | The first 50 Types and stock rows, with how many there are | As the first page of the existing barcode reads |
+
+- **Barcode in the address.** The endpoint has the code in its path, as #237 says, and so do the existing barcode reads in their query. An access log would contain it. The Mac preview writes none. Our own log lines never contain a barcode or a household.
+- **Costing.** A household with the paused costing marker is refused before anything is asked, as in every ordinary read.
+- **Not verified here.** The client of Open Food Facts follows the project's own server code and its expected test answers, that of UPCitemdb its published documentation. No request was made to the real services, in tests or by hand.
+
+### Blocked for a hosted service (owner, 2026-12-29)
+
+The lookup must not be mounted in a hosted service until both are settled. An HA-local install with one household is not affected. No code for this now.
+
+| To settle | Why | A way out |
+| --- | --- | --- |
+| **Licences** | Open Food Facts data is under the ODbL, which asks for share alike when it is combined with other data, and a hosted cache is shared by all customers. UPCitemdb's terms allow use "for Customer's operations" and say nothing about storing answers | Ask both projects. A table for each provider would keep their data more clearly apart |
+| **Scale** | All households share the server's address. 15 requests a minute, and 100 a day at UPCitemdb, do not serve many of them. The counters are also per process | A local copy of the Open Food Facts database, and a paid UPCitemdb plan. One shared count for all processes |
+
+Details, as published: "For a service with many households" in [INTEGRATIONS.md](INTEGRATIONS.md).
+
+### Why UPC-E is not expanded
+
+Looked into on 2026-12-29 and left for an issue of its own. The arithmetic is small, but it is not safe:
+
+- **The digits do not say what they are.** UPC-E and EAN-8 are both 8 digits with a check digit. Of all 2,000,000 valid UPC-E codes, 58% are valid EAN-8 codes too. When the sixth of the six middle digits is 5 to 9, all of them are. `01234565` is both: as UPC-E it is the UPC-A `012345000065`, as EAN-8 it is another product.
+- **Guessing is worse than not finding.** A wrong guess suggests another product, and "nobody knows it" would be stored for the wrong code.
+- **Expanding only the clear 42%** would work for some packages and not for others, for no reason that a person could see. It would also weaken the check that catches typing mistakes: about one in twenty wrong EAN-8 codes that start with 0 or 1 is a correct UPC-E.
+
+| Today, for a typed UPC-E code | |
+| --- | --- |
+| The household has it, stored as typed | Found |
+| It is also a valid EAN-8 | Sent as typed, and usually not found |
+| Otherwise | `unsupported`; nothing is sent |
+
+For the issue: the person can see which kind it is, so ask when both are possible, or show both answers. The camera already refuses UPC-E, so this is about typed codes only.
+
+Existing tests changed: the exact comparisons of household settings, which now have `onlineLookup` and `canManage`; the head revision; the excluded tables of the export; the path parameters in the HTTP route parity check; and the fake server in `HouseholdCurrencySettings.test.ts`, because a change may now leave the currency out.

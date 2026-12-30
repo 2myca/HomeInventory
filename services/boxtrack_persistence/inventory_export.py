@@ -28,6 +28,9 @@ are exported, and an archive should not bring back values that were replaced.
 
 ``household_settings`` (#251) is exported. No row means that the household never
 changed its settings. ``household_settings.restore_household_settings`` puts them back.
+Its ``online_lookup`` column (0041, #237) is exported with it. ``barcode_lookup_cache``
+is excluded: it belongs to the instance, and an archive of one household must not
+carry what other households looked up.
 
 The database URL comes from the environment, never the command line.
 """
@@ -78,6 +81,7 @@ EXCLUDED_TABLES = {
     "creation_receipts": "transient 24-hour idempotency receipts",
     "segment_detail_changes": "Undo state of detail changes (transient; replaced values)",
     "quantity_contract_gate": "global schema marker, not household data",
+    "barcode_lookup_cache": "instance-wide cache of online barcode answers, not household data",
 }
 MIGRATION_TABLE = "alembic_version"
 

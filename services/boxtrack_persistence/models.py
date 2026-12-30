@@ -45,7 +45,7 @@ class QuantityHouseholdMode(Base):
 
 
 class HouseholdSettings(Base):
-    """Settings of one household (0040). No row means CAD at version 1.
+    """Settings of one household (0040). No row means CAD, online lookup on, version 1.
 
     The default currency prefills new money entries; it says nothing about an
     amount that is already stored. Read and lock it with household_settings.py.
@@ -55,9 +55,31 @@ class HouseholdSettings(Base):
     version: Mapped[int] = mapped_column(Integer, server_default=text("1"), nullable=False)
     __mapper_args__ = {"version_id_col": version}
     default_currency: Mapped[str] = mapped_column(String(3))
+    # Whether a barcode may be looked up at an online provider (0041, #237).
+    online_lookup: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     __table_args__ = (
         CheckConstraint("version > 0", name="ck_household_settings_version"),
         CheckConstraint("LENGTH(default_currency) = 3 AND ASCII(SUBSTRING(default_currency, 1, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(default_currency, 2, 1)) BETWEEN 65 AND 90 AND ASCII(SUBSTRING(default_currency, 3, 1)) BETWEEN 65 AND 90", name="ck_household_default_currency"),
+    )
+
+
+class BarcodeLookupCache(Base):
+    """Answers of online barcode providers, shared by the whole instance (0041, #237).
+
+    Never add a household, an account or a time of lookup. Without a group_id it
+    has no row-level security, deliberately; see the migration. Use barcode_cache.py.
+    """
+    __tablename__ = "barcode_lookup_cache"
+    code: Mapped[str] = mapped_column(ascii_text(14), primary_key=True)
+    provider: Mapped[str | None] = mapped_column(ascii_text(32))
+    name: Mapped[str | None] = mapped_column(String(200))
+    brand: Mapped[str | None] = mapped_column(String(100))
+    quantity: Mapped[str | None] = mapped_column(String(100))
+    expires_on: Mapped[date] = mapped_column(Date)
+    __table_args__ = (
+        CheckConstraint("LENGTH(code) IN (8, 13, 14) AND LENGTH(REGEXP_REPLACE(code, '[^0-9]', '')) = LENGTH(code)", name="ck_barcode_cache_code"),
+        CheckConstraint("(provider IS NOT NULL AND LENGTH(provider) > 0 AND name IS NOT NULL AND LENGTH(name) > 0) OR (provider IS NULL AND name IS NULL AND brand IS NULL AND quantity IS NULL)", name="ck_barcode_cache_answer"),
+        Index("barcode_lookup_cache_expiry_idx", "expires_on"),
     )
 
 

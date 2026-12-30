@@ -184,3 +184,6 @@ individual identification in this slice.
 A change of the default currency is a `metadata_changed` event on the subject
 `household`, whose ID is the household's. It has the old and the new code and
 the version. No HTTP read returns it yet.
+
+Turning online barcode lookup on or off (#237, local draft.44) is the same kind of
+event, with the old and the new choice. Looking up a barcode is not recorded.

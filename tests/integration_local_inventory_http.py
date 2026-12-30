@@ -344,15 +344,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id|code)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}", "code": "{code}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id|code)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}", "code": "{code}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -664,7 +664,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
                                               json={"username": "owner", "password": PASSWORD}).status_code, 200)
                 start = read()["data"]
-                self.assertEqual(start, {"defaultCurrency": "EUR" if candidate else "CAD", "version": version})
+                self.assertEqual(start, {"defaultCurrency": "EUR" if candidate else "CAD", "onlineLookup": True, "canManage": True, "version": version})
                 read(404, group=OTHER)
                 read(400, query="?region=US")
                 # Every refusal, and that none of them changed anything.
@@ -672,7 +672,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                     save(usd, 403, expected=version, headers=headers, media="application/json")
                 with patch(granted, frozenset({"boxtrack.inventory.add", "boxtrack.inventory.update"})):
                     save(usd, 403, expected=version)  # add and update are not enough
-                    self.assertEqual(read()["data"], start)  # but reading needs no permission
+                    self.assertEqual(read()["data"], {**start, "canManage": False})  # but reading needs no permission, and says so
                 save(usd, 404, expected=version, group=OTHER)
                 save(usd, 428)
                 save(usd, 412, expected=version + 1)
@@ -682,20 +682,21 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 save(usd, 400, expected=version, key="a,b")
                 save(usd, 400, expected=version, query="?region=US")
                 for body in ({"defaultCurrency": "usd"}, {"defaultCurrency": "ZZZ"}, {"defaultCurrency": "BGN"}, {"defaultCurrency": None},
-                             {"defaultCurrency": 840}, {}, {**usd, "region": "US"}, {**usd, "version": 9}):
+                             {"defaultCurrency": 840}, {}, {**usd, "region": "US"}, {**usd, "version": 9},
+                             {"onlineLookup": None}, {"onlineLookup": "off"}, {"onlineLookup": 0}, {**usd, "onlineLookup": None}):
                     save(body, 400, expected=version, valid=False)
                 self.assertEqual(read()["data"], start)
 
                 key = uuid7().hex
                 saved = save(usd, expected=version, key=key)["data"]
-                self.assertEqual(saved, {"defaultCurrency": "USD", "version": version + 1})
+                self.assertEqual(saved, {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": version + 1})
                 self.assertEqual(read()["data"], saved)
                 save(eur, 412, expected=version)
-                self.assertEqual(save(eur, expected=version + 1)["data"], {"defaultCurrency": "EUR", "version": version + 2})
+                self.assertEqual(save(eur, expected=version + 1)["data"], {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": version + 2})
                 self.assertEqual(save(usd, expected=version, key=key)["data"], saved)  # an exact retry, after a later change
                 save(eur, 409, expected=version, key=key)
                 version += 2
-                self.assertEqual(read()["data"], {"defaultCurrency": "EUR", "version": version})
+                self.assertEqual(read()["data"], {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": version})
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
                 events = session.scalars(select(InventoryActivity).where(
                     InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household")).all()
@@ -708,6 +709,122 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 self.assertIsNone(session.get(HouseholdSettings, OTHER))
         finally:  # the household is shared with the other tests
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(HouseholdSettings).where(HouseholdSettings.group_id == GROUP))
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
+                session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation == "updateHouseholdSettings"))
+
+    def test_barcode_lookup_local_contract(self):
+        """#237 on v1 and v2: the steps, the shape of every answer, and the setting that turns providers off."""
+        from random import choices
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_application.barcode_codes import is_product_code
+        from services.boxtrack_application.barcode_providers import OpenFoodFacts, ProviderTimeout, Suggestion
+        from services.boxtrack_persistence.models import BarcodeLookupCache, CreationReceipt, HouseholdSettings
+        from test_barcode_lookup import FakeProvider
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        def new_code(start="4", length=13):
+            body = start + "".join(choices("0123456789", k=length - len(start) - 1))
+            return next(body + digit for digit in "0123456789" if is_product_code(body + digit))
+        class FakeFoodFacts(FakeProvider):
+            attribution = OpenFoodFacts.attribution
+        first, second = FakeFoodFacts("openfoodfacts"), FakeProvider("upcitemdb")
+        # Both versions in one application, as in the measured preview: they share the providers' limits.
+        limit = 14  # set by the operator
+        app = create_local_inventory_app(self.auth, self.inventory, origin=ORIGIN, enable_candidate_v2=True,
+                                         environ={**MODE, "BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT": str(limit)}, barcode_providers=(first, second))
+        browser, path = app.test_client(), "/barcodes/{code}/lookup"
+        def look_up(prefix, code, status=200, group=GROUP, query="", media=None):
+            result = self.validate(browser.get(f"{prefix}/groups/{group}/barcodes/{code}/lookup{query}", base_url=ORIGIN),
+                                   path, status, media, candidate=prefix == V2_PREFIX)
+            return result["data"] if status == 200 else result
+        outcomes = lambda answer: [attempt["outcome"] for attempt in answer["attempts"]]
+        versions, lookups = (PREFIX, V2_PREFIX), 0
+        for prefix in versions:
+            look_up(prefix, new_code(), 401)
+        self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                                      json={"username": "owner", "password": PASSWORD}).status_code, 200)
+        upc, item, placement = new_code("0", 12), uuid7(), uuid7()
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            session.add(CatalogueItem(group_id=GROUP, id=item, name="Scanned"))
+            session.flush()
+            session.add(Placement(group_id=GROUP, id=placement, item_id=item, container_id=BOX, quantity=2))
+        try:
+            for prefix in versions:
+                quantity = {"amount": "2", "unit": "count"} if prefix == V2_PREFIX else 2
+                first.asked.clear()
+                second.asked.clear()
+                look_up(prefix, new_code(), 404, group=OTHER)
+                for code in ("abc", "12a", "1" * 65, "%EF%BC%91", "12%0A", "%2012", "1.2", "-1"):
+                    look_up(prefix, code, 400)
+                look_up(prefix, new_code(), 400, query="?page=1")
+                for method in ("post", "patch"):  # reading only
+                    self.assertIn(getattr(browser, method)(f"{prefix}/groups/{GROUP}/barcodes/{upc}/lookup", base_url=ORIGIN, headers=HEADERS, json={}).status_code, (404, 405))
+                self.assertEqual(first.asked + second.asked, [])
+
+                # Online: a name alone, everything, and nobody. Then from the cache.
+                for provider, suggestion in ((first, Suggestion("Name only")), (second, Suggestion("Ketchup", "Example", "570 g")), (second, None)):
+                    first.answer = second.answer = None
+                    provider.answer, code = suggestion, new_code()
+                    answer = look_up(prefix, code)
+                    lookups += 1
+                    self.assertEqual((answer["source"], answer["cached"]), (provider.name if suggestion else "none", False))
+                    self.assertEqual(answer["suggestion"], suggestion and {"name": suggestion.name, "brand": suggestion.brand, "quantity": suggestion.quantity})
+                    if provider is first:
+                        self.assertIn("Open Food Facts", answer["attribution"]["text"])
+                        self.assertIn("ODbL", answer["attribution"]["text"])
+                        self.assertEqual(answer["attribution"]["url"], "https://world.openfoodfacts.org/product/" + code)
+                    else:
+                        self.assertIsNone(answer["attribution"])
+                    for again in versions:  # one cache for both versions
+                        cached = look_up(again, code)
+                        self.assertEqual({key: cached[key] for key in ("source", "suggestion", "attribution", "cached")},
+                                         {**{key: answer[key] for key in ("source", "suggestion", "attribution")}, "cached": True})
+                first.answer, second.answer = ProviderTimeout(), RuntimeError("private")
+                with self.assertLogs("boxtrack.barcode_lookup", "WARNING") if prefix == PREFIX else self.assertNoLogs("boxtrack.barcode_lookup"):
+                    self.assertEqual(outcomes(look_up(prefix, new_code()))[3:], ["timeout", "error"])
+                first.answer = second.answer = None
+                look_up(prefix, new_code())  # both answer again
+                lookups += 2
+                self.assertEqual(outcomes(look_up(prefix, "123"))[3:], ["unsupported"] * 2)
+
+                # The household: by the other form of the code, with its stock.
+                with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                    session.get(CatalogueItem, (GROUP, item)).upc = upc
+                for code in (upc, "0" + upc):
+                    answer = look_up(prefix, code)
+                    self.assertEqual((answer["code"], answer["source"], outcomes(answer)), ("0" + upc, "household", ["hit"]))
+                    self.assertEqual(([row["id"] for row in answer["household"]["types"]], answer["household"]["typeCount"]), ([str(item)], 1))
+                    row, = answer["household"]["stock"]
+                    self.assertEqual((row["placement"]["id"], row["placement"]["quantity"], row["container"]["id"]), (str(placement), quantity, str(BOX)))
+                    self.assertEqual(answer["household"]["stockCount"], 1)
+
+            # Off by the owner, for both versions.
+            def switch(prefix, value, version):
+                headers = {**HEADERS, "If-Match": f'"{version}"', "Idempotency-Key": uuid7().hex}
+                return self.validate(browser.patch(f"{prefix}/groups/{GROUP}/household-settings", base_url=ORIGIN, headers=headers, json={"onlineLookup": value}),
+                                     "/household-settings", method="patch", candidate=prefix == V2_PREFIX)["data"]
+            self.assertEqual(switch(PREFIX, False, 1), {"defaultCurrency": "CAD", "onlineLookup": False, "canManage": True, "version": 2})
+            asked = len(first.asked)
+            for prefix in versions:
+                self.assertEqual(outcomes(look_up(prefix, new_code()))[3:], ["disabled"] * 2)
+            self.assertEqual(len(first.asked), asked)
+            self.assertEqual(switch(V2_PREFIX, True, 2), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 3})
+            # The limit is one for both versions.
+            for number in range(limit - lookups):
+                self.assertEqual(outcomes(look_up(versions[number % 2], new_code()))[3:], ["miss"] * 2)
+            for prefix in versions:
+                self.assertEqual(outcomes(look_up(prefix, new_code()))[3:], ["rate_limited"] * 2)
+            # A broken database is a 503, as everywhere.
+            with patch("services.boxtrack_application.barcode_lookup.BarcodeLookupService.look_up",
+                       side_effect=OperationalError("private statement", {}, Exception("private host"))):
+                self.assertNotIn("private", str(look_up(PREFIX, new_code(), 503)))
+        finally:  # the household and the cache are shared with the other tests
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.delete(session.get(Placement, (GROUP, placement)))
+                session.flush()
+                session.delete(session.get(CatalogueItem, (GROUP, item)))
+                session.execute(delete(BarcodeLookupCache))
                 session.execute(delete(HouseholdSettings).where(HouseholdSettings.group_id == GROUP))
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
                 session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation == "updateHouseholdSettings"))
@@ -758,18 +875,18 @@ class LocalInventoryHttpTests(unittest.TestCase):
         owner = provision(plain, engine=None)
         scope = {"account_id": owner.account_id, "group_id": plain}
         self.assertIsNone(stored(plain))
-        self.assertEqual(settings.get(**scope), {"defaultCurrency": "CAD", "version": 1})
+        self.assertEqual(settings.get(**scope), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 1})
         remove()
 
         # With one. The new owner can change it, and nobody else can.
         owner = provision(chosen, "USD")
         scope = {"account_id": owner.account_id, "group_id": chosen}
         self.assertEqual(stored(chosen), ("USD", 1))
-        self.assertEqual(settings.get(**scope), {"defaultCurrency": "USD", "version": 1})
+        self.assertEqual(settings.get(**scope), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 1})
         with self.assertRaises(InventoryNotFound):
             settings.update({"defaultCurrency": "EUR"}, **{**scope, "account_id": uuid7()}, expected_version=1, idempotency_key="k")
         self.assertEqual(settings.update({"defaultCurrency": "EUR"}, **scope, expected_version=1, idempotency_key="k"),
-                         {"defaultCurrency": "EUR", "version": 2})
+                         {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": 2})
         remove()
 
         # A household that already has settings keeps them, and a refusal creates no owner.

@@ -1,5 +1,29 @@
 # BoxTrack — Status
 
+## Server workstream — Barcode lookup (#237), 2026-12-29
+
+Branch `barcode-lookup-237` on verified main `41c8412` (#266 to #269 merged).
+
+| Part | State |
+| --- | --- |
+| `GET /barcodes/{code}/lookup`: household, global types (empty), cache, Open Food Facts, UPCitemdb | Done |
+| Setting `onlineLookup`: read for members, change for the owner, export and import | Done |
+| `canManage` in the settings answer: whether the caller may change them | Done |
+| Cache of the whole instance (0041), circuit breaker, limits per provider for the whole server and per household | Done |
+| Transport method `lookUpBarcode` in `localApi.ts` | Done |
+| Global types (step 2) | Not here: #238. The interface is `GlobalTypes` in `barcode_lookup.py` |
+| Screens: suggestion and prefilled New item, credit for Open Food Facts, the switch in Settings | Not here: a ChatGPT PR, and #240 |
+| Images | Not here, by owner decision |
+
+- Local v1 draft.44, v2 candidate draft.9, migration 0041. Hosted draft.8 and auth 0003 unchanged. No new dependency, costing, GroundCore, HA add-on, activation, deployment or production migration.
+- New optional server variables `BOXTRACK_LOOKUP_CONTACT_URL`, `BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT` and `BOXTRACK_UPCITEMDB_KEY`; see [INTEGRATIONS.md](INTEGRATIONS.md).
+- **Blocked for a hosted service** until the providers' licences and the scale are settled; see DECISIONS.md.
+- UPC-E codes are not expanded: 58% of them are valid EAN-8 codes too. Needs an issue of its own; the reasons are in DECISIONS.md.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (174 tests each), local HTTP on MariaDB 10.11 (42), local identity (1), unit (254), web typecheck, tests (588) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- **Not verified:** the real services. The tests use a fake server on the same machine. After merge, the owner looks up one food, one other product and one barcode that nobody knows in the preview. For the last one UPCitemdb should say `miss`; if it says `error`, its `NOT_FOUND` has to be accepted after all.
+- Decisions: "Barcode lookup" in DECISIONS.md. Entry files: `barcode_lookup.py`, `barcode_providers.py`, `barcode_cache.py`.
+- The Claude review approved `865cb1d`. The second review by ChatGPT asked for three changes at `5dc0ea0`, and its re-check of `1022957` for one more. All are made; see "Review follow-up" in the PR. Next: ChatGPT's look at the last one, the owner's merge, then the screens.
+
 ## UI workstream — Group detail edit sheet (#263 part C), 2026-12-29
 
 Branch `group-details-sheet-263`, based on verified main `6cc75a7` (#265 merged).
