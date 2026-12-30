@@ -17,6 +17,10 @@ export type LocalTaskRoute =
   | { kind: 'task'; action: 'location-action'; operation: LocationAction; groupId: string; id: string }
   | { kind: 'task'; action: 'item-action'; operation: ItemAction; groupId: string; id: string }
   | { kind: 'task'; action: PlacementTask; groupId: string }
+export const settingsTabs = ['account', 'household', 'workspaces', 'scanner'] as const
+export type SettingsTab = typeof settingsTabs[number]
+export type SettingsRoute = { kind: 'settings'; groupId: string; tab?: SettingsTab }
+export const firstSettingsTab = settingsTabs[0]
 export type WarrantyPolicyRoute = { kind: 'warranty-policy'; groupId: string; policyId?: string; operation?: 'new' | 'edit' }
 export type ItemStockFilters = Pick<StockViewRoute, 'purpose' | 'expiry' | 'expiresBy' | 'q' | 'containerId' | 'barcode'>
 export const itemStockFilterKeys = ['purpose', 'expiry', 'expiresBy', 'q', 'containerId', 'barcode'] as const
@@ -36,6 +40,7 @@ export type LocalRoute =
   | ProductionRoute
   | StockViewRoute
   | WarrantyPolicyRoute
+  | SettingsRoute
   | { kind: 'workspace'; page: Workspace }
   | ({ kind: 'resource'; resource: Resource; groupId: string; id: string } & ItemStockFilters)
   | { kind: 'create'; resource: Resource; groupId: string }
@@ -118,6 +123,8 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (events) return { kind: 'production', groupId: events[1]!, view: 'events', ...(events[2] ? { eventId: events[2] } : {}) }
   const producer = new RegExp('^#/groups/(' + uuid7 + ')/production/lots/(' + uuid7 + ')$').exec(hash)
   if (producer) return { kind: 'production', groupId: producer[1]!, view: 'events', lotId: producer[2]! }
+  const settings = new RegExp('^#/groups/(' + uuid7 + ')/settings(?:/(' + settingsTabs.join('|') + '))?$').exec(hash)
+  if (settings) return { kind: 'settings', groupId: settings[1]!, ...(settings[2] ? { tab: settings[2] as SettingsTab } : {}) }
   const warranty = warrantyPolicyPattern.exec(hash)
   if (warranty) return { kind: 'warranty-policy', groupId: warranty[1]!,
     ...(warranty[3] ? { policyId: warranty[3] } : {}),
@@ -171,6 +178,7 @@ export function localRouteHash(route: LocalRoute): string {
     return root + 'recipes' + (route.recipeId ? '/' + route.recipeId : '') +
       (route.operation ? '/' + route.operation : route.revision !== undefined ? '/revisions/' + route.revision : '')
   }
+  if (route.kind === 'settings') return prefix + '/settings' + (route.tab ? '/' + route.tab : '')
   if (route.kind === 'warranty-policy') return prefix + '/settings/warranty-policies' +
     (route.policyId ? '/' + route.policyId : '') + (route.operation ? '/' + route.operation : '')
   if (route.kind === 'section') return prefix + '/' + route.resource + '/' + route.id + '/' + route.section

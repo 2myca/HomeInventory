@@ -128,7 +128,7 @@ onBeforeUnmount(() => {
     </header>
     <LocalInventoryView v-if="state === 'authenticated' && session && !busy"
       :key="session.accountId + ':' + session.groupId"
-      :inventory="api.forSession(session)" :group-id="session.groupId" :account-id="session.accountId" @expired="expired">
+      :inventory="api.forSession(session)" :group-id="session.groupId" :account-id="session.accountId" @expired="expired" @sign-out="signOut">
       <template #account>
         <div class="local-account" @keydown.esc.stop="closeAccount" @focusout="(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) accountOpen = false }">
           <span v-if="measuredPreview" class="environment">SYNTHETIC MEASURED PREVIEW</span>

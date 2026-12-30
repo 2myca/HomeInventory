@@ -31,6 +31,7 @@ const placement: LocalInventory['Placement'] = {
   locationNote: null, quantity: 2, notes: null,
 }
 const base = '/api/boxtrack/v1/groups/' + session.groupId
+const settingsRoot = '#/groups/' + session.groupId + '/settings'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
   status, headers: { 'Content-Type': 'application/json' },
 })
@@ -704,12 +705,86 @@ beforeEach(() => { window.history.replaceState(null, '', window.location.pathnam
 afterEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
 
 describe('modern authenticated Vue entry', () => {
+  it('redirects legacy Settings, shows only working tabs and routes to their groups', async () => {
+    const f = fixture()
+    f.signIn()
+    window.history.replaceState(null, '', '#/settings')
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    try {
+      await flushPromises()
+      expect(window.location.hash).toBe(settingsRoot + '/account')
+      const tabs = wrapper.get('nav[aria-label="Settings tabs"]')
+      expect(tabs.findAll('button').map(button => button.text())).toEqual(['Account', 'Household', 'Workspaces', 'Scanner'])
+      expect(tabs.get('[aria-current="page"]').text()).toBe('Account')
+      expect(wrapper.get('[aria-label="Sign out"]').text()).toContain('Your account')
+      await tabs.get('[data-tab=household]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(settingsRoot + '/household')
+      expect(wrapper.get('[aria-label="Default currency"]').text()).toContain('This household')
+      expect(wrapper.get<HTMLSelectElement>('#household-currency').element.value).toBe('CAD')
+      await tabs.get('[data-tab=workspaces]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[aria-label="Visible workspaces"]').text()).toContain('Your account')
+      expect(wrapper.get('[aria-label="Warranty policies"]').text()).toContain('This household')
+      expect(wrapper.find('.scanner-settings').exists()).toBe(false)
+      await tabs.get('[data-tab=scanner]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(settingsRoot + '/scanner')
+      expect(wrapper.get('.scanner-settings').text()).toContain('On this device')
+      expect(wrapper.find('[aria-label="Visible workspaces"]').exists()).toBe(false)
+      const beep = wrapper.get('.scanner-settings input')
+      const initial = (beep.element as HTMLInputElement).checked
+      await beep.setValue(!initial)
+      await tabs.get('[data-tab=account]').trigger('click')
+      await tabs.get('[data-tab=scanner]').trigger('click')
+      expect((wrapper.get('.scanner-settings input').element as HTMLInputElement).checked).toBe(!initial)
+      await wrapper.get('.scanner-settings input').setValue(initial)
+      await tabs.get('[data-tab=account]').trigger('click')
+      await wrapper.get('[aria-label="Sign out"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Welcome to Comb.')
+    } finally { wrapper.unmount() }
+  })
+
+  it('uses the phone Settings list, Back, and shareable tab links', async () => {
+    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    const f = fixture()
+    f.signIn()
+    window.history.replaceState(null, '', settingsRoot)
+    const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
+    try {
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Settings')
+      expect(wrapper.find('.settings-groups').exists()).toBe(false)
+      await wrapper.get('[data-tab=household]').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(settingsRoot + '/household')
+      expect(wrapper.get('h1').text()).toBe('Household')
+      expect(wrapper.find('nav[aria-label="Settings tabs"]').exists()).toBe(false)
+      await wrapper.get('.settings-back').trigger('click')
+      await flushPromises()
+      expect(window.location.hash).toBe(settingsRoot)
+      expect(document.activeElement).toBe(wrapper.get('[data-tab=household]').element)
+      window.history.replaceState(null, '', settingsRoot + '/scanner')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(wrapper.get('h1').text()).toBe('Scanner')
+      expect(wrapper.find('.scanner-settings').exists()).toBe(true)
+      window.history.replaceState(null, '', '#/groups/018f0000-0000-7000-8000-000000000999/settings/household')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await flushPromises()
+      expect(wrapper.text()).toContain('This link belongs to a different household.')
+      expect(wrapper.find('#household-currency').exists()).toBe(false)
+    } finally { wrapper.unmount(); Object.defineProperty(window, 'innerWidth', width) }
+  })
+
   it('keeps the Settings route and draft locked while the real preferences save is pending', async () => {
     const f = fixture()
     f.signIn()
     let release!: () => void
     f.delayPreferenceSave(new Promise<void>(resolve => { release = resolve }))
-    window.history.replaceState(null, '', '#/settings')
+    window.history.replaceState(null, '', settingsRoot + '/workspaces')
     const wrapper = mount(LocalApp, { props: { api: f.api } })
     try {
       await flushPromises()
@@ -721,14 +796,17 @@ describe('modern authenticated Vue entry', () => {
       expect(settings().text()).toContain('Saving…')
       const nav = (name: string) => wrapper.findAll('.nav-link').find(button => button.text() === name)!
       await nav('Labels').trigger('click')
-      expect(window.location.hash).toBe('#/settings')
+      expect(window.location.hash).toBe(settingsRoot + '/workspaces')
+      expect(wrapper.get('[data-tab=household]').attributes('disabled')).toBeDefined()
+      await wrapper.get('[data-tab=household]').trigger('click')
+      expect(window.location.hash).toBe(settingsRoot + '/workspaces')
       await wrapper.get('a[aria-label="Comb home"]').trigger('click')
-      expect(window.location.hash).toBe('#/settings')
+      expect(window.location.hash).toBe(settingsRoot + '/workspaces')
       expect(wrapper.text()).toContain('Finish or cancel the current action before navigating.')
       window.history.replaceState(null, '', '#/labels')
       window.dispatchEvent(new PopStateEvent('popstate'))
       await flushPromises()
-      expect(window.location.hash).toBe('#/settings')
+      expect(window.location.hash).toBe(settingsRoot + '/workspaces')
       expect(settings().get('fieldset').attributes('disabled')).toBeDefined()
       expect((settings().get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
       release()
@@ -738,6 +816,8 @@ describe('modern authenticated Vue entry', () => {
       await flushPromises()
       expect(window.location.hash).toBe('#/home')
       await nav('Settings').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-tab=workspaces]').trigger('click')
       await flushPromises()
       expect((settings().get('input[role="switch"]').element as HTMLInputElement).checked).toBe(false)
       const saves = f.fetcher.mock.calls.map(([request]) => request as Request).filter(request =>
@@ -762,7 +842,7 @@ describe('modern authenticated Vue entry', () => {
       expect(wrapper.text()).toContain('Finding label…')
       await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
       await flushPromises()
-      expect(window.location.hash).toBe('#/settings')
+      expect(window.location.hash).toBe(settingsRoot + '/account')
       release()
       await flushPromises()
       await wrapper.findAll('.nav-link').find(button => button.text() === 'Labels')!.trigger('click')
@@ -991,7 +1071,7 @@ describe('modern authenticated Vue entry', () => {
       expect(more().findAll('[aria-current="page"]').map(row => row.text())).toEqual(['Labels'])
       await more().findAll('button')[3]!.trigger('click')
       await flushPromises()
-      expect(window.location.hash).toBe('#/settings')
+      expect(window.location.hash).toBe(settingsRoot)
       await nav().findAll('button')[4]!.trigger('click')
       await flushPromises()
       expect(more().findAll('[aria-current="page"]').map(row => row.text())).toEqual(['Settings'])
@@ -2463,6 +2543,8 @@ describe('first Mac feedback', () => {
     expect(wrapper.get('[aria-label="Workspaces"]').text()).toContain('Manage things you make and sell')
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
     await flushPromises()
+    await wrapper.get('[data-tab=workspaces]').trigger('click')
+    await flushPromises()
     const settings = wrapper.get('[aria-label="Settings"]')
     const pantry = settings.findAll('label').find(row => row.text().includes('Pantry'))!
     await pantry.get('input').setValue(false)
@@ -2479,6 +2561,8 @@ describe('first Mac feedback', () => {
     expect(second.get('[aria-label="Workspaces"]').text()).not.toContain('Crafts')
     await second.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
     await flushPromises()
+    await second.get('[data-tab=workspaces]').trigger('click')
+    await flushPromises()
     const restoredPantry = second.get('[aria-label="Settings"]').findAll('label').find(row => row.text().includes('Pantry'))!
     expect((restoredPantry.get('input').element as HTMLInputElement).checked).toBe(false)
     second.unmount()
@@ -2491,7 +2575,9 @@ describe('first Mac feedback', () => {
     const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
     await flushPromises()
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
-    await wrapper.get('[aria-label="Household settings"] button').trigger('click')
+    await wrapper.get('[data-tab=workspaces]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[aria-label="Warranty policies"] button').trigger('click')
     await flushPromises()
     const parent = '#/groups/' + session.groupId + '/settings/warranty-policies'
     expect(window.location.hash).toBe(parent)

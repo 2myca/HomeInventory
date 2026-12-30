@@ -440,6 +440,54 @@ async function captureStockDetails(page, groupId, name) {
 
 // #250: exercise both tabs and the shared currency search on a genuine
 // one-unit purchase in the disposable fixture. All purchase changes go via UI.
+async function captureSettings(page, groupId, name) {
+  const root = '#/groups/' + groupId + '/settings'
+  const mobile = name === 'mobile'
+  const nav = page.getByRole('navigation', { name: 'Settings tabs' })
+  const section = page.getByRole('region', { name: 'Settings', exact: true })
+  await page.goto(new URL('/' + (mobile ? root : '#/settings'), base).href)
+  await nav.waitFor()
+  const names = ['Account', 'Household', 'Workspaces', 'Scanner']
+  if (JSON.stringify(await nav.getByRole('button').evaluateAll(buttons => buttons.map(button => button.textContent.replace('›', '').trim()))) !== JSON.stringify(names))
+    throw new Error('Unexpected visible Settings tabs')
+  if (mobile) {
+    if (await section.locator('.settings-groups').count()) throw new Error('Phone Settings must open as a list')
+    await page.screenshot({ path: join(output, 'find-settings-list-mobile.png'), animations: 'disabled' })
+  } else if (!page.url().endsWith(root + '/account')) throw new Error('Legacy Settings did not redirect')
+  for (const tab of names) {
+    await nav.getByRole('button', { name: tab, exact: true }).click()
+    if (!page.url().endsWith(root + '/' + tab.toLowerCase())) throw new Error('Wrong Settings URL for ' + tab)
+    if (mobile) await nav.waitFor({ state: 'hidden' })
+    if (tab === 'Household') {
+      await section.getByLabel('Currency', { exact: true }).waitFor()
+      await section.getByLabel('Currency', { exact: true }).selectOption('more')
+      await section.getByRole('combobox', { name: 'Search currencies', exact: true }).waitFor()
+      await section.getByRole('combobox', { name: 'Search currencies', exact: true }).fill('Swedish krona')
+      await section.getByRole('option', { name: /SEK/ }).waitFor()
+      await page.screenshot({ path: join(output, 'find-settings-currency-picker-' + name + '.png'), animations: 'disabled' })
+      await section.getByRole('button', { name: 'Cancel currency search' }).click()
+    } else if (tab === 'Workspaces') {
+      await section.getByRole('region', { name: 'Visible workspaces' }).getByRole('switch').first().waitFor()
+      await section.getByRole('region', { name: 'Warranty policies' }).getByRole('button', { name: 'Manage' }).waitFor()
+    } else if (tab === 'Scanner') {
+      await section.getByRole('switch', { name: 'Beep when a code is scanned' }).waitFor()
+    }
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+      throw new Error('Settings horizontal overflow: ' + tab + ' ' + name)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: join(output, 'find-settings-' + tab.toLowerCase() + '-' + name + '.png'), animations: 'disabled' })
+    if (tab === 'Workspaces' && mobile) {
+      await section.getByRole('region', { name: 'Warranty policies' }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(output, 'find-settings-workspaces-mobile-bottom.png'), animations: 'disabled' })
+    }
+    if (mobile) {
+      await section.getByRole('button', { name: 'Back', exact: true }).click()
+      await nav.waitFor()
+      if (!page.url().endsWith(root)) throw new Error('Settings Back did not return to list')
+    }
+  }
+}
+
 async function capturePurchaseOverlay(page, groupId, name) {
   const root = '/api/boxtrack/v1/groups/' + groupId
   async function create(path, data, key) {
@@ -1107,8 +1155,11 @@ try {
         await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
         const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
         if (!session.ok()) throw new Error('Could not read purchase scenario session')
-        await capturePurchaseOverlay(page, (await session.json()).groupId, name)
+        const { groupId } = await session.json()
+        await capturePurchaseOverlay(page, groupId, name)
         console.log('Verified purchase and warranty overlay (' + name + ')')
+        await captureSettings(page, groupId, name)
+        console.log('Verified Settings shell (' + name + ')')
       } finally {
         await context.close()
       }

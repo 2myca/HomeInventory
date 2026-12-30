@@ -30,7 +30,7 @@ import { useBoxPackingStates } from '../composables/useBoxPackingStates'
 import LocalModal from './LocalModal.vue'
 import { locationPath } from '../locationPath'
 import { labelCode } from '../labelCode'
-import { itemStockFilters, type ItemStockFilters, localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
+import { firstSettingsTab, itemStockFilters, type ItemStockFilters, localRouteHash, type BoxAction, type ItemSection, type LocalRoute, type ReferenceAction, type Resource, type StockAction, type StockViewRoute, type ProductionRoute, type Workspace } from '../localRoutes'
 
 type Container = LocalInventory['Container']
 type Location = LocalInventory['Location']
@@ -39,7 +39,7 @@ type Placement = LocalInventory['Placement'] | V2['Placement']
 const candidate = computed(() => isCandidate(props.inventory))
 
 const props = defineProps<{ inventory: InventoryClient; groupId: string; accountId?: string }>()
-const emit = defineEmits<{ expired: [] }>()
+const emit = defineEmits<{ expired: []; signOut: [] }>()
 const findArtwork = createFindArtwork()
 provide(findArtworkKey, findArtwork)
 const preferences = shallowRef<LocalInventory['WorkspacePreferences'] | null>(null)
@@ -419,7 +419,10 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
     if (route.page === 'pack') { task.value = 'pack'; void browse() }
     else if (route.page === 'locations') openManager('locations', null, null, false, false)
     else if (route.page === 'items') openManager('catalogue', null, null, false, false)
-    else if (route.page === 'labels' || route.page === 'settings') task.value = route.page
+    else if (route.page === 'settings') {
+      task.value = 'settings'
+      setRoute({ kind: 'settings', groupId: props.groupId, tab: firstSettingsTab }, true)
+    } else if (route.page === 'labels') task.value = route.page
     return
   }
   if (route.groupId !== props.groupId) {
@@ -432,8 +435,11 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
     void searchBarcode(route.code, 1, 1, !!route.create)
     return
   }
-  if (route.kind === 'warranty-policy') {
+  if (route.kind === 'settings' || route.kind === 'warranty-policy') {
     task.value = 'settings'
+    if (route.kind === 'settings' && !route.tab && window.innerWidth > 700)
+      setRoute({ ...route, tab: firstSettingsTab }, true)
+    if (route.kind === 'settings' && route.tab === 'workspaces') void loadPreferences()
     return
   }
   if (route.kind === 'scanner') {
@@ -788,7 +794,7 @@ function navigate(destination: 'search' | 'boxes' | 'locations' | 'catalogue' | 
   barcodeDefinitions.value = null
   if (manager.value) closeManager(false)
   if (destination === 'locations' || destination === 'catalogue') openManager(destination)
-  else if (destination === 'settings') { workspace('settings'); closeBox(); task.value = 'settings'; void loadPreferences() }
+  else if (destination === 'settings') { routeStore.requestNavigation({ kind: 'settings', groupId: props.groupId, ...(window.innerWidth > 700 ? { tab: firstSettingsTab } : {}) }) }
   else if (destination === 'labels') { workspace('labels'); closeBox(); task.value = 'labels' }
   else if (destination === 'boxes') { workspace('pack'); task.value = 'pack'; packQuery.value = ''; boxFilter.value = ''; void browse() }
   else {
@@ -1158,10 +1164,10 @@ onBeforeUnmount(() => {
         @navigate="openProduction" @back="openStockView('all')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <ItemsView v-else-if="stockViewRoute" :stock-view-route="stockViewRoute" :inventory="inventory" :group-id="groupId" :locations="locations"
         @stock-change="changeStockView" @stock-open="openStockViewItem" @production="openProduction({ kind: 'production', groupId, view: $event })" @producer="openProduction({ kind: 'production', groupId, view: 'events', lotId: $event })" @back="navigate('search')" @expired="failed(new LocalApiError(401, undefined, null))" />
-      <SettingsView v-else-if="currentRoute?.kind === 'warranty-policy' || (currentRoute?.kind === 'workspace' && currentRoute.page === 'settings')"
-        :warranty-route="currentRoute.kind === 'warranty-policy' ? currentRoute : null" :inventory="inventory" :group-id="groupId"
+      <SettingsView v-else-if="currentRoute?.kind === 'warranty-policy' || currentRoute?.kind === 'settings'"
+        :route="currentRoute" :inventory="inventory" :group-id="groupId"
         :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError"
-        @save="savePreferences" @retry="loadPreferences" @back="navigate('settings')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
+        @save="savePreferences" @retry="loadPreferences" @sign-out="emit('signOut')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LabelsView v-else-if="currentRoute?.kind === 'workspace' && currentRoute.page === 'labels'" :inventory="inventory" :locations="locations"
         @box="openLabelBox" @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
