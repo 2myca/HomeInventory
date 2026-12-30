@@ -63,6 +63,22 @@ For an operator:
 | To turn it off | The household setting `onlineLookup`. It applies to new lookups at once |
 | A server that handles one request at a time | An online lookup can hold it for up to 4 seconds. The Mac preview is one |
 
+The limits are counted for the whole server, because both providers count by address. When one is used up, that provider is skipped until there is room again, and the log says so once an hour.
+
+### For a service with many households
+
+These limits are enough for one household. They are not for a hosted service. Checked on 2026-12-29, nothing decided:
+
+| Provider | Way out | To know |
+| --- | --- | --- |
+| Open Food Facts | Load its nightly export into a table of our own and look there first, and use the API only for products that are newer | No limit, no waiting, and no barcode leaves the server. About 0.9 GB compressed and 9 GB as CSV, of which we need four fields. The project itself recommends this over many API requests |
+| UPCitemdb | Its DEV plan: 20,000 lookups a day, 99 USD a month | Needs a key, a setting for it, and other limits in `UpcItemDb` |
+
+| Licence question | What the published terms say | Still open |
+| --- | --- | --- |
+| Open Food Facts (ODbL) | Credit it, and share alike: a database made by combining it with others must be open too. The licence makes an exception for a collection of independent databases | Whether our cache, with every answer kept apart under its provider's name, is such a collection. A table for each provider would make that clearer. Ask the project |
+| UPCitemdb | Use only "for Customer's operations", not transferable. Nothing about storing answers | Whether answers may be kept for 180 days and shown to other customers of a hosted service. Ask them in writing |
+
 To add a provider, write a `BarcodeProvider` in `barcode_providers.py`, list it in `default_providers`, and add its name to both local OpenAPI files.
 
 ## Square and other POS (proposed)

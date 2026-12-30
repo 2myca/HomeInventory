@@ -2922,7 +2922,9 @@ One call per scanned barcode. The steps run in order, and the first hit ends it.
 | New fields in the settings answer | Optional in both contracts, although always returned | As in 6a: clients typed against the previous drafts stay valid |
 | Off, but the cache knows that nobody knows it | The online steps still say `disabled` | The client can then say why there is no suggestion |
 | Circuit breaker | Three failures in a row leave a provider alone for 5 minutes. Then one request tries it; the others keep skipping it until that one succeeds. HTTP 429 counts as a failure | In this process, so it is empty after a restart, and several server processes each have their own. The cost is a few extra requests. A table would mean a write for every request |
-| Limit | 15 online lookups per household in any 60 seconds, not the 30 of the example. Also in this process | Open Food Facts allows 15 product reads a minute for one address and says that it may block addresses that go over it. An HA-local instance has one household. Answers from steps 1 to 3 do not count |
+| Limit of a provider | For the whole server, shared by all households: Open Food Facts 15 a minute, UPCitemdb 6 a minute and 100 in 24 hours. When it is used up, that provider says `rate_limited`, the next one is still asked, and the log says so once an hour | Owner, 2026-12-29. Providers count by address, and all households share the server's. The first version had 15 per household, so two households together could go over it, and Open Food Facts says that it may block such an address |
+| Limit of a household | 30 online lookups in any 60 seconds, as in the task | Against one household that floods the service. With today's plans the limits of the providers come first. It starts to matter with a larger plan |
+| Where the limits are counted | In this process, like the circuit breaker. Answers from steps 1 to 3 do not count, nor does a provider that was skipped | A restart forgets the count of the day; UPCitemdb then answers 429, which counts as a failure. With several server processes each would allow the full number, so they need one shared count first |
 | Time | 2 seconds per provider and 4 for all. Each request runs beside the lookup, at most 4 per provider | The standard library cannot limit how long finding a server's address takes, which without a network can be 10 seconds or more |
 | No database transaction during a request | Step 1, the cache and the setting are read in short transactions of their own | A slow provider must not hold a connection |
 | HTTP client | `urllib` from the standard library. No new dependency | One GET with a fixed form. Certificates are verified, a redirect is an error, and an answer has a size limit. It uses the server's proxy settings |
@@ -2934,7 +2936,7 @@ One call per scanned barcode. The steps run in order, and the first hit ends it.
 | Size of the answer | The first 50 Types and stock rows, with how many there are | As the first page of the existing barcode reads |
 
 - **Barcode in the address.** The endpoint has the code in its path, as #237 says, and so do the existing barcode reads in their query. An access log would contain it. The Mac preview writes none. Our own log lines never contain a barcode or a household.
-- **Hosted, later.** All households of a hosted instance share one address, so a limit per household does not protect the providers' limits there. It needs one for the instance before it is mounted.
+- **Hosted, later.** What the providers allow one address is enough for a household, not for a service. See "For a service with many households" in [INTEGRATIONS.md](INTEGRATIONS.md) before it is mounted there.
 - **Costing.** A household with the paused costing marker is refused before anything is asked, as in every ordinary read.
 - **Not verified here.** Both clients follow the providers' published documentation. No request was made to the real services, in tests or by hand.
 

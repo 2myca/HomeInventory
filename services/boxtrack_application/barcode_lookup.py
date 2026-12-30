@@ -10,8 +10,8 @@
 The first hit ends it. A miss, an error, a timeout, a provider that is off or
 one that is being left alone goes on to the next step. Nothing is ever created.
 
-The limit per household, the circuit breakers and the log's memory live in this
-process. With several server processes each has its own; they start empty.
+The limits, the circuit breakers and the log's memory live in this process. With
+several server processes each has its own; they start empty.
 """
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
@@ -33,9 +33,9 @@ from .inventory_reads import InventoryReadService
 
 PROVIDER_SECONDS, TOTAL_SECONDS = 2.0, 4.0
 HIT_DAYS, NOT_FOUND_DAYS = 180, 7
-# Open Food Facts allows 15 product reads a minute for one address and may block
-# an address that goes over it. An HA-local instance has one household.
-LOOKUPS_PER_MINUTE = 15
+# Against one household that floods the service. What a provider allows is a limit
+# of the whole server and belongs to the provider (`BarcodeProvider.limits`).
+LOOKUPS_PER_MINUTE = 30
 BREAKER_FAILURES, BREAKER_SECONDS = 3, 300
 CALLS_AT_ONCE = 4  # per provider
 LOG_SECONDS = 3600
@@ -79,27 +79,28 @@ class CircuitBreaker:
                 self._next_trial = self._clock() + BREAKER_SECONDS
 
 
-class LookupLimit:
-    """At most so many online lookups per household in any 60 seconds."""
+class RollingLimit:
+    """At most `count` in any `seconds`, for every rule. Each key is counted on its own."""
 
-    def __init__(self, clock=monotonic):
+    def __init__(self, *rules: tuple[int, int], clock=monotonic):
+        self._rules, self._longest = rules, max(seconds for _, seconds in rules)
         self._clock, self._lock = clock, Lock()
-        self._recent: dict[UUID, deque[float]] = {}
+        self._recent: dict[object, deque[float]] = {}
 
-    def take(self, group_id: UUID) -> bool:
+    def take(self, key=None) -> bool:
         with self._lock:
             now = self._clock()
             # Also forgets households that have stopped, so this cannot grow.
-            for group in list(self._recent):
-                times = self._recent[group]
-                while times and times[0] <= now - 60:
+            for known in list(self._recent):
+                times = self._recent[known]
+                while times and times[0] <= now - self._longest:
                     times.popleft()
                 if not times:
-                    del self._recent[group]
-            times = self._recent.setdefault(group_id, deque())
-            if len(times) >= LOOKUPS_PER_MINUTE:
+                    del self._recent[known]
+            times = self._recent.get(key, ())
+            if any(sum(moment > now - seconds for moment in times) >= count for count, seconds in self._rules):
                 return False
-            times.append(now)
+            self._recent.setdefault(key, deque()).append(now)
             return True
 
 
@@ -131,7 +132,9 @@ class OnlineLookup:
         self._clock = clock
         self._breakers = {name: CircuitBreaker(clock) for name in self.providers}
         self._slots = {name: BoundedSemaphore(CALLS_AT_ONCE) for name in self.providers}
-        self._limit = LookupLimit(clock)
+        self._household = RollingLimit((LOOKUPS_PER_MINUTE, 60), clock=clock)
+        # Providers count requests by address, so all households share these.
+        self._service = {name: RollingLimit(*provider.limits, clock=clock) for name, provider in self.providers.items()}
         self.log = OccasionalLog(clock)
 
     def skipped(self, outcome: str) -> list[dict]:
@@ -139,7 +142,7 @@ class OnlineLookup:
 
     def ask(self, code: str, *, group_id: UUID) -> tuple[str | None, Suggestion | None, list[dict]]:
         """The provider that knew the code, its suggestion, and how each one answered."""
-        if not self._limit.take(group_id):
+        if not self._household.take(group_id):
             return None, None, self.skipped("rate_limited")
         attempts, deadline = [], self._clock() + TOTAL_SECONDS
         for name, provider in self.providers.items():
@@ -156,6 +159,9 @@ class OnlineLookup:
         breaker = self._breakers[name]
         if not breaker.allows():
             return "circuit_open", None
+        if not self._service[name].take():
+            self.log.warn(f"{name}:used_up", "Online barcode lookup: this server has used all requests that %s allows for now.", provider.host)
+            return "rate_limited", None  # not a failure, and the next provider may have room
         try:
             suggestion = self._within(seconds, name, lambda: provider.look_up(code, seconds))
         except Exception as error:

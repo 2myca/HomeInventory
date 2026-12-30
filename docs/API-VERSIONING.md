@@ -567,7 +567,7 @@ reads are unchanged.
 | `error`, `timeout` | No usable answer |
 | `disabled` | The household turned online lookup off |
 | `circuit_open` | The provider failed several times and is left alone for 5 minutes |
-| `rate_limited` | More than 15 online lookups by this household in a minute |
+| `rate_limited` | The whole server has used the requests that this provider allows for now, or this household asked for more than 30 online lookups in a minute |
 | `unsupported` | Not a product barcode, so it was not sent |
 
 - A provider that fails never makes the request fail: the status is 200. 400 is for anything but digits, 404 for another household.

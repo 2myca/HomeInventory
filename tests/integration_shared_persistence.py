@@ -8548,6 +8548,25 @@ class PersistenceTests(unittest.TestCase):
         f.clock.now += 60
         self.assertEqual(f.look_up(self._new_code())["source"], "openfoodfacts")
 
+    def test_all_households_share_what_a_provider_allows(self):
+        """Providers count by address, which is the server's (owner, 2026-12-29)."""
+        from test_barcode_lookup import Clock, FakeProvider
+        from services.boxtrack_application.barcode_lookup import OnlineLookup
+        first, second = FakeProvider("openfoodfacts", None, (3, 60)), FakeProvider("upcitemdb")
+        online = OnlineLookup((first, second), clock=Clock())
+        mine, theirs = (self._lookup_household(online=online) for _ in range(2))
+        for f in (mine, theirs, mine):
+            self.assertEqual(f.steps(f.look_up(self._new_code())), self.ALL_MISSED)
+        code = self._new_code()
+        with self.assertLogs("boxtrack.barcode_lookup", "WARNING") as logs:
+            for f in (theirs, mine):
+                answer = f.look_up(code)
+                self.assertEqual((answer["source"], answer["cached"], f.steps(answer)[3:]), ("none", False, [("openfoodfacts", "rate_limited"), ("upcitemdb", "miss")]))
+        self.assertEqual(len(logs.output), 1)
+        self.assertNotIn(code, logs.output[0])
+        self.assertEqual((len(first.asked), len(second.asked)), (3, 5))
+        self.assertIsNone(self._cached(code))  # one of them was not asked, so nobody can say "not found"
+
     def test_codes_that_are_no_product_code_are_never_sent(self):
         from services.boxtrack_application.barcode_providers import Suggestion
         f = self._lookup_household(Suggestion("Never"))

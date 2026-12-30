@@ -48,6 +48,7 @@ class BarcodeProvider(Protocol):
     """Add a provider by writing one of these and listing it in `default_providers`."""
     name: str  # in the response, in the OpenAPI enum and in the cache
     host: str  # for the operator's log
+    limits: tuple[tuple[int, int], ...]  # (requests, seconds) it allows this whole server
 
     def look_up(self, code: str, seconds: float) -> Suggestion | None:
         """None when the provider answers that it does not know this code. No answer
@@ -136,6 +137,7 @@ def clean_text(value, limit: int) -> str | None:
 class OpenFoodFacts:
     """https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/ (API v3)"""
     name, host = "openfoodfacts", "world.openfoodfacts.org"
+    limits = ((15, 60),)  # for one address; it may block one that goes over
 
     def __init__(self, client: JsonClient, *, base: str = "https://world.openfoodfacts.org"):
         self._client, self._base = client, base
@@ -164,8 +166,9 @@ class OpenFoodFacts:
 
 
 class UpcItemDb:
-    """https://www.upcitemdb.com/wp/docs/main/development/ (trial: no key, 100 a day, 6 a minute)"""
+    """https://www.upcitemdb.com/wp/docs/main/development/ (trial plan, without a key)"""
     name, host = "upcitemdb", "api.upcitemdb.com"
+    limits = ((6, 60), (100, 24 * 60 * 60))  # for one address
 
     def __init__(self, client: JsonClient, *, base: str = "https://api.upcitemdb.com"):
         self._client, self._base = client, base

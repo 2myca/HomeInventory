@@ -9,7 +9,7 @@ Branch `barcode-lookup-237` on verified main `41c8412` (#266 to #269 merged).
 | `GET /barcodes/{code}/lookup`: household, global types (empty), cache, Open Food Facts, UPCitemdb | Done |
 | Setting `onlineLookup`: read for members, change for the owner, export and import | Done |
 | `canManage` in the settings answer: whether the caller may change them | Done |
-| Cache of the whole instance (0041), circuit breaker, limit per household | Done |
+| Cache of the whole instance (0041), circuit breaker, limits per provider for the whole server and per household | Done |
 | Transport method `lookUpBarcode` in `localApi.ts` | Done |
 | Global types (step 2) | Not here: #238. The interface is `GlobalTypes` in `barcode_lookup.py` |
 | Screens: suggestion and prefilled New item, credit for Open Food Facts, the switch in Settings | Not here: a ChatGPT PR, and #240 |
@@ -17,7 +17,7 @@ Branch `barcode-lookup-237` on verified main `41c8412` (#266 to #269 merged).
 
 - Local v1 draft.44, v2 candidate draft.9, migration 0041. Hosted draft.8 and auth 0003 unchanged. No new dependency, costing, GroundCore, HA add-on, activation, deployment or production migration.
 - New optional server variable `BOXTRACK_LOOKUP_CONTACT_URL`; see [INTEGRATIONS.md](INTEGRATIONS.md).
-- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (171 tests each), local HTTP on MariaDB 10.11 (42), local identity (1), unit (235), web typecheck, tests (588) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (172 tests each), local HTTP on MariaDB 10.11 (42), local identity (1), unit (238), web typecheck, tests (588) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
 - **Not verified:** the real services. The tests use a fake server on the same machine. After merge, the owner looks up one food and one other product in the preview.
 - Decisions: "Barcode lookup" in DECISIONS.md. Entry files: `barcode_lookup.py`, `barcode_providers.py`, `barcode_cache.py`.
 - Next: the reviews, the owner's merge, then the screens.

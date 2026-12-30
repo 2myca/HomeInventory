@@ -128,6 +128,8 @@ class ProviderClientTests(unittest.TestCase):
         for provider in default_providers({}):
             self.assertEqual(provider._base, f"https://{provider.host}")
         self.assertEqual([provider.name for provider in default_providers({})], ["openfoodfacts", "upcitemdb"])
+        # What they allow one address, as published on 2026-12-29.
+        self.assertEqual([provider.limits for provider in default_providers({})], [((15, 60),), ((6, 60), (100, 86400))])
 
     def test_user_agent_names_the_app_and_a_configured_contact(self):
         self.assertEqual(user_agent({}), f"{APP_NAME}/{APP_VERSION} (https://github.com/2myca/HomeInventory)")
@@ -216,8 +218,9 @@ class ProviderClientTests(unittest.TestCase):
 class FakeProvider:
     """`answer` is a suggestion, None for a miss, an error to raise, or a function to call."""
 
-    def __init__(self, name, answer=None):
+    def __init__(self, name, answer=None, *limits):
         self.name, self.host, self.answer, self.asked = name, f"{name}.example.test", answer, []
+        self.limits = limits or ((1_000_000, 60),)
 
     def look_up(self, code, seconds):
         self.asked.append((code, seconds))
@@ -329,7 +332,52 @@ class OnlineLookupTests(unittest.TestCase):
         self.assertEqual(self.ask()[0], ["miss", "miss"])
         self.clock.now += 60
         self.ask(OTHER)
-        self.assertEqual(set(self.online._limit._recent), {OTHER})  # nothing is kept of a household that stopped
+        self.assertEqual(set(self.online._household._recent), {OTHER})  # nothing is kept of a household that stopped
+
+    def limited(self, first=((1_000_000, 60),), second=((1_000_000, 60),)):
+        self.first.limits, self.second.limits = first, second
+        self.online = OnlineLookup((self.first, self.second), clock=self.clock)
+
+    def test_the_limit_of_a_provider_is_shared_by_all_households(self):
+        self.limited(first=((4, 60),))
+        for group in (GROUP, OTHER, GROUP, OTHER):
+            self.assertEqual(self.ask(group)[0], ["miss", "miss"])
+        for group in (GROUP, OTHER):  # used up by both together, and only for this provider
+            self.assertEqual(self.ask(group)[0], ["rate_limited", "miss"])
+        self.assertEqual((len(self.first.asked), len(self.second.asked)), (4, 6))
+        self.second.answer = Suggestion("Found")
+        self.assertEqual(self.ask()[0], ["rate_limited", "hit"])
+        self.clock.now += 60
+        self.assertEqual(self.ask()[0], ["miss", "hit"])
+        line, = self.lines()  # so that an operator notices, once an hour
+        self.assertIn("used all requests that openfoodfacts.example.test allows", line)
+
+    def test_a_provider_can_have_a_limit_for_the_minute_and_for_the_day(self):
+        self.limited(second=((2, 60), (5, 86400)))
+        outcomes = []
+        for _ in range(4):  # one round a minute
+            outcomes += [self.ask()[0][1] for _ in range(3)]
+            self.clock.now += 60
+        self.assertEqual(outcomes, ["miss", "miss", "rate_limited"] * 2 + ["miss"] + ["rate_limited"] * 5)
+        self.clock.now += 86400 - 240 - 1
+        self.assertEqual(self.ask()[0][1], "rate_limited")
+        self.clock.now += 1  # a day after the first two
+        self.assertEqual([self.ask()[0][1] for _ in range(3)], ["miss", "miss", "rate_limited"])
+
+    def test_only_requests_that_are_made_use_up_a_provider(self):
+        self.limited(first=((BREAKER_FAILURES + 2, 86400),))
+        self.first.answer = ProviderTimeout()
+        for _ in range(BREAKER_FAILURES + 10):
+            self.ask()
+        self.assertEqual(len(self.first.asked), BREAKER_FAILURES)  # skipped while the circuit is open
+        self.clock.now += BREAKER_SECONDS
+        self.first.answer = None
+        self.assertEqual([self.ask()[0][0] for _ in range(4)], ["miss", "miss", "rate_limited", "rate_limited"])
+        self.second.answer = None
+        for _ in range(BREAKER_FAILURES + 1):  # being out of requests is no failure of the provider
+            self.assertEqual(self.ask()[0], ["rate_limited", "miss"])
+        self.clock.now += 86400
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
 
     def test_a_provider_that_hangs_costs_two_seconds_and_all_of_them_four(self):
         online = OnlineLookup((self.first, self.second))  # the real clock
