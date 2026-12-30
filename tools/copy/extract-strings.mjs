@@ -58,7 +58,7 @@ function extract(file, input) {
     // SFCs can contain nested <template> tags; use the outer opening/closing
     // boundaries. Capture scripts separately to avoid treating CSS as copy.
     const start = /<template(?:\s[^>]*)?>/gi.exec(input);
-    const end = Array.from(input.matchAll(/<\/template>/gi)).at(-1)?.index ?? -1;
+    const end = Array.from(input.matchAll(/<\/template(?=[\s/>])[^>]*>/gi)).at(-1)?.index ?? -1;
     if (start && end >= start.index) {
       const base = start.index + start[0].length;
       const template = input.slice(base, end);
@@ -91,7 +91,7 @@ function extract(file, input) {
       }
       textBetween(template.length);
     }
-    for (const m of input.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    for (const m of input.matchAll(/<script(?=[\s/>])[^>]*>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)) {
       literals(m[1], m.index + m[0].indexOf('>') + 1);
     }
   } else {
@@ -130,6 +130,12 @@ if (process.argv.includes('--self-test')) {
   // text, attributes, script literals and line numbers for uppercase tags.
   const uppercase = sample.replace(/<\/?(?:script|template|button|input|p|span)\b/gi, tag => tag.toUpperCase());
   assert.deepEqual(extract('sample.vue', uppercase), rows);
+  // HTML permits whitespace before the closing > and browsers recognise
+  // end tags with a trailing slash or attributes as well.
+  for (const suffix of [' ', '\t', ' /', ' ignored="value"']) {
+    const alternate = uppercase.replace(/<\/(SCRIPT|TEMPLATE)>/gi, (_, name) => '</' + name + suffix + '>');
+    assert.deepEqual(extract('sample.vue', alternate), rows);
+  }
   console.log('Copy extractor self-test passed');
 } else {
   for (const path of files(source)) {
