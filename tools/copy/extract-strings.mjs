@@ -57,13 +57,13 @@ function extract(file, input) {
   if (file.endsWith('.vue')) {
     // SFCs can contain nested <template> tags; use the outer opening/closing
     // boundaries. Capture scripts separately to avoid treating CSS as copy.
-    const start = /<template(?:\s[^>]*)?>/.exec(input);
-    const end = input.lastIndexOf('</template>');
+    const start = /<template(?:\s[^>]*)?>/gi.exec(input);
+    const end = Array.from(input.matchAll(/<\/template>/gi)).at(-1)?.index ?? -1;
     if (start && end >= start.index) {
       const base = start.index + start[0].length;
       const template = input.slice(base, end);
       // Quoted attributes can contain > and multiline expressions.
-      const tokens = /<!--[\s\S]*?-->|\{\{[\s\S]*?\}\}|<\/?[A-Za-z][\w.:-]*(?:\s+(?:"[^"]*"|'[^']*'|[^"'<>])*)?\s*\/?>/g;
+      const tokens = /<!--[\s\S]*?-->|\{\{[\s\S]*?\}\}|<\/?[A-Za-z][\w.:-]*(?:\s+(?:"[^"]*"|'[^']*'|[^"'<>])*)?\s*\/?>/gi;
       let previous = 0;
       function textBetween(until) {
         const chunk = template.slice(previous, until);
@@ -91,7 +91,7 @@ function extract(file, input) {
       }
       textBetween(template.length);
     }
-    for (const m of input.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) {
+    for (const m of input.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
       literals(m[1], m.index + m[0].indexOf('>') + 1);
     }
   } else {
@@ -126,6 +126,10 @@ if (process.argv.includes('--self-test')) {
     [11, 'literal', 'Not saved'],
   ]) assert(rows.some(r => r.line === line && r.kind === kind && r.text === text), JSON.stringify({line, kind, text, rows}));
   assert(!rows.some(r => r.text === 'not copy'));
+  // HTML tag matching must not depend on tag-name casing. Check identical
+  // text, attributes, script literals and line numbers for uppercase tags.
+  const uppercase = sample.replace(/<\/?(?:script|template|button|input|p|span)\b/gi, tag => tag.toUpperCase());
+  assert.deepEqual(extract('sample.vue', uppercase), rows);
   console.log('Copy extractor self-test passed');
 } else {
   for (const path of files(source)) {
