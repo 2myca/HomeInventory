@@ -445,15 +445,31 @@ async function captureSettings(page, groupId, name) {
   const mobile = name === 'mobile'
   const nav = page.getByRole('navigation', { name: 'Settings tabs' })
   const section = page.getByRole('region', { name: 'Settings', exact: true })
-  await page.goto(new URL('/' + (mobile ? root : '#/settings'), base).href)
-  await nav.waitFor()
+  await page.goto(new URL('/#/settings', base).href)
+  await section.getByLabel('Currency', { exact: true }).waitFor()
+  if (!page.url().endsWith(root + '/household')) throw new Error('Legacy Settings did not redirect to Household')
+  const mainNav = page.getByRole('navigation', { name: 'Main navigation' })
+  await mainNav.getByRole('button', { name: 'Home', exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: 'Home', exact: true }).waitFor()
+  if (mobile) {
+    await mainNav.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('navigation', { name: 'More destinations' }).getByRole('button', { name: 'Settings', exact: true }).click()
+  } else {
+    await mainNav.getByRole('button', { name: 'Settings', exact: true }).click()
+  }
+  await section.getByLabel('Currency', { exact: true }).waitFor()
+  if (!page.url().endsWith(root + '/household')) throw new Error('Settings entry did not open Household')
+  await page.screenshot({ path: join(output, 'find-settings-default-' + name + '.png'), animations: 'disabled' })
+  if (mobile) {
+    await nav.waitFor({ state: 'hidden' })
+    await section.getByRole('button', { name: 'Back', exact: true }).click()
+    await nav.waitFor()
+    if (!page.url().endsWith(root) || await section.locator('.settings-groups').count()) throw new Error('Phone Settings Back did not open the list')
+    await page.screenshot({ path: join(output, 'find-settings-list-mobile.png'), animations: 'disabled' })
+  } else if ((await nav.locator('[aria-current="page"]').innerText()).trim() !== 'Household') throw new Error('Household is not the selected Settings tab')
   const names = ['Account', 'Household', 'Workspaces', 'Scanner']
   if (JSON.stringify(await nav.getByRole('button').evaluateAll(buttons => buttons.map(button => button.textContent.replace('›', '').trim()))) !== JSON.stringify(names))
     throw new Error('Unexpected visible Settings tabs')
-  if (mobile) {
-    if (await section.locator('.settings-groups').count()) throw new Error('Phone Settings must open as a list')
-    await page.screenshot({ path: join(output, 'find-settings-list-mobile.png'), animations: 'disabled' })
-  } else if (!page.url().endsWith(root + '/account')) throw new Error('Legacy Settings did not redirect')
   for (const tab of names) {
     await nav.getByRole('button', { name: tab, exact: true }).click()
     if (!page.url().endsWith(root + '/' + tab.toLowerCase())) throw new Error('Wrong Settings URL for ' + tab)

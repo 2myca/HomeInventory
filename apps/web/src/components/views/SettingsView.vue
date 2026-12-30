@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { LocalInventory } from '../../localApi'
 import type { InventoryClient } from '../../packingQuantity'
-import { firstSettingsTab, localRouteHash, settingsTabs, type SettingsRoute, type SettingsTab, type WarrantyPolicyRoute } from '../../localRoutes'
+import { defaultSettingsTab, localRouteHash, settingsTabs, type SettingsRoute, type SettingsTab, type WarrantyPolicyRoute } from '../../localRoutes'
 import { useRouteStore } from '../../stores/route'
 import LocalWorkspaceSettings from '../LocalWorkspaceSettings.vue'
 import LocalWarrantyPolicies from '../LocalWarrantyPolicies.vue'
@@ -33,7 +33,7 @@ const activeTab = computed(() => props.route.kind === 'warranty-policy' ? 'works
 const labels: Record<SettingsTab, string> = { account: 'Account', household: 'Household', workspaces: 'Workspaces', scanner: 'Scanner' }
 function resize() {
   phone.value = window.innerWidth <= 700
-  if (!phone.value && !activeTab.value) routeStore.setRoute(tabRoute(firstSettingsTab), true)
+  if (!phone.value && !activeTab.value) routeStore.setRoute(tabRoute(defaultSettingsTab()), true)
 }
 onMounted(() => window.addEventListener('resize', resize))
 onBeforeUnmount(() => window.removeEventListener('resize', resize))
