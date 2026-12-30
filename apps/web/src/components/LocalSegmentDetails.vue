@@ -299,7 +299,7 @@ async function saveGroup(data: GroupRead, key: string) {
   const partial = !measured.value && Number(count.value) < maximum.value
   const result = isCandidate(props.inventory)
     ? await props.inventory.setGroupDetails(data.placementId, { ...changes,
-      ...(partial ? { quantity: { unit: 'count', amount: count.value } } : {}) }, data.token, key)
+      ...(partial ? { quantity: { unit: 'count', amount: String(Number(count.value)) } } : {}) }, data.token, key)
     : await props.inventory.setGroupDetails(data.placementId, { ...changes,
       ...(partial ? { quantity: Number(count.value) } : {}) }, data.token, key)
   const receipt = result.data
@@ -360,7 +360,7 @@ onMounted(() => load())
       <template v-if="!measured && !perUnit && maximum > 1">
         <label for="apply-detail-count">Apply to how many?</label>
         <LocalNumberStepper id="apply-detail-count" v-model="count" label="quantity" :max="maximum" :disabled="saving" />
-        <p class="subtle">{{ count === String(maximum) ? 'All ' + maximum + ' units' : 'First ' + count + ' of ' + maximum + ' units in group order' }}</p>
+        <p class="subtle">{{ Number(count) === maximum ? 'All ' + maximum + ' units' : 'First ' + count + ' of ' + maximum + ' units in group order' }}</p>
       </template>
       <p v-else-if="measured" class="subtle">Whole row · {{ quantityText(groupRead?.quantity ?? member?.quantity ?? row.placement.quantity, true) }}</p>
       <div v-for="field in fields" :key="field.id" class="segment-field">
