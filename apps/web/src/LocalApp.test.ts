@@ -770,7 +770,7 @@ describe('modern authenticated Vue entry', () => {
       window.dispatchEvent(new PopStateEvent('popstate'))
       await flushPromises()
       expect(wrapper.get('h1').text()).toBe('Scanner')
-      expect(wrapper.get('.scanner-settings').exists()).toBe(true)
+      expect(wrapper.find('.scanner-settings').exists()).toBe(true)
       window.history.replaceState(null, '', '#/groups/018f0000-0000-7000-8000-000000000999/settings/household')
       window.dispatchEvent(new PopStateEvent('popstate'))
       await flushPromises()
