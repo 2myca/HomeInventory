@@ -36,6 +36,7 @@ const placements = shallowRef<{ data: Match[]; meta: LocalInventory['SearchMatch
 const filters = computed(() => itemStockFilters(props.stockFilters ?? {}))
 const filterKey = computed(() => JSON.stringify(itemStockFilterKeys.map(key => filters.value[key] ?? null)))
 const stockRows = computed(() => groupRows(placements.value?.data ?? []))
+let detailsReloaded = false
 const detailTarget = shallowRef<{ row: Match; member?: Member; unit?: number; segmentOnly?: boolean } | null>(null)
 const undoBusy = ref(false)
 const toasts = useToastStore()
@@ -359,6 +360,7 @@ function editDetails(row: Match, member?: Member, unit?: number, segmentOnly = f
   if (detailToast !== undefined) { toasts.dismiss(detailToast); detailToast = undefined }
   detailOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
   detailPlacementId = row.placement.id
+  detailsReloaded = false
   detailTarget.value = { row, member, unit, segmentOnly }
   emit('editing', true)
 }
@@ -373,43 +375,42 @@ async function restoreDetailFocus() {
   else document.querySelector<HTMLElement>('.item-information h1')?.focus()
   detailOpener = null
 }
-function closeDetails() {
+async function closeDetails() {
   detailTarget.value = null
+  if (detailsReloaded) {
+    await load()
+    if (!active) return
+    emit('changed')
+  }
   emit('editing', false)
   void restoreDetailFocus()
 }
-async function completeDetails(ids: string[], message: string) {
+async function completeDetails(changeId: string | null, message: string) {
   detailTarget.value = null
   await load()
   if (!active) return
   emit('changed')
   emit('editing', false)
   detailToast = toasts.show({ message, timeout: 10000,
-    ...(ids.length ? { action: { label: 'Undo', handler: () => undoDetails(ids) } } : {}) })
+    ...(changeId ? { action: { label: 'Undo', handler: () => undoDetails(changeId) } } : {}) })
   void restoreDetailFocus()
 }
-async function undoDetails(ids: string[]) {
+async function undoDetails(changeId: string) {
   if (!active || undoBusy.value || detailTarget.value) return
   undoBusy.value = true
   emit('editing', true)
-  let restored = 0
-  let failure = ''
+  let message = 'Details restored'
   try {
-    for (const id of [...ids].reverse()) {
-      if (!active) return
-      try { await props.inventory.undoSegmentDetails(id, newActionKey()); ++restored }
-      catch (cause) {
-        if (expired(cause)) return
-        failure = cause instanceof LocalApiError && [404, 409, 412].includes(cause.status)
-          ? "Can't undo. Changed since." : 'Undo not confirmed. Reloaded.'
-        // Do not retry an uncertain receipt or continue modifying records.
-        break
-      }
+    try { await props.inventory.undoSegmentDetails(changeId, newActionKey()) }
+    catch (cause) {
+      if (expired(cause)) return
+      message = cause instanceof LocalApiError && [404, 409, 412].includes(cause.status)
+        ? "Can't undo. Changed since." : 'Undo not confirmed. Reloaded.'
     }
     await load()
     if (active) {
       emit('changed')
-      toasts.show({ message: failure ? (restored ? 'Some details restored. ' : '') + failure : 'Details restored' })
+      toasts.show({ message })
     }
   } finally { if (active) { undoBusy.value = false; emit('editing', false) } }
 }
@@ -581,7 +582,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
       @saved="moved" @review="moved" @cancel="cancelMove" @expired="emit('expired')" />
     <LocalSegmentDetails v-if="detailTarget" :row="detailTarget.row" :member="detailTarget.member" :unit="detailTarget.unit"
       :segment-only="detailTarget.segmentOnly" :inventory="inventory" :filtered="filtered"
-      @close="closeDetails" @expired="emit('expired')" @completed="completeDetails" @review="completeDetails([], 'Changed elsewhere. Reloaded.')" />
+      @close="closeDetails" @expired="emit('expired')" @completed="completeDetails" @reloaded="detailsReloaded = true" @review="completeDetails(null, 'Changed elsewhere. Reloaded.')" />
     <header class="item-detail-toolbar">
       <button type="button" class="text-button" @click="emit('back')">← {{ backLabel || 'Items' }}</button>
       <div class="item-detail-tools">
@@ -727,7 +728,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
             </template>
           </div>
           <LocalStockGroupUnits v-if="expandable(row)" :row="row" :inventory="inventory" :disabled="undoBusy"
-            @edit="(member, unit) => editDetails(row, member, unit)" @view="selectStock" @expired="emit('expired')" @review="completeDetails([], 'Changed elsewhere. Reloaded.')" />
+            @edit="(member, unit) => editDetails(row, member, unit)" @view="selectStock" @expired="emit('expired')" @review="completeDetails(null, 'Changed elsewhere. Reloaded.')" />
         </div>
         <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
       </section>
@@ -758,4 +759,3 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
 .item-detail-section:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
 .item-catalogue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
-
