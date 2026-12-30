@@ -1,0 +1,430 @@
+"""Barcode lookup without a database (#237): codes, provider clients and what protects them.
+
+No test reaches the internet. The provider clients talk to a fake server on this
+machine, so the request is checked as it leaves, byte for byte. Both-engine coverage is
+in integration_shared_persistence.py, the HTTP contract in integration_local_inventory_http.py.
+"""
+import inspect
+import json
+from pathlib import Path
+import re
+import socket
+from threading import Event, Thread
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+from uuid import UUID
+
+from services.boxtrack_application import barcode_lookup, barcode_providers
+from services.boxtrack_application.barcode_codes import equivalent_codes, is_product_code, normalized_code
+from services.boxtrack_application.barcode_lookup import (
+    BREAKER_FAILURES, BREAKER_SECONDS, CALLS_AT_ONCE, LOOKUPS_PER_MINUTE, OnlineLookup)
+from services.boxtrack_application.barcode_providers import (
+    APP_NAME, APP_VERSION, BarcodeProvider, JsonClient, OpenFoodFacts, ProviderError, ProviderTimeout, Suggestion, UpcItemDb,
+    clean_text, default_providers, user_agent)
+from services.boxtrack_persistence.models import BarcodeLookupCache
+
+ROOT = Path(__file__).resolve().parents[1]
+GROUP, OTHER = (UUID(f"018f0000-0000-7000-8000-00000000000{n}") for n in (1, 2))
+UPC, EAN, PLAIN = "036000291452", "0036000291452", "4006381333931"
+AGENT = "Comb/0.1.0 (https://example.test/contact)"
+LOG = "boxtrack.barcode_lookup"
+
+
+class BarcodeCodeTests(unittest.TestCase):
+    def test_a_upc_and_its_ean_are_one_product_and_nothing_else_is(self):
+        self.assertEqual(equivalent_codes(UPC), (UPC, EAN))
+        self.assertEqual(equivalent_codes(EAN), (EAN, UPC))
+        self.assertEqual({normalized_code(UPC), normalized_code(EAN)}, {EAN})
+        for code in (PLAIN, "00036000291452", "36000291452", "96385074", "7", "0", "0" * 14, "1" * 64):
+            with self.subTest(code=code):
+                self.assertEqual((equivalent_codes(code), normalized_code(code)), ((code,), code))
+
+    def test_only_a_correct_gtin_is_a_product_code(self):
+        for code in (UPC, EAN, PLAIN, "96385074", "00036000291452", "10036000291459"):
+            self.assertTrue(is_product_code(code), code)
+        # A wrong digit, two swapped ones, and lengths that no product code has.
+        for code in ("036000291453", "4006381333913", "96385075", "7", "12345678901", "123456789012345", "1" * 64):
+            self.assertFalse(is_product_code(code), code)
+
+
+class FakeServer:
+    """One provider on this machine. It keeps every request as received and sends raw bytes back."""
+
+    def __init__(self, answer):
+        self.requests, self.released = [], Event()
+        self._answer, self._socket = answer, socket.create_server(("127.0.0.1", 0))
+        self.base = f"http://127.0.0.1:{self._socket.getsockname()[1]}"
+        self._thread = Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self):
+        while True:
+            try:
+                connection, _ = self._socket.accept()
+            except OSError:
+                return
+            with connection:
+                received = b""
+                while b"\r\n\r\n" not in received and (part := connection.recv(65536)):
+                    received += part
+                self.requests.append(received)
+                try:
+                    self._answer(connection, self)
+                except OSError:
+                    pass  # the client has given up
+
+    def close(self):
+        self.released.set()
+        self._socket.shutdown(socket.SHUT_RDWR)
+        self._socket.close()
+        self._thread.join(5)
+
+
+def reply(status, body, *headers):
+    body = body if isinstance(body, bytes) else json.dumps(body).encode()
+    head = [f"HTTP/1.1 {status} Fixture", f"Content-Length: {len(body)}", "Content-Type: application/json", *headers]
+    return lambda connection, _server: connection.sendall("\r\n".join(head).encode() + b"\r\n\r\n" + body)
+
+
+class ProviderClientTests(unittest.TestCase):
+    def ask(self, provider, answer, code=EAN, seconds=2.0):
+        """The provider's result, and the server that saw the request."""
+        server = FakeServer(answer if callable(answer) else reply(*answer))
+        self.addCleanup(server.close)
+        with patch.dict("os.environ", {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}):
+            client = provider(JsonClient(AGENT), base=server.base)
+            return client.look_up(code, seconds), server
+
+    def refused(self, provider, answer, reason, seconds=2.0):
+        with self.assertRaises(ProviderError) as caught:
+            self.ask(provider, answer, seconds=seconds)
+        self.assertEqual(caught.exception.reason, reason)
+        self.assertEqual(isinstance(caught.exception, ProviderTimeout), reason == "timeout")
+        # The address has the barcode in it, so no error may carry it into a log.
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertNotRegex(repr(caught.exception), r"[0-9]{8}")
+
+    def test_only_the_barcode_and_the_app_leave_the_server(self):
+        for provider, code, target in (
+                (OpenFoodFacts, EAN, f"/api/v3/product/{EAN}?fields=product_name,generic_name,brands,quantity"),
+                (OpenFoodFacts, PLAIN, f"/api/v3/product/{PLAIN}?fields=product_name,generic_name,brands,quantity"),
+                (UpcItemDb, EAN, f"/prod/trial/lookup?upc={UPC}"), (UpcItemDb, PLAIN, f"/prod/trial/lookup?upc={PLAIN}")):
+            with self.subTest(provider=provider.name, code=code):
+                _, server = self.ask(provider, (404, {"code": "NOT_FOUND"}), code)
+                request, = server.requests  # one request, no retry
+                head, body = request.decode("ascii").split("\r\n\r\n")
+                line, *headers = head.split("\r\n")
+                self.assertEqual((line, body), (f"GET {target} HTTP/1.1", ""))
+                self.assertEqual({name.lower(): value for name, value in (header.split(": ", 1) for header in headers)}, {
+                    "host": server.base.removeprefix("http://"), "user-agent": AGENT, "accept": "application/json",
+                    "accept-encoding": "identity", "connection": "close"})
+
+    def test_a_provider_is_given_nothing_but_the_code_and_its_time(self):
+        for provider in (BarcodeProvider, OpenFoodFacts, UpcItemDb):
+            self.assertEqual(list(inspect.signature(provider.look_up).parameters), ["self", "code", "seconds"])
+
+    def test_the_real_providers_are_asked_over_https(self):
+        for provider in default_providers({}):
+            self.assertEqual(provider._base, f"https://{provider.host}")
+        self.assertEqual([provider.name for provider in default_providers({})], ["openfoodfacts", "upcitemdb"])
+
+    def test_user_agent_names_the_app_and_a_configured_contact(self):
+        self.assertEqual(user_agent({}), f"{APP_NAME}/{APP_VERSION} (https://github.com/2myca/HomeInventory)")
+        self.assertEqual(user_agent({"BOXTRACK_LOOKUP_CONTACT_URL": "https://example.test/contact"}), AGENT)
+        for contact in ("http://example.test", "example.test", "mailto:me@example.test", "https://", "https://example.test/a b",
+                        "https://example.test/\r\nX-Household: 1", "https://example.test/)", "https://exämple.test", "https://example.test/" + "a" * 200):
+            with self.subTest(contact=contact), self.assertRaisesRegex(ValueError, "BOXTRACK_LOOKUP_CONTACT_URL"):
+                default_providers({"BOXTRACK_LOOKUP_CONTACT_URL": contact})
+
+    def test_open_food_facts_answers(self):
+        product = {"product_name": "Tomato ketchup", "generic_name": "Sauce", "brands": "Example, Other", "quantity": "570 g"}
+        for change, expected in (
+                ({}, Suggestion("Tomato ketchup", "Example", "570 g")),
+                ({"product_name": " "}, Suggestion("Sauce", "Example", "570 g")),
+                ({"brands": None, "quantity": ""}, Suggestion("Tomato ketchup")),
+                ({"brands": ["Example"], "quantity": 570}, Suggestion("Tomato ketchup")),
+                ({"product_name": None, "generic_name": None}, None),  # a brand alone is no name
+                ({"product_name": "A\u0000B\n\tC\ud800 " + "d" * 300}, Suggestion("A B C " + "d" * 194, "Example", "570 g"))):
+            with self.subTest(change=change):
+                found, _ = self.ask(OpenFoodFacts, (200, {"code": EAN, "status": "success", "product": {**product, **change}}))
+                self.assertEqual(found, expected)
+        missing = {"code": EAN, "status": "failure", "result": {"id": "product_not_found"}}
+        self.assertIsNone(self.ask(OpenFoodFacts, (404, missing))[0])
+        for body in ({}, {"product": None}, {"product": []}):
+            self.refused(OpenFoodFacts, (200, body), "answer")
+        self.refused(OpenFoodFacts, (400, missing), "answer")
+
+    def test_upcitemdb_answers(self):
+        item = {"title": "Tomato ketchup", "brand": "Example", "size": "20 oz", "offers": [{"merchant": "x" * 9000}], "images": ["https://x.test/1"]}
+        for items, expected in (([item], Suggestion("Tomato ketchup", "Example", "20 oz")),
+                                ([{**item, "title": ""}, "text", {**item, "title": "Second", "brand": "", "size": None}], Suggestion("Second")),
+                                ([], None), ([{**item, "title": None}], None)):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.ask(UpcItemDb, (200, {"code": "OK", "items": items}))[0], expected)
+        for status, code in ((404, "NOT_FOUND"), (400, "INVALID_UPC")):
+            self.assertIsNone(self.ask(UpcItemDb, (status, {"code": code, "message": "x"}))[0])
+        for status, body in ((200, {}), (200, {"items": None}), (400, {"code": "INVALID_QUERY"}), (404, {"message": "no such page"})):
+            self.refused(UpcItemDb, (status, body), "answer")
+        for code in ("EXCEED_LIMIT", "TOO_FAST"):
+            self.refused(UpcItemDb, (429, {"code": code}, "X-RateLimit-Remaining: 0"), "limit")
+
+    def test_failures_of_the_server_and_the_network(self):
+        page = b"<html>Sign in to this network</html>"
+        for provider in (OpenFoodFacts, UpcItemDb):
+            with self.subTest(provider=provider.name):
+                for status in (401, 403, 500, 502, 503):
+                    self.refused(provider, (status, {"product": {"product_name": "No"}, "items": [{"title": "No"}]}), "status")
+                self.refused(provider, (429, {}), "limit")
+                for status, body in ((200, page), (404, page), (200, b"[]"), (200, b"\xff"), (200, b'{"product": '), (200, b"[" * 100000), (200, b"")):
+                    self.refused(provider, (status, body), "answer")
+                self.refused(provider, (200, b'{"a": "' + b"x" * barcode_providers.MAX_ANSWER_BYTES + b'"}'), "answer")
+                self.refused(provider, lambda connection, _: None, "network")  # closed without an answer
+                self.refused(provider, lambda connection, _: connection.sendall(b"nonsense\r\n\r\n"), "network")
+
+    def test_a_redirect_is_never_followed(self):
+        target = FakeServer(reply(200, {"product": {"product_name": "Elsewhere"}, "items": [{"title": "Elsewhere"}]}))
+        self.addCleanup(target.close)
+        for status in (301, 302, 303, 307, 308):
+            for provider in (OpenFoodFacts, UpcItemDb):
+                self.refused(provider, (status, {}, f"Location: {target.base}/"), "status")
+        self.assertEqual(target.requests, [])
+
+    def test_nobody_listens(self):
+        with socket.create_server(("127.0.0.1", 0)) as unused:
+            base = f"http://127.0.0.1:{unused.getsockname()[1]}"
+        with patch.dict("os.environ", {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}), self.assertRaises(ProviderError) as caught:
+            OpenFoodFacts(JsonClient(AGENT), base=base).look_up(EAN, 1.0)
+        self.assertEqual(caught.exception.reason, "network")
+
+    def test_a_silent_server_and_one_that_sends_a_byte_at_a_time_time_out(self):
+        def drip(connection, server):
+            connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n")
+            while not server.released.wait(0.05):  # never quiet for as long as the socket's timeout
+                connection.sendall(b" ")
+        for answer in (lambda _, server: server.released.wait(10), drip):
+            started = monotonic()
+            self.refused(OpenFoodFacts, answer, "timeout", seconds=0.3)
+            self.assertLess(monotonic() - started, 2)
+
+    def test_suggestion_text_is_one_bounded_line(self):
+        for value, expected in ((" a \r\n b\u2028c\x7f ", "a b c"), ("\ud83d", None), ("", None), (None, None), (5, None), ("Crème 🍮", "Crème 🍮"),
+                                ("x" * 99 + " y", "x" * 99)):
+            self.assertEqual(clean_text(value, 100), expected)
+
+
+class FakeProvider:
+    """`answer` is a suggestion, None for a miss, an error to raise, or a function to call."""
+
+    def __init__(self, name, answer=None):
+        self.name, self.host, self.answer, self.asked = name, f"{name}.example.test", answer, []
+
+    def look_up(self, code, seconds):
+        self.asked.append((code, seconds))
+        answer = self.answer() if callable(self.answer) else self.answer
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def attribution(self, code):
+        return None
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class OnlineLookupTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.first, self.second = FakeProvider("openfoodfacts"), FakeProvider("upcitemdb")
+        self.online = OnlineLookup((self.first, self.second), clock=self.clock)
+        logs = self.assertLogs(LOG, "WARNING")  # every test starts with one line, so this never fails
+        self.logs = logs.__enter__()
+        self.addCleanup(logs.__exit__, None, None, None)
+        barcode_lookup.logger.warning("start")
+
+    def lines(self):
+        return [record.getMessage() for record in self.logs.records[1:]]
+
+    def ask(self, group=GROUP, code=EAN):
+        """Outcomes in order, and the suggestion."""
+        name, suggestion, attempts = self.online.ask(code, group_id=group)
+        self.assertEqual([attempt["provider"] for attempt in attempts], ["openfoodfacts", "upcitemdb"][:len(attempts)])
+        self.assertEqual(name, attempts[-1]["provider"] if suggestion else None)
+        return [attempt["outcome"] for attempt in attempts], suggestion
+
+    def test_the_first_hit_ends_it_and_everything_else_falls_through(self):
+        found = Suggestion("Ketchup")
+        self.first.answer = found
+        self.assertEqual(self.ask(), (["hit"], found))
+        self.assertEqual(self.second.asked, [])
+        self.second.answer = found
+        # A miss in between, so that the circuit stays closed.
+        for answer, outcome in ((ProviderError("status"), "error"), (None, "miss"), (ProviderError("limit"), "error"), (None, "miss"),
+                                (ProviderTimeout(), "timeout"), (None, "miss"), (KeyError("bug"), "error")):
+            self.first.answer = answer
+            self.assertEqual(self.ask(), ([outcome, "hit"], found))
+        self.first.answer = self.second.answer = None
+        self.assertEqual(self.ask(), (["miss", "miss"], None))
+        self.assertEqual({code for code, _ in self.first.asked + self.second.asked}, {EAN})
+
+    def test_the_circuit_opens_after_repeated_failures_and_recovers(self):
+        for failure, outcome in ((ProviderTimeout(), "timeout"), (ProviderError("limit"), "error")):
+            with self.subTest(outcome=outcome):
+                self.first.answer = failure
+                self.first.asked.clear()
+                for _ in range(BREAKER_FAILURES):
+                    self.assertEqual(self.ask()[0], [outcome, "miss"])
+                    self.clock.now += 10
+                for _ in range(3):  # left alone, and the other provider still works
+                    self.assertEqual(self.ask()[0], ["circuit_open", "miss"])
+                self.assertEqual(len(self.first.asked), BREAKER_FAILURES)
+                self.clock.now += BREAKER_SECONDS
+                self.assertEqual(self.ask()[0], [outcome, "miss"])  # one trial, which fails
+                self.assertEqual(self.ask()[0], ["circuit_open", "miss"])
+                self.assertEqual(len(self.first.asked), BREAKER_FAILURES + 1)
+                self.clock.now += BREAKER_SECONDS
+                self.first.answer = None  # a miss is an answer too
+                self.assertEqual([self.ask()[0] for _ in range(2)], [["miss", "miss"]] * 2)
+                self.first.answer = failure  # closed again: it takes as many failures as before
+                self.assertEqual([self.ask()[0][0] for _ in range(BREAKER_FAILURES - 1)], [outcome] * (BREAKER_FAILURES - 1))
+                self.first.answer = None
+                self.assertEqual(self.ask()[0], ["miss", "miss"])
+                self.clock.now += 60
+
+    def test_failures_with_an_answer_in_between_do_not_open_the_circuit(self):
+        for answer in (ProviderTimeout(), ProviderTimeout(), None) * 4:
+            self.first.answer = answer
+            self.assertNotIn("circuit_open", self.ask()[0])
+            self.clock.now += 10
+
+    def test_only_one_trial_at_a_time(self):
+        self.first.answer = ProviderTimeout()
+        for _ in range(BREAKER_FAILURES):
+            self.ask()
+        self.clock.now += BREAKER_SECONDS
+        during = []
+        def slow():
+            during.append(self.ask()[0])  # another scan while the trial is still running
+        self.first.answer = slow
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
+        self.assertEqual(during, [["circuit_open", "miss"]])
+
+    def test_a_household_has_a_limit_and_the_others_do_not_notice(self):
+        for _ in range(LOOKUPS_PER_MINUTE):
+            self.assertEqual(self.ask()[0], ["miss", "miss"])
+        for provider in (self.first, self.second):
+            provider.asked.clear()
+        self.assertEqual(self.ask(), (["rate_limited", "rate_limited"], None))
+        self.assertEqual(self.first.asked + self.second.asked, [])
+        self.assertEqual(self.ask(OTHER)[0], ["miss", "miss"])
+        self.clock.now += 59.9
+        self.assertEqual(self.ask()[0], ["rate_limited"] * 2)
+        self.clock.now += 0.1
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
+        self.clock.now += 60
+        self.ask(OTHER)
+        self.assertEqual(set(self.online._limit._recent), {OTHER})  # nothing is kept of a household that stopped
+
+    def test_a_provider_that_hangs_costs_two_seconds_and_all_of_them_four(self):
+        online = OnlineLookup((self.first, self.second))  # the real clock
+        released = Event()
+        self.addCleanup(released.set)
+        self.first.answer = self.second.answer = lambda: released.wait(30) and None
+        with patch.object(barcode_lookup, "PROVIDER_SECONDS", 0.2), patch.object(barcode_lookup, "TOTAL_SECONDS", 0.3):
+            started = monotonic()
+            _, suggestion, attempts = online.ask(EAN, group_id=GROUP)
+            taken = monotonic() - started
+        self.assertEqual(([attempt["outcome"] for attempt in attempts], suggestion), (["timeout", "timeout"], None))
+        self.assertTrue(0.28 <= taken < 1.5, taken)
+        (_, first), (_, second) = self.first.asked + self.second.asked
+        self.assertAlmostEqual(first, 0.2, delta=0.02)
+        self.assertLess(second, 0.11)  # only what was left of the total
+        self.assertEqual((barcode_lookup.PROVIDER_SECONDS, barcode_lookup.TOTAL_SECONDS), (2.0, 4.0))
+
+    def test_without_time_left_a_provider_is_not_asked_or_blamed(self):
+        def slow():
+            self.clock.now += 4
+        self.first.answer = slow
+        for _ in range(BREAKER_FAILURES + 1):
+            self.assertEqual(self.ask()[0], ["miss", "timeout"])
+        self.assertEqual(self.second.asked, [])
+        self.first.answer = None
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
+
+    def test_hanging_calls_cannot_pile_up(self):
+        released = Event()
+        self.addCleanup(released.set)
+        self.first.answer = lambda: released.wait(30) and None
+        with patch.object(barcode_lookup, "PROVIDER_SECONDS", 0.05), patch.object(barcode_lookup, "BREAKER_FAILURES", 99):
+            outcomes = [self.ask()[0][0] for _ in range(CALLS_AT_ONCE + 2)]
+        self.assertEqual(outcomes, ["timeout"] * CALLS_AT_ONCE + ["error"] * 2)
+        self.assertEqual(len(self.first.asked), CALLS_AT_ONCE)
+        released.set()
+        self.first.answer = None
+        for _ in range(100):  # the calls end by themselves and make room
+            if self.online._slots["openfoodfacts"]._value == CALLS_AT_ONCE:
+                break
+            sleep(0.02)
+        self.assertEqual(self.ask()[0], ["miss", "miss"])
+
+    def test_a_blocked_network_is_one_clear_line_an_hour(self):
+        self.first.answer = self.second.answer = ProviderError("network")
+        for _ in range(4):
+            self.ask()
+        line, = self.lines()
+        for part in ("no answer from openfoodfacts.example.test (network)", "allow it to openfoodfacts.example.test and upcitemdb.example.test"):
+            self.assertIn(part, line)
+        self.clock.now += 3599
+        self.ask()
+        self.assertEqual(len(self.lines()), 1)
+        self.clock.now += BREAKER_SECONDS  # it is an hour now, and the providers are asked again
+        self.ask()
+        self.assertEqual(len(self.lines()), 2)
+
+    def test_other_problems_are_reported_for_each_provider_without_the_barcode(self):
+        self.first.answer, self.second.answer = ValueError(f"private {EAN}"), ProviderError("limit")
+        for _ in range(3):
+            self.ask()
+        first, second = self.lines()
+        self.assertIn("openfoodfacts.example.test gave no usable answer (unexpected answer)", first)
+        self.assertIn("upcitemdb.example.test gave no usable answer (its request limit is reached)", second)
+        for line in (first, second):
+            self.assertNotRegex(line, r"private|[0-9]{8}|" + str(GROUP))
+
+
+class LookupContractTests(unittest.TestCase):
+    def test_the_cache_cannot_say_anything_about_a_household(self):
+        """Every column by name: adding one is a privacy decision (owner, 2026-12-27)."""
+        table = BarcodeLookupCache.__table__
+        self.assertEqual(set(table.c.keys()), {"code", "provider", "name", "brand", "quantity", "expires_on"})
+        self.assertEqual(str(table.c.expires_on.type), "DATE")  # a day, not a moment
+        self.assertEqual(table.foreign_keys, set())
+
+    def test_both_local_contracts_know_every_step(self):
+        providers = [provider.name for provider in default_providers({})]
+        for name in ("boxtrack-local-reads.openapi.json", "boxtrack-local-v2.openapi.json"):
+            schemas = json.loads((ROOT / "spec" / name).read_text(encoding="utf-8"))["components"]["schemas"]
+            self.assertEqual(schemas["BarcodeLookupAttempt"]["properties"]["provider"]["enum"], ["household", "global", "cache", *providers])
+            self.assertEqual(schemas["BarcodeLookup"]["properties"]["source"]["enum"], ["household", "global", *providers, "none"])
+            limits = {field: schemas["BarcodeLookupSuggestion"]["properties"][field]["maxLength"] for field in ("name", "brand", "quantity")}
+            self.assertEqual(limits, {field: BarcodeLookupCache.__table__.c[field].type.length for field in limits})
+            self.assertEqual(limits, {"name": barcode_providers.NAME_LENGTH, "brand": barcode_providers.DETAIL_LENGTH, "quantity": barcode_providers.DETAIL_LENGTH})
+
+    def test_the_hosted_contract_has_no_lookup(self):
+        for path in ("spec/boxtrack-cloud-openapi.yaml", "deploy/gateway/routes/boxtrack.json"):
+            self.assertNotRegex((ROOT / path).read_text(), r"barcodes/|onlineLookup")
+
+    def test_only_the_provider_module_can_call_another_server(self):
+        found = {path.name for path in (ROOT / "services").rglob("*.py")
+                 if re.search(r"^\s*(import|from) (urllib\.request|http\.client|requests|httpx|urllib3|aiohttp|socket)\b", path.read_text(), re.M)}
+        self.assertEqual(found, {"barcode_providers.py"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -106,7 +106,12 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async saveWorkspacePreferences(body: LocalInventory['WorkspacePreferences']) {
           return requireSuccess(await inventory.POST('/groups/{groupId}/workspace-preferences', { params: { path: { groupId }, header: csrf }, body }))
         },
-        // Household default currency (#251). Transport only; the settings screen follows in #240.
+        // What is known about a scanned barcode: household first, online providers last (#237).
+        // Transport only; the screens follow. It can take about 4 seconds, and it writes nothing.
+        async lookUpBarcode(code: string) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/barcodes/{code}/lookup', { params: { path: { groupId, code } } }))
+        },
+        // Household default currency (#251) and online lookup (#237). Transport only; the settings screen follows in #240.
         async householdSettings() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/household-settings', { params: { path: { groupId } } }))
         },

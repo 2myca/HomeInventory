@@ -36,6 +36,9 @@ def identifier(n):
     return UUID(f"018f0000-0000-7000-8000-{n:012d}")
 
 
+SETTINGS_AT_0040 = identifier(995)
+
+
 @contextmanager
 def migration_fixture_session(engine, group_id):
     """Seed historical schema only in this disposable integration fixture.
@@ -173,6 +176,15 @@ class PersistenceTests(unittest.TestCase):
                 session.execute(CatalogueItem.__table__.insert().inline(), [
                     {"group_id": group, "id": identifier(number), "name": "Legacy barcode", "upc": upc}
                     for number, upc in codes.items()])
+        upgrade(cls.engine, revision="0040_household_settings")
+        # Settings that a household saved before online lookup existed, with its receipt.
+        from services.boxtrack_persistence.models import HouseholdSettings
+        with migration_fixture_session(cls.engine, SETTINGS_AT_0040) as session:
+            session.execute(HouseholdSettings.__table__.insert().inline().values(
+                group_id=SETTINGS_AT_0040, default_currency="USD", version=2))
+            session.add(CreationReceipt(group_id=SETTINGS_AT_0040, account_id=identifier(996), operation="updateHouseholdSettings",
+                key_digest=digest("before-0041"), expires_at=9999999999, response={"defaultCurrency": "USD", "version": 2},
+                payload_digest=digest(json.dumps({"expectedVersion": 1, "defaultCurrency": "USD"}, sort_keys=True, separators=(",", ":")))))
         upgrade(cls.engine)
         upgrade(cls.engine)  # Alembic revision makes upgrade repeatable.
 
@@ -4083,6 +4095,7 @@ class PersistenceTests(unittest.TestCase):
                              "placement_cost_states", "placement_cost_components"} <= protected)
             self.assertIn("quantity_household_modes", protected)
             self.assertNotIn("quantity_contract_gate", protected)  # global singleton has no tenant data
+            self.assertNotIn("barcode_lookup_cache", protected)  # 0041: the instance's, with no tenant data either
             self.assertTrue({"production_events", "production_inputs", "production_outputs"} <= protected)
             self.assertTrue({"production_recipes", "recipe_revisions", "recipe_components"} <= protected)
             self.assertTrue({"individual_assets", "asset_purchases", "warranty_policies", "purchase_warranty_snapshots", "stock_lots"} <= protected)
@@ -4677,7 +4690,7 @@ class PersistenceTests(unittest.TestCase):
                 command.downgrade(config, "0037_packing_sessions")
         with self.engine.connect() as connection:
             self.assertEqual(connection.execute(text("SELECT version_num FROM boxtrack_inventory.alembic_version")).scalar_one(),
-                             "0040_household_settings")
+                             "0041_barcode_lookup")
 
     def test_type_detail_definition_checks(self):
         from uuid6 import uuid7
@@ -5539,11 +5552,12 @@ class PersistenceTests(unittest.TestCase):
         """Against the real 0037 schema, not a list (#246 review 6)."""
         from services.boxtrack_persistence.inventory_export import EXCLUDED_TABLES, EXPORTED_TABLES, exported_tables_at
         at_0037 = exported_tables_at("0037_packing_sessions")
-        excluded_later = {"segment_detail_changes"}  # 0039
+        excluded_later = {"segment_detail_changes", "barcode_lookup_cache"}  # 0039, 0041
         self.assertEqual(set(at_0037) | set(EXCLUDED_TABLES) - excluded_later | {"alembic_version"}, self.tables_at_0037)
         for revision in ("0038_type_details", "0039_segment_detail_changes"):
             self.assertEqual(set(exported_tables_at(revision)), set(EXPORTED_TABLES) - {"household_settings"})
-        self.assertEqual(exported_tables_at("0040_household_settings"), EXPORTED_TABLES)
+        for revision in ("0040_household_settings", "0041_barcode_lookup"):
+            self.assertEqual(exported_tables_at(revision), EXPORTED_TABLES)
 
     def test_household_export_includes_type_details(self):
         import tempfile
@@ -7786,7 +7800,7 @@ class PersistenceTests(unittest.TestCase):
         from uuid6 import uuid7
         f = self._currency_household()
         for scope in (f.as_owner, f.as_member):
-            self.assertEqual(f.settings.get(**scope), {"defaultCurrency": "CAD", "version": 1})
+            self.assertEqual(f.settings.get(**scope), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": scope is f.as_owner, "version": 1})
         self.assertEqual(self._currency_rows(f.group), (None, 0, 0))  # reading stores nothing
         for refused, error in ((f.as_member, InventoryWriteForbidden), ({"account_id": uuid7()}, InventoryNotFound)):
             with self.assertRaises(error):
@@ -7803,8 +7817,8 @@ class PersistenceTests(unittest.TestCase):
             f.change("USD", 2)
         self.assertEqual(self._currency_rows(f.group), (None, 0, 0))  # and so does every refusal
 
-        self.assertEqual(f.change("USD", 1), {"defaultCurrency": "USD", "version": 2})
-        self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "USD", "version": 2})
+        self.assertEqual(f.change("USD", 1), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 2})
+        self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": False, "version": 2})
         with self.assertRaises(InventoryVersionMismatch):
             f.change("EUR", 1)
         self.assertEqual(f.change("CAD", 2)["version"], 3)  # changing it back is the same edit
@@ -7822,7 +7836,7 @@ class PersistenceTests(unittest.TestCase):
         from services.boxtrack_persistence.models import HouseholdSettings
         for group in (A, B, *self.LEGACY_UPC):  # households with records from before 0040
             f = self._currency_household(group)
-            self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "CAD", "version": 1})
+            self.assertEqual(f.settings.get(**f.as_member), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": False, "version": 1})
             with inventory_session(self.engine, authorized_group_id=group) as session:
                 self.assertIsNone(session.get(HouseholdSettings, group))
 
@@ -7844,7 +7858,7 @@ class PersistenceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 f.change("JPY", 3, "failed")
         self.assertEqual(self._currency_rows(f.group), (("EUR", 3), 2, 2))
-        self.assertEqual(f.change("JPY", 3, "failed"), {"defaultCurrency": "JPY", "version": 4})
+        self.assertEqual(f.change("JPY", 3, "failed"), {"defaultCurrency": "JPY", "onlineLookup": True, "canManage": True, "version": 4})
 
     def test_household_currency_changes_at_once(self):
         """Also the first change ever, when there is no row to lock yet."""
@@ -7861,21 +7875,21 @@ class PersistenceTests(unittest.TestCase):
                 results = list(pool.map(attempt, ("USD", "EUR")))
             self.assertEqual(results.count("stale"), 1, results)
             winner, = set(results) - {"stale"}
-            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": winner, "version": version + 1})
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": winner, "onlineLookup": True, "canManage": True, "version": version + 1})
         def retry(_):
             return f.change("CHF", 7, "one key")
         with ThreadPoolExecutor(3) as pool:
-            self.assertEqual(list(pool.map(retry, range(3))), [{"defaultCurrency": "CHF", "version": 8}] * 3)
+            self.assertEqual(list(pool.map(retry, range(3))), [{"defaultCurrency": "CHF", "onlineLookup": True, "canManage": True, "version": 8}] * 3)
         self.assertEqual(self._currency_rows(f.group), (("CHF", 8), 7, 7))
 
     def test_household_currency_is_isolated_between_households(self):
         from services.boxtrack_persistence.models import HouseholdSettings
         mine, theirs = self._currency_household(), self._currency_household()
         theirs.change("JPY", 1, "key")
-        self.assertEqual(mine.settings.get(**mine.as_owner), {"defaultCurrency": "CAD", "version": 1})
+        self.assertEqual(mine.settings.get(**mine.as_owner), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 1})
         # The same key and version belong to my household alone.
-        self.assertEqual(mine.change("USD", 1, "key"), {"defaultCurrency": "USD", "version": 2})
-        self.assertEqual(theirs.settings.get(**theirs.as_owner), {"defaultCurrency": "JPY", "version": 2})
+        self.assertEqual(mine.change("USD", 1, "key"), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 2})
+        self.assertEqual(theirs.settings.get(**theirs.as_owner), {"defaultCurrency": "JPY", "onlineLookup": True, "canManage": True, "version": 2})
         for call in (lambda: mine.settings.get(**{**mine.as_owner, "group_id": theirs.group}),
                      lambda: mine.change("EUR", 2, group_id=theirs.group)):
             with self.assertRaises(InventoryNotFound):
@@ -7976,7 +7990,7 @@ class PersistenceTests(unittest.TestCase):
             with inventory_session(self.engine, authorized_group_id=f.group) as session:
                 initialize_default_currency(session, code)
         without, chosen = self._currency_household(), self._currency_household()
-        self.assertEqual(without.settings.get(**without.as_owner), {"defaultCurrency": "CAD", "version": 1})
+        self.assertEqual(without.settings.get(**without.as_owner), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 1})
         for code in ("usd", "ZZZ", None):
             with self.assertRaises(ValueError):
                 provision(chosen, code)
@@ -7985,10 +7999,10 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(self._currency_rows(chosen.group), (("USD", 1), 0, 0))
         with self.assertRaises(HouseholdSettingsConflict):
             provision(chosen, "EUR")
-        self.assertEqual(chosen.settings.get(**chosen.as_owner), {"defaultCurrency": "USD", "version": 1})
+        self.assertEqual(chosen.settings.get(**chosen.as_owner), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 1})
         # The owner's first change works the same with and without a stored row.
         for f in (without, chosen):
-            self.assertEqual(f.change("GBP", 1), {"defaultCurrency": "GBP", "version": 2})
+            self.assertEqual(f.change("GBP", 1), {"defaultCurrency": "GBP", "onlineLookup": True, "canManage": True, "version": 2})
             with self.assertRaises(HouseholdSettingsConflict):
                 provision(f, "USD")
             self.assertEqual(self._currency_rows(f.group)[0], ("GBP", 2))
@@ -8015,7 +8029,7 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(f.settings.get(**f.as_owner)["defaultCurrency"], "CAD")
             self.assertTrue(restore(path))
             self.assertTrue(restore(path.read_bytes()))  # or its bytes; again changes nothing
-            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "EUR", "version": 3})
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": 3})
             self.assertEqual(capture(self.engine, f.group)["tables"], snapshot["tables"])
             self.assertEqual(f.change("JPY", 3)["version"], 4)  # the version goes on from there
             with self.assertRaises(HouseholdSettingsConflict):  # never overwrites a later choice
@@ -8028,7 +8042,7 @@ class PersistenceTests(unittest.TestCase):
             path = write_archive(capture(self.engine, untouched.group), f"{directory}/untouched")
             self.assertEqual(verify_archive(path)["tableCounts"]["household_settings"], 0)
             self.assertFalse(restore(path, untouched.group))
-            self.assertEqual(untouched.settings.get(**untouched.as_owner), {"defaultCurrency": "CAD", "version": 1})
+            self.assertEqual(untouched.settings.get(**untouched.as_owner), {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 1})
             # An export from before 0040 has no such table.
             older = {**snapshot, "schemaRevision": "0039_segment_detail_changes",
                      "tables": {name: rows for name, rows in snapshot["tables"].items() if name != "household_settings"}}
@@ -8045,8 +8059,8 @@ class PersistenceTests(unittest.TestCase):
             self.assertIsNone(self._currency_rows(f.group)[0])
             # A code that was active when it was saved comes back, even if it has been withdrawn since.
             self.assertTrue(restore(altered("withdrawn", default_currency="BGN")))
-            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "BGN", "version": 3})
-            self.assertEqual(f.change("EUR", 3), {"defaultCurrency": "EUR", "version": 4})
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "BGN", "onlineLookup": True, "canManage": True, "version": 3})
+            self.assertEqual(f.change("EUR", 3), {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": 4})
 
     def test_an_archive_replaced_after_verification_is_not_imported(self):
         """Second review of #260: the settings must come from the bytes that were verified."""
@@ -8088,3 +8102,537 @@ class PersistenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(inventory_export.InventoryExportError, "another household"):
                     restore()  # the other archive, now that it is verified itself
                 self.assertEqual(self._currency_rows(mine.group)[0], ("USD", 2))
+
+    # --- Barcode lookup (#237) ------------------------------------------------
+
+    def _lookup_household(self, first=None, second=None, *, online=None, global_types=None, group=None, **options):
+        """A household with the lookup, two fake providers and a calendar that the test can turn."""
+        from datetime import date
+        from test_barcode_lookup import Clock, FakeProvider  # no real provider, no network
+        from services.boxtrack_application.barcode_lookup import BarcodeLookupService, NoGlobalTypes, OnlineLookup
+        f = self._currency_household(group)
+        f.today, f.clock = date(2027, 1, 1), Clock()
+        f.first, f.second = FakeProvider("openfoodfacts", first), FakeProvider("upcitemdb", second)
+        f.online = online or OnlineLookup((f.first, f.second), clock=f.clock)
+        f.reads = InventoryReadService(self.engine, check_access=f.allow["check_access"], type_details=True)
+        f.service = BarcodeLookupService(self.engine, reads=f.reads, settings=f.settings, online=f.online,
+                                         global_types=global_types or NoGlobalTypes(), today=lambda: f.today, **options)
+        f.creates = InventoryCreateService(self.engine, **f.allow)
+        f.look_up = lambda code, **scope: f.service.look_up(code, **{**f.as_member, **scope})
+        f.steps = lambda answer: [(attempt["provider"], attempt["outcome"]) for attempt in answer["attempts"]]
+        f.asked = lambda: [code for provider in (f.first, f.second) for code, _ in provider.asked]
+        return f
+
+    @staticmethod
+    def _new_code(length=13, start="4"):
+        """A product code that no other test uses: the cache is the whole database's."""
+        from random import choices
+        from services.boxtrack_application.barcode_codes import is_product_code
+        body = start + "".join(choices("0123456789", k=length - len(start) - 1))
+        return next(code for code in (body + digit for digit in "0123456789") if is_product_code(code))
+
+    def _cached(self, code):
+        from services.boxtrack_persistence.models import BarcodeLookupCache
+        with Session(self.engine) as session:
+            row = session.get(BarcodeLookupCache, code)
+            return row and (row.provider, row.name, row.brand, row.quantity, row.expires_on.isoformat())
+
+    MISSED = [("household", "miss"), ("global", "miss"), ("cache", "miss")]
+    ALL_MISSED = MISSED + [("openfoodfacts", "miss"), ("upcitemdb", "miss")]
+
+    def test_barcode_lookup_stops_at_the_first_step_that_knows_the_code(self):
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_persistence.inventory_export import capture
+        empty = {"types": [], "typeCount": 0, "stock": [], "stockCount": 0}
+        ketchup = {"name": "Ketchup", "brand": "Example", "quantity": "570 g"}
+        nothing = {"source": "none", "cached": False, "household": empty, "global": [], "suggestion": None, "attribution": None}
+
+        # 5. UPCitemdb, after Open Food Facts did not know it. 3. Then the cache, for either provider.
+        f = self._lookup_household(None, Suggestion(**ketchup))
+        code = self._new_code()
+        self.assertEqual(f.look_up(code), {**nothing, "code": code, "source": "upcitemdb", "suggestion": ketchup, "attempts": [
+            {"provider": step, "outcome": outcome} for step, outcome in self.ALL_MISSED[:4] + [("upcitemdb", "hit")]]})
+        cached = f.look_up(code)
+        self.assertEqual((cached["source"], cached["cached"], cached["suggestion"], f.steps(cached)),
+                         ("upcitemdb", True, ketchup, self.MISSED[:2] + [("cache", "hit")]))
+        # 4. Open Food Facts
+        f.first.answer, code = Suggestion("Only a name"), self._new_code()
+        answer = f.look_up(code)
+        self.assertEqual((answer["source"], answer["suggestion"], f.steps(answer)),
+                         ("openfoodfacts", {"name": "Only a name", "brand": None, "quantity": None}, self.MISSED + [("openfoodfacts", "hit")]))
+        self.assertEqual(f.look_up(code)["suggestion"], answer["suggestion"])
+        # Nobody
+        f.first.answer = f.second.answer = None
+        code = self._new_code()
+        self.assertEqual(f.look_up(code), {**nothing, "code": code, "attempts": [
+            {"provider": step, "outcome": outcome} for step, outcome in self.ALL_MISSED]})
+
+        # 2. Global types, once #238 supplies them: no cache and no provider after them.
+        found = {"globalTypeId": str(identifier(5)), "name": "Shared", "brand": None, "quantity": None}
+        asked = []
+        class GlobalTypes:
+            def by_barcode(self, codes):
+                asked.append(codes)
+                return (found,)
+        g = self._lookup_household(Suggestion("Never"), global_types=GlobalTypes())
+        code = self._new_code(12)
+        answer = g.look_up(code)
+        self.assertEqual((answer["source"], answer["global"], answer["suggestion"], g.steps(answer)),
+                         ("global", [found], None, [("household", "miss"), ("global", "hit")]))
+        self.assertEqual((asked, g.asked()), ([(code, "0" + code)], []))
+
+        # 1. The household, although a provider and a global type know the code too.
+        item = g.creates.create_catalogue_item({"name": "Ours", "upc": code}, **g.as_owner)
+        answer = g.look_up(code)
+        self.assertEqual((answer["source"], answer["global"], g.steps(answer)), ("household", [], [("household", "hit")]))
+        self.assertEqual([row["id"] for row in answer["household"]["types"]], [item["id"]])
+        self.assertEqual((len(asked), g.asked()), (1, []))
+
+        # Looking up never creates or changes anything in the household.
+        before = capture(self.engine, f.group)["tables"]
+        self.assertFalse(any(before.values()))
+        for provider in (f.first, f.second):
+            provider.answer = Suggestion("New")
+            f.look_up(self._new_code())
+        self.assertEqual(capture(self.engine, f.group)["tables"], before)
+
+    def test_barcode_lookup_finds_both_forms_and_every_code_of_a_type(self):
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f = self._lookup_household(Suggestion("Never"))
+        upc, second = self._new_code(12, "0"), self._new_code(12, "7")
+        def type_with(*codes):
+            item = f.creates.create_catalogue_item({"name": "Type " + codes[0], "upc": codes[0]}, **f.as_owner)
+            if codes[1:]:
+                from services.boxtrack_application.detail_writes import DetailWriteService
+                writes = DetailWriteService(self.engine, **f.allow)
+                for version, code in enumerate(codes[1:], 1):
+                    writes.change_barcodes(UUID(item["id"]), {"action": "add", "code": code}, **f.as_owner,
+                                           expected_version=version, idempotency_key=code)
+            return item["id"]
+        ids = lambda code: [row["id"] for row in f.look_up(code)["household"]["types"]]
+        as_upc = type_with(upc)
+        self.assertEqual((ids(upc), ids("0" + upc)), ([as_upc], [as_upc]))
+        as_ean = type_with("0" + upc)  # the same product again: both are returned, whichever is scanned
+        self.assertEqual((ids(upc), ids("0" + upc)), ([as_upc, as_ean], [as_upc, as_ean]))
+        secondary = type_with(self._new_code(), "0" + second)
+        self.assertEqual((ids(second), ids("0" + second)), ([secondary], [secondary]))
+        # One Type with both forms is one match.
+        both = type_with(first := self._new_code(12, "8"), "0" + first)
+        self.assertEqual(f.look_up(first)["household"]["typeCount"], 1)
+        self.assertEqual(ids("0" + first), [both])
+        # No other zeros are ignored, and a code that is no product code still matches as stored.
+        plain = type_with("12")
+        self.assertEqual((ids("12"), ids("012"), ids("0" + "0" + upc)), ([plain], [], []))
+        # Stored codes and the existing exact reads are unchanged.
+        self.assertEqual([[row["id"] for row in f.reads.catalogue_by_barcode(code, **f.as_member).items] for code in (upc, "0" + upc)],
+                         [[as_upc], [as_ean]])
+        self.assertEqual(f.reads.catalogue_by_barcode(second, **f.as_member).total_count, 0)
+        self.assertEqual(f.look_up(upc)["code"], "0" + upc)
+
+        # The cache has one row for both forms.
+        g = self._lookup_household(Suggestion("Once"))
+        code = self._new_code(12)
+        self.assertEqual((g.look_up(code)["cached"], g.look_up("0" + code)["cached"], g.look_up(code)["cached"]), (False, True, True))
+        self.assertEqual(g.asked(), ["0" + code])
+        self.assertIsNone(self._cached(code))
+        self.assertEqual(self._cached("0" + code)[1], "Once")
+
+    def test_barcode_lookup_returns_stock_and_stays_small(self):
+        f = self._lookup_household()
+        code, total = self._new_code(), 53
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            from uuid6 import uuid7
+            items = [CatalogueItem(group_id=f.group, id=uuid7(), name=f"Type {n}", upc=code) for n in range(total)]
+            session.add_all(items)
+            session.flush()
+            session.add_all([Placement(group_id=f.group, id=uuid7(), item_id=items[0].id, quantity=n) for n in (0, 2, 3)])
+        household = f.look_up(code)["household"]
+        self.assertEqual((household["typeCount"], len(household["types"])), (total, 50))
+        self.assertEqual((household["stockCount"], sorted(row["placement"]["quantity"] for row in household["stock"])), (2, [2, 3]))
+        # The same records as the existing exact reads.
+        self.assertEqual(household["types"], list(f.reads.catalogue_by_barcode(code, **f.as_member).items))
+        self.assertEqual(household["stock"], list(f.reads.stock_by_barcode(code, **f.as_member).items))
+
+    def test_barcode_lookup_never_crosses_households(self):
+        """The queries themselves: MariaDB has no row-level security to catch a missing scope."""
+        from services.boxtrack_application.barcode_providers import Suggestion
+        mine = self._lookup_household()
+        theirs = self._lookup_household()
+        code = self._new_code(12)
+        secret = theirs.creates.create_catalogue_item({"name": "Their secret", "upc": "0" + code}, **theirs.as_owner)
+        with inventory_session(self.engine, authorized_group_id=theirs.group) as session:
+            from uuid6 import uuid7
+            session.add(Placement(group_id=theirs.group, id=uuid7(), item_id=UUID(secret["id"]), quantity=4))
+        for scanned in (code, "0" + code):
+            answer = mine.look_up(scanned)
+            self.assertEqual(answer["household"], {"types": [], "typeCount": 0, "stock": [], "stockCount": 0})
+            self.assertNotIn("secret", str(answer))
+        # The same Type ID in both households: the stock of one must not appear in the other.
+        with inventory_session(self.engine, authorized_group_id=mine.group) as session:
+            session.add(CatalogueItem(group_id=mine.group, id=UUID(secret["id"]), name="Mine", upc=code))
+        household = mine.look_up(code)["household"]
+        self.assertEqual(([row["name"] for row in household["types"]], household["stockCount"]), (["Mine"], 0))
+        self.assertEqual(theirs.look_up(code)["household"]["stockCount"], 1)
+        # Without access there is no answer, and no provider hears of the code.
+        mine.first.answer, unknown = Suggestion("Never"), self._new_code()
+        mine.first.asked.clear()
+        for scope in ({"group_id": theirs.group}, {"account_id": theirs.owner}):
+            with self.assertRaises(InventoryNotFound):
+                mine.look_up(unknown, **scope)
+        self.assertEqual((mine.first.asked, self._cached(unknown)), ([], None))
+
+    def test_cached_barcode_answers_expire(self):
+        from datetime import date, timedelta
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f = self._lookup_household(Suggestion("Old name", "Example", "1 l"))
+        known, unknown = self._new_code(), self._new_code()
+        f.look_up(known)
+        f.first.answer = None
+        f.look_up(unknown)
+        self.assertEqual(self._cached(known), ("openfoodfacts", "Old name", "Example", "1 l", "2027-06-30"))  # 180 days
+        self.assertEqual(self._cached(unknown), (None, None, None, None, "2027-01-08"))  # 7 days
+        f.first.asked.clear()
+        f.first.answer = Suggestion("New name")
+
+        f.today = date(2027, 1, 7)
+        answer = f.look_up(unknown)
+        self.assertEqual((answer["source"], answer["cached"], answer["suggestion"], f.steps(answer)), ("none", True, None, self.MISSED))
+        self.assertEqual(f.first.asked, [])
+        f.today += timedelta(days=1)  # now it is asked again
+        answer = f.look_up(unknown)
+        self.assertEqual((answer["cached"], answer["suggestion"]["name"]), (False, "New name"))
+        self.assertEqual(self._cached(unknown)[1], "New name")
+
+        f.today = date(2027, 6, 29)
+        self.assertEqual((f.look_up(known)["suggestion"]["name"], len(f.first.asked)), ("Old name", 1))
+        f.today += timedelta(days=1)
+        self.assertEqual((f.look_up(known)["suggestion"]["name"], len(f.first.asked)), ("New name", 2))
+        self.assertEqual(self._cached(known), ("openfoodfacts", "New name", None, None, "2027-12-27"))
+        # Storing answers drops expired ones, a few at a time, so the table does not only grow.
+        f.first.answer, f.today = None, date(2028, 1, 1)
+        for _ in range(100):  # other tests leave some behind too
+            f.clock.now += 60
+            f.look_up(self._new_code())
+            if self._cached(known) is None and self._cached(unknown) is None:
+                break
+        else:
+            self.fail("Expired answers are still there")
+
+    def test_only_an_answer_from_every_provider_is_cached_as_not_found(self):
+        from services.boxtrack_application.barcode_providers import ProviderError, ProviderTimeout, Suggestion
+        for failure, outcome in ((ProviderTimeout(), "timeout"), (ProviderError("limit"), "error"), (ProviderError("network"), "error")):
+            f = self._lookup_household(failure)
+            code = self._new_code()
+            with self.assertLogs("boxtrack.barcode_lookup", "WARNING"):
+                answer = f.look_up(code)
+            self.assertEqual((answer["source"], answer["suggestion"], f.steps(answer)[3:]), ("none", None, [("openfoodfacts", outcome), ("upcitemdb", "miss")]))
+            self.assertIsNone(self._cached(code))
+            for _ in range(2):
+                f.look_up(code)
+            self.assertEqual(f.steps(f.look_up(code))[3:], [("openfoodfacts", "circuit_open"), ("upcitemdb", "miss")])
+            self.assertIsNone(self._cached(code))
+            # The other provider's answer is worth keeping all the same.
+            f.second.answer = Suggestion("Found")
+            self.assertEqual(f.look_up(code)["source"], "upcitemdb")
+            self.assertEqual(self._cached(code)[0], "upcitemdb")
+            f.clock.now += 300  # the first one works again
+            f.first.answer, code = Suggestion("Back"), self._new_code()
+            self.assertEqual(f.look_up(code)["source"], "openfoodfacts")
+
+    def test_the_barcode_cache_and_the_providers_learn_nothing_about_a_household(self):
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f, other = self._lookup_household(Suggestion("Shared")), self._lookup_household(Suggestion("Not asked"))
+        code = self._new_code()
+        statements = []
+        def record(_connection, _cursor, statement, parameters, _context, _many):
+            if "barcode_lookup_cache" in statement:
+                statements.append((statement, str(parameters)))
+        event.listen(self.engine, "before_cursor_execute", record)
+        try:
+            f.look_up(code)
+            answer = other.look_up(code)  # the owner decided that every household can use it
+        finally:
+            event.remove(self.engine, "before_cursor_execute", record)
+        self.assertEqual((answer["source"], answer["cached"], answer["suggestion"]["name"]), ("openfoodfacts", True, "Shared"))
+        self.assertEqual(other.asked(), [])
+        (asked, seconds), = f.first.asked
+        self.assertEqual((asked, type(seconds)), (code, float))
+        # Nothing in the statements, the stored row or the answer names a household, an account or a moment.
+        self.assertGreaterEqual(len(statements), 4)  # read, store, look for expired ones; read
+        for value in (f.group, f.member, f.owner):
+            for text_of in (statements, self._cached(code), answer):
+                self.assertNotIn(str(value), str(text_of))
+                self.assertNotIn(value.hex, str(text_of))
+        self.assertNotRegex(str(answer), "2027|expire")
+        with self.engine.connect() as connection:
+            row = connection.execute(text("SELECT * FROM boxtrack_inventory.barcode_lookup_cache WHERE code = :code"), {"code": code}).mappings().one()
+        self.assertEqual({key: str(value) for key, value in row.items()}, {"code": code, "provider": "openfoodfacts", "name": "Shared", "brand": "None",
+                                                                         "quantity": "None", "expires_on": "2027-06-30"})
+
+    def test_no_transaction_is_open_while_a_provider_is_asked(self):
+        in_use = []
+        f = self._lookup_household(lambda: in_use.append(self.engine.pool.checkedout()), lambda: in_use.append(self.engine.pool.checkedout()))
+        f.look_up(self._new_code())
+        self.assertEqual(in_use, [0, 0])
+
+    def test_online_lookup_is_the_owners_choice(self):
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_persistence.models import HouseholdSettings
+        from uuid6 import uuid7
+        f, other = self._lookup_household(Suggestion("Online")), self._lookup_household(Suggestion("Online"))
+        def switch(value, version, key=None, **scope):
+            return f.settings.update({"onlineLookup": value}, **{**f.as_owner, **scope}, expected_version=version, idempotency_key=key or uuid7().hex)
+        default = {"defaultCurrency": "CAD", "onlineLookup": True, "canManage": True, "version": 1}
+        self.assertEqual(f.settings.get(**f.as_owner), default)  # no row reads as true
+        known = self._new_code()
+        f.look_up(known)
+        self.assertEqual(self._currency_rows(f.group), (None, 0, 0))
+
+        with self.assertRaises(InventoryWriteForbidden):
+            switch(False, 1, **f.as_member)
+        with self.assertRaises(InventoryPreconditionRequired):
+            switch(False, None)
+        with self.assertRaises(InventoryVersionMismatch):
+            switch(False, 2)
+        for body in ({"onlineLookup": None}, {"onlineLookup": 0}, {"onlineLookup": "false"}, {}, {"onlineLookup": False, "region": "CA"},
+                     {"onlineLookup": False, "defaultCurrency": "cad"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                f.settings.update(body, **f.as_owner, expected_version=1, idempotency_key="k")
+        self.assertEqual(self._currency_rows(f.group), (None, 0, 0))
+
+        off = {**default, "onlineLookup": False, "version": 2}
+        self.assertEqual(switch(False, 1, "off"), off)
+        self.assertEqual(f.settings.get(**f.as_member), {**off, "canManage": False})
+        f.first.asked.clear()
+        disabled = [("openfoodfacts", "disabled"), ("upcitemdb", "disabled")]
+        for code in (self._new_code(), "123"):
+            answer = f.look_up(code)
+            self.assertEqual((answer["source"], answer["suggestion"], f.steps(answer)), ("none", None, self.MISSED + disabled))
+        # Steps 1 to 3 still run.
+        self.assertEqual((f.look_up(known)["source"], f.look_up(known)["cached"]), ("openfoodfacts", True))
+        f.creates.create_catalogue_item({"name": "Ours", "upc": known}, **f.as_owner)
+        self.assertEqual(f.look_up(known)["source"], "household")
+        # "Not found" of another household is known too, and the setting is still what the client is told.
+        other.first.answer, code = None, self._new_code()
+        other.look_up(code)
+        answer = f.look_up(code)
+        self.assertEqual((answer["source"], answer["cached"], f.steps(answer)), ("none", True, self.MISSED + disabled))
+        self.assertEqual(f.asked(), [])
+        self.assertTrue(other.settings.get(**other.as_member)["onlineLookup"])  # another household's choice is its own
+
+        # Both at once is one change. Each leaves the other setting alone.
+        self.assertEqual(f.change("USD", 2), {"defaultCurrency": "USD", "onlineLookup": False, "canManage": True, "version": 3})
+        self.assertEqual(f.settings.update({"defaultCurrency": "EUR", "onlineLookup": True}, **f.as_owner, expected_version=3, idempotency_key="both"),
+                         {"defaultCurrency": "EUR", "onlineLookup": True, "canManage": True, "version": 4})
+        self.assertEqual(switch(False, 1, "off"), off)  # a retry returns the original answer
+        with self.assertRaises(CreationConflict):
+            switch(True, 1, "off")
+        self.assertEqual(f.look_up(self._new_code())["source"], "openfoodfacts")
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            events = session.scalars(select(InventoryActivity).where(InventoryActivity.group_id == f.group, InventoryActivity.subject_type == "household")
+                                     .order_by(InventoryActivity.id)).all()
+            self.assertEqual([event.details for event in events], [
+                {"fields": ["onlineLookup"], "previousOnlineLookup": True, "onlineLookup": False, "version": 2},
+                {"fields": ["defaultCurrency"], "previousCurrency": "CAD", "defaultCurrency": "USD", "version": 3},
+                {"fields": ["defaultCurrency", "onlineLookup"], "previousCurrency": "USD", "defaultCurrency": "EUR",
+                 "previousOnlineLookup": False, "onlineLookup": True, "version": 4}])
+            self.assertIs(session.get(HouseholdSettings, f.group).online_lookup, True)
+
+    def test_settings_say_whether_the_caller_may_change_them(self):
+        """`canManage` (owner, 2026-12-29) is about the caller, not the household, and grants nothing."""
+        from services.boxtrack_application.household_settings import HouseholdSettingsService
+        from services.boxtrack_persistence.inventory_export import capture
+        f = self._currency_household()
+        can_manage = lambda **scope: f.settings.get(**scope)["canManage"]
+        self.assertIs(can_manage(**f.as_owner), True)
+        self.assertIs(can_manage(**f.as_member), False)
+        # A member who has read it can change nothing, whatever the request claims.
+        for body in ({"onlineLookup": False}, {"canManage": True}, {"onlineLookup": False, "canManage": True}):
+            with self.assertRaises(InventoryWriteForbidden):
+                f.settings.update(body, **f.as_member, expected_version=1, idempotency_key="member")
+            if "canManage" in body:
+                with self.assertRaises(ValueError):  # it is no setting, for the owner either
+                    f.settings.update(body, **f.as_owner, expected_version=1, idempotency_key="owner")
+        self.assertEqual(self._currency_rows(f.group), (None, 0, 0))
+
+        # Not stored anywhere: a permission can be taken away later.
+        self.assertIs(f.change("USD", 1, "key")["canManage"], True)
+        self.assertIs(f.change("USD", 1, "key")["canManage"], True)  # a retry is authorized again
+        tables = capture(self.engine, f.group)["tables"]
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            receipt = session.scalars(select(CreationReceipt.response).where(CreationReceipt.group_id == f.group)).one()
+        self.assertEqual(receipt, {"defaultCurrency": "USD", "onlineLookup": True, "version": 2})
+        self.assertNotIn("canmanage", str(tables).lower().replace("_", ""))
+
+        # Only an explicit True counts, for exactly this permission, account and household, at every read.
+        asked, answers = [], [False, None, 1, "yes", True]
+        def check(*question):
+            asked.append(question)
+            return answers.pop(0)
+        settings = HouseholdSettingsService(self.engine, check_access=f.allow["check_access"], check_permission=check)
+        self.assertEqual([settings.get(**f.as_owner)["canManage"] for _ in range(5)], [False] * 4 + [True])
+        self.assertEqual(set(asked), {(f.owner, f.group, "boxtrack.household.manage")})
+        # Without access there is no answer at all, and the permission is not even looked up.
+        with self.assertRaises(InventoryNotFound):
+            settings.get(**{**f.as_owner, "group_id": self._currency_household().group})
+        self.assertEqual(len(asked), 5)
+        # The barcode lookup reads the setting without it.
+        self.assertIs(settings.online_lookup(**f.as_member), True)
+        self.assertEqual(len(asked), 5)
+
+    def test_settings_from_before_online_lookup_read_as_on(self):
+        f = self._lookup_household(group=SETTINGS_AT_0040)
+        saved = {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 2}
+        self.assertEqual(f.settings.get(**f.as_owner), saved)
+        # An exact retry of a change that was answered before 0041.
+        f.settings = type(f.settings)(self.engine, check_access=lambda *_: True, check_permission=lambda *_: True)
+        self.assertEqual(f.settings.update({"defaultCurrency": "USD"}, account_id=identifier(996), group_id=f.group, expected_version=1,
+                                           idempotency_key="before-0041"), saved)
+
+    def test_online_lookup_setting_is_exported_and_restored(self):
+        import tempfile
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, restore_household_settings
+        from services.boxtrack_persistence.inventory_export import InventoryExportError, capture, verify_archive, write_archive
+        from services.boxtrack_persistence.models import HouseholdSettings
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f = self._lookup_household(Suggestion("Cached for everyone"))
+        f.look_up(self._new_code())
+        f.settings.update({"onlineLookup": False}, **f.as_owner, expected_version=1, idempotency_key="off")
+        snapshot = capture(self.engine, f.group)
+        self.assertNotIn("barcode_lookup_cache", snapshot["tables"])
+        self.assertNotIn("Cached for everyone", str(snapshot))
+        def restore(name, revision=None, drop=(), **values):
+            row, = snapshot["tables"]["household_settings"]
+            row = {key: value for key, value in {**row, **values}.items() if key not in drop}
+            path = write_archive({**snapshot, "schemaRevision": revision or snapshot["schemaRevision"],
+                                  "tables": {**snapshot["tables"], "household_settings": [row]}}, f"{directory}/{name}")
+            self.assertIn("instance-wide", verify_archive(path)["excludedTables"]["barcode_lookup_cache"])
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                return restore_household_settings(session, path)
+        def forget():
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                session.delete(session.get(HouseholdSettings, f.group))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(HouseholdSettingsConflict):  # the same version with another choice is another choice
+                restore("other", online_lookup=True)
+            forget()
+            self.assertTrue(restore("same"))
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "CAD", "onlineLookup": False, "canManage": True, "version": 2})
+            forget()
+            for number, value in enumerate((None, 0, "false")):
+                with self.assertRaises(InventoryExportError):
+                    restore(f"bad{number}", online_lookup=value)
+            # An export made at 0040 has no such column.
+            self.assertTrue(restore("older", "0040_household_settings", drop=("online_lookup",), default_currency="USD"))
+            self.assertEqual(f.settings.get(**f.as_owner), {"defaultCurrency": "USD", "onlineLookup": True, "canManage": True, "version": 2})
+
+    def test_online_lookups_of_a_household_are_limited(self):
+        from services.boxtrack_application.barcode_lookup import LOOKUPS_PER_MINUTE
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f = self._lookup_household(Suggestion("Online"))
+        known, stored = self._new_code(), self._new_code()
+        f.look_up(known)
+        f.creates.create_catalogue_item({"name": "Ours", "upc": stored}, **f.as_owner)
+        for _ in range(LOOKUPS_PER_MINUTE + 5):  # answers without a provider do not count
+            self.assertTrue(f.look_up(known)["cached"])
+            f.look_up(stored)
+        for _ in range(LOOKUPS_PER_MINUTE - 1):
+            self.assertEqual(f.look_up(self._new_code())["source"], "openfoodfacts")
+        code = self._new_code()
+        answer = f.look_up(code)
+        self.assertEqual((answer["source"], f.steps(answer)), ("none", self.MISSED + [("openfoodfacts", "rate_limited"), ("upcitemdb", "rate_limited")]))
+        self.assertEqual((len(f.first.asked), self._cached(code)), (LOOKUPS_PER_MINUTE, None))
+        self.assertEqual((f.look_up(known)["cached"], f.look_up(stored)["source"]), (True, "household"))
+        other = self._lookup_household(online=f.online)  # the same server, another household
+        self.assertEqual(other.look_up(code)["source"], "openfoodfacts")
+        f.clock.now += 60
+        self.assertEqual(f.look_up(self._new_code())["source"], "openfoodfacts")
+
+    def test_codes_that_are_no_product_code_are_never_sent(self):
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f = self._lookup_household(Suggestion("Never"))
+        valid = self._new_code()
+        for code in ("7", "1" * 64, "12345678901", valid[:-1] + str((int(valid[-1]) + 1) % 10)):
+            answer = f.look_up(code)
+            self.assertEqual((answer["code"], answer["source"], f.steps(answer)),
+                             (code, "none", self.MISSED + [("openfoodfacts", "unsupported"), ("upcitemdb", "unsupported")]))
+        self.assertEqual(f.asked(), [])
+
+    def test_barcode_lookup_works_without_its_cache(self):
+        from services.boxtrack_application import barcode_lookup
+        from services.boxtrack_application.barcode_providers import Suggestion
+        f = self._lookup_household(Suggestion("Online"))
+        broken = OperationalError("private statement", {}, Exception("private host"))
+        with patch.object(barcode_lookup, "read_answer", side_effect=broken), patch.object(barcode_lookup, "store_answer", side_effect=broken), \
+                self.assertLogs("boxtrack.barcode_lookup", "WARNING") as logs:
+            for _ in range(2):
+                answer = f.look_up(self._new_code())
+                self.assertEqual((answer["source"], answer["cached"], f.steps(answer)),
+                                 ("openfoodfacts", False, self.MISSED[:2] + [("cache", "error"), ("openfoodfacts", "hit")]))
+        line, = logs.output
+        self.assertIn("cache is not available (OperationalError)", line)
+        self.assertNotIn("private", line)
+        # A row of a provider that this version does not have is not used, and replaced.
+        from datetime import date
+        from services.boxtrack_persistence.barcode_cache import CachedAnswer, store_answer
+        code = self._new_code()
+        store_answer(self.engine, code, CachedAnswer("retired", "Old"), expires_on=date(2027, 5, 1), today=f.today)
+        self.assertEqual((f.look_up(code)["source"], self._cached(code)[0]), ("openfoodfacts", "openfoodfacts"))
+
+    def test_barcode_cache_writers_at_once(self):
+        from datetime import date, timedelta
+        from services.boxtrack_persistence.barcode_cache import CachedAnswer, read_answer, store_answer
+        today, codes = date(2027, 1, 1), [self._new_code() for _ in range(6)]
+        dropped = []
+        def record(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.startswith("DELETE") and "barcode_lookup_cache" in statement:
+                dropped.append(statement)
+        event.listen(self.engine, "before_cursor_execute", record)
+        try:
+            for round_number in range(25):
+                barrier = Barrier(12, timeout=20)
+                def store(number):
+                    barrier.wait()
+                    # Every fifth round stores answers that have expired already.
+                    store_answer(self.engine, codes[number % 6], CachedAnswer("upcitemdb", f"Name {number}"), today=today,
+                                 expires_on=today + timedelta(days=round_number % 5))
+                with ThreadPoolExecutor(12) as pool:
+                    list(pool.map(store, range(12)))
+        finally:
+            event.remove(self.engine, "before_cursor_execute", record)
+        # The date in this condition made MariaDB lock the expiry index before the row, and deadlock.
+        self.assertTrue(dropped)
+        self.assertFalse([statement for statement in dropped if "expires_on" in statement.split("WHERE")[1]])
+        for number, code in enumerate(codes):
+            self.assertIn(read_answer(self.engine, code, today=today).name, {f"Name {number}", f"Name {number + 6}"})
+
+    def test_barcode_cache_database_checks(self):
+        from datetime import date
+        from services.boxtrack_persistence.models import BarcodeLookupCache
+        table = BarcodeLookupCache.__table__
+        def insert(**values):
+            with Session(self.engine) as session, session.begin():
+                session.execute(table.insert().values(**{"code": self._new_code(), "provider": "openfoodfacts", "name": "Name",
+                                                         "expires_on": date(2027, 1, 1), **values}))
+        for values in (dict(code=self._new_code(12)), dict(code="1234567"), dict(code="40063813339ab"), dict(code=""), dict(name=None), dict(name=""),
+                       dict(provider=""), dict(provider=None), dict(provider=None, name=None, brand="Example")):
+            with self.subTest(values=values):
+                self.assert_constraint_violation(lambda: insert(**values), kind="check")
+        with self.assertRaises((IntegrityError, OperationalError)):
+            insert(expires_on=None)
+        code = self._new_code()
+        insert(code=code, name="Crème brûlée 🍮")
+        self.assertEqual(self._cached(code)[1], "Crème brûlée 🍮")
+        self.assert_constraint_violation(lambda: insert(code=code), kind="unique")
+
+    def test_a_household_with_the_paused_costing_is_not_looked_up(self):
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_persistence.database import QuantityContractRequired
+        from services.boxtrack_persistence.models import CostHouseholdMode, QuantityContractGate
+        f = self._lookup_household(Suggestion("Never"))
+        with migration_fixture_session(self.engine, f.group) as session:
+            session.scalar(select(QuantityContractGate.singleton).with_for_update())
+            session.add(CostHouseholdMode(group_id=f.group, minimum_contract=1))
+        with self.assertRaises(QuantityContractRequired):
+            f.look_up(self._new_code())
+        self.assertEqual(f.asked(), [])

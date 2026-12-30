@@ -24,7 +24,7 @@ function fixture(initial = 'SEK') {
         if (status === 412) row = { defaultCurrency: 'EUR', version: 4 }
         return json({ code: 'ERROR' }, status)
       }
-      row = { defaultCurrency: body.defaultCurrency, version: row.version + 1 }
+      row = { defaultCurrency: body.defaultCurrency ?? row.defaultCurrency, version: row.version + 1 }
     }
     return json({ data: row, meta: { requestId: 'fixture' } })
   })

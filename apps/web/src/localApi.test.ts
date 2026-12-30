@@ -244,6 +244,28 @@ describe('multi-box transport (Amendment 3)', () => {
     const wrong: [LocalInventory['SetHouseholdSettings'], V2['SetHouseholdSettings']] = [{ defaultCurrency: 'usd' }, { defaultCurrency: 'usd' }]
     expect(wrong).toHaveLength(2)
   })
+  it('turns online lookup off and looks up a barcode without a write', async () => {
+    const { fetcher, api, last } = transport()
+    const client = api.forSession(session)
+    const base = '/api/boxtrack/v1/groups/' + session.groupId
+    fetcher.mockResolvedValueOnce(json({ data: { defaultCurrency: 'CAD', onlineLookup: false, canManage: true, version: 2 }, meta: { requestId: 'fixture' } }))
+    expect((await client.updateHouseholdSettings({ onlineLookup: false }, 1, 'k')).data).toMatchObject({ onlineLookup: false, canManage: true })
+    expect(await last().json()).toEqual({ onlineLookup: false })
+    const answer: LocalInventory['BarcodeLookupEnvelope'] = {
+      data: {
+        code: '0036000291452', source: 'openfoodfacts', cached: true, global: [],
+        household: { types: [], typeCount: 0, stock: [], stockCount: 0 },
+        suggestion: { name: 'Tomato ketchup', brand: null, quantity: '570 g' },
+        attribution: { text: 'Fixture', url: 'https://example.test', licenseUrl: 'https://example.test/license' },
+        attempts: [{ provider: 'household', outcome: 'miss' }, { provider: 'global', outcome: 'miss' }, { provider: 'cache', outcome: 'hit' }],
+      }, meta: { requestId: 'fixture' },
+    }
+    fetcher.mockResolvedValueOnce(json(answer))
+    expect(await client.lookUpBarcode('036000291452')).toEqual(answer)
+    expect([last().method, new URL(last().url).pathname]).toEqual(['GET', base + '/barcodes/036000291452/lookup'])
+    fetcher.mockResolvedValueOnce(json({ code: 'SERVICE_UNAVAILABLE' }, 503))
+    await expect(client.lookUpBarcode('036000291452')).rejects.toBeInstanceOf(LocalApiError)
+  })
   it('retains stock and per-box state on 304, isolates cache keys, and leaves batch reads unconditional', async () => {
     const { fetcher, api, last } = transport()
     const inventory = api.forSession(session)

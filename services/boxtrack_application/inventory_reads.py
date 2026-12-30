@@ -174,6 +174,15 @@ class InventoryReadService:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return match_page(self, reader, reader.stock_by_barcode(code, page=page, page_size=page_size))
 
+    def barcode_matches(self, codes: tuple[str, ...], *, account_id: UUID, group_id: UUID) -> dict:
+        """Types with any of these exact barcodes and their stock, for the barcode
+        lookup (#237): the first page of each, with how many there are in all."""
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            types = type_page(self, reader, reader.catalogue_by_barcode(*codes))
+            stock = match_page(self, reader, reader.stock_by_barcode(*codes))
+            return {"types": list(types.items), "typeCount": types.total_count,
+                    "stock": list(stock.items), "stockCount": stock.total_count}
+
     def container_stock(self, container_id: UUID, *, account_id: UUID, group_id: UUID,
                         page: int = 1, page_size: int = 50) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

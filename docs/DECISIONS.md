@@ -2894,3 +2894,48 @@ Owner, 2026-12-29. Every write locks in this order, described in `lock_order.py`
 | Costing services | Not changed | No conflict: they accept only households with the costing marker, and detail writes refuse those |
 
 The test `test_every_write_locks_the_type_before_segments` runs each of these writes, except costing, while someone else holds the Type. It fails if one waits for the Type and already holds a segment.
+
+## 2026-12-29 — Barcode lookup: household, cache, online providers (#237)
+
+One call per scanned barcode. The steps run in order, and the first hit ends it. The owner decisions in #237 are not repeated here. Endpoint and answer: [API-VERSIONING.md](API-VERSIONING.md). What an operator needs to know: [INTEGRATIONS.md](INTEGRATIONS.md).
+
+| Step | Source | Runs |
+| --- | --- | --- |
+| 1 | The household's Types, by any of their barcodes, and their stock | Always |
+| 2 | Global types: an interface with an empty answer, until #238 | Always |
+| 3 | The instance-wide cache | Always |
+| 4, 5 | Open Food Facts, UPCitemdb | Unless the household turned online lookup off |
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Same product, two codes | Only a 12-digit UPC-A and the same digits with a leading 0. Step 1 looks for both, exactly as stored | Settled. UPC-E is not expanded, and no other zeros are ignored |
+| Normalised form | A 12-digit code gets a leading 0. Every other code stays as it is. It is the cache's key, and `code` in the answer | It is also how Open Food Facts stores its codes. The database refuses a 12-digit key, so one product cannot have two rows |
+| What is sent online | Only a GTIN-8, -12, -13 or -14 with a correct check digit. Otherwise the online steps say `unsupported` | The camera also reads numeric Code 128, which can be a parcel, a serial or a membership number. Those are nobody else's business. It also saves requests for typing mistakes |
+| Row-level security of the cache | None on `barcode_lookup_cache` (0041), as for `quantity_contract_gate` | It has no `group_id`. A policy would have to let every household in, and would only look like protection. What protects households is that the table cannot say anything about them |
+| What the cache holds | Code, provider, name, brand, quantity, and the day on which the answer expires. A test lists the columns | No household, no account, no moment. The functions take no household, and run outside any household's transaction. The day tells a person with database access roughly when the answer was last fetched; no API returns it |
+| How long | 180 days for a suggestion, 7 days for "nobody knows it" | #237. "Nobody knows it" is stored only when every provider said so, never after an error, a timeout, a skipped provider or the limit |
+| Expired answers | Never used. Up to 20 are dropped each time an answer is stored | No background job. Each row is locked by its code first, in order. A `DELETE` with the date in its condition deadlocked on MariaDB with lookups that were storing an answer |
+| Cache not available | The step says `error` and the lookup goes on | It is only a cache |
+| Where the setting is | `online_lookup` in `household_settings`, true by default and without a row | Settled. The PATCH now takes one setting or both. A change of the currency alone keeps its request, receipt and history exactly |
+| `canManage` in the settings answer | True when the calling account holds `boxtrack.household.manage`, otherwise false. Any member can read it | Owner, 2026-12-29. A screen can show a member the settings without the controls, instead of finding out from a 403. It grants nothing: the update authorizes every change itself |
+| Where `canManage` comes from | Asked again for every answer, never stored: not in the household's row, a receipt or an export. The answer to a change has it too, and it is always true there | It is about the caller, and a permission can be taken away. A screen replaces its copy of the settings with the answer to a change, and would otherwise lose it |
+| New fields in the settings answer | Optional in both contracts, although always returned | As in 6a: clients typed against the previous drafts stay valid |
+| Off, but the cache knows that nobody knows it | The online steps still say `disabled` | The client can then say why there is no suggestion |
+| Circuit breaker | Three failures in a row leave a provider alone for 5 minutes. Then one request tries it; the others keep skipping it until that one succeeds. HTTP 429 counts as a failure | In this process, so it is empty after a restart, and several server processes each have their own. The cost is a few extra requests. A table would mean a write for every request |
+| Limit | 15 online lookups per household in any 60 seconds, not the 30 of the example. Also in this process | Open Food Facts allows 15 product reads a minute for one address and says that it may block addresses that go over it. An HA-local instance has one household. Answers from steps 1 to 3 do not count |
+| Time | 2 seconds per provider and 4 for all. Each request runs beside the lookup, at most 4 per provider | The standard library cannot limit how long finding a server's address takes, which without a network can be 10 seconds or more |
+| No database transaction during a request | Step 1, the cache and the setting are read in short transactions of their own | A slow provider must not hold a connection |
+| HTTP client | `urllib` from the standard library. No new dependency | One GET with a fixed form. Certificates are verified, a redirect is an error, and an answer has a size limit. It uses the server's proxy settings |
+| Open Food Facts | API v3 | Its documentation recommends v3 for new integrations and calls v2 deprecated |
+| Product without a name | A miss | A brand alone is no name for an item, and the next provider may know more |
+| Text from a provider | One line, no control characters, at most 200 or 100 characters | Anyone can edit Open Food Facts |
+| New outcomes in `attempts` | `circuit_open`, `rate_limited`, `unsupported` | #237 lists hit, miss, error, timeout and disabled. The screen needs to tell "try again later" from "nobody knows it" |
+| Credit | `attribution` has a text, a link to the product and the licence, only for Open Food Facts | Its licence (ODbL) asks for it. Screens must show it with the suggestion |
+| Size of the answer | The first 50 Types and stock rows, with how many there are | As the first page of the existing barcode reads |
+
+- **Barcode in the address.** The endpoint has the code in its path, as #237 says, and so do the existing barcode reads in their query. An access log would contain it. The Mac preview writes none. Our own log lines never contain a barcode or a household.
+- **Hosted, later.** All households of a hosted instance share one address, so a limit per household does not protect the providers' limits there. It needs one for the instance before it is mounted.
+- **Costing.** A household with the paused costing marker is refused before anything is asked, as in every ordinary read.
+- **Not verified here.** Both clients follow the providers' published documentation. No request was made to the real services, in tests or by hand.
+
+Existing tests changed: the exact comparisons of household settings, which now have `onlineLookup` and `canManage`; the head revision; the excluded tables of the export; the path parameters in the HTTP route parity check; and the fake server in `HouseholdCurrencySettings.test.ts`, because a change may now leave the currency out.

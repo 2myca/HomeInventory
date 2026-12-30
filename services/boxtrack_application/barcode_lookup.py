@@ -1,0 +1,296 @@
+"""One barcode, one call: the household first, online providers last (#237).
+
+| Step | Source | Runs |
+| --- | --- | --- |
+| 1 | The household's Types and stock | Always |
+| 2 | Global types | Always; empty until #238 |
+| 3 | The instance-wide cache | Always |
+| 4, 5 | Open Food Facts, UPCitemdb | Unless the household turned online lookup off |
+
+The first hit ends it. A miss, an error, a timeout, a provider that is off or
+one that is being left alone goes on to the next step. Nothing is ever created.
+
+The limit per household, the circuit breakers and the log's memory live in this
+process. With several server processes each has its own; they start empty.
+"""
+from collections import deque
+from datetime import date, datetime, timedelta, timezone
+import logging
+from queue import Empty, SimpleQueue
+from threading import BoundedSemaphore, Lock, Thread
+from time import monotonic
+from typing import Protocol
+from uuid import UUID
+
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
+
+from services.boxtrack_persistence.barcode_cache import CachedAnswer, read_answer, store_answer
+from .barcode_codes import equivalent_codes, is_product_code, normalized_code
+from .barcode_providers import ProviderError, ProviderTimeout, Suggestion
+from .household_settings import HouseholdSettingsService
+from .inventory_reads import InventoryReadService
+
+PROVIDER_SECONDS, TOTAL_SECONDS = 2.0, 4.0
+HIT_DAYS, NOT_FOUND_DAYS = 180, 7
+# Open Food Facts allows 15 product reads a minute for one address and may block
+# an address that goes over it. An HA-local instance has one household.
+LOOKUPS_PER_MINUTE = 15
+BREAKER_FAILURES, BREAKER_SECONDS = 3, 300
+CALLS_AT_ONCE = 4  # per provider
+LOG_SECONDS = 3600
+
+logger = logging.getLogger("boxtrack.barcode_lookup")
+
+
+class GlobalTypes(Protocol):
+    """Step 2. #238 supplies the real one."""
+
+    def by_barcode(self, codes: tuple[str, ...]) -> tuple[dict, ...]:
+        """The global Types with any of these exact codes."""
+
+
+class NoGlobalTypes:
+    def by_barcode(self, codes):
+        return ()
+
+
+class CircuitBreaker:
+    """Leaves a provider alone for a while after several failures in a row."""
+
+    def __init__(self, clock=monotonic):
+        self._clock, self._lock = clock, Lock()
+        self._failures, self._next_trial = 0, 0.0
+
+    def allows(self) -> bool:
+        with self._lock:
+            if self._failures < BREAKER_FAILURES:
+                return True
+            if self._clock() < self._next_trial:
+                return False
+            # One trial. The others keep skipping until it has succeeded.
+            self._next_trial = self._clock() + BREAKER_SECONDS
+            return True
+
+    def record(self, succeeded: bool) -> None:
+        with self._lock:
+            self._failures = 0 if succeeded else self._failures + 1
+            if self._failures >= BREAKER_FAILURES:
+                self._next_trial = self._clock() + BREAKER_SECONDS
+
+
+class LookupLimit:
+    """At most so many online lookups per household in any 60 seconds."""
+
+    def __init__(self, clock=monotonic):
+        self._clock, self._lock = clock, Lock()
+        self._recent: dict[UUID, deque[float]] = {}
+
+    def take(self, group_id: UUID) -> bool:
+        with self._lock:
+            now = self._clock()
+            # Also forgets households that have stopped, so this cannot grow.
+            for group in list(self._recent):
+                times = self._recent[group]
+                while times and times[0] <= now - 60:
+                    times.popleft()
+                if not times:
+                    del self._recent[group]
+            times = self._recent.setdefault(group_id, deque())
+            if len(times) >= LOOKUPS_PER_MINUTE:
+                return False
+            times.append(now)
+            return True
+
+
+class OccasionalLog:
+    """The same problem is reported at most once an hour."""
+
+    def __init__(self, clock=monotonic):
+        self._clock, self._lock = clock, Lock()
+        self._last: dict[str, float] = {}
+
+    def warn(self, problem: str, message: str, *values) -> None:
+        with self._lock:
+            now = self._clock()
+            if problem in self._last and now < self._last[problem] + LOG_SECONDS:
+                return
+            self._last[problem] = now
+        logger.warning(message + " Reported at most once an hour.", *values)
+
+
+class OnlineLookup:
+    """Steps 4 and 5, with everything that protects the providers and us.
+
+    One for the whole application, so both API versions share the limits. The
+    household is only counted here; it never reaches a provider.
+    """
+
+    def __init__(self, providers, *, clock=monotonic):
+        self.providers = {provider.name: provider for provider in providers}
+        self._clock = clock
+        self._breakers = {name: CircuitBreaker(clock) for name in self.providers}
+        self._slots = {name: BoundedSemaphore(CALLS_AT_ONCE) for name in self.providers}
+        self._limit = LookupLimit(clock)
+        self.log = OccasionalLog(clock)
+
+    def skipped(self, outcome: str) -> list[dict]:
+        return [{"provider": name, "outcome": outcome} for name in self.providers]
+
+    def ask(self, code: str, *, group_id: UUID) -> tuple[str | None, Suggestion | None, list[dict]]:
+        """The provider that knew the code, its suggestion, and how each one answered."""
+        if not self._limit.take(group_id):
+            return None, None, self.skipped("rate_limited")
+        attempts, deadline = [], self._clock() + TOTAL_SECONDS
+        for name, provider in self.providers.items():
+            outcome, suggestion = self._ask_one(name, provider, code, deadline)
+            attempts.append({"provider": name, "outcome": outcome})
+            if suggestion is not None:
+                return name, suggestion, attempts
+        return None, None, attempts
+
+    def _ask_one(self, name, provider, code, deadline):
+        seconds = min(PROVIDER_SECONDS, deadline - self._clock())
+        if seconds <= 0:
+            return "timeout", None  # our time is up; that says nothing about this provider
+        breaker = self._breakers[name]
+        if not breaker.allows():
+            return "circuit_open", None
+        try:
+            suggestion = self._within(seconds, name, lambda: provider.look_up(code, seconds))
+        except Exception as error:
+            breaker.record(False)
+            reason = error.reason if isinstance(error, ProviderError) else "answer"
+            self._report(provider, reason)
+            return ("timeout" if isinstance(error, ProviderTimeout) else "error"), None
+        breaker.record(True)
+        return ("miss" if suggestion is None else "hit"), suggestion
+
+    def _within(self, seconds, name, call):
+        """Never wait longer than this for a provider.
+
+        Its own timeouts do not cover looking up the server's name: without a
+        network that alone can take 10 seconds or more. So the call runs beside
+        the request. A call that hangs ends by itself, and few can pile up.
+        """
+        slots = self._slots[name]
+        if not slots.acquire(blocking=False):
+            raise ProviderError("busy")
+        answers = SimpleQueue()
+
+        def run():
+            try:
+                answer = call(), None
+            except Exception as error:
+                answer = None, error
+            finally:
+                slots.release()
+            answers.put(answer)
+
+        try:
+            Thread(target=run, name=f"barcode-{name}", daemon=True).start()
+        except RuntimeError:
+            slots.release()
+            raise ProviderError("busy") from None
+        try:
+            result, error = answers.get(timeout=seconds)
+        except Empty:
+            raise ProviderTimeout() from None
+        if error is not None:
+            raise error
+        return result
+
+    def _report(self, provider, reason):
+        """For the operator. Never the barcode, the household or the provider's words."""
+        if reason in ("network", "timeout"):
+            # One line for all of them: if one is blocked, the others are too.
+            self.log.warn("connection", "Online barcode lookup: no answer from %s (%s). If this server blocks "
+                          "outbound HTTPS, allow it to %s, or turn off online lookup for the household.",
+                          provider.host, reason, " and ".join(each.host for each in self.providers.values()))
+        else:
+            self.log.warn(f"{provider.name}:{reason}", "Online barcode lookup: %s gave no usable answer (%s).",
+                          provider.host, {"limit": "its request limit is reached", "status": "unexpected HTTP status",
+                                          "answer": "unexpected answer", "busy": "too many calls at once"}.get(reason, "error"))
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+class BarcodeLookupService:
+    def __init__(self, engine: Engine, *, reads: InventoryReadService, settings: HouseholdSettingsService,
+                 online: OnlineLookup, global_types: GlobalTypes = NoGlobalTypes(), today=_today):
+        """`reads` and `settings` check the household's access themselves, on every call."""
+        if not isinstance(reads, InventoryReadService) or not isinstance(settings, HouseholdSettingsService):
+            raise TypeError("Trusted inventory reads and settings are required")
+        if not isinstance(online, OnlineLookup):
+            raise TypeError("The application's online lookup is required")
+        self._engine, self._reads, self._settings = engine, reads, settings
+        self._online, self._global_types, self._today = online, global_types, today
+
+    def look_up(self, code: str, *, account_id: UUID, group_id: UUID) -> dict:
+        """No database transaction is open while a provider is asked."""
+        scope = {"account_id": account_id, "group_id": group_id}
+        codes, key = equivalent_codes(code), normalized_code(code)
+        household = self._reads.barcode_matches(codes, **scope)
+        attempts = []
+        answer = {"code": key, "source": "none", "cached": False, "household": household, "global": [],
+                  "suggestion": None, "attribution": None, "attempts": attempts}
+
+        def suggest(provider, suggestion):
+            answer.update(source=provider, attribution=self._online.providers[provider].attribution(key),
+                          suggestion={"name": suggestion.name, "brand": suggestion.brand, "quantity": suggestion.quantity})
+            return answer
+
+        def step(name, found):
+            attempts.append({"provider": name, "outcome": "hit" if found else "miss"})
+            return found
+
+        if step("household", household["types"]):
+            return {**answer, "source": "household"}
+        if step("global", found := list(self._global_types.by_barcode(codes))):
+            return {**answer, "source": "global", "global": found}
+
+        try:
+            stored = read_answer(self._engine, key, today=self._today())
+        except SQLAlchemyError as error:
+            self._cache_failed(error)
+            attempts.append({"provider": "cache", "outcome": "error"})
+            stored = None
+        else:
+            # An answer of a provider that this version no longer has cannot be credited.
+            if stored is not None and stored.provider is not None and stored.provider not in self._online.providers:
+                stored = None
+            step("cache", stored is not None and stored.provider is not None)
+        answer["cached"] = stored is not None
+        if stored is not None and stored.provider is not None:
+            return suggest(stored.provider, stored)
+
+        if not self._settings.online_lookup(**scope):
+            attempts += self._online.skipped("disabled")
+            return answer
+        if stored is not None:
+            return answer  # no provider knew it, less than NOT_FOUND_DAYS ago
+        if not is_product_code(key):
+            attempts += self._online.skipped("unsupported")
+            return answer
+
+        provider, suggestion, asked = self._online.ask(key, group_id=group_id)
+        attempts += asked
+        if suggestion is not None:
+            self._store(key, CachedAnswer(provider, suggestion.name, suggestion.brand, suggestion.quantity), HIT_DAYS)
+            return suggest(provider, suggestion)
+        # Only when every provider said so. One that did not answer may know it.
+        if asked and all(attempt["outcome"] == "miss" for attempt in asked):
+            self._store(key, CachedAnswer(None), NOT_FOUND_DAYS)
+        return answer
+
+    def _store(self, code, answer, days):
+        today = self._today()
+        try:
+            store_answer(self._engine, code, answer, expires_on=today + timedelta(days=days), today=today)
+        except SQLAlchemyError as error:
+            self._cache_failed(error)  # the answer itself is still good
+
+    def _cache_failed(self, error):
+        self._online.log.warn("cache", "Barcode lookup cache is not available (%s).", type(error).__name__)

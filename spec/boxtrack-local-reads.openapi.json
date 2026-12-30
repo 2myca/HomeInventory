@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BoxTrack HA-local inventory API",
-    "version": "1.0.0-draft.43",
+    "version": "1.0.0-draft.44",
     "description": "Isolated dedicated HTTPS origin only. Local cookie authentication and live household authorization. Creates, metadata edits and counted-stock movement require exact Origin, X-CSRF and live operation permission. Shared domain schemas reference the generated hosted inventory contract, not its security scheme. No deployed runtime or hosted token. Explicit physical confirmation is available locally; not a generic activity feed."
   },
   "servers": [
@@ -12741,6 +12741,115 @@
         "description": "Every segment that shows as one row with this one, in ascending ID order. The group key is no identity, so the read is anchored on a segment. Used-up segments are never listed, not even the anchor itself."
       }
     },
+    "/groups/{groupId}/barcodes/{code}/lookup": {
+      "get": {
+        "operationId": "lookUpBarcode",
+        "description": "What is known about a scanned barcode, in one call. The steps run in order and stop at the first hit: the household's Types and their stock, global types (none exist yet), earlier online answers of the whole instance, Open Food Facts, UPCitemdb. A 12-digit UPC-A and the same code with a leading 0 are one product, and both forms are matched exactly as stored. Only the barcode is ever sent to a provider, and only a GTIN with a correct check digit. A suggestion only prefills a new item: this creates and changes nothing in the household. Online steps take about 2 seconds each and 4 in total. A provider that fails never makes the request fail.",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "The code as scanned or typed, with its leading zeros.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,64}$",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarcodeLookupEnvelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or identifier",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked local session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "HTTPS or origin denied before route dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoundaryError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible inventory",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Identity or inventory unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/groups/{groupId}/household-settings": {
       "get": {
         "operationId": "getHouseholdSettings",
@@ -12835,11 +12944,11 @@
             }
           }
         },
-        "description": "The household's settings. Any member can read them. A household that never changed them has CAD at version 1."
+        "description": "The household's settings. Any member can read them. A household that never changed them has CAD and online lookup on, at version 1."
       },
       "patch": {
         "operationId": "updateHouseholdSettings",
-        "description": "Change the default currency. Household owner only: live boxtrack.household.manage permission. It prefills new money entries and changes no recorded or imported amount. There is no Undo: changing it back is the same edit. Every accepted change advances the version, also with the same code. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison.",
+        "description": "Change the default currency, online barcode lookup, or both. Household owner only: live boxtrack.household.manage permission. The currency prefills new money entries and changes no recorded or imported amount. There is no Undo: changing it back is the same edit. Every accepted change advances the version, also with the same value. Required Idempotency-Key: the same request within 24 hours returns the original result, before any version comparison.",
         "parameters": [
           {
             "name": "groupId",
@@ -18704,6 +18813,14 @@
             "pattern": "^[A-Z]{3}$",
             "description": "Prefills new money entries only. Never the currency of an amount that is already recorded. A saved code is still returned after ISO 4217 withdraws it."
           },
+          "onlineLookup": {
+            "type": "boolean",
+            "description": "Always returned. Whether the barcode lookup may ask online providers. When false, no barcode of this household is sent to one. True until the household changes it."
+          },
+          "canManage": {
+            "type": "boolean",
+            "description": "Always returned. Whether the calling account may change these settings (boxtrack.household.manage). It tells a screen what to offer and grants nothing: every change is authorized again. Always true in the answer to a change."
+          },
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -18715,14 +18832,16 @@
       "SetHouseholdSettings": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "defaultCurrency"
-        ],
         "properties": {
           "defaultCurrency": {
             "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "onlineLookup": {
+            "type": "boolean"
           }
-        }
+        },
+        "minProperties": 1,
+        "description": "One setting or both. A setting that is left out stays as it is."
       },
       "HouseholdSettingsEnvelope": {
         "type": "object",
@@ -19181,6 +19300,265 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/GroupDetailsChange"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "BarcodeLookup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "source",
+          "cached",
+          "household",
+          "global",
+          "suggestion",
+          "attribution",
+          "attempts"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{1,64}$",
+            "description": "The normalised code: a 12-digit UPC-A gets a leading 0. Every other code is unchanged."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "household",
+              "global",
+              "openfoodfacts",
+              "upcitemdb",
+              "none"
+            ],
+            "description": "Where the answer comes from. For an earlier online answer it is the original provider, with cached: true."
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "The answer is an earlier online one, also when it is that no provider knew the code. Nobody is told when or by whom the code was looked up."
+          },
+          "household": {
+            "$ref": "#/components/schemas/BarcodeLookupHousehold"
+          },
+          "global": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BarcodeLookupGlobalType"
+            },
+            "description": "Always empty until global types exist (#238)."
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BarcodeLookupSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BarcodeLookupAttribution"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Show this wherever the suggestion is shown."
+          },
+          "attempts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "$ref": "#/components/schemas/BarcodeLookupAttempt"
+            },
+            "description": "The steps that were reached, in order."
+          }
+        }
+      },
+      "BarcodeLookupHousehold": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "types",
+          "typeCount",
+          "stock",
+          "stockCount"
+        ],
+        "properties": {
+          "types": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/TypeRecord"
+            },
+            "description": "A barcode can belong to several Types; never assume that it identifies one. The first 50 by ID."
+          },
+          "typeCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All matching Types."
+          },
+          "stock": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/SearchMatch"
+            },
+            "description": "Stock of these Types that is not used up. The first 50 by ID; the paged barcode reads return the rest."
+          },
+          "stockCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All matching stock rows."
+          }
+        }
+      },
+      "BarcodeLookupGlobalType": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "globalTypeId",
+          "name",
+          "brand",
+          "quantity"
+        ],
+        "properties": {
+          "globalTypeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      },
+      "BarcodeLookupSuggestion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "brand",
+          "quantity"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "quantity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The size on the package, as the provider writes it, such as 400 g. Not a stock quantity."
+          }
+        },
+        "description": "Untrusted text of an online provider, to prefill a new item that the user confirms."
+      },
+      "BarcodeLookupAttribution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text",
+          "url",
+          "licenseUrl"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "licenseUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "BarcodeLookupAttempt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider",
+          "outcome"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "household",
+              "global",
+              "cache",
+              "openfoodfacts",
+              "upcitemdb"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "miss",
+              "error",
+              "timeout",
+              "disabled",
+              "circuit_open",
+              "rate_limited",
+              "unsupported"
+            ],
+            "description": "disabled: the household turned online lookup off. circuit_open: the provider failed several times and is left alone for a few minutes. rate_limited: too many online lookups by this household in the last minute. unsupported: not a product barcode, so it was not sent."
+          }
+        }
+      },
+      "BarcodeLookupEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BarcodeLookup"
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"

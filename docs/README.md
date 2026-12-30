@@ -18,7 +18,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | [MODERN-MAC.md](MODERN-MAC.md) | Actual modern Mac testing, observed startup gotchas and safe recovery |
 | [SCANNING-LABELS.md](SCANNING-LABELS.md) | UPC/QR workflows, Niimbot B1, shelf labels and audits |
 | [OFFLINE.md](OFFLINE.md) | Offline-first native/mobile sync and conflict rules |
-| [INTEGRATIONS.md](INTEGRATIONS.md) | MealPlanner, Square, workspaces and transformations |
+| [INTEGRATIONS.md](INTEGRATIONS.md) | MealPlanner, Square, online barcode providers, workspaces and transformations |
 | [PRESENTS.md](PRESENTS.md) | Gift lifecycle, confidential visibility and audience rules |
 | [MIGRATION.md](MIGRATION.md) | From the existing HA app toward GroundCore |
 | [DATA-MIGRATION.md](DATA-MIGRATION.md) | New domain mapping, reconciliation and loss-prevention gates |

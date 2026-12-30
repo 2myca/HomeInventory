@@ -59,7 +59,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None, barcode_lookup=None) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -468,6 +468,15 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def get_household_settings(group_id):
             _query(protocol, paging=False)
             return jsonify(protocol.detail_body(household_settings.get(**scope(group_id)), g.boxtrack_request_id))
+
+    if barcode_lookup is not None:
+        @blueprint.get("/groups/<group_id>/barcodes/<code>/lookup", provide_automatic_options=False)
+        def look_up_barcode(group_id, code):
+            identity = scope(group_id)
+            _query(protocol, paging=False)
+            if not re.fullmatch(r"[0-9]{1,64}", code):
+                raise protocol.validation("code", "Barcode must be 1 to 64 ASCII digits.")
+            return jsonify(protocol.detail_body(barcode_lookup.look_up(code, **identity), g.boxtrack_request_id))
 
     if workspace_preferences is not None:
         @blueprint.get("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)

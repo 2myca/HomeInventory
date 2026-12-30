@@ -1,0 +1,194 @@
+"""Online barcode providers (#237): the only code that calls another server.
+
+Privacy: a provider gets a barcode and a number of seconds, nothing else. So it
+cannot send a household, an account or a place, because it never sees one. The
+request has the barcode, the fixed field list and the User-Agent below.
+
+Built on the standard library. It uses the server's proxy settings, verifies
+certificates and never follows a redirect.
+"""
+from dataclasses import dataclass
+import json
+import re
+from time import monotonic
+from typing import Protocol
+import unicodedata
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+APP_NAME, APP_VERSION = "Comb", "0.1.0"
+CONTACT_VARIABLE = "BOXTRACK_LOOKUP_CONTACT_URL"
+DEFAULT_CONTACT_URL = "https://github.com/2myca/HomeInventory"
+MAX_ANSWER_BYTES = 512 * 1024
+NAME_LENGTH, DETAIL_LENGTH = 200, 100  # as barcode_lookup_cache
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    """What prefills New item. The user confirms it; nothing is created from it."""
+    name: str
+    brand: str | None = None
+    quantity: str | None = None
+
+
+class ProviderError(Exception):
+    """No usable answer. The reason is one of a few fixed words, never provider text."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class ProviderTimeout(ProviderError):
+    def __init__(self):
+        super().__init__("timeout")
+
+
+class BarcodeProvider(Protocol):
+    """Add a provider by writing one of these and listing it in `default_providers`."""
+    name: str  # in the response, in the OpenAPI enum and in the cache
+    host: str  # for the operator's log
+
+    def look_up(self, code: str, seconds: float) -> Suggestion | None:
+        """None when the provider answers that it does not know this code. No answer
+        in time is a ProviderTimeout, and anything else a ProviderError."""
+
+    def attribution(self, code: str) -> dict | None:
+        """What its licence asks to show next to a suggestion."""
+
+
+def user_agent(environ) -> str:
+    """Name, version and contact, as Open Food Facts asks for."""
+    contact = environ.get(CONTACT_VARIABLE) or DEFAULT_CONTACT_URL
+    # It becomes part of a header, and it is meant for a person to open.
+    if len(contact) > 200 or not re.fullmatch(r"https://[!-'*-~]+", contact):
+        raise ValueError(f"{CONTACT_VARIABLE} must be an https URL")
+    return f"{APP_NAME}/{APP_VERSION} ({contact})"
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None  # so a redirect is an HTTPError, like any other unexpected status
+
+
+class JsonClient:
+    """One GET, answered with a status and a JSON object, or a ProviderError."""
+
+    def __init__(self, agent: str):
+        self._headers = {"User-Agent": agent, "Accept": "application/json"}
+        self._opener = build_opener(_NoRedirect())
+
+    def get(self, url: str, seconds: float) -> tuple[int, dict]:
+        deadline = monotonic() + seconds
+        try:
+            try:
+                response = self._opener.open(Request(url, headers=self._headers), timeout=seconds)
+            except HTTPError as error:
+                response = error  # a status such as 404 comes with a body too
+            with response:
+                status = response.status
+                if status == 429:
+                    raise ProviderError("limit")
+                if status not in (200, 400, 404):
+                    raise ProviderError("status")
+                body = self._read(response, deadline)
+        except ProviderError:
+            raise
+        except TimeoutError:
+            raise ProviderTimeout() from None
+        except URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                raise ProviderTimeout() from None
+            raise ProviderError("network") from None
+        except Exception:
+            # Broken connections and broken HTTP. Never chained: the URL has the barcode.
+            raise ProviderError("network") from None
+        try:
+            answer = json.loads(body)
+        except (ValueError, RecursionError):
+            answer = None
+        if not isinstance(answer, dict):  # such as the page of a proxy or a hotel network
+            raise ProviderError("answer")
+        return status, answer
+
+    @staticmethod
+    def _read(response, deadline):
+        """The socket's timeout starts again with every packet, so the total is checked here."""
+        body = bytearray()
+        while chunk := response.read1(65536):
+            body += chunk
+            if len(body) > MAX_ANSWER_BYTES:
+                raise ProviderError("answer")
+            if monotonic() > deadline:
+                raise ProviderTimeout()
+        return bytes(body)
+
+
+def clean_text(value, limit: int) -> str | None:
+    """Provider text is typed in by strangers: one line, no control characters, bounded."""
+    if not isinstance(value, str):
+        return None
+    # A lone surrogate is valid JSON, but no database can store it.
+    kept = "".join(" " if unicodedata.category(char) in ("Cc", "Cs", "Zl", "Zp") else char for char in value)
+    return " ".join(kept.split())[:limit].rstrip() or None
+
+
+class OpenFoodFacts:
+    """https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/ (API v3)"""
+    name, host = "openfoodfacts", "world.openfoodfacts.org"
+
+    def __init__(self, client: JsonClient, *, base: str = "https://world.openfoodfacts.org"):
+        self._client, self._base = client, base
+
+    def look_up(self, code, seconds):
+        # The normalised form is also how Open Food Facts stores its codes.
+        status, answer = self._client.get(
+            f"{self._base}/api/v3/product/{code}?fields=product_name,generic_name,brands,quantity", seconds)
+        if status == 404:
+            return None
+        product = answer.get("product")
+        if status != 200 or not isinstance(product, dict):
+            raise ProviderError("answer")
+        name = clean_text(product.get("product_name"), NAME_LENGTH) or clean_text(product.get("generic_name"), NAME_LENGTH)
+        if name is None:
+            return None  # known, but there is nothing to suggest: the next provider may do better
+        brands = product.get("brands")
+        return Suggestion(name, clean_text(brands.split(",")[0], DETAIL_LENGTH) if isinstance(brands, str) else None,
+                          clean_text(product.get("quantity"), DETAIL_LENGTH))
+
+    def attribution(self, code):
+        return {"text": "Contains information from Open Food Facts, which is made available under the "
+                        "Open Database License (ODbL).",
+                "url": f"https://world.openfoodfacts.org/product/{code}",
+                "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"}
+
+
+class UpcItemDb:
+    """https://www.upcitemdb.com/wp/docs/main/development/ (trial: no key, 100 a day, 6 a minute)"""
+    name, host = "upcitemdb", "api.upcitemdb.com"
+
+    def __init__(self, client: JsonClient, *, base: str = "https://api.upcitemdb.com"):
+        self._client, self._base = client, base
+
+    def look_up(self, code, seconds):
+        # It lists a product whose EAN starts with 0 under the 12-digit UPC.
+        upc = code[1:] if len(code) == 13 and code[0] == "0" else code
+        status, answer = self._client.get(f"{self._base}/prod/trial/lookup?upc={upc}", seconds)
+        if answer.get("code") in ("NOT_FOUND", "INVALID_UPC"):
+            return None
+        items = answer.get("items")
+        if status != 200 or not isinstance(items, list):
+            raise ProviderError("answer")
+        for item in items:
+            if isinstance(item, dict) and (name := clean_text(item.get("title"), NAME_LENGTH)):
+                return Suggestion(name, clean_text(item.get("brand"), DETAIL_LENGTH), clean_text(item.get("size"), DETAIL_LENGTH))
+        return None
+
+    def attribution(self, code):
+        return None
+
+
+def default_providers(environ) -> tuple[BarcodeProvider, ...]:
+    """In the order in which they are asked. Nothing is sent before the first lookup."""
+    client = JsonClient(user_agent(environ))
+    return OpenFoodFacts(client), UpcItemDb(client)

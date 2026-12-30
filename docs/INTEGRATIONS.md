@@ -38,6 +38,33 @@ Transfers between rooms/shelves only change physical location. Allocating goods 
 
 MealPlanner owns its recipes, cooking guidance, nutrition and planned meals. The BoxTrack/inventory domain owns stock lots, availability, inventory movements and traceability. MealPlanner queries authorized household inventory; completed cooking writes idempotent consumption and production operations. It can produce leftovers, which are independently consumable or reusable in new meals. Cross-app sharing/permissions follow GroundCore's API and consent conventions; never query the other app's DB directly.
 
+## Online barcode providers (#237)
+
+The server asks these when neither the household nor the instance's cache knows a scanned barcode. The browser never does.
+
+| Provider | Address | Limits, as published on 2026-12-29 | Licence |
+| --- | --- | --- | --- |
+| Open Food Facts | `https://world.openfoodfacts.org` | 15 product reads a minute for each address; it may block an address that goes over | ODbL. Show the `attribution` of the answer with the suggestion |
+| UPCitemdb, trial | `https://api.upcitemdb.com` | 100 requests a day and 6 a minute for each address, without a key | Its own terms |
+
+What leaves the server:
+
+- the barcode, in the address of the request
+- the fixed list of fields that we want back
+- `User-Agent: Comb/0.1.0 (<contact address>)`, which Open Food Facts asks for
+
+For an operator:
+
+| Topic | What to know |
+| --- | --- |
+| Network | Outbound HTTPS to both addresses. The usual `HTTPS_PROXY` and `NO_PROXY` variables work |
+| When it is blocked | Lookups go on with what the household and the cache know. The log has one line about it, at most once an hour |
+| `BOXTRACK_LOOKUP_CONTACT_URL` | Optional. An https address where the provider can reach whoever runs this server. Default: this repository. An invalid one stops the start |
+| To turn it off | The household setting `onlineLookup`. It applies to new lookups at once |
+| A server that handles one request at a time | An online lookup can hold it for up to 4 seconds. The Mac preview is one |
+
+To add a provider, write a `BarcodeProvider` in `barcode_providers.py`, list it in `default_providers`, and add its name to both local OpenAPI files.
+
 ## Square and other POS (proposed)
 
 Introduce a provider-neutral Commerce adapter for product mapping, sellable inventory, paid orders/sales, refunds/cancellations, sync reconciliation and craft fair locations. Square can be a first adapter; do not make it core domain. Ensure POS inventory webhooks/orders cannot double-decrement stock; support offline reconciliation. Payments, taxes and merchant compliance remain within the POS/provider where appropriate.

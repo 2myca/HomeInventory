@@ -1,4 +1,8 @@
 """Compose authenticated inventory reads and mutations without importing GroundCore."""
+import os
+
+from services.boxtrack_application.barcode_lookup import BarcodeLookupService, OnlineLookup
+from services.boxtrack_application.barcode_providers import default_providers
 from services.boxtrack_application.inventory_reads import InventoryReadService
 from services.boxtrack_application.measured_stock_reads import CanonicalStockReadService
 from services.boxtrack_application.shared_media import SharedMediaService
@@ -23,8 +27,11 @@ from services.boxtrack_local_auth.sessions import LocalSessionStore
 
 
 def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, environ=None,
-                               enable_candidate_v2=False):
+                               enable_candidate_v2=False, barcode_providers=None):
     """Isolated local composition; explicit code-only opt-in for candidate v2.
+
+    `barcode_providers` replaces the online providers of the barcode lookup (#237),
+    for tests. Without it the real ones are used, at the first lookup that needs them.
 
     Defaults remain v1 only. No environment flag, request header or user
     preference activates v2, and this factory never writes mode markers.
@@ -38,6 +45,10 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
     app = create_local_auth_app(auth_engine, origin=origin, environ=environ)
     identity = LocalIdentityStore(auth_engine, environ=environ)
     sessions = LocalSessionStore(auth_engine, environ=environ)
+
+    # One for both versions: its limits are the instance's, not the contract's.
+    online = OnlineLookup(default_providers(os.environ if environ is None else environ)
+                          if barcode_providers is None else barcode_providers)
 
     def authenticate(request):
         return sessions.authenticate(read_session_cookie(request)).principal.account_id
@@ -66,7 +77,9 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
             service, authenticate=authenticate, protocol=LocalReadProtocol(),
             local_confirmation=True, local_labels=True, local_location_contents=True,
             local_box_activity=True, local_room_gallery=True, local_item_information=True,
-            local_warranty_policies=True, **common))
+            local_warranty_policies=True, **common,
+            barcode_lookup=BarcodeLookupService(inventory_engine, reads=service, settings=household_settings,
+                                                online=online)))
         app.register_blueprint(create_local_creation_routes(
             InventoryCreateService(inventory_engine, **permissions), authenticate=authenticate,
             origin=origin, updates=InventoryUpdateService(inventory_engine, **permissions),
