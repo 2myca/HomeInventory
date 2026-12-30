@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LocalModal from './LocalModal.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
-import SearchField from './ui/SearchField.vue'
+import CurrencyPicker from './ui/CurrencyPicker.vue'
 import LocalWarrantyPolicies from './LocalWarrantyPolicies.vue'
 import LocalRecordPicker from './LocalRecordPicker.vue'
 import LocalPageNav from './LocalPageNav.vue'
@@ -39,25 +39,9 @@ const tabId = useId()
 const pending = ref<Tab | 'close' | null>(null)
 const purchaseTab = ref<HTMLButtonElement | null>(null)
 const warrantyTab = ref<HTMLButtonElement | null>(null)
-const currencySelect = ref<HTMLSelectElement | null>(null)
-const currencyPicker = ref<InstanceType<typeof SearchField> | null>(null)
-const moreCurrencies = ref(false)
-const currencyQuery = ref('')
 const amountError = ref('')
 const warrantyError = ref('')
 const estimateInfo = ref(false)
-const commonCurrencies = ['CAD', 'USD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY', 'CHF', 'MXN']
-const currencyNames = new Intl.DisplayNames(['en'], { type: 'currency' })
-const allCurrencies = Intl.supportedValuesOf('currency')
-const currencyOptions = computed(() => [...new Set([
-  ...(!commonCurrencies.includes(householdCurrency.value) ? [householdCurrency.value] : []),
-  ...commonCurrencies, currency.value,
-])])
-const moreOptions = computed(() => {
-  const query = currencyQuery.value.trim().toLowerCase()
-  return allCurrencies.map(code => ({ id: code, label: code, detail: currencyNames.of(code) }))
-    .filter(option => (option.id + ' ' + option.detail).toLowerCase().includes(query))
-})
 const currencyFormat = computed(() => new Intl.NumberFormat('en-CA', { style: 'currency', currency: currency.value }))
 const minorUnits = computed(() => currencyFormat.value.resolvedOptions().maximumFractionDigits ?? 2)
 const currencySymbol = computed(() => currencyFormat.value.formatToParts(0).find(part => part.type === 'currency')?.value ?? currency.value)
@@ -91,25 +75,9 @@ function changeAmount(event: Event) {
   amount.value = (event.target as HTMLInputElement).value
   amountError.value = validateAmount()
 }
-function selectCurrency(event: Event) {
-  const select = event.target as HTMLSelectElement
-  if (select.value === 'more') {
-    select.value = currency.value
-    currencyQuery.value = ''
-    moreCurrencies.value = true
-    void nextTick(() => currencyPicker.value?.focus())
-  } else chooseCurrency(select.value)
-}
 function chooseCurrency(code: string) {
-  if (!currencyOptions.value.includes(code) && !allCurrencies.includes(code)) return
   currency.value = code
   amountError.value = validateAmount()
-  closeCurrencyPicker()
-}
-function closeCurrencyPicker() {
-  moreCurrencies.value = false
-  currencyQuery.value = ''
-  void nextTick(() => currencySelect.value?.focus())
 }
 function changeDuration(value: string) {
   duration.value = value
@@ -283,7 +251,6 @@ function switchTab(target: Tab) {
   else activateTab(target)
 }
 function activateTab(target: Tab) {
-  moreCurrencies.value = false
   policyPicker.value?.close()
   resetPolicyDraft()
   estimateInfo.value = false
@@ -510,19 +477,8 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
                   </div>
                   <p v-if="amountError" id="purchase-amount-error" class="purchase-field-error" role="alert">{{ amountError }}</p>
                 </div>
-                <div class="purchase-field">
-                  <label for="purchase-currency">Currency</label>
-                  <select id="purchase-currency" ref="currencySelect" :value="currency" @change="selectCurrency">
-                    <option v-for="code in currencyOptions" :key="code" :value="code">{{ code }}</option>
-                    <option value="more">More currencies…</option>
-                  </select>
-                </div>
-              </div>
-              <div v-if="moreCurrencies" class="purchase-currency-search">
-                <SearchField id="purchase-currency-search" ref="currencyPicker" label="Search currencies" :query="currencyQuery"
-                  :options="moreOptions" :selected-id="currency" placeholder="Code or currency name"
-                  @query="currencyQuery = $event" @choose="chooseCurrency" />
-                <button type="button" class="small-action" aria-label="Cancel currency search" @click="closeCurrencyPicker">Cancel</button>
+                <CurrencyPicker id="purchase-currency" :model-value="currency" :default-currency="householdCurrency"
+                  :active="tab === 'purchase'" @update:model-value="chooseCurrency" />
               </div>
               <div class="purchase-field">
                 <label for="purchase-store">Store</label>
@@ -639,8 +595,6 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
 .purchase-money-field input:focus-visible { outline: none; }
 .purchase-money-field:has([aria-invalid="true"]) { border-color: var(--color-danger, #a32626); }
 .purchase-field-error { color: var(--color-danger, #a32626); font-size: .875rem; }
-.purchase-currency-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.purchase-currency-search > button { min-height: 44px; }
 .purchase-hints { display: grid; gap: 4px; }
 .purchase-warranty-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .purchase-warranty-row select { width: auto; min-width: 110px; }

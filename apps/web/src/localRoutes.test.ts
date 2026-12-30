@@ -61,6 +61,18 @@ describe('local shareable routes', () => {
       'recipes/' + id + '/edit?save=true', 'events/' + id + '/delete', 'events/new/submit', 'events/new?quantity=1', 'events/new/recipes/' + id + '/revisions/0', 'events/new/recipes/' + id + '/revisions/2147483648', 'lots/' + id + '?submit=true'])
       expect(parseLocalRoute(root + bad)).toBeNull()
   })
+  it('round trips the scoped Settings list and each working tab only', () => {
+    const root = '#/groups/' + groupId + '/settings'
+    expect(parseLocalRoute(root)).toEqual({ kind: 'settings', groupId })
+    expect(localRouteHash({ kind: 'settings', groupId })).toBe(root)
+    for (const tab of ['account', 'household', 'workspaces', 'scanner'] as const) {
+      const route = { kind: 'settings', groupId, tab } as const
+      expect(parseLocalRoute(root + '/' + tab)).toEqual(route)
+      expect(localRouteHash(route)).toBe(root + '/' + tab)
+    }
+    for (const suffix of ['/billing', '/administration', '/general', '/pack', '/labels', '/Account', '/scanner/', '/account?save=true'])
+      expect(parseLocalRoute(root + suffix)).toBeNull()
+  })
   it('round trips scoped warranty policy list, create, detail and edit routes', () => {
     for (const route of [
       { kind: 'warranty-policy', groupId },

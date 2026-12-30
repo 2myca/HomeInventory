@@ -167,8 +167,9 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
 <template>
   <section class="local-settings" aria-label="Warranty policies">
     <template v-if="!contextual">
-      <button type="button" class="text-button" :disabled="editor" @click="emit('back')">← Settings</button>
+      <button type="button" class="text-button" :disabled="editor" @click="emit('back')">← Workspaces</button>
       <h1>Warranty policies</h1>
+      <p class="subtle">This household</p>
       <p class="subtle">Reusable household extension rules. A policy does not prove that a purchase qualifies. Use a descriptive name, never a card number.</p>
     </template>
     <template v-if="!editor">

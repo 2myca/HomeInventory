@@ -41,6 +41,7 @@ function navForRoute(route: LocalRoute | null): Workspace {
     case 'section':
     case 'create': return route.resource === 'boxes' ? 'pack' : route.resource
     case 'stock': return 'items'
+    case 'settings':
     case 'warranty-policy': return 'settings'
     case 'task':
       if (route.action === 'pack-box' || route.action === 'box-action') return 'pack'

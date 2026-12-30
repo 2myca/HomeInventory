@@ -4,9 +4,9 @@ const { prefs, set } = useScannerPrefs()
 </script>
 
 <template>
-  <!-- Move to Settings → Scanner when the #240 settings shell lands. -->
   <section class="detail scanner-settings" aria-label="Scanner (on this device)">
-    <h2>Scanner (on this device)</h2>
+    <h2>Feedback</h2>
+    <p class="subtle">On this device</p>
     <label class="workspace-setting-row">
       <span>Beep when a code is scanned</span>
       <input type="checkbox" role="switch" class="local-switch" :checked="prefs.sound" @change="set('sound', ($event.target as HTMLInputElement).checked)" />
