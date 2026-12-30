@@ -5,24 +5,23 @@ import RecentRecords from '../RecentRecords.vue'
 import helloBee from '../../assets/brand/characters/comb-bee-hello.webp'
 import { usePackingStore } from '../../stores/packing'
 import LocalIcon from '../LocalIcon.vue'
-import { workspaces } from '../../workspaces'
+import { shownModules, useModuleStates } from '../../workspaces'
+import type { StockViewRoute } from '../../localRoutes'
 import type { LocalInventory } from '../../localApi'
 import type { InventoryClient, PackingItem } from '../../packingQuantity'
 type Box = LocalInventory['Container']
 type Location = LocalInventory['Location']
 type Item = PackingItem
 const props = defineProps<{ packingBusy: boolean; packingError: string; preferences: LocalInventory['WorkspacePreferences'] | null; boxes: Box[]; locations: Location[]; allLocations: Location[]; items: Item[]; observedOrder?: readonly string[]; loading: boolean; unavailable: boolean; lookupLoading?: boolean; lookupError?: string; disabled?: boolean; inventory?: InventoryClient }>()
-const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; resumePacking: []; locations: []; items: []; retry: []; settings: []; retryPacking: []; workspace: ['pantry' | 'make-sell']; expired: [] }>()
+const emit = defineEmits<{ box: [string]; location: [Location]; item: [Item]; pack: []; resumePacking: []; locations: []; items: []; retry: []; settings: []; retryPacking: []; workspace: [StockViewRoute['view']]; expired: [] }>()
 const packingStore = usePackingStore()
 const packingCount = computed(() => packingStore.session?.boxes.length ?? 0)
 const places = computed(() => props.allLocations.filter(location => location.parentId === null))
 const hour = new Date().getHours()
 const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-type Workspace = { id: (typeof workspaces)[number]['id']; available: boolean }
-function isVisible(workspace: Workspace) {
-  return workspace.id === 'storage' || (workspace.available && props.preferences !== null && !props.preferences.disabledWorkspaces.includes(workspace.id))
-}
-const visible = computed(() => workspaces.filter(isVisible))
+const modules = useModuleStates(() => props.preferences)
+const visible = computed(() => shownModules(modules.value).flatMap(module =>
+  module.homeCard ? [{ module, card: module.homeCard }] : []))
 const emptyHome = computed(() => !props.loading && !props.unavailable && !props.lookupLoading && !props.lookupError &&
   !props.boxes.length && !props.locations.length && !props.items.length && !props.allLocations.length)
 </script>
@@ -58,12 +57,12 @@ const emptyHome = computed(() => !props.loading && !props.unavailable && !props.
           @location="emit('location', $event)" @locations="emit('locations')" />
       </template>
     </RecentRecords>
-    <section v-if="visible.some(workspace => workspace.id !== 'storage')" aria-label="Workspaces">
+    <section v-if="visible.length" aria-label="Workspaces">
       <h2>Workspaces</h2>
       <div class="comb-workspaces">
-        <template v-for="workspace in visible" :key="workspace.id">
-          <button v-if="workspace.id === 'pantry' || workspace.id === 'make-sell'" type="button" :disabled="disabled" class="comb-workspace-shortcut" :class="workspace.id" :aria-label="workspace.name" @click="emit('workspace', workspace.id)">
-            <span class="comb-workspace-icon"><LocalIcon :name="workspace.id" /></span><span class="comb-workspace-copy"><strong>{{ workspace.name }}</strong><span>{{ workspace.id === 'pantry' ? 'See what is in your pantry' : 'Manage things you make and sell' }}</span></span><LocalIcon name="chevron-right" />
+        <template v-for="{ module, card } in visible" :key="module.id">
+          <button type="button" :disabled="disabled" class="comb-workspace-shortcut" :class="module.id" :aria-label="module.name" @click="emit('workspace', card.view)">
+            <span class="comb-workspace-icon"><LocalIcon :name="card.icon" /></span><span class="comb-workspace-copy"><strong>{{ module.name }}</strong><span>{{ card.description }}</span></span><LocalIcon name="chevron-right" />
           </button>
         </template>
       </div>

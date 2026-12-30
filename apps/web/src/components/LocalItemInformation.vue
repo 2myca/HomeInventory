@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { nextTick, inject, onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
+import { purposeLabel, rowMarkers, useModuleStates } from '../workspaces'
+import ModuleTeasers from './ModuleTeasers.vue'
+import ModuleItemSlots from './ModuleItemSlots.vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalSegmentDetails from './LocalSegmentDetails.vue'
 import LocalStockGroupUnits from './LocalStockGroupUnits.vue'
@@ -343,17 +346,9 @@ function wholeSegment(row: Match) {
   return typeof total === 'number' || typeof quantity === 'number' ? total === quantity
     : total.unit === quantity.unit && total.amount === quantity.amount
 }
-function usePills(row: Match): { key: string; label: string }[] {
-  const group = groupFor(row)
-  if (!group) return row.purpose ? [{ key: row.purpose, label: row.purpose === 'sale' ? 'For sale' : 'Household' }] : []
-  const entries = (['sale', 'household', 'unassigned'] as const).filter(key => {
-    const amount = group.byPurpose[key]
-    return typeof amount === 'number' ? amount > 0 : /[1-9]/.test(amount.amount)
-  })
-  return entries.filter(key => key !== 'unassigned' || entries.length > 1).map(key => ({
-    key, label: (key === 'sale' ? 'For sale' : key === 'household' ? 'Household' : 'Unassigned') +
-      (entries.length > 1 ? ' · ' + quantityText(group.byPurpose[key], true) : ''),
-  }))
+const modules = useModuleStates()
+function usePills(row: Match) {
+  return rowMarkers(modules.value, { purpose: row.purpose, byPurpose: groupFor(row)?.byPurpose })
 }
 function editDetails(row: Match, member?: Member, unit?: number, segmentOnly = false) {
   if (detailTarget.value || undoBusy.value || !groupFor(row)) return
@@ -631,7 +626,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
               <section v-if="stockDetails" aria-label="Batch and intended use" class="item-unit-details">
                 <h3>Batch &amp; intended use</h3>
                 <div class="item-field-grid item-context-fields">
-                  <div><span>Intended use</span><strong>{{ stockDetails.purpose === 'sale' ? 'For sale' : stockDetails.purpose === 'household' ? 'Household use' : 'Unassigned' }}</strong></div>
+                  <div v-if="purposeLabel(modules, stockDetails.purpose)"><span>Intended use</span><strong>{{ purposeLabel(modules, stockDetails.purpose) }}</strong></div>
                   <div><span>Batch code</span><strong>{{ stockDetails.lot?.batchCode || 'Not recorded' }}</strong></div>
                   <div><span>Production date</span><strong>{{ stockDetails.lot?.producedOn || 'Not recorded' }}</strong></div>
                   <div><span>Expiry date</span><strong>{{ stockDetails.lot?.expiresOn || 'Not recorded' }}</strong></div>
@@ -678,9 +673,12 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
             </div>
             <p class="subtle item-stock-guidance">Select an item at a location below to view or edit its individual details.</p>
           </section>
+          <ModuleItemSlots place="actions" :item="item" :context="{ inventory, stock: selectedStock, disabled: loading || undoBusy }" />
+          <ModuleTeasers place="item-page" :disabled="loading || undoBusy" />
           <p class="subtle item-quantity-note">Recorded quantities are not a physical stock confirmation.</p>
         </div>
       </div>
+      <ModuleItemSlots place="sections" :item="item" :context="{ inventory, stock: selectedStock, disabled: loading || undoBusy }" />
       <div class="item-tab-bar" aria-label="Item information sections">
         <button type="button" :aria-pressed="tab === 'stock'" @click="selectSection('stock')">Stock & locations</button>
         <button type="button" :aria-pressed="tab === 'history'" @click="selectSection('history')">Notes &amp; history</button>

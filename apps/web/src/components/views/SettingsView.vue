@@ -4,6 +4,7 @@ import type { LocalInventory } from '../../localApi'
 import type { InventoryClient } from '../../packingQuantity'
 import { defaultSettingsTab, localRouteHash, settingsTabs, type SettingsRoute, type SettingsTab, type WarrantyPolicyRoute } from '../../localRoutes'
 import { useRouteStore } from '../../stores/route'
+import ModuleSettingsGroups from '../ModuleSettingsGroups.vue'
 import LocalWorkspaceSettings from '../LocalWorkspaceSettings.vue'
 import LocalWarrantyPolicies from '../LocalWarrantyPolicies.vue'
 import ScannerSettings from '../ScannerSettings.vue'
@@ -86,6 +87,7 @@ function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
           </section>
         </template>
         <ScannerSettings v-else-if="activeTab === 'scanner'" />
+        <ModuleSettingsGroups v-if="route.kind === 'settings'" :tab="activeTab" :inventory="inventory" :group-id="groupId" />
       </div>
     </div>
   </section>

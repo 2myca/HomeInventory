@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { itemStockFilters, type ItemStockFilters } from '../localRoutes'
+import { useFilterValues, useModuleStates } from '../workspaces'
 import LocalIcon from './LocalIcon.vue'
 import BottomSheet from './ui/BottomSheet.vue'
 
@@ -19,11 +20,13 @@ let media: MediaQueryList | undefined
 const search = ref(props.filters.q ?? '')
 watch(() => props.filters.q, q => { if (search.value.trim() !== (q ?? '')) search.value = q ?? '' })
 const expiryMode = computed(() => props.filters.expiry ? 'unknown' : props.filters.expiresBy ? 'before' : '')
-const labels = { household: 'Household', sale: 'For sale', unassigned: 'Unassigned' }
+const modules = useModuleStates()
+const useOptions = computed(() => useFilterValues(modules.value))
 const pills = computed(() => {
   const result: { key: keyof ItemStockFilters; label: string }[] = []
   const f = props.filters
-  if (f.purpose) result.push({ key: 'purpose', label: labels[f.purpose] })
+  const use = useOptions.value.find(option => option.value === f.purpose)
+  if (use) result.push({ key: 'purpose', label: use.label })
   if (f.expiresBy) result.push({ key: 'expiresBy', label: 'Expires by ' + f.expiresBy })
   else if (f.expiry) result.push({ key: 'expiry', label: 'No expiry recorded' })
   if (f.q) result.push({ key: 'q', label: 'Search: ' + f.q })
@@ -120,7 +123,7 @@ onBeforeUnmount(() => {
           <div v-if="open" class="item-filter-fields">
             <label :for="useIdLabel">Use</label>
             <select :id="useIdLabel" :value="filters.purpose ?? ''" @change="change({ purpose: (value($event) || undefined) as ItemStockFilters['purpose'] })">
-              <option value="">All uses</option><option value="household">Household</option><option value="sale">For sale</option><option value="unassigned">Unassigned</option>
+              <option value="">All uses</option><option v-for="option in useOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
             <label :for="expiryId">Expiry</label>
             <select :id="expiryId" :value="expiryMode" @change="chooseExpiry(value($event))">
