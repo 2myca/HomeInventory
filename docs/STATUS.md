@@ -1,5 +1,10 @@
 # BoxTrack — Status
 
+## UI workstream — Group detail edit sheet (#263 part C), 2026-12-29
+
+Branch `group-details-sheet-263`, based on verified main `6cc75a7` (#265 merged).
+Front end only: one group read with shared/mixed values, definitions and record counts, and one token-guarded atomic group save with a single receipt/Undo. Expanded units and individual stock-record edits still use the single-segment path. On 412, reload the group before the next save, preserving compatible field edits; on an uncertain receipt, close and refresh without replay. The read limit prevents opening the form. No server, contract, generated type, migration, costing, activation or deployment change. Regressions in `LocalSegmentDetails.test.ts`; synthetic desktop/phone runtime screenshots and request counts in `tools/visual/find-dashboard.mjs`. CI and visual artifact in the PR. Next: owner review and squash-merge #263 part C; #241 remains separate.
+
 ## Server workstream — One read and one write for a display group (#263), 2026-12-29
 
 Branch `group-details-263` started on main `95c549b` (#260 merged), with main `bec2edd` (#264, below) merged in.
@@ -492,4 +497,3 @@ Home visual uplift on main `59d166f` (bee art #232, Done sheets #231 and box tab
 
 ### UI/UX Phase 5 Find empty state (part of #192)
 Small front-end slice on main `7c89946` (#233 merged; no open PRs at start). Shared RecentRecords, Find intro/scan and recent/place cards, and Home welcome lookup-state guard. LocalInventoryView remains 1,218 lines. Existing functional and wider Phase 5 roadmap is unchanged. GitHub Actions only for acceptance, with final results and links to both synthetic Find landing screenshots recorded in PR #235. No production, server, API, persistence, data, packing safety or workflow changes.
-
