@@ -7048,7 +7048,8 @@ class PersistenceTests(unittest.TestCase):
         ids = [self._segment(f, 2, length=3) for _ in range(3)]
         elsewhere = self._segment(f, 2, length=3, box=f.other_box)
         def after_listing(change, *, error=None):
-            """`change` is saved after the write has listed the members and before it holds anything."""
+            """`change` is saved after the write has listed the members and before it holds any stock.
+            Without a receipt of its own, because MariaDB can lock the gap beside the one that is held."""
             token, pending = self._group(f, ids[0])["token"], [change]
             def late(*arguments):
                 if pending:
@@ -7060,10 +7061,11 @@ class PersistenceTests(unittest.TestCase):
                 with self.assertRaises(error):
                     self._set_group(f, ids[0], token, note="Mine")
         before = self._stored(f)
-        after_listing(lambda: f.stock.transfer_placement(elsewhere, {"quantity": 2, "containerId": str(f.box)}, **f.scope, expected_version=1, idempotency_key="join"), error=InventoryVersionMismatch)
+        move = lambda pid, version, box: lambda: f.stock.transfer_placement(pid, {"quantity": 2, "containerId": str(box)}, **f.scope, expected_version=version)
+        after_listing(move(elsewhere, 1, f.box), error=InventoryVersionMismatch)
         self.assertEqual({pid: fact[1] for pid, fact in self._stored(f)[0].items()}, {pid: fact[1] for pid, fact in before[0].items()})
         self.assertEqual(self._group(f, ids[0])["memberCount"], 4)
-        after_listing(lambda: f.stock.consume_placement(ids[2], {"quantity": 2}, **f.scope, expected_version=1, idempotency_key="leave"), error=InventoryVersionMismatch)
+        after_listing(move(ids[2], 1, f.other_box), error=InventoryVersionMismatch)
         self.assertEqual((self._group(f, ids[0])["memberCount"], self._shown(f, ids[0])["remark"]), (3, (False, None)))
         self.assertEqual(len(after_listing(lambda: None)["changes"]), 3)
         # Stock can be used up without the Type, so also while the write already waits for that segment.
@@ -7550,7 +7552,8 @@ class PersistenceTests(unittest.TestCase):
 
     def test_a_split_never_copies_values_from_before_it_waited(self):
         """On MariaDB its first read fixes what it sees, so a change saved before its lock refuses it,
-        even when the request already names the new version."""
+        even when the request already names the new version. That change writes no receipt: the split
+        holds one already, and MariaDB can lock the gap beside it when a page of receipts is full."""
         from services.boxtrack_application import inventory_updates, stock_transfers
         f = self._detail_fixture()
         writes = {
@@ -7564,7 +7567,9 @@ class PersistenceTests(unittest.TestCase):
                     def late(*arguments):
                         if pending:
                             pending.pop()
-                            self._set(f, source, 1, note="After")
+                            self._record(f, source, note="After")
+                            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                                session.get(Placement, (f.group, source)).version += 1
                         return share(*arguments)
                     count = len(self._stored(f)[0])
                     with patch.object(module, "share_types", late), self.assertRaises(InventoryVersionMismatch):
