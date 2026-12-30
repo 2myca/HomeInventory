@@ -564,7 +564,7 @@ reads are unchanged.
 | `outcome` | Meaning |
 | --- | --- |
 | `hit`, `miss` | It knew the code, or not |
-| `error`, `timeout` | No usable answer |
+| `error`, `timeout` | No usable answer, or the provider does not take this code. It may still know the product |
 | `disabled` | The household turned online lookup off |
 | `circuit_open` | The provider failed several times and is left alone for 5 minutes |
 | `rate_limited` | The whole server has used the requests that this provider allows for now, or this household asked for more online lookups in a minute than the server is set to, 30 by default |

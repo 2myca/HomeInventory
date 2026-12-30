@@ -19731,7 +19731,7 @@
               "rate_limited",
               "unsupported"
             ],
-            "description": "disabled: the household turned online lookup off. circuit_open: the provider failed several times and is left alone for a few minutes. rate_limited: the whole server has used the requests that this provider allows for now, or this household asked for too many online lookups in the last minute. unsupported: not a product barcode, so it was not sent."
+            "description": "error: no usable answer, or the provider does not take this code, so it may still know the product. disabled: the household turned online lookup off. circuit_open: the provider failed several times and is left alone for a few minutes. rate_limited: the whole server has used the requests that this provider allows for now, or this household asked for too many online lookups in the last minute. unsupported: not a product barcode, so it was not sent."
           }
         }
       },

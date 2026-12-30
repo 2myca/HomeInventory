@@ -70,7 +70,7 @@ The limits are counted for the whole server, because both providers count by add
 
 ### Is the UPCitemdb trial enough?
 
-For one household on normal days, yes. While packing for a move, the 100 a day can run out. Only a barcode that is new to the household and to the cache counts, but every item that is not food does, because Open Food Facts does not know it.
+For one household on normal days, yes. While packing for a move, the 100 a day can run out. Only a barcode that is new to the household and to the cache counts, but every item that is not food does, because Open Food Facts does not know it. A barcode that UPCitemdb answers with `NOT_FOUND` counts at every scan, because that answer is not stored; see [DECISIONS.md](DECISIONS.md).
 
 | Limit of the trial | Likely to be reached? |
 | --- | --- |

@@ -19,10 +19,10 @@ Branch `barcode-lookup-237` on verified main `41c8412` (#266 to #269 merged).
 - New optional server variables `BOXTRACK_LOOKUP_CONTACT_URL`, `BOXTRACK_LOOKUP_HOUSEHOLD_LIMIT` and `BOXTRACK_UPCITEMDB_KEY`; see [INTEGRATIONS.md](INTEGRATIONS.md).
 - **Blocked for a hosted service** until the providers' licences and the scale are settled; see DECISIONS.md.
 - UPC-E codes are not expanded: 58% of them are valid EAN-8 codes too. Needs an issue of its own; the reasons are in DECISIONS.md.
-- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (173 tests each), local HTTP on MariaDB 10.11 (42), local identity (1), unit (240), web typecheck, tests (588) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
-- **Not verified:** the real services. The tests use a fake server on the same machine. After merge, the owner looks up one food and one other product in the preview.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (174 tests each), local HTTP on MariaDB 10.11 (42), local identity (1), unit (250), web typecheck, tests (588) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- **Not verified:** the real services. The tests use a fake server on the same machine. After merge, the owner looks up one food, one other product and one barcode that nobody knows in the preview. For the last one UPCitemdb should say `miss`; if it says `error`, its `NOT_FOUND` has to be accepted after all.
 - Decisions: "Barcode lookup" in DECISIONS.md. Entry files: `barcode_lookup.py`, `barcode_providers.py`, `barcode_cache.py`.
-- The Claude review approved `865cb1d`; the owner's changes came after it. Next: a look at those, the second review by ChatGPT, the owner's merge, then the screens.
+- The Claude review approved `865cb1d`. The second review by ChatGPT asked for three changes at `5dc0ea0`; all are made, see "Review follow-up" in the PR. Next: ChatGPT's look at them, the owner's merge, then the screens.
 
 ## UI workstream — Group detail edit sheet (#263 part C), 2026-12-29
 
