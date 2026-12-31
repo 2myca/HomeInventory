@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import LocalModal from './LocalModal.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
 import CurrencyPicker from './ui/CurrencyPicker.vue'
@@ -337,10 +338,6 @@ const coverageInputsChanged = computed(() => warrantyNeedsSave.value || purchase
 const coverage = computed(() => !coverageInputsChanged.value ? savedEstimate.value : null)
 const coverageHint = computed(() => purchaseDate.value && duration.value.trim() && coverageInputsChanged.value
   ? 'Save to see when coverage ends.' : 'Add a purchase date and warranty length to see when coverage ends.')
-function formattedDate(value: string) {
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(value + 'T00:00:00Z'))
-}
 
 function expired(cause: unknown) {
   if (cause instanceof LocalApiError && cause.status === 401) {
@@ -510,7 +507,7 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
                 <p v-if="warrantyError" class="purchase-field-error" role="alert">{{ warrantyError }}</p>
               </div>
               <div class="purchase-coverage" aria-label="Manufacturer warranty estimate">
-                <p v-if="coverage">Covered until <time :datetime="coverage">{{ formattedDate(coverage) }}</time> · manufacturer</p>
+                <p v-if="coverage">Covered until <DateText :value="coverage" absolute /> · manufacturer</p>
                 <p v-else class="subtle">{{ coverageHint }}</p>
                 <button type="button" class="small-action purchase-info" aria-label="About the coverage estimate"
                   :aria-expanded="estimateInfo" :aria-controls="tabId + '-estimate-info'" @click="estimateInfo = !estimateInfo">ⓘ</button>
@@ -528,7 +525,7 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
             </template>
             <p v-else class="subtle">None</p>
             <p v-if="state.estimatedExtendedExpiry && !coverageInputsChanged && !policyDirty" class="subtle">
-              Estimated extension ends <time :datetime="state.estimatedExtendedExpiry">{{ formattedDate(state.estimatedExtendedExpiry) }}</time>
+              Estimated extension ends <DateText :value="state.estimatedExtendedExpiry" absolute />
             </p>
             <p v-if="!state.purchase || purchaseChanged || warrantyChanged" class="subtle">Save purchase and warranty details first.</p>
             <template v-else>

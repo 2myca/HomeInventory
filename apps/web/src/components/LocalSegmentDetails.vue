@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory as V1 } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -36,7 +37,17 @@ const maximum = ref(1)
 const measured = computed(() => !isCounted(props.row.placement.quantity))
 const perUnit = computed(() => props.unit !== undefined)
 const mixedPlaceholder = (id: string) => mixed.value.has(id) && !touched.value.has(id) ? 'Mixed' : undefined
-const readonlyRows = shallowRef<{ label: string; value: string }[]>([])
+type ReadonlyPart = string | { date: string; prefix?: string }
+const readonlyRows = shallowRef<{ label: string; parts: ReadonlyPart[] }[]>([])
+function datePart(value?: string | null, prefix?: string): ReadonlyPart | null {
+  return value ? { date: value, prefix } : null
+}
+function parts(...values: (ReadonlyPart | null | undefined)[]): ReadonlyPart[] {
+  return values.filter((value): value is ReadonlyPart => !!value)
+}
+function recorded(value: ReadonlyPart[] | null | undefined): ReadonlyPart[] {
+  return value?.length ? value : ['Not recorded']
+}
 let active = true
 onBeforeUnmount(() => { active = false })
 const changedElsewhere = (cause: unknown) => cause instanceof GroupChanged ||
@@ -143,8 +154,8 @@ async function readonlyValues(row: Exact) {
   const { data: details } = await props.inventory.stockDetails(id)
   if (details.placementId !== id || details.itemId !== row.item.id || details.version !== row.placement.version ||
       !sameQuantity(details.quantity, row.placement.quantity) || details.purpose !== row.purpose) throw new GroupChanged()
-  const values = { 'Serial number': '', 'Model number': '', 'Batch': details.lot?.batchCode ?? '',
-    'Expiry': details.lot?.expiresOn ?? '', 'Purchase price': '', 'Warranty': '' }
+  const values: Record<string, ReadonlyPart[]> = { 'Serial number': [], 'Model number': [], 'Batch': parts(details.lot?.batchCode),
+    'Expiry': parts(datePart(details.lot?.expiresOn)), 'Purchase price': [], 'Warranty': [] }
   if (countedOne(row.placement.quantity) && !details.lot) {
     const [{ data: asset }, { data: purchase }] = await Promise.all([
       props.inventory.placementAsset(id), props.inventory.purchaseWarranty(id),
@@ -152,12 +163,12 @@ async function readonlyValues(row: Exact) {
     if (asset.placementId !== id || purchase.placementId !== id || asset.version !== row.placement.version ||
         purchase.version !== row.placement.version || !sameQuantity(asset.quantity, row.placement.quantity) ||
         (asset.asset?.id ?? null) !== purchase.assetId || purchase.assetId !== details.assetId) throw new GroupChanged()
-    values['Serial number'] = asset.asset?.serialNumber ?? ''
-    values['Model number'] = asset.asset?.modelNumber ?? ''
-    if (purchase.purchase?.amount != null) values['Purchase price'] = purchase.purchase.currency + ' ' + purchase.purchase.amount
-    values.Warranty = [purchase.purchase?.warrantyDuration != null ? purchase.purchase.warrantyDuration + ' ' + purchase.purchase.warrantyUnit : '',
-      purchase.purchase?.estimatedManufacturerExpiry ? 'Est. ' + purchase.purchase.estimatedManufacturerExpiry : '',
-      purchase.policy?.name, purchase.estimatedExtendedExpiry ? 'Est. ' + purchase.estimatedExtendedExpiry : ''].filter(Boolean).join(' · ')
+    values['Serial number'] = parts(asset.asset?.serialNumber)
+    values['Model number'] = parts(asset.asset?.modelNumber)
+    if (purchase.purchase?.amount != null) values['Purchase price'] = [purchase.purchase.currency + ' ' + purchase.purchase.amount]
+    values.Warranty = parts(purchase.purchase?.warrantyDuration != null ? purchase.purchase.warrantyDuration + ' ' + purchase.purchase.warrantyUnit : '',
+      datePart(purchase.purchase?.estimatedManufacturerExpiry, 'Est. '),
+      purchase.policy?.name, datePart(purchase.estimatedExtendedExpiry, 'Est. '))
   }
   return values
 }
@@ -192,17 +203,17 @@ function setGroupRead(data: GroupRead) {
   archivedDisplays.value = archived
   const records = data.records
   const readOnlyFields = [
-    ['Serial number', 'serialNumber', records?.asset?.serialNumber],
-    ['Model number', 'modelNumber', records?.asset?.modelNumber],
-    ['Batch', 'batchCode', records?.lot?.batchCode],
-    ['Expiry', 'expiresOn', records?.lot?.expiresOn],
-    ['Purchase price', 'purchase', records?.purchase?.amount != null ? records.purchase.currency + ' ' + records.purchase.amount : null],
-    ['Warranty', 'warranty', records ? [records.purchase?.warrantyDuration != null ? records.purchase.warrantyDuration + ' ' + records.purchase.warrantyUnit : '',
-      records.purchase?.estimatedManufacturerExpiry ? 'Est. ' + records.purchase.estimatedManufacturerExpiry : '',
-      records.policy?.name, records.estimatedExtendedExpiry ? 'Est. ' + records.estimatedExtendedExpiry : ''].filter(Boolean).join(' · ') : null],
+    ['Serial number', 'serialNumber', parts(records?.asset?.serialNumber)],
+    ['Model number', 'modelNumber', parts(records?.asset?.modelNumber)],
+    ['Batch', 'batchCode', parts(records?.lot?.batchCode)],
+    ['Expiry', 'expiresOn', parts(datePart(records?.lot?.expiresOn))],
+    ['Purchase price', 'purchase', parts(records?.purchase?.amount != null ? records.purchase.currency + ' ' + records.purchase.amount : null)],
+    ['Warranty', 'warranty', records ? parts(records.purchase?.warrantyDuration != null ? records.purchase.warrantyDuration + ' ' + records.purchase.warrantyUnit : '',
+      datePart(records.purchase?.estimatedManufacturerExpiry, 'Est. '),
+      records.policy?.name, datePart(records.estimatedExtendedExpiry, 'Est. ')) : null],
   ] as const
   readonlyRows.value = readOnlyFields.map(([label, key, value]) => ({
-    label, value: records ? value || 'Not recorded' : 'On ' + data.recordCounts[key] + ' of ' + data.memberCount,
+    label, parts: records ? recorded(value) : ['On ' + data.recordCounts[key] + ' of ' + data.memberCount],
   }))
   groupRead.value = data
 }
@@ -269,7 +280,7 @@ async function loadSegment() {
   initial.value = Object.fromEntries(fields.value.map(field => [field.id, readValue(row, field.id)]))
   mixed.value = new Set()
   archivedDisplays.value = Object.fromEntries((row.details ?? []).map(detail => [detail.definitionId, detail.display]))
-  readonlyRows.value = Object.entries(readOnly).map(([label, value]) => ({ label, value: value || 'Not recorded' }))
+  readonlyRows.value = Object.entries(readOnly).map(([label, value]) => ({ label, parts: recorded(value) }))
   maximum.value = measured.value || perUnit.value ? 1 : countAmount(row.placement.quantity)
   record.value = row
 }
@@ -399,7 +410,7 @@ onMounted(() => load())
         </div>
       </div>
       <h3>Record-only details</h3>
-      <dl class="segment-readonly"><template v-for="entry in readonlyRows" :key="entry.label"><dt>{{ entry.label }}</dt><dd>{{ entry.value }}</dd></template></dl>
+      <dl class="segment-readonly"><template v-for="entry in readonlyRows" :key="entry.label"><dt>{{ entry.label }}</dt><dd><template v-for="(part, index) in entry.parts" :key="index"><template v-if="index"> · </template><template v-if="typeof part === 'string'">{{ part }}</template><template v-else>{{ part.prefix }}<DateText :value="part.date" absolute /></template></template></dd></template></dl>
       <p v-if="!valid || !quantityValid" role="status">Check the entered values.</p>
       <div class="local-form-actions">
         <button type="button" class="small-action" :disabled="saving" @click="emit('close')">Cancel</button>

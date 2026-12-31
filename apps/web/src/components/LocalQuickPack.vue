@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -637,8 +638,8 @@ onBeforeUnmount(() => {
         <li v-for="row in history.data" :key="row.id">
           <div class="result-info"><strong>{{ historyText(row) }}</strong>
             <span>{{ row.kind === 'acquire' ? 'Added new' : 'Moved existing' }}</span>
-            <span v-if="row.undoneAt" class="subtle">Undone {{ new Date(row.undoneAt).toLocaleString() }}</span></div>
-          <time :datetime="row.occurredAt">{{ new Date(row.occurredAt).toLocaleString() }}</time>
+            <span v-if="row.undoneAt" class="subtle">Undone <DateText :value="row.undoneAt" /></span></div>
+          <DateText :value="row.occurredAt" />
           <button v-if="!row.undoneAt" type="button" class="small-action" :aria-label="'Undo ' + historyText(row)" :disabled="locked || historyLoading" @click="confirmUndo(row)">Undo</button>
         </li>
       </ul>

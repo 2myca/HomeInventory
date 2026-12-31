@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory, type createLocalApi } from '../localApi'
 import LocalPageNav from './LocalPageNav.vue'
@@ -34,9 +35,6 @@ async function load(number = 1) {
     if (active && request === generation) loading.value = false
   }
 }
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
 onMounted(() => void load())
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
@@ -54,7 +52,7 @@ onBeforeUnmount(() => { active = false; ++generation })
           <div class="result-info">
             <strong>Box {{ row.container.number }} · {{ row.container.label || 'Untitled box' }}</strong>
             <BoxPackingBadges :state="states[row.container.id]" />
-            <span v-if="row.confirmation">Physically confirmed <time :datetime="row.confirmation.recordedAt">{{ formatTime(row.confirmation.recordedAt) }}</time></span>
+            <span v-if="row.confirmation">Physically confirmed <DateText :value="row.confirmation.recordedAt" /></span>
             <span v-else>Not physically confirmed at this location</span>
           </div>
           <button type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>

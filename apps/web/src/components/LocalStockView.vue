@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -196,9 +197,9 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
           <p class="subtle">{{ where(row) }}</p>
           <div class="item-field-grid">
             <div v-if="purposeLabel(modules, row.details.purpose)"><span>Intended use</span><strong>{{ purposeLabel(modules, row.details.purpose) }}</strong></div>
-            <div><span>Expiry date</span><strong>{{ row.details.lot?.expiresOn || 'Not recorded' }}</strong></div>
+            <div><span>Expiry date</span><strong><DateText :value="row.details.lot?.expiresOn" absolute /></strong></div>
             <div><span>Batch</span><strong>{{ row.details.lot?.batchCode || 'Not recorded' }}</strong></div>
-            <div><span>Production date</span><strong>{{ row.details.lot?.producedOn || 'Not recorded' }}</strong></div>
+            <div><span>Production date</span><strong><DateText :value="row.details.lot?.producedOn" absolute /></strong></div>
           </div>
           <div class="local-form-actions">
             <button type="button" class="small-action" @click="emit('open', row.match.item.id, row.details.placementId)">View stock record</button>

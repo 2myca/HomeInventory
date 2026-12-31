@@ -2538,7 +2538,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const view = () => wrapper.get('[aria-label="Pantry"]')
     expect(view().text()).toContain('TEST-BATCH')
-    expect(view().text()).toContain('2027-06-01')
+    expect(view().text()).toContain('1 Jun 2027')
     const route = '#/groups/' + session.groupId + '/stock-view/pantry'
     expect(window.location.hash).toBe(route)
     await view().findAll('button').find(button => button.text() === 'Expiring by date')!.trigger('click')
@@ -2746,7 +2746,7 @@ describe('first Mac feedback', () => {
     expect(await purchaseWrites[0]!.clone().json()).toMatchObject({ amount: '12345678.9012', currency: 'CAD', store: 'Hardware store', warrantyDuration: 24, warrantyUnit: 'months' })
     await wrapper.findAll('button').find(button => button.text() === 'Done')!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[aria-label="Details for this unit"]').text()).toContain('2027-02-28')
+    expect(wrapper.get('[aria-label="Details for this unit"]').text()).toContain('28 Feb 2027')
     await wrapper.get('[aria-label="Stock actions"]').findAll('button').find(button => button.text() === 'Purchase & warranty')!.trigger('click')
     await flushPromises()
     await wrapper.findAll('[role="tab"]').find(button => button.text() === 'Warranty')!.trigger('click')

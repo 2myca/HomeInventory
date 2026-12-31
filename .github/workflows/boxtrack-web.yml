@@ -51,6 +51,10 @@ jobs:
         run: npm run typecheck
       - name: Run component tests
         run: npm run test
+      - name: Check dates in a non-UTC timezone
+        env:
+          TZ: America/Vancouver
+        run: npm run test -- src/dateText.test.ts src/components/ui/DateText.test.ts
       - name: Build production assets
         run: npm run build
       - name: Build authenticated local interface separately

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { nextTick, inject, onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
 import { purposeLabel, rowMarkers, useModuleStates } from '../workspaces'
 import ModuleTeasers from './ModuleTeasers.vue'
@@ -628,8 +629,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
                 <div class="item-field-grid item-context-fields">
                   <div v-if="purposeLabel(modules, stockDetails.purpose)"><span>Intended use</span><strong>{{ purposeLabel(modules, stockDetails.purpose) }}</strong></div>
                   <div><span>Batch code</span><strong>{{ stockDetails.lot?.batchCode || 'Not recorded' }}</strong></div>
-                  <div><span>Production date</span><strong>{{ stockDetails.lot?.producedOn || 'Not recorded' }}</strong></div>
-                  <div><span>Expiry date</span><strong>{{ stockDetails.lot?.expiresOn || 'Not recorded' }}</strong></div>
+                  <div><span>Production date</span><strong><DateText :value="stockDetails.lot?.producedOn" absolute /></strong></div>
+                  <div><span>Expiry date</span><strong><DateText :value="stockDetails.lot?.expiresOn" absolute /></strong></div>
                 </div>
               </section>
               <section v-if="countedOne(selectedStock.placement.quantity) && !stockDetails?.lot" aria-label="Details for this unit" class="item-unit-details">
@@ -639,12 +640,12 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
                 <div v-else-if="unitAsset && unitPurchase" class="item-field-grid item-context-fields">
                   <div><span>Serial number</span><strong>{{ unitAsset.asset?.serialNumber || 'Not recorded' }}</strong></div>
                   <div><span>Model number</span><strong>{{ unitAsset.asset?.modelNumber || 'Not recorded' }}</strong></div>
-                  <div><span>Purchase date</span><strong>{{ unitPurchase.purchase?.purchaseDate || 'Not recorded' }}</strong></div>
+                  <div><span>Purchase date</span><strong><DateText :value="unitPurchase.purchase?.purchaseDate" absolute /></strong></div>
                   <div><span>Purchase price</span><strong>{{ unitPurchase.purchase?.amount != null ? unitPurchase.purchase.currency + ' ' + unitPurchase.purchase.amount : 'Not recorded' }}</strong></div>
                   <div><span>Manufacturer warranty</span><strong>{{ unitPurchase.purchase?.warrantyDuration != null ? unitPurchase.purchase.warrantyDuration + ' ' + unitPurchase.purchase.warrantyUnit : 'Not recorded' }}</strong></div>
-                  <div><span>Estimated manufacturer expiry</span><strong>{{ unitPurchase.purchase?.estimatedManufacturerExpiry || 'Not recorded' }}</strong></div>
+                  <div><span>Estimated manufacturer expiry</span><strong><DateText :value="unitPurchase.purchase?.estimatedManufacturerExpiry" absolute /></strong></div>
                   <div><span>Extension policy</span><strong>{{ unitPurchase.policy ? unitPurchase.policy.name + ' · v' + unitPurchase.policy.version : 'Not selected' }}</strong><small v-if="unitPurchase.policy && unitPurchase.policy.currentVersion !== unitPurchase.policy.version">Historical terms preserved</small></div>
-                  <div><span>Estimated extended expiry</span><strong>{{ unitPurchase.estimatedExtendedExpiry || 'Not recorded' }}</strong><small v-if="unitPurchase.estimatedExtendedExpiry">Estimate, not verified coverage</small></div>
+                  <div><span>Estimated extended expiry</span><strong><DateText :value="unitPurchase.estimatedExtendedExpiry" absolute /></strong><small v-if="unitPurchase.estimatedExtendedExpiry">Estimate, not verified coverage</small></div>
                 </div>
               </section>
               <p v-else-if="!stockDetails?.lot" class="subtle">{{ !isCounted(selectedStock.placement.quantity) ? 'Measured stock does not have individual serial or warranty records.' : countedMultiple(selectedStock.placement.quantity) ? 'Multiple units are counted together here. Identify one item to record its serial number or individual warranty without changing the total.' : 'No recorded unit here to attach individual details to.' }}</p>

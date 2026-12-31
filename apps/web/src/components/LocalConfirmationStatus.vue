@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { InventoryClient } from '../packingQuantity'
@@ -40,10 +41,6 @@ async function load() {
     if (active) loading.value = false
   }
 }
-function formatTime(value: string) {
-  // Server UTC; display in the user's browser timezone (local time).
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
 onMounted(load)
 onBeforeUnmount(() => { active = false })
 </script>
@@ -57,7 +54,7 @@ onBeforeUnmount(() => { active = false })
       <p v-else-if="error" role="alert">Confirmation status unavailable.</p>
       <p v-else-if="mismatch" role="status">Box details changed. Refresh before confirming.</p>
       <template v-else-if="confirmation">
-        <strong><time :datetime="confirmation.recordedAt">{{ formatTime(confirmation.recordedAt) }}</time></strong>
+        <strong><DateText :value="confirmation.recordedAt" /></strong>
         <p class="subtle">At {{ location }} · time recorded by Comb</p>
       </template>
       <p v-else-if="loaded">Not confirmed at the current location.</p>

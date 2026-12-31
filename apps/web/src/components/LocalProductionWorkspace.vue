@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -315,7 +316,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
       <template v-if="event && !loading">
         <button type="button" class="text-button" @click="go({ view: 'events' })">← All production</button>
         <div class="detail">
-          <h2>Completed production</h2><p>{{ new Date(event.occurredAt).toLocaleString() }}</p>
+          <h2>Completed production</h2><p><DateText :value="event.occurredAt" /></p>
           <button v-if="event.recipe" type="button" class="small-action" @click="openEventRecipe">Open recipe revision {{ event.recipe.version }}</button>
           <p v-else>Ad hoc production</p>
           <h3>Actual inputs</h3>
@@ -326,7 +327,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
           <h3>Actual outputs</h3>
           <div v-for="row in event.outputs" :key="row.lotId" class="production-line">
             <strong>{{ displayName(row.itemId) }} {{ stockQuantityText(row.quantity) }}</strong>
-            <p>Batch {{ row.batchCode || 'No code' }} · Produced {{ row.producedOn }} · Expiry {{ row.expiresOn || 'Not recorded' }}</p>
+            <p>Batch {{ row.batchCode || 'No code' }} · Produced <DateText :value="row.producedOn" absolute /> · Expiry <DateText :value="row.expiresOn" absolute /></p>
             <p>Initial intended use: {{ row.purpose || 'Unassigned' }}</p>
           </div>
           <p class="subtle">These are historical quantities and batch facts, not current stock balances.</p>
@@ -337,7 +338,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
         <button type="button" class="local-primary" @click="go({ view: 'events', operation: 'new' })">+ Record production</button>
         <p v-if="!events.data.length">No completed production recorded.</p>
         <ul v-else class="results-list"><li v-for="row in events.data" :key="row.id">
-          <button type="button" class="text-button" @click="go({ view: 'events', eventId: row.id })">{{ new Date(row.occurredAt).toLocaleString() }}</button>
+          <button type="button" class="text-button" @click="go({ view: 'events', eventId: row.id })"><DateText :value="row.occurredAt" absolute /></button>
           <span>{{ row.recipe ? 'Recipe revision ' + row.recipe.version : 'Ad hoc production' }}</span>
         </li></ul>
         <LocalPageNav :meta="events.meta" label="Production history" @page="load" />
