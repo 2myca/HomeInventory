@@ -1,6 +1,7 @@
 // Disposable runner: real candidate bundle, real cookie auth and TLS.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.CI !== 'true') throw new Error('Disposable CI only')
 const origin = 'https://127.0.0.1:58443'
 const browser = await chromium.launch()
@@ -20,14 +21,14 @@ try {
   await page.locator('#modern-search').fill('Test flour')
   await page.getByRole('button', { name: 'Search inventory', exact: true }).click()
   const results = page.getByRole('region', { name: 'Item results' })
-  await results.getByText('250 g', { exact: true }).waitFor()
+  await results.getByText('· 250g', { exact: true }).waitFor()
   assert(inventory.length && inventory.every(url => url.includes('/api/boxtrack/v2/')))
   const group = '018f0000-0000-7000-8000-000000000200'
   await page.goto(origin + '/#/groups/' + group + '/production/recipes')
   await page.getByRole('button', { name: 'CI bread', exact: true }).click()
-  await page.getByText('750.000001 g', { exact: true }).waitFor()
-  await page.getByText('125.5 mL', { exact: true }).waitFor()
-  await page.getByText('× 2', { exact: true }).waitFor()
+  await page.getByText('· 750.000001g', { exact: true }).waitFor()
+  await page.getByText('· 125.5mL', { exact: true }).waitFor()
+  await page.getByText('×2', { exact: true }).waitFor()
   assert(inventory.every(url => url.includes('/api/boxtrack/v2/')))
   // Continue from the known fixture created by the preceding real HTTP smoke.
   // Readbacks are ordinary authenticated GETs; every domain mutation below
@@ -104,8 +105,8 @@ try {
   await page.getByRole('button', { name: 'Review production', exact: true }).click()
   const review = page.locator('[aria-label="Review actual production"]')
   await review.waitFor({ state: 'visible' })
-  assert.match(await review.innerText(), /149\.999999 g/)
-  assert.match(await review.innerText(), /324 mL/)
+  assert.match(await review.innerText(), /149\.999999g/)
+  assert.match(await review.innerText(), /324mL/)
   assert.equal(mutations.length, 0, 'review must not mutate stock')
   assert.deepEqual((await placement(flourSource.placementId)).quantity, amount('250.000000', 'g'))
   assert.deepEqual((await placement(milkSource.placementId)).quantity, amount('374.500000', 'mL'))
@@ -145,7 +146,7 @@ try {
   assert.equal(await consume.getByRole('button', { name: 'Confirm consumption' }).isDisabled(), true)
   assert.equal(mutations.length, 1)
   await consume.locator('#consume-quantity').fill('0.000001')
-  await consume.getByText('149.999998 g', { exact: true }).waitFor()
+  await consume.getByText('149.999998g', { exact: true }).waitFor()
   const consumePath = '/placements/' + flourSource.placementId + '/consume'
   const [consumed] = await Promise.all([post(consumePath),
     consume.getByRole('button', { name: 'Confirm consumption', exact: true }).click()])
@@ -156,7 +157,7 @@ try {
   // Closing the form precedes the asynchronous stock reload. Navigation
   // remains deliberately locked until reloadConsume finishes; wait for
   // the rendered balance AND the enabled navigation, not an arbitrary delay.
-  await page.locator('.item-title-quantity').filter({ hasText: '149.999998 g recorded' }).waitFor()
+  await page.locator('.item-title-quantity').filter({ hasText: '149.999998g recorded' }).waitFor()
   const findButton = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true })
   await findButton.and(page.locator('button:not(:disabled)')).waitFor({ state: 'visible' })
   await page.waitForFunction(hash => window.location.hash === hash, stockPath.slice(1))
@@ -178,7 +179,7 @@ try {
   assert.equal(await physicalLocation.getAttribute('aria-pressed'), 'true')
   await choose('movement-location', 'Garage')
   console.log('Verified browser movement destination selection.')
-  await movement.getByText('Remaining at source: 124.876542 g', { exact: true }).waitFor()
+  await movement.getByText('Remaining at source: 124.876542g', { exact: true }).waitFor()
   const movePath = '/placements/' + flourSource.placementId + '/transfer'
   const [moved] = await Promise.all([post(movePath),
     movement.getByRole('button', { name: 'Move items', exact: true }).click()])
@@ -190,7 +191,7 @@ try {
   const destination = await placement(transfer.destination.id)
   assert.equal(destination.locationId, garage.id)
   assert.deepEqual(destination.quantity, amount('25.123456', 'g'))
-  // Source + destination = 149.999998 g, with no floating-point arithmetic.
+  // Source + destination = 149.999998g, with no floating-point arithmetic.
   const flourRows = (await read('/stock')).filter(row => row.match.item.id === flour.id)
   assert.equal(flourRows.length, 2)
   assert.deepEqual(flourRows.map(row => row.details.quantity.amount).sort(), ['124.876542', '25.123456'])
@@ -198,6 +199,57 @@ try {
   assert.deepEqual(mutations, ['/production-events', consumePath, movePath])
   assert(inventory.every(url => url.includes('/api/boxtrack/v2/')), 'no v1 fallback')
   console.log('Verified browser production review/commit, exact unit conversion, overdraft denial, fractional consumption, movement and immutable lineage.')
+  const output = 'docs/design/screenshots'
+  await mkdir(output, { recursive: true })
+  for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto(origin + '/#/groups/' + group + '/stock-view/all')
+    const list = page.locator('.stock-view-results')
+    await list.getByText('×2', { exact: true }).first().waitFor()
+    await list.getByText('· 124.876542g', { exact: true }).waitFor()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.screenshot({ path: output + '/stock-units-' + name + '.png', fullPage: true, animations: 'disabled' })
+  }
+  const box = (await read('/containers')).find(row => row.number === 43)
+  assert(box, 'synthetic tools box')
+  const additionsURL = /\/packing-continuation\/[^/]+\/additions\?/
+  const fixture = [bread, flour, milk].map((product, i) => ({
+    id: '018f0000-0000-7000-8000-00000000090' + i,
+    kind: 'acquire', itemId: product.id, itemName: product.name, itemCategory: product.category,
+    containerId: box.id, quantity: [amount('4', 'count'), amount('500.000000', 'g'), amount('250.500000', 'mL')][i],
+    occurredAt: new Date().toISOString(), undoneAt: null,
+  }))
+  const intercept = async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    const json = await response.json()
+    return route.fulfill({ response, json: { ...json, data: fixture, meta: { ...json.meta, totalCount: fixture.length } } })
+  }
+  await page.route(additionsURL, intercept)
+  try {
+    await page.goto(origin + '/#/groups/' + group + '/boxes/' + box.id)
+    await page.getByRole('button', { name: 'Add items to box', exact: true }).click()
+    const screen = page.getByRole('region', { name: 'Quick packing' })
+    const history = screen.locator('details[aria-label="Packing additions"]')
+    await history.locator('summary').click()
+    await history.getByText('Test bread ×4', { exact: true }).waitFor()
+    await history.getByText('Test flour · 500g', { exact: true }).waitFor()
+    await history.getByText('Test oat milk · 250.5mL', { exact: true }).waitFor()
+    for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
+      await page.setViewportSize({ width, height })
+      await history.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.screenshot({ path: output + '/packing-units-' + name + '.png', fullPage: true, animations: 'disabled' })
+    }
+    await page.unroute(additionsURL, intercept)
+    await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
+    await page.getByRole('checkbox', { name: /^Close these / }).uncheck()
+    await page.getByRole('button', { name: 'Finish session', exact: true }).click()
+    await screen.waitFor({ state: 'hidden' })
+  } finally {
+    await page.unroute(additionsURL, intercept)
+  }
   await context.close()
   console.log('Verified authenticated measured search, route and recipe amounts in Chromium.')
 } finally {

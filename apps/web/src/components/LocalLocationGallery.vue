@@ -192,7 +192,7 @@ onBeforeUnmount(() => { active = false })
         <label for="location-photo-capture">Take a photograph (camera)</label>
         <input id="location-photo-capture" type="file" accept="image/jpeg,image/png" capture="environment" :disabled="busy" @change="chooseFile" />
         <p v-if="upload" class="subtle">Selected: {{ upload.name }}</p>
-        <p class="subtle">JPEG or PNG up to 25 MiB. Photos are resized on this device before upload. HEIC is not supported.</p>
+        <p class="subtle">JPEG or PNG up to 25MiB. Photos are resized on this device before upload. HEIC is not supported.</p>
         <p v-if="uploadError" role="alert">{{ uploadError }}</p>
         <button type="button" class="small-action" :disabled="busy || !upload" @click="saveCustom">Upload photo</button>
       </div>

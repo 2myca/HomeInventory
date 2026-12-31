@@ -4,7 +4,7 @@ import type { LocalInventory } from './localApi'
 import type { LocalInventory as V2 } from './generated/candidate-local-api'
 import { addQuantities, type CanonicalQuantity } from './quantity'
 import { locationPath } from './locationPath'
-import { packingAmountText, positivePackingAmount, type PackingAmount, type PackingItem, type PackingMatch } from './packingQuantity'
+import { packingItemText, positivePackingAmount, type PackingAmount, type PackingItem, type PackingMatch } from './packingQuantity'
 
 type Location = LocalInventory['Location']
 export type GroupedAmount = number | V2['TotalQuantity']
@@ -72,8 +72,7 @@ export function keyDetails(match: PackingMatch): string {
 }
 
 export function stockLabel(match: PackingMatch, locations: readonly Location[]): string {
-  return [match.item.name, keyDetails(match), placeText(match, locations)].filter(Boolean).join(' · ') +
-    ' (' + packingAmountText(match.placement.quantity) + ')'
+  return [packingItemText(match.placement.quantity, match.item.name), keyDetails(match), placeText(match, locations)].filter(Boolean).join(' · ')
 }
 
 export type CaptureRow =

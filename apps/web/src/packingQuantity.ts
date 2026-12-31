@@ -58,8 +58,7 @@ export function packingAmountText(amount: PackingAmount) {
 }
 
 export function packingItemText(amount: PackingAmount, name: string) {
-  return typeof amount === 'number' || amount.unit === 'count'
-    ? packingAmountText(amount) + ' × ' + name : packingAmountText(amount) + ' · ' + name
+  return name + ' ' + stockQuantitySuffix(amount)
 }
 
 
@@ -70,8 +69,12 @@ export type StockDetails = V1['StockDetailsState'] | V2['StockDetailsState']
 export function quantityText(amount: number | V2['TotalQuantity'], aggregate = false): string {
   return typeof amount === 'number' ? amount.toLocaleString() : formatQuantity(amount, amount.unit, aggregate)
 }
-export function stockQuantityText(amount: PackingAmount): string {
-  return typeof amount === 'number' || amount.unit === 'count' ? '× ' + quantityText(amount) : quantityText(amount)
+export function stockQuantityText(amount: number | V2['TotalQuantity'], aggregate = false): string {
+  return (typeof amount === 'number' || amount.unit === 'count' ? '×' : '') + quantityText(amount, aggregate)
+}
+/** Quantity alongside an item name; standalone amounts do not need a dot. */
+export function stockQuantitySuffix(amount: number | V2['TotalQuantity'], aggregate = false): string {
+  return (typeof amount === 'number' || amount.unit === 'count' ? '' : '· ') + stockQuantityText(amount, aggregate)
 }
 export function sameQuantity(a: PackingAmount, b: PackingAmount): boolean {
   if (typeof a === 'number' || typeof b === 'number') return typeof a === 'number' && typeof b === 'number' && a === b

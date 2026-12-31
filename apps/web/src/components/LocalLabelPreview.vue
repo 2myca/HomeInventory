@@ -26,7 +26,7 @@ const expanded = computed({
 const media = ref<LabelMedia>('50x30')
 const orientation = ref<LabelOrientation>('landscape')
 const mediaOptions = (Object.keys(labelMedia) as LabelMedia[]).map(value => ({
-  value, label: value.replace('x', ' × ') + ' mm',
+  value, label: value.replace('x', ' × ') + 'mm',
 }))
 const paper = ref<HTMLElement | null>(null)
 const printError = ref('')

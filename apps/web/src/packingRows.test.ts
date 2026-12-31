@@ -58,8 +58,8 @@ describe('quick capture result rows', () => {
   it('lists stock rows, then one "add another" row per type, then "+ New item" last', () => {
     const rows = buildCaptureRows({ stock: [garageStock, hallStock], types: [blanket], typed: 'wool', activeBoxId: box.id, areaId: null, locations })
     expect(rows.map(row => row.kind)).toEqual(['stock', 'stock', 'type', 'new'])
-    expect(rows[0]!.label).toBe('Wool blanket · Box 12 · Garage tote · House (2)')
-    expect(rows[1]!.label).toBe('Wool blanket · blue · House / Hall closet (4)')
+    expect(rows[0]!.label).toBe('Wool blanket ×2 · Box 12 · Garage tote · House')
+    expect(rows[1]!.label).toBe('Wool blanket ×4 · blue · House / Hall closet')
     expect(rows[2]!.label).toBe('Wool blanket · add another')
     expect(rows[3]!.label).toBe('+ New item: wool')
   })

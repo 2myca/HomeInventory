@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stockQuantityText } from './packingQuantity'
 import { computed, onMounted, ref } from 'vue'
 import BoxDetail from './components/BoxDetail.vue'
 import {
@@ -206,7 +207,7 @@ onMounted(refresh)
                   <span v-if="match.container">Box {{ match.container.number }} · {{ match.container.label || 'Untitled box' }}</span>
                   <span v-else>{{ locationName(match.placement.locationId) }}{{ match.placement.locationNote ? ' · ' + match.placement.locationNote : '' }}</span>
                 </div>
-                <span class="quantity">× {{ match.placement.quantity }}</span>
+                <span class="quantity">{{ stockQuantityText(match.placement.quantity) }}</span>
                 <button v-if="match.container" type="button" class="small-action" @click="selectBox(match.container.id)">
                   Open box <span aria-hidden="true">→</span>
                 </button>

@@ -429,7 +429,7 @@ describe('packing screen', () => {
     const f = fixture()
     await flushPromises()
     await f.save({ item: blanket, amount: 1, created: true })
-    expect(f.toast.current?.message).toBe('Wool blanket → Box 43')
+    expect(f.toast.current?.message).toBe('Wool blanket ×1 → Box 43')
     expect(f.toast.current?.action?.label).toBe('Undo')
     expect(f.wrapper.findAll('.comb-pack-row').map(row => row.find('.comb-pack-row-name').text())).toEqual(['Lantern', 'Wool blanket'])
     expect(f.wrapper.get('.comb-pack-row-new').text()).toContain('New · add details')
@@ -439,7 +439,7 @@ describe('packing screen', () => {
     expect(new URL(undo.url).pathname).toContain('/packing-additions/' + id(70) + '/undo')
     expect(undo.headers.get('Idempotency-Key')).toBeTruthy()
     expect(await undo.json()).toEqual({ packingSessionId: id(9) })
-    expect(f.toast.current?.message).toBe('Undid 1 × Wool blanket.')
+    expect(f.toast.current?.message).toBe('Undid Wool blanket ×1.')
     f.wrapper.unmount()
   })
 
@@ -447,7 +447,7 @@ describe('packing screen', () => {
     const f = fixture()
     await flushPromises()
     await f.save({ item: blanket, amount: 2 })
-    expect(f.toast.current?.message).toBe('2 × Wool blanket → Box 43')
+    expect(f.toast.current?.message).toBe('Wool blanket ×2 → Box 43')
     f.state.undoStatus = 409
     const before = f.stockReads()
     await f.toast.runAction(f.toast.current!.id)

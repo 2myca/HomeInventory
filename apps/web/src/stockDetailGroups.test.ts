@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupRows, detailPatch, unitRows } from './stockDetailGroups'
+import { displayGroupLabel, groupRows, detailPatch, unitRows } from './stockDetailGroups'
 import type { LocalInventory as V1 } from './localApi'
 const item = { id: 'type', groupId: 'group', name: 'Cable', version: 1 }
 const group = { key: 'group-key', label: "Cable (3', White, Braided)", quantity: 4,
@@ -14,6 +14,22 @@ describe('stock detail groups', () => {
     const rows = groupRows([row('a', 3), row('b', 1), row('c', 0)])
     expect(rows.map(r => r.placement.id)).toEqual(['a', 'c'])
     expect(rows[0]?.displayGroup?.label).toBe("Cable (3', White, Braided)")
+  })
+  it('formats structured numeric splitting values without altering arbitrary text or group identity', () => {
+    const sample = row('a', 4)
+    sample.item = { ...sample.item, name: 'Cable 50 cm' }
+    sample.details = [
+      { definitionId: 'length', key: 'length', label: 'Length', kind: 'number', unit: 'cm',
+        splitsDisplay: true, archived: false, value: '50', display: '50 cm' },
+      { definitionId: 'custom', key: 'custom', label: 'Custom', kind: 'number', unit: 'Custom Units',
+        splitsDisplay: true, archived: false, value: '1.25', display: '1.25 Custom Units' },
+      { definitionId: 'text', key: 'text', label: 'Text', kind: 'short_text', unit: null,
+        splitsDisplay: true, archived: false, value: '50 cm', display: '50 cm' },
+    ]
+    sample.displayGroup = { ...group, label: 'Cable 50 cm (50 cm, 1.25 Custom Units, 50 cm)' }
+    expect(displayGroupLabel(sample)).toBe('Cable 50 cm (50cm, 1.25 Custom Units, 50 cm)')
+    expect(sample.displayGroup.label).toBe('Cable 50 cm (50 cm, 1.25 Custom Units, 50 cm)')
+    expect(displayGroupLabel({ ...sample, details: [] })).toBe(sample.displayGroup.label)
   })
   it('indexes real segments by unit without allocating an unbounded list', () => {
     expect(unitRows([{ placementId: 'a', quantity: 3, purpose: null },

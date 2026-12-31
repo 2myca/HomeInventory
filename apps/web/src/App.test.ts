@@ -76,7 +76,7 @@ describe('BoxTrack first Vue slice', () => {
     expect(api.listPlacements).toHaveBeenCalledWith(box.id)
     expect(wrapper.text()).toContain('What’s inside')
     expect(wrapper.text()).toContain('Lantern')
-    expect(wrapper.text()).toContain('× 2')
+    expect(wrapper.text()).toContain('×2')
     await wrapper.get('.back').trigger('click')
     expect(wrapper.find('.detail').exists()).toBe(false)
     expect(wrapper.find('.box-card').exists()).toBe(true)

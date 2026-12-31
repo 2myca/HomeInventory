@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { durationText } from '../unitText'
 import DateText from './ui/DateText.vue'
 import { nextTick, inject, onMounted, onBeforeUnmount, ref, shallowRef, computed, watch } from 'vue'
 import { purposeLabel, rowMarkers, useModuleStates } from '../workspaces'
@@ -7,7 +8,7 @@ import ModuleItemSlots from './ModuleItemSlots.vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalSegmentDetails from './LocalSegmentDetails.vue'
 import LocalStockGroupUnits from './LocalStockGroupUnits.vue'
-import { groupRows, type Member } from '../stockDetailGroups'
+import { displayGroupLabel, groupRows, type Member } from '../stockDetailGroups'
 import { useToastStore } from '../stores/toasts'
 import ItemStockFilterPanel from './ItemStockFilters.vue'
 import LocalMediaGallery from './LocalMediaGallery.vue'
@@ -25,7 +26,7 @@ import { findArtworkKey } from '../findArtwork'
 import { itemStockFilters, itemStockFilterKeys, type ItemStockFilters, type ItemAction, type ItemSection, type StockAction } from '../localRoutes'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
+import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis, quantityText, stockQuantitySuffix,
   sameQuantity, countedOne, countedMultiple, isCounted, positivePackingAmount, eligibleAssetCount,
   type InventoryClient, type PackingItem, type PackingMatch, type ItemInformation, type StockDetails } from '../packingQuantity'
 
@@ -340,7 +341,7 @@ function expandable(row: Match) {
   if (!wholeSegment(row)) return true
   return countedMultiple(row.placement.quantity)
 }
-function groupLabel(row: Match) { return groupFor(row)?.label ?? row.item.name }
+function groupLabel(row: Match) { return groupFor(row) ? displayGroupLabel(row) : row.item.name }
 function wholeSegment(row: Match) {
   const total = groupQuantity(row)
   const quantity = row.placement.quantity
@@ -642,7 +643,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
                   <div><span>Model number</span><strong>{{ unitAsset.asset?.modelNumber || 'Not recorded' }}</strong></div>
                   <div><span>Purchase date</span><strong><DateText :value="unitPurchase.purchase?.purchaseDate" absolute /></strong></div>
                   <div><span>Purchase price</span><strong>{{ unitPurchase.purchase?.amount != null ? unitPurchase.purchase.currency + ' ' + unitPurchase.purchase.amount : 'Not recorded' }}</strong></div>
-                  <div><span>Manufacturer warranty</span><strong>{{ unitPurchase.purchase?.warrantyDuration != null ? unitPurchase.purchase.warrantyDuration + ' ' + unitPurchase.purchase.warrantyUnit : 'Not recorded' }}</strong></div>
+                  <div><span>Manufacturer warranty</span><strong>{{ unitPurchase.purchase?.warrantyDuration != null ? durationText(unitPurchase.purchase.warrantyDuration, unitPurchase.purchase.warrantyUnit) : 'Not recorded' }}</strong></div>
                   <div><span>Estimated manufacturer expiry</span><strong><DateText :value="unitPurchase.purchase?.estimatedManufacturerExpiry" absolute /></strong></div>
                   <div><span>Extension policy</span><strong>{{ unitPurchase.policy ? unitPurchase.policy.name + ' · v' + unitPurchase.policy.version : 'Not selected' }}</strong><small v-if="unitPurchase.policy && unitPurchase.policy.currentVersion !== unitPurchase.policy.version">Historical terms preserved</small></div>
                   <div><span>Estimated extended expiry</span><strong><DateText :value="unitPurchase.estimatedExtendedExpiry" absolute /></strong><small v-if="unitPurchase.estimatedExtendedExpiry">Estimate, not verified coverage</small></div>
@@ -705,12 +706,12 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
           <div class="item-stock-row-main">
             <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
             <div class="item-stock-context">
-              <strong v-if="groupFor(row)" class="stock-group-label">{{ groupLabel(row) }} <span class="item-stock-row-quantity">{{ (isCounted(groupQuantity(row)) ? '×' : '') + quantityText(groupQuantity(row), true) }}</span></strong>
+              <strong v-if="groupFor(row)" class="stock-group-label">{{ groupLabel(row) }} <span class="item-stock-row-quantity">{{ stockQuantitySuffix(groupQuantity(row), true) }}</span></strong>
               <strong v-else>{{ placeName(row) }}</strong>
               <small v-if="groupFor(row)">{{ placeName(row) }}</small>
               <small v-if="wholeSegment(row) && row.placement.notes">{{ row.placement.notes }}</small>
             </div>
-            <strong v-if="!groupFor(row)" class="item-stock-row-quantity">{{ stockQuantityText(row.placement.quantity) }}</strong>
+            <strong v-if="!groupFor(row)" class="item-stock-row-quantity">{{ stockQuantitySuffix(row.placement.quantity) }}</strong>
             <span v-for="pill in usePills(row)" :key="pill.key" class="item-use-pill" :class="'item-use-' + pill.key">{{ pill.label }}</span>
             <button v-if="wholeSegment(row)" type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View</button>
             <button v-if="groupFor(row)" type="button" class="small-action stock-edit-action" :disabled="undoBusy"

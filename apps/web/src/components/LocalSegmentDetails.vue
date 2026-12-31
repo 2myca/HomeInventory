@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { durationText, detailUnitText } from '../unitText'
 import DateText from './ui/DateText.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory as V1 } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, isCounted, countedOne, quantityText, sameQuantity, type InventoryClient, type PackingMatch } from '../packingQuantity'
-import { GroupChanged, countAmount, exactAnchor, validateExact,
+import { displayGroupLabel, GroupChanged, countAmount, exactAnchor, validateExact,
   detailPatch, nonemptyChange, equalValue, valueOf, type Member, type Exact, type Change, type Value } from '../stockDetailGroups'
 import BottomSheet from './ui/BottomSheet.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
@@ -166,7 +167,7 @@ async function readonlyValues(row: Exact) {
     values['Serial number'] = parts(asset.asset?.serialNumber)
     values['Model number'] = parts(asset.asset?.modelNumber)
     if (purchase.purchase?.amount != null) values['Purchase price'] = [purchase.purchase.currency + ' ' + purchase.purchase.amount]
-    values.Warranty = parts(purchase.purchase?.warrantyDuration != null ? purchase.purchase.warrantyDuration + ' ' + purchase.purchase.warrantyUnit : '',
+    values.Warranty = parts(purchase.purchase?.warrantyDuration != null ? durationText(purchase.purchase.warrantyDuration, purchase.purchase.warrantyUnit) : '',
       datePart(purchase.purchase?.estimatedManufacturerExpiry, 'Est. '),
       purchase.policy?.name, datePart(purchase.estimatedExtendedExpiry, 'Est. '))
   }
@@ -191,7 +192,7 @@ function setGroupRead(data: GroupRead) {
     const id = detail.definition.id
     values[id] = detail.mixed ? null : detail.value
     if (detail.mixed) different.add(id)
-    if (detail.definition.archived) archived[id] = detail.mixed ? 'Mixed' : detail.display ?? 'Not recorded'
+    if (detail.definition.archived) archived[id] = detail.mixed ? 'Mixed' : detailUnitText({ ...detail.definition, value: detail.value, display: detail.display ?? 'Not recorded' })
   }
   for (const field of builtins) {
     const value = field.id === 'purchasedOn' ? data.purchasedOn : data.purchaseStore
@@ -208,7 +209,7 @@ function setGroupRead(data: GroupRead) {
     ['Batch', 'batchCode', parts(records?.lot?.batchCode)],
     ['Expiry', 'expiresOn', parts(datePart(records?.lot?.expiresOn))],
     ['Purchase price', 'purchase', parts(records?.purchase?.amount != null ? records.purchase.currency + ' ' + records.purchase.amount : null)],
-    ['Warranty', 'warranty', records ? parts(records.purchase?.warrantyDuration != null ? records.purchase.warrantyDuration + ' ' + records.purchase.warrantyUnit : '',
+    ['Warranty', 'warranty', records ? parts(records.purchase?.warrantyDuration != null ? durationText(records.purchase.warrantyDuration, records.purchase.warrantyUnit) : '',
       datePart(records.purchase?.estimatedManufacturerExpiry, 'Est. '),
       records.policy?.name, datePart(records.estimatedExtendedExpiry, 'Est. ')) : null],
   ] as const
@@ -279,7 +280,7 @@ async function loadSegment() {
   fields.value = [...defs.filter(def => !def.archived || valueOf(row, def.id) !== null), ...builtins]
   initial.value = Object.fromEntries(fields.value.map(field => [field.id, readValue(row, field.id)]))
   mixed.value = new Set()
-  archivedDisplays.value = Object.fromEntries((row.details ?? []).map(detail => [detail.definitionId, detail.display]))
+  archivedDisplays.value = Object.fromEntries((row.details ?? []).map(detail => [detail.definitionId, detailUnitText(detail)]))
   readonlyRows.value = Object.entries(readOnly).map(([label, value]) => ({ label, parts: recorded(value) }))
   maximum.value = measured.value || perUnit.value ? 1 : countAmount(row.placement.quantity)
   record.value = row
@@ -362,7 +363,7 @@ onMounted(() => load())
 </script>
 <template>
   <BottomSheet open title="Edit details" :close-blocked="saving" @close="emit('close')">
-    <p class="segment-title"><strong>{{ groupMode ? row.item.name : row.displayGroup?.label || row.item.name }}</strong><span v-if="unit"> · Unit {{ unit }}</span></p>
+    <p class="segment-title"><strong>{{ groupMode ? row.item.name : displayGroupLabel(row) }}</strong><span v-if="unit"> · Unit {{ unit }}</span></p>
     <p v-if="loading" role="status">Loading details…</p>
     <p v-if="error" role="alert">{{ error }} <button v-if="!limit" type="button" class="small-action" @click="load(true)">Retry</button></p>
     <p v-if="notice" ref="noticeElement" tabindex="-1" role="status">{{ notice }}</p>

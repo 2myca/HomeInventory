@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { durationText } from '../unitText'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { InventoryClient } from '../packingQuantity'
@@ -155,10 +156,10 @@ async function save() {
   }
 }
 function description(row: Policy) {
-  return row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + row.fixedDuration + ' ' + row.fixedUnit
+  return row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + durationText(row.fixedDuration, row.fixedUnit)
 }
 function capDescription(row: Policy) {
-  return row.capBasis ? 'Maximum ' + row.capDuration + ' ' + row.capUnit + (row.capBasis === 'total' ? ' total' : ' additional') : 'No cap recorded'
+  return row.capBasis ? 'Maximum ' + durationText(row.capDuration, row.capUnit) + (row.capBasis === 'total' ? ' total' : ' additional') : 'No cap recorded'
 }
 onMounted(() => { if (editor.value) emit('editing', true); void load() })
 onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('editing', false) })

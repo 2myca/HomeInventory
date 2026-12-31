@@ -1,3 +1,4 @@
+import { detailUnitText } from './unitText'
 import type { LocalInventory as V1 } from './localApi'
 import type { LocalInventory as V2 } from './generated/candidate-local-api'
 import { assertPackingMatch, isCandidate, isCounted, positivePackingAmount, quantityText, sameQuantity,
@@ -24,6 +25,19 @@ export function groupRows(rows: PackingMatch[]): PackingMatch[] {
     seen.add(key)
     return true
   })
+}
+/** Format only recorded numeric splitting details, never arbitrary item names
+ * or label text. If the structured details don't reproduce the server label,
+ * retain that label rather than guessing at its contents. */
+export function displayGroupLabel(row: PackingMatch): string {
+  const label = row.displayGroup?.label ?? row.item.name
+  const details = (row.details ?? []).filter(detail => detail.splitsDisplay && !detail.archived &&
+    !(detail.kind === 'yes_no' && detail.value === false))
+  const makeLabel = (format: (detail: typeof details[number]) => string) => {
+    const shown = details.map(detail => detail.kind === 'yes_no' ? detail.label : format(detail))
+    return row.item.name + (shown.length ? ' (' + shown.join(', ') + ')' : '')
+  }
+  return makeLabel(detail => detail.display) === label ? makeLabel(detailUnitText) : label
 }
 export function countAmount(amount: PackingAmount): number {
   if (!isCounted(amount)) throw new Error('Not counted stock')

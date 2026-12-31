@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { stockQuantityText } from '../packingQuantity'
 import { computed } from 'vue'
 import type { CatalogueItem, Container, Location, Placement } from '../api'
 
@@ -51,7 +52,7 @@ function itemName(id: string): string {
           <strong>{{ itemName(placement.itemId) }}</strong>
           <span v-if="placement.notes">{{ placement.notes }}</span>
         </div>
-        <span class="quantity">× {{ placement.quantity }}</span>
+        <span class="quantity">{{ stockQuantityText(placement.quantity) }}</span>
       </li>
     </ul>
     <div class="future-flow">

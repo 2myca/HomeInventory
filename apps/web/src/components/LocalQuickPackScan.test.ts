@@ -65,7 +65,7 @@ describe('packing scan selection', () => {
     await flushPromises()
     await f.enter('000123')
     expect(f.wrapper.get('[aria-label="Barcode filter"]').text()).toContain('000123')
-    expect(f.wrapper.findAll('[role="option"]').map(option => option.find('span').text())).toEqual(['Cable · Box 17 · Source · Location not recorded (5)', 'Cable · add another'])
+    expect(f.wrapper.findAll('[role="option"]').map(option => option.find('span').text())).toEqual(['Cable ×5 · Box 17 · Source · Location not recorded', 'Cable · add another'])
     expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().some(req => new URL(req.url).pathname.endsWith('/catalogue-items/by-barcode') &&
       new URL(req.url).searchParams.get('q') === '000123')).toBe(true)

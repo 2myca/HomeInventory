@@ -20,7 +20,7 @@ describe('production recipe workspace', () => {
     const wrapper = mount(LocalProductionWorkspace, { props: { route: { kind: 'production', groupId, view: 'recipes', recipeId: id, revision: 1 }, inventory: createLocalApi(fetcher).forSession(session) } })
     await flushPromises()
     expect(wrapper.text()).toContain('Historical snapshot')
-    expect(wrapper.text()).toContain('× 10')
+    expect(wrapper.text()).toContain('×10')
     expect(wrapper.text()).not.toContain('Edit recipe')
     expect(fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
     await wrapper.findAll('button').find(button => button.text() === 'Open current recipe')!.trigger('click')
