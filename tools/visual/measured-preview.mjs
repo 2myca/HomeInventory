@@ -221,10 +221,11 @@ try {
   }))
   const intercept = async route => {
     if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    if (!response.ok()) return route.fulfill({ response })
-    const json = await response.json()
-    return route.fulfill({ response, json: { ...json, data: fixture, meta: { ...json.meta, totalCount: fixture.length } } })
+    // This is deliberately synthetic display evidence, not a network
+    // readback. Chromium already authenticated and verified real TLS above.
+    // Playwright's Node-side route.fetch does not share the NSS fixture CA.
+    return route.fulfill({ status: 200, json: { data: fixture,
+      meta: { requestId: 'visual-quantity-fixture', page: 1, pageSize: 10, totalCount: fixture.length } } })
   }
   await page.route(additionsURL, intercept)
   try {
