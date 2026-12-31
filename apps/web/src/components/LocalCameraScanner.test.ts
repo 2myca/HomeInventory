@@ -14,7 +14,7 @@ vi.mock('../softwareBarcodeBrowser', () => ({ loadSoftwareBarcode, readSoftwareB
 const jsQR = vi.fn()
 vi.mock('jsqr', () => ({ default: jsQR }))
 
-const unavailable = 'Product barcode camera decoding is not available in this browser.'
+const unavailable = 'Barcode scanning unavailable.'
 const drawImage = vi.fn()
 const trackStop = vi.fn()
 let warn: ReturnType<typeof vi.spyOn>
@@ -124,17 +124,42 @@ describe('camera scanner reading order', () => {
   })
 })
 
+describe('camera fallback copy', () => {
+  it.each([true, false])('names the manual options when the camera is unavailable (barcodes: %s)', async productCodes => {
+    vi.stubGlobal('isSecureContext', false)
+    const { default: LocalCameraScanner } = await import('./LocalCameraScanner.vue')
+    const wrapper = mount(LocalCameraScanner, { props: { autoStart: true, productCodes } })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe(productCodes
+      ? 'Camera unavailable. Enter a label code or barcode instead.'
+      : 'Camera unavailable. Enter the label code instead.')
+    expect(wrapper.find('video').exists()).toBe(false)
+    expect(wrapper.get('button').text()).toBe('Scan with camera')
+  })
+
+  it.each([true, false])('offers permissions and manual entry after camera denial (barcodes: %s)', async productCodes => {
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValue(new DOMException('Denied', 'NotAllowedError'))
+    const { default: LocalCameraScanner } = await import('./LocalCameraScanner.vue')
+    const wrapper = mount(LocalCameraScanner, { props: { autoStart: true, productCodes } })
+    await vi.waitFor(() => expect(wrapper.get('[role="alert"]').text()).toBe(productCodes
+      ? "Couldn't use camera. Check permissions or enter a label code or barcode."
+      : "Couldn't use camera. Check permissions or enter the label code."))
+    expect(wrapper.find('video').exists()).toBe(false)
+    expect(wrapper.emitted('code')).toBeUndefined()
+  })
+})
+
 describe('camera scanner decoder failures', () => {
   it('warns once with the reason, keeps the existing hint and keeps reading labels', async () => {
     const reason = new Error("WebAssembly blocked by script-src 'self'")
     loadSoftwareBarcode.mockRejectedValue(reason)
     const wrapper = await scanner()
     expect(wrapper.text()).toContain(unavailable)
-    expect(wrapper.text()).toContain('Point the camera at a Comb QR label.')
+    expect(wrapper.text()).toContain('Aim at a Comb label.')
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('failed to load'), reason)
 
     const buttons = () => wrapper.findAll('button')
-    await buttons().find(button => button.text() === 'Stop camera')!.trigger('click')
+    await buttons().find(button => button.text() === 'Stop')!.trigger('click')
     await buttons().find(button => button.text() === 'Scan with camera')!.trigger('click')
     await vi.waitFor(() => { if (loadSoftwareBarcode.mock.calls.length !== 2 || !vi.getTimerCount()) throw new Error('camera not restarted yet') })
     expect(warn).toHaveBeenCalledOnce()
@@ -205,7 +230,7 @@ describe('camera scanner passes', () => {
   it('reads a full-resolution centre crop when the downsampled frame has no code', async () => {
     readSoftwareBarcodes.mockImplementation(async pixels => pixels.width === 768 ? seen('036000291452') : seen())
     const wrapper = await scanner()
-    expect(wrapper.text()).toContain('Line the barcode up inside the box or point at a Comb QR label.')
+    expect(wrapper.text()).toContain('Aim at a barcode or Comb label.')
     expect(wrapper.text()).not.toContain(unavailable)
     await nextFrame()
     expect(drawImage.mock.calls.map(call => call.slice(1))).toEqual([
@@ -257,7 +282,7 @@ describe('camera scanner passes', () => {
     readSoftwareBarcodes.mockResolvedValue(seen('036000291452'))
     const wrapper = await scanner()
     await nextFrame()
-    await wrapper.findAll('button').find(button => button.text() === 'Stop camera')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Stop')!.trigger('click')
     await wrapper.findAll('button').find(button => button.text() === 'Scan with camera')!.trigger('click')
     await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not restarted yet') })
     await nextFrame()
@@ -358,7 +383,7 @@ describe('camera scanner on a slow device', () => {
     const { wrapper, sees } = await alternating()
     await sees('overview')
     await sees('centre', upc)
-    await wrapper.findAll('button').find(button => button.text() === 'Stop camera')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Stop')!.trigger('click')
     await wrapper.findAll('button').find(button => button.text() === 'Scan with camera')!.trigger('click')
     await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not restarted yet') })
     await nextFrame() // Both passes again, with nothing in view.
@@ -373,7 +398,7 @@ describe('camera scanner on a slow device', () => {
 })
 
 describe('short barcodes', () => {
-  const hint = 'Short barcode: type it in instead.'
+  const hint = 'Barcode too short. Type it in instead.'
   it('shows a hint, accepts nothing and keeps scanning for a full code', async () => {
     const wrapper = await scanner()
     await nextFrame()
@@ -394,7 +419,7 @@ describe('short barcodes', () => {
     const wrapper = await scanner()
     await nextFrame()
     expect(wrapper.text()).toContain(hint)
-    await wrapper.findAll('button').find(button => button.text() === 'Stop camera')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Stop')!.trigger('click')
     await wrapper.findAll('button').find(button => button.text() === 'Scan with camera')!.trigger('click')
     await vi.waitFor(() => { if (!vi.getTimerCount()) throw new Error('camera not restarted yet') })
     await nextFrame()
@@ -451,7 +476,7 @@ describe('scanner outline lifecycle', () => {
     readSoftwareBarcodes.mockResolvedValue({ ...seen(a, b), symbols: [{ code: a, corners }, { code: b, corners }] })
     await nextFrame()
     const status = wrapper.get('[aria-live="polite"]')
-    expect(status.text()).toBe('Two barcodes, aim at one')
+    expect(status.text()).toBe('Two barcodes. Aim at one.')
     const mutations = vi.fn()
     const observer = new MutationObserver(mutations)
     observer.observe(status.element, { childList: true, characterData: true, subtree: true })
@@ -465,7 +490,7 @@ describe('scanner outline lifecycle', () => {
     await nextFrame()
     expect(status.text()).toBe('Hold still')
     await nextFrame()
-    expect(status.text()).toBe('Barcode found')
+    expect(status.text()).toBe('Code found')
     expect(wrapper.emitted('code')).toBeUndefined()
     vi.advanceTimersByTime(599)
     await flushPromises()
@@ -479,7 +504,7 @@ describe('scanner outline lifecycle', () => {
     readSoftwareBarcodes.mockResolvedValue(seen('036000291452'))
     const wrapper = await scanner()
     await nextFrame()
-    expect(wrapper.get('[aria-live="polite"]').text()).toBe('Barcode found')
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe('Code found')
     await wrapper.get('button').trigger('click')
     await finishAccepted()
     expect(wrapper.emitted('code')).toBeUndefined()

@@ -132,7 +132,7 @@ async function scan(code: string) {
     if (!active || request !== scanGeneration) return
     if (result.data.kind !== 'container' || result.data.container.groupId !== props.inventory.groupId ||
         code !== 'boxtrack:v1:' + props.inventory.groupId + ':container:' + result.data.container.id) {
-      scanError.value = 'Scan an authorized box label or a numeric product barcode.'
+      scanError.value = 'Scan a box label or barcode.'
       return
     }
     const containerId = result.data.container.id

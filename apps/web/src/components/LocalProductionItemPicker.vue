@@ -72,7 +72,7 @@ function choose(id: string) {
   if (row) select(row)
 }
 function scan(code: string) {
-  if (!isStoredBarcode(code)) { scanError.value = 'Enter a numeric product barcode. Box labels do not select a recipe item.'; return }
+  if (!isStoredBarcode(code)) { scanError.value = 'Not a barcode. Scan or enter a barcode.'; return }
   scanning.value = false
   barcode.value = code
   query.value = code

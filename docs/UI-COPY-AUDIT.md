@@ -50,7 +50,7 @@ the old locations and the current findings (not counted again below).
 | Issue body: Clear paired fields together. | Superseded by purchase/warranty overlay; no matching literal remains. |
 | Issue body: For this individual unit, not the catalogue or every unit | LocalAssetPurchase.vue:487 now reads Saved for this one item. Shortening proposed below. |
 | Issue body: Not calculable from recorded purchase date and warranty terms. | Superseded by the coverage hints at LocalAssetPurchase.vue:338–339; no matching literal remains. |
-| Issue body: Lookup never moves or confirms anything. | LocalLabelLookup.vue:110 — still present. |
+| Issue body: Lookup never moves or confirms anything. | Resolved in batch 3: Scan or enter a label code (or barcode when supported). |
 | LocalItemInformation.vue:493 — View item here (aria View stock record) | LocalItemInformation.vue:714 — visible View fixed; accessible name still internal, needs item/place context. |
 | LocalItemInformation.vue:424 — Quantity here | LocalItemInformation.vue:619 — Quantity. |
 | LocalItemInformation.vue:453 — Multiple units … here / No recorded unit here … | LocalItemInformation.vue:650 — still present; group-aware wording below. |
@@ -58,7 +58,7 @@ the old locations and the current findings (not counted again below).
 | LocalLocationContents.vue:51 — No boxes directly assigned here. | LocalLocationContents.vue:51 — owner correction: No boxes assigned. |
 | LocalStockDetails.vue:138 — recorded here … | LocalStockDetails.vue:138 — still present. |
 | LocalConsumeStock.vue:137 — This action cannot be undone here. | LocalConsumeStock.vue:137 — owner correction: Cannot undo. |
-| LocalLabelLookup.vue:69 — legacy URLs, UPCs … not supported here | LocalLabelLookup.vue:70 — still present (and variant line 69). |
+| LocalLabelLookup.vue:69 — legacy URLs, UPCs … not supported here | Resolved in batch 3: Not a Comb label. Scan a box or place label (with barcode variant). |
 | LocalInventoryView.vue:1160 — View item | LocalInventoryView.vue:1215 — still present. |
 | BoxView.vue:174 — View item | views/BoxView.vue:174 — still present. |
 
@@ -787,40 +787,11 @@ controls may need their noun; row-specific actions generally do not.
 
 ### Scanner
 
-| File:line | Current | Rule broken (guide section) | Proposed |
-| --- | --- | --- | --- |
-| [components/LocalCameraScanner.vue:55](../apps/web/src/components/LocalCameraScanner.vue#L55) | Camera access requires a supported browser and HTTPS. Enter the label code manually instead. | § 1,6 | Camera unavailable. Enter the label code instead. |
-| [components/LocalCameraScanner.vue:69](../apps/web/src/components/LocalCameraScanner.vue#L69) | Camera decoding is unavailable. Enter the label code manually instead. | § 1,6 | Camera unavailable. Enter the label code instead. |
-| [components/LocalCameraScanner.vue:83](../apps/web/src/components/LocalCameraScanner.vue#L83) | The product barcode decoder failed to load. Using the remaining scan options. | § 1,6 | Barcode scanning unavailable. Enter the barcode instead. |
-| [components/LocalCameraScanner.vue:165](../apps/web/src/components/LocalCameraScanner.vue#L165) | Unable to use the camera. Check camera permissions or enter the label code manually. | § 6 | Couldn't use camera. Check permissions or enter the label code. |
-| [components/LocalCameraScanner.vue:196](../apps/web/src/components/LocalCameraScanner.vue#L196) | Line the barcode up inside the box or point at a Comb QR label. / Point the camera at a Comb QR label. / The camera stops after one valid code. | § 2,3 | Aim at a barcode or Comb label. / Aim at a Comb label. |
-| [components/LocalCameraScanner.vue:198](../apps/web/src/components/LocalCameraScanner.vue#L198) | Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below. | § 1,2,6 | Barcode scanning unavailable. Enter a barcode or use a keyboard scanner. |
-| [components/LocalCodePicker.vue:20](../apps/web/src/components/LocalCodePicker.vue#L20) | Enter a Comb location QR code. / Enter a Comb box QR code. / Enter a Comb QR code or numeric product barcode. | § 2 | Enter a Comb place label / Enter a Comb box label / Enter a Comb label or barcode. |
-| [components/LocalCodePicker.vue:30](../apps/web/src/components/LocalCodePicker.vue#L30) | Location QR code / Box QR code | § 2 | Place label / Box label |
-| [components/LocalLabelLookup.vue:69](../apps/web/src/components/LocalLabelLookup.vue#L69) | Enter a Comb QR code or numeric product barcode. Legacy URLs and other labels are not supported. | § 2,6 | Not a Comb label or barcode. Scan a label or barcode. |
-| [components/LocalLabelLookup.vue:70](../apps/web/src/components/LocalLabelLookup.vue#L70) | Enter a Comb QR code. Legacy URLs, UPCs and other labels are not supported here. | § 2,4,6 | Not a Comb label. Scan a box or place label. |
-| [components/LocalLabelLookup.vue:79](../apps/web/src/components/LocalLabelLookup.vue#L79) | Scan a location label. | § 2 | Scan a place label. |
-| [components/LocalLabelLookup.vue:87](../apps/web/src/components/LocalLabelLookup.vue#L87) | Label not found in this inventory. / Unable to resolve label. Try again. | § 1,6 | Label not found. Try another. / Couldn't read label. Try again. |
-| [components/LocalLabelLookup.vue:96](../apps/web/src/components/LocalLabelLookup.vue#L96) | Find by QR code | § 2 | Find by label |
-| [components/LocalLabelLookup.vue:98](../apps/web/src/components/LocalLabelLookup.vue#L98) | Close QR lookup | § 2 | Close lookup / Find by label |
-| [components/LocalLabelLookup.vue:101](../apps/web/src/components/LocalLabelLookup.vue#L101) | Paste or scan a QR code or product barcode | § 2 | Paste or scan a label or barcode |
-| [components/LocalLabelLookup.vue:110](../apps/web/src/components/LocalLabelLookup.vue#L110) | Camera, manual entry or keyboard scanner. Lookup never moves or confirms anything. | § 1,3 | Scan or enter a label code. |
-| [components/LocalLabelLookup.vue:121](../apps/web/src/components/LocalLabelLookup.vue#L121) | Open location | § 2 | Open place |
-| [components/LocalScanPlacement.vue:66](../apps/web/src/components/LocalScanPlacement.vue#L66) | Location not assigned | § 2 | Place not assigned |
-| [components/LocalScanPlacement.vue:102](../apps/web/src/components/LocalScanPlacement.vue#L102) | Choose a record in this inventory. | § 2 | Choose a box or place. |
-| [components/LocalScanPlacement.vue:111](../apps/web/src/components/LocalScanPlacement.vue#L111) | Box already at this location. No move or sighting recorded. | § 1,2,5 | Box already at this place |
-| [components/LocalScanPlacement.vue:142](../apps/web/src/components/LocalScanPlacement.vue#L142) | Scan a matching location label in this inventory. | § 2 | Scan a matching place label. |
-| [components/LocalScanPlacement.vue:150](../apps/web/src/components/LocalScanPlacement.vue#L150) | Unable to resolve this label. Try again. | § 1,6 | Label not found. Try another. |
-| [components/LocalScanPlacement.vue:160](../apps/web/src/components/LocalScanPlacement.vue#L160) | Creation response did not match this destination. Review existing locations. | § 1,2,6 | Creation not confirmed. Review existing places. |
-| [components/LocalScanPlacement.vue:171](../apps/web/src/components/LocalScanPlacement.vue#L171) | Move saved. Select the next box or finish. | § 5 | Moved. Select the next box or finish. |
-| [components/LocalScanPlacement.vue:183](../apps/web/src/components/LocalScanPlacement.vue#L183) | Scan placement | § 1,2 | Move box by scan |
-| [components/LocalScanPlacement.vue:185](../apps/web/src/components/LocalScanPlacement.vue#L185) | Scan or select a box and destination. Only an explicit move changes inventory; it does not record a physical sighting. | § 1,2,3 | Scan or select a box and destination, then move. |
-| [components/LocalScanPlacement.vue:186](../apps/web/src/components/LocalScanPlacement.vue#L186) | Location not assigned | § 2 | Place not assigned |
-| [components/LocalScanPlacement.vue:193](../apps/web/src/components/LocalScanPlacement.vue#L193) | Select a location | § 2 | Select a place |
-| [components/LocalScanPlacement.vue:195](../apps/web/src/components/LocalScanPlacement.vue#L195) | Destination location | § 2 | Destination place |
-| [components/LocalScanPlacement.vue:205](../apps/web/src/components/LocalScanPlacement.vue#L205) | No eligible boxes on this page. | § 5 | No eligible boxes on this page |
-| [components/ui/SearchField.vue:111](../apps/web/src/components/ui/SearchField.vue#L111) | Scan item or box code | § 2 | Scan barcode or box label |
-| [scanOverlay.ts:37](../apps/web/src/scanOverlay.ts#L37) | Short barcode: type it in instead. | § 1,6 | Barcode too short. Type it in instead. |
+Completed in batch 3 (32 findings). Camera and manual entry use label/barcode
+vocabulary, with next steps for unavailable cameras and invalid labels.
+The decoder warning in the developer console remains technical; the visible
+fallback appears only when barcode scanning is actually unavailable.
+See the batch 3 PR for the wording changes and visual checks.
 
 ### Dialogs
 
@@ -845,7 +816,7 @@ controls may need their noun; row-specific actions generally do not.
 | [components/LocalProductionQuantity.vue:17](../apps/web/src/components/LocalProductionQuantity.vue#L17) | This amount cannot be represented exactly in the selected unit. | § 1,6 | Enter a quantity that fits the selected measurement unit. |
 | [components/LocalStockDetails.vue:43](../apps/web/src/components/LocalStockDetails.vue#L43) | This quantity cannot be represented exactly in that unit. | § 1,6 | Enter a quantity that fits this unit. |
 | [imageUpload.ts:10](../apps/web/src/imageUpload.ts#L10) | This photo couldn't be read (HEIC from the photo library isn't supported). Continuing without a photo. | § 1,5,6 | Couldn't read HEIC photo. Continuing without photo. |
-| [imageUpload.ts:12](../apps/web/src/imageUpload.ts#L12) | Choose a JPEG or PNG up to 25 MiB. HEIC is not supported; use a JPEG camera setting or export a JPEG. | § 7 | Choose a JPEG or PNG up to 25MiB. HEIC not supported; use a JPEG setting or export a JPEG. |
+| [imageUpload.ts:12](../apps/web/src/imageUpload.ts#L12) | Choose a JPEG or PNG up to 25MB. HEIC is not supported; use a JPEG camera setting or export a JPEG. | § 1,6 | Choose a JPEG or PNG up to 25MB. HEIC not supported; use a JPEG setting or export a JPEG. |
 | [LocalApp.vue:100](../apps/web/src/LocalApp.vue#L100) | Sign-out could not be confirmed. Check your session and try again. | § 1,6 | Sign-out not confirmed. Check connection and try again. |
 | [packingQuantity.ts:30](../apps/web/src/packingQuantity.ts#L30) | Catalogue measurement basis unavailable. | § 1,2,6 | Measurement unavailable. Refresh before editing. |
 | [packingRows.ts:36](../apps/web/src/packingRows.ts#L36) | Mixed quantity contracts in one box. | § 1,6 | Mixed measurements. Review box contents. |
@@ -1000,9 +971,9 @@ occurrence with an independent rule may also appear in its area.
 | Stock and details | 197 |
 | Purchase and warranty | 40 |
 | Settings | 24 |
-| Scanner | 32 |
+| Scanner | 0 |
 | Dialogs | 6 |
 | Errors | 18 |
 | Item → Item type | 69 |
-| **Area findings subtotal** | **673** |
-| **Total rows including item type rename inventory** | **742** |
+| **Area findings subtotal** | **641** |
+| **Total rows including item type rename inventory** | **710** |

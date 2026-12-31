@@ -47,9 +47,11 @@ try {
       for (const entry of list.getEntries()) if (entry.name === 'comb-scanner-decode')
         globalThis.decodeTimings.push({ ...entry.detail, ms: entry.duration })
     }).observe({ type: 'measure' })
+    globalThis.cameraBlocked = false
     globalThis.cameraStarts = 0
     globalThis.cameraStops = 0
     navigator.mediaDevices.getUserMedia = async constraints => {
+      if (globalThis.cameraBlocked) throw new DOMException('Synthetic permission denial', 'NotAllowedError')
       globalThis.cameraStarts++
       const canvas = document.createElement('canvas')
       // Keep the same 720p pixels in either orientation.
@@ -168,12 +170,12 @@ try {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await navigation.waitFor({ state: 'visible' })
-  const scan = page.getByRole('button', { name: 'Scan QR to search', exact: true })
+  const scan = page.getByRole('button', { name: 'Scan label or barcode', exact: true })
   const navScan = navigation.getByRole('button', { name: 'Scan', exact: true })
-  const dialog = page.getByRole('dialog', { name: 'Scan QR or product barcode' })
+  const dialog = page.getByRole('dialog', { name: 'Scan label or barcode' })
   const close = dialog.getByRole('button', { name: 'Close dialog' })
   const camera = dialog.getByRole('button', { name: 'Stop camera' })
-  const manual = dialog.getByLabel('Paste or scan a QR code or product barcode', { exact: true })
+  const manual = dialog.getByLabel('Paste or scan a label or barcode', { exact: true })
   const typeCode = dialog.getByRole('button', { name: 'Type a code instead' })
   const useCamera = dialog.getByRole('button', { name: 'Use camera', exact: true })
   const guide = page.locator('.scanner-brackets')
@@ -190,6 +192,34 @@ try {
       attempts: [{ provider: 'openfoodfacts', outcome: 'hit' }],
     }, meta: { requestId: 'synthetic' } } })
   })
+  // Batch 3: use the same served scanner, synthetic camera and permission denial
+  // at both breakpoints. No lookup or stock write is needed for these captures.
+  for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 390, height: 844 }]]) {
+    await page.setViewportSize(viewport)
+    const opener = name === 'desktop' ? scan : navScan
+    await opener.click()
+    await guide.waitFor({ state: 'visible' })
+    await dialog.getByText('Aim at a barcode or Comb label.', { exact: true }).waitFor({ state: 'visible' })
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: join(output, 'scanner-copy-camera-' + name + '.png'), animations: 'disabled' })
+    if (name === 'desktop') await camera.click()
+    else await typeCode.click()
+    await manual.waitFor({ state: 'visible' })
+    await manual.fill('000999')
+    await page.screenshot({ path: join(output, 'scanner-copy-manual-' + name + '.png'), animations: 'disabled' })
+    await close.click()
+
+    await page.evaluate(() => { globalThis.cameraBlocked = true })
+    await opener.click()
+    await dialog.getByText("Couldn't use camera. Check permissions or enter a label code or barcode.", { exact: true }).waitFor({ state: 'visible' })
+    await page.screenshot({ path: join(output, 'scanner-copy-blocked-' + name + '.png'), animations: 'disabled' })
+    if (name === 'mobile') await typeCode.click()
+    await manual.waitFor({ state: 'visible' })
+    await close.click()
+    await page.evaluate(() => { globalThis.cameraBlocked = false })
+  }
+  console.log('PASS: camera, manual entry and denied camera copy on desktop and phone')
+
   // Measure actual capture + jsQR + WASM passes on the production scanner.
   const cdp = await context.newCDPSession(page)
   for (const [profile, rate] of [['desktop', 1], ['slow-phone', 4]]) {
@@ -239,6 +269,8 @@ try {
   await page.locator('#modern-search').fill('000999')
   await page.locator('#modern-search').press('Enter')
   await card.waitFor({ state: 'visible' })
+  assert.equal(await card.getByRole('button', { name: 'Create item type: Sample oats' }).textContent(), 'Create')
+  assert.ok(await card.getByText('Suggested item type', { exact: true }).isVisible())
   await page.screenshot({ path: join(output, 'scanner-find-suggestion-desktop.png') })
   await card.getByRole('button', { name: 'Create item type' }).click()
   assert.equal(await page.locator('#pack-create-name').inputValue(), 'Sample oats · Sample pantry · 400 g')
@@ -247,8 +279,10 @@ try {
   await navScan.click()
   await typeCode.click()
   await manual.fill('000998')
-  await dialog.getByRole('button', { name: 'Find label' }).click()
+  await dialog.getByRole('button', { name: 'Find' }).click()
   await card.waitFor({ state: 'visible' })
+  assert.equal(await card.getByRole('button', { name: 'Create item type: Sample oats' }).textContent(), 'Create')
+  assert.ok(await card.getByText('Suggested item type', { exact: true }).isVisible())
   await page.screenshot({ path: join(output, 'scanner-find-suggestion-mobile.png') })
   await navigation.getByRole('button', { name: 'Find', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -261,7 +295,7 @@ try {
   assert.deepEqual(await dialog.boundingBox(), { x: 0, y: 0, width: 390, height: 844 })
   assert.equal(await dialog.locator('.local-modal-content').evaluate(el => getComputedStyle(el).overflowY), 'auto')
   const preview = dialog.locator('video')
-  const hint = dialog.getByText('Line the barcode up inside the box', { exact: false })
+  const hint = dialog.getByText('Aim at a barcode or Comb label.', { exact: false })
   const videoBox = await preview.boundingBox()
   assert.ok(Math.abs(videoBox.height - 844 * .6) < 1, 'Phone video height should be 60vh')
   assert.equal(await preview.evaluate(el => getComputedStyle(el).objectFit), 'cover')
@@ -308,7 +342,7 @@ try {
   for (const [name, code] of symbols) {
     await navigation.getByRole('button', { name: 'Find', exact: true }).click()
     await navScan.click()
-    await page.getByText('Line the barcode up inside the box', { exact: false }).waitFor({ state: 'visible' })
+    await page.getByText('Aim at a barcode or Comb label.', { exact: false }).waitFor({ state: 'visible' })
     if (name === 'UPC-A') {
       await guide.waitFor({ state: 'visible' })
       await page.evaluate(() => document.fonts.ready)
@@ -318,11 +352,11 @@ try {
         globalThis.cameraSecondModules = second
         globalThis.cameraModulePixels = 4
       }, symbols.map(([, value]) => eanModules(value)))
-      await page.getByText('Two barcodes, aim at one', { exact: true }).waitFor({ state: 'visible' })
+      await page.getByText('Two barcodes. Aim at one.', { exact: true }).waitFor({ state: 'visible' })
       assert.equal(await amberOutlines.count(), 2, 'Expected both ambiguous outlines')
       await page.screenshot({ path: join(output, 'scanner-two-codes-mobile.png') })
       await page.evaluate(() => { globalThis.cameraModules = ''; globalThis.cameraSecondModules = '' })
-      await page.getByText('Two barcodes, aim at one', { exact: true }).waitFor({ state: 'hidden' })
+      await page.getByText('Two barcodes. Aim at one.', { exact: true }).waitFor({ state: 'hidden' })
     }
     // Too far away first: refused with a hint. Then closer: accepted.
     await page.evaluate(modules => { globalThis.cameraModulePixels = 1.8; globalThis.cameraModules = modules }, eanModules(code))
@@ -370,14 +404,14 @@ try {
   const short = '96385074'
   await navigation.getByRole('button', { name: 'Find', exact: true }).click()
   await navScan.click()
-  await page.getByText('Line the barcode up inside the box', { exact: false }).waitFor({ state: 'visible' })
+  await page.getByText('Aim at a barcode or Comb label.', { exact: false }).waitFor({ state: 'visible' })
   await page.evaluate(modules => { globalThis.cameraModules = modules }, ean8Modules(short))
-  await page.getByText('Short barcode: type it in instead.', { exact: true }).waitFor({ state: 'visible' })
+  await page.getByText('Barcode too short. Type it in instead.', { exact: true }).waitFor({ state: 'visible' })
   await page.waitForTimeout(1000) // Several more frames: it must stay refused.
   assert.ok(!new URL(page.url()).hash.includes(short), 'The camera accepted a short barcode')
   await typeCode.click()
   await manual.fill(short)
-  await page.getByRole('button', { name: 'Find label', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Find', exact: true }).click()
   await page.waitForURL(url => url.hash.includes(short))
   console.log('PASS: refused synthetic EAN-8 ' + short + ' from the camera with a hint, and accepted it typed')
 

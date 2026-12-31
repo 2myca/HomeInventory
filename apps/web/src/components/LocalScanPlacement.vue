@@ -63,7 +63,7 @@ function eligibleBox(row: Box) {
 }
 const choices = computed(() => (page.value?.data ?? []).filter(eligibleBox).map(row => ({
   id: row.id, label: 'Box ' + row.number + ' · ' + (row.label || 'Untitled box'),
-  detail: row.locationId ? locationPath(row.locationId, allLocations.value) : 'Location not assigned',
+  detail: row.locationId ? locationPath(row.locationId, allLocations.value) : 'Place not assigned',
 })))
 async function findBoxes(number = 1) {
   if (childOpen.value || expected.value !== 'container' || ready.value) return
@@ -99,7 +99,7 @@ function select(value: LocalInventory['LabelResolution']) {
   if (!active || ready.value || value.kind !== expected.value) return
   const row = value.kind === 'container' ? value.container : value.location
   if (row.groupId !== props.inventory.groupId) {
-    notice.value = 'Choose a record in this inventory.'
+    notice.value = 'Choose a box or place.'
     locationId.value = ''
     return
   }
@@ -108,7 +108,7 @@ function select(value: LocalInventory['LabelResolution']) {
   if (value.kind === 'container') box.value = value.container
   else destination.value = value.location
   if (box.value && destination.value && box.value.locationId === destination.value.id) {
-    notice.value = 'Box already at this location. No move or sighting recorded.'
+    notice.value = 'Box already at this place'
     if (props.order === 'location') box.value = null
     else { destination.value = null; locationId.value = '' }
   }
@@ -139,7 +139,7 @@ async function scanned(code: string) {
     const value = result.data
     const row = value.kind === 'container' ? value.container : value.location
     if (value.kind !== expected.value || row.groupId !== props.inventory.groupId || labelCode(value.kind, row) !== code) {
-      scanError.value = expected.value === 'container' ? 'Scan a matching box label in this inventory.' : 'Scan a matching location label in this inventory.'
+      scanError.value = expected.value === 'container' ? 'Scan a matching box label.' : 'Scan a matching place label.'
       return
     }
     scanning.value = false
@@ -147,7 +147,7 @@ async function scanned(code: string) {
   } catch (cause) {
     if (!active) return
     if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
-    else scanError.value = 'Unable to resolve this label. Try again.'
+    else scanError.value = 'Label not found. Try another.'
   } finally { if (active) scanBusy.value = false }
 }
 function openCreation(name: string) {
@@ -157,7 +157,7 @@ function createdLocation(row: Location) {
   if (!active || creationName.value === null) return
   creationName.value = null
   if (!locationPicker.value?.select(row)) {
-    notice.value = 'Creation response did not match this destination. Review existing locations.'
+    notice.value = 'Creation not confirmed. Review existing places.'
     void locationPicker.value?.reviewCreation(row.name)
   }
 }
@@ -168,7 +168,7 @@ function reviewLocations(name: string) {
 function saved() {
   if (props.order === 'box') emit('done')
   else {
-    notice.value = 'Move saved. Select the next box or finish.'
+    notice.value = 'Moved. Select the next box or finish.'
     box.value = null
   }
 }
@@ -180,19 +180,19 @@ onBeforeUnmount(() => { active = false; ++generation; clearTimer() })
 </script>
 
 <template>
-  <section class="detail local-container-form" aria-label="Scan placement">
-    <h2>{{ order === 'box' ? 'Box-first placement' : 'Location-first placement' }}</h2>
-    <p>Scan or select a box and destination. Only an explicit move changes inventory; it does not record a physical sighting.</p>
-    <p v-if="box">Box {{ box.number }} · {{ box.label || 'Untitled box' }} · From {{ box.locationId ? locationPath(box.locationId, allLocations) : 'Location not assigned' }}</p>
+  <section class="detail local-container-form" aria-label="Move box by scan">
+    <h2>{{ order === 'box' ? 'Move box — box first' : 'Move boxes — place first' }}</h2>
+    <p>Scan or select a box and destination, then move.</p>
+    <p v-if="box">Box {{ box.number }} · {{ box.label || 'Untitled box' }} · From {{ box.locationId ? locationPath(box.locationId, allLocations) : 'Place not assigned' }}</p>
     <p v-if="destination"><strong>Destination: {{ locationPath(destination.id, allLocations) }}</strong></p>
     <LocalMovementForm v-if="ready && box && destination" :action="{ kind: 'relocate', box }"
       :inventory="inventory" :locations="allLocations" :catalogue="[]" :lookup-warning="lookupWarning"
       inline :initial-location-id="destination.id" @saved="saved" @cancel="cancelMove" @review="emit('done')" @expired="emit('expired')" />
     <template v-else>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <h3>{{ expected === 'container' ? 'Select a box' : 'Select a location' }}</h3>
+      <h3>{{ expected === 'container' ? 'Select a box' : 'Select a place' }}</h3>
       <LocalLocationPicker v-if="expected === 'location'" id="scan-placement-location" ref="locationPicker" v-model="locationId"
-        label="Destination location" :inventory="inventory" :locations="allLocations" :lookup-warning="lookupWarning"
+        label="Destination place" :inventory="inventory" :locations="allLocations" :lookup-warning="lookupWarning"
         :exclude-id="box?.locationId" :disabled="childOpen" allow-create
         @selected="chooseLocation" @scan="openScanner" @create="openCreation" @expired="emit('expired')" />
       <LocalRecordPicker v-else id="scan-placement-box-query" label="Existing box" :query="query" :options="choices"
@@ -202,7 +202,7 @@ onBeforeUnmount(() => { active = false; ++generation; clearTimer() })
           <p v-if="boxError" role="alert">{{ boxError }} <button type="button" class="small-action" @click="findBoxes()">Retry</button></p>
           <template v-else-if="!loading">
             <template v-if="page">
-              <p v-if="!choices.length" class="subtle">No eligible boxes on this page.</p>
+              <p v-if="!choices.length" class="subtle">No eligible boxes on this page</p>
               <LocalPageNav :meta="page.meta" label="Boxes" @page="findBoxes" />
             </template>
             <button v-if="!page || query.trim()" type="button" class="small-action" @click="query = ''; findBoxes()">Browse all boxes</button>

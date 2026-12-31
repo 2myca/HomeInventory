@@ -200,7 +200,7 @@ async function scanned(code: string) {
   if (!scanning.value || scanBusy.value) return
   if (scanKind.value === 'product') {
     if (!isStoredBarcode(code)) {
-      scanError.value = 'Scan a product barcode. To move stock from a box QR, use Move items from the current location.'
+      scanError.value = 'Scan a barcode. To move items from a box, use Move items from the current place.'
       return
     }
     scanning.value = false

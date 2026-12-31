@@ -34,15 +34,15 @@ export async function checkUpdatePrompt(context, base, screenshot) {
   for (const [path, header] of files) assert.equal(header, 'public, max-age=31536000, immutable', path)
   console.log('PASS: the page is no-store and its ' + files.length + ' build files are immutable')
 
-  const dialog = page.getByRole('dialog', { name: 'Scan QR or product barcode' })
+  const dialog = page.getByRole('dialog', { name: 'Scan label or barcode' })
   const toast = page.locator('.comb-toast').filter({ hasText: 'Comb was updated.' })
   const reload = toast.getByRole('button', { name: 'Reload', exact: true })
   async function scan() {
     await navigation.getByRole('button', { name: 'Find', exact: true }).click()
-    await page.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
+    await page.getByRole('button', { name: 'Scan label or barcode', exact: true }).click()
     await dialog.locator('video').waitFor({ state: 'visible' })
   }
-  const fallback = dialog.getByText('Product barcode camera decoding is not available in this browser.', { exact: false })
+  const fallback = dialog.getByText('Barcode scanning unavailable.', { exact: false })
 
   await page.evaluate(() => { globalThis.sameDocument = true })
   assert.equal(await toast.count(), 0, 'Nothing has failed yet')
@@ -92,8 +92,8 @@ export async function checkUpdatePrompt(context, base, screenshot) {
   const second = await context.newPage()
   await second.route('**/assets/zxing_reader-*.wasm', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"HTTP_ERROR"}' }))
   await second.goto(base.href)
-  await second.getByRole('button', { name: 'Scan QR to search', exact: true }).click()
-  await second.getByText('Product barcode camera decoding is not available in this browser.', { exact: false }).waitFor({ state: 'visible' })
+  await second.getByRole('button', { name: 'Scan label or barcode', exact: true }).click()
+  await second.getByText('Barcode scanning unavailable.', { exact: false }).waitFor({ state: 'visible' })
   await second.getByRole('button', { name: 'Close dialog' }).click()
   await second.locator('.comb-toast').filter({ hasText: 'Comb was updated.' }).getByRole('button', { name: 'Reload', exact: true }).click({ trial: true })
   console.log('PASS: a missing WebAssembly file offers Reload too')

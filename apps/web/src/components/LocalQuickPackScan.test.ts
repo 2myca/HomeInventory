@@ -51,7 +51,7 @@ function fixture(barcodeMatches = [item], stockPages: LocalInventory['SearchMatc
     await flushPromises()
   }
   const scan = async (code: string) => {
-    await wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
+    await wrapper.get('[aria-label="Scan barcode or box label"]').trigger('click')
     await enter(code)
   }
   const submit = () => wrapper.get('.comb-capture-form button[type=submit]')

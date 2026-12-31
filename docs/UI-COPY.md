@@ -91,7 +91,7 @@ If the person can't do anything about it, say so plainly and keep the rest of th
   - **Screen readers** hear both: "3 days ago, 26 Dec 2027". Use a `<time datetime="…">` element.
 - Money: the currency symbol in the field, the code beside it ("$ 24.99 CAD").
 - Units:
-  - **Symbols** go straight after the number, no space: "500g", "250ml", "1.5L", "30cm", "2kg", "20°C".
+  - **Symbols** go straight after the number, no space: "500g", "250mL", "1.5L", "30cm", "2kg", "20°C".
   - **Words** take a space: "2 years", "5 cups", "3 boxes", "1 pair".
   - Use the unit as people say it, singular for 1: "1 year", "1 cup".
 

@@ -108,7 +108,7 @@ function lostFocus(event: FocusEvent) {
         :aria-activedescendant="expanded ? activeId : undefined" :value="query" :placeholder="placeholder || 'Search or select…'" :disabled="disabled" maxlength="200"
         @focus="open" @click="open" @input="changed" @keydown="key" />
       <button type="button" class="small-action" aria-label="Show choices" :aria-expanded="expanded" :disabled="disabled" @click="expanded ? close() : focus()">⌄</button>
-      <button v-if="scannable" type="button" class="small-action" aria-label="Scan item or box code" :disabled="disabled" @click="emit('scan')"><LocalIcon name="qr" /></button>
+      <button v-if="scannable" type="button" class="small-action" aria-label="Scan barcode or box label" :disabled="disabled" @click="emit('scan')"><LocalIcon name="qr" /></button>
     </div>
     <div v-show="expanded && !disabled" ref="overlay" class="local-record-options" :class="inlineResults ? 'comb-search-inline' : 'comb-search-overlay'" :style="inlineResults ? undefined : overlayStyle">
       <p v-if="loading" role="status" class="subtle">Finding matches…</p>

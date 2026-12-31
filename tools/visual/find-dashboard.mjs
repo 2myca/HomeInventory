@@ -781,7 +781,7 @@ async function capturePacking(page) {
     await page.setViewportSize({ width, height })
     await screen.getByRole('button', { name: 'Scan', exact: true }).click()
     await page.locator('#selector-code').fill('000999')
-    await scanner.getByRole('button', { name: 'Find code' }).click()
+    await scanner.getByRole('button', { name: 'Find' }).click()
     const card = scanSheet.locator('.barcode-suggestion')
     await card.waitFor({ state: 'visible' })
     await waitForStableBox(scanSheet)
@@ -1037,7 +1037,7 @@ try {
       if (name === 'desktop') {
         if (await page.locator('.comb-top-search').evaluate(el => el.getBoundingClientRect().width) > 561) throw new Error('Desktop shared search exceeds 560px')
         await page.getByRole('searchbox', { name: 'Search your inventory' }).waitFor({ state: 'visible' })
-        await page.getByRole('button', { name: 'Scan QR to search' }).waitFor({ state: 'visible' })
+        await page.getByRole('button', { name: 'Scan label or barcode' }).waitFor({ state: 'visible' })
         homeSearchFocus = await checkSearchFocus(page)
         await page.evaluate(await readFile(require.resolve('axe-core/axe.min.js'), 'utf8'))
         const focusAudit = await page.evaluate(async () => {

@@ -507,7 +507,7 @@ async function scan(code: string) {
   scanError.value = ''
   const request = ++scanGeneration
   if (!isLabelCode(code)) {
-    if (!isStoredBarcode(code)) { scanError.value = 'Enter a numeric product barcode.'; return }
+    if (!isStoredBarcode(code)) { scanError.value = 'Not a barcode. Enter a barcode.'; return }
     // Inside a scanned box the barcode filters that box's stock only.
     scanning.value = false
     barcode.value = code
@@ -522,7 +522,7 @@ async function scan(code: string) {
   try {
     const result = await props.inventory.resolveLabel(code)
     if (!active || request !== scanGeneration) return
-    if (result.data.kind !== 'container') { scanError.value = 'Scan a box label or a product barcode.'; return }
+    if (result.data.kind !== 'container') { scanError.value = 'Scan a box label or barcode.'; return }
     const found = result.data.container
     if (found.groupId !== props.box.groupId || code !== 'boxtrack:v1:' + found.groupId + ':container:' + found.id) {
       scanError.value = 'Choose a box in this inventory.'

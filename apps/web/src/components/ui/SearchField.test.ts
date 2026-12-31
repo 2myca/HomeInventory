@@ -27,7 +27,7 @@ describe('SearchField', () => {
       expect(panel.isVisible()).toBe(true)
       expect(panel.get('[role="listbox"]').attributes('id')).toBe(field.attributes('aria-controls'))
       expect(panel.text()).toContain('Load more')
-      await wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
+      await wrapper.get('[aria-label="Scan barcode or box label"]').trigger('click')
       expect(wrapper.emitted('scan')).toHaveLength(1)
     } finally { wrapper.unmount() }
   })

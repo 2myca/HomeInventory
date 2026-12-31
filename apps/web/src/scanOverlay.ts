@@ -33,8 +33,8 @@ export type OutlineState = 'accepted' | 'ambiguous' | 'small' | 'short' | 'pendi
 export const FOUND_MS = 600
 export const CLEAR_MS = 600
 const messages: Record<OutlineState, string> = {
-  accepted: 'Barcode found', ambiguous: 'Two barcodes, aim at one',
-  small: 'Move closer', short: 'Short barcode: type it in instead.', pending: 'Hold still', clear: '',
+  accepted: 'Code found', ambiguous: 'Two barcodes. Aim at one.',
+  small: 'Move closer', short: 'Barcode too short. Type it in instead.', pending: 'Hold still', clear: '',
 }
 
 /** Presentation only: no change to pass planning or the confirmation decision.
