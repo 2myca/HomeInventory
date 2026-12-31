@@ -591,7 +591,7 @@ async function capturePurchaseOverlay(page, groupId, name) {
   await dialog.waitFor({ state: 'hidden' })
   // Closing precedes the asynchronous item/stock readback, which keeps
   // navigation deliberately locked. Verify the actual refreshed UI too.
-  await page.getByRole('region', { name: 'Details for this unit' }).getByText('2027-12-28', { exact: true }).waitFor()
+  await page.getByRole('region', { name: 'Details for this unit' }).getByText('28 Dec 2027', { exact: true }).waitFor()
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Find', exact: true })
     .and(page.locator('button:not(:disabled)')).waitFor({ state: 'visible' })
   const result = await page.request.get(new URL(root + '/placements/' + placement.id + '/warranty-policy', base).href)
@@ -816,6 +816,102 @@ async function capturePacking(page) {
   await page.getByRole('button', { name: 'Finish session', exact: true }).click()
   await screen.waitFor({ state: 'hidden' })
   console.log('Captured packing flow and top bar pill (phone)')
+}
+
+// Read-only synthetic histories, isolated from the preceding real packing flow.
+// Exercise hover/focus and a real touchscreen tap, not just screenshots of
+// empty lists. The synthetic addition IDs are never used for writes.
+async function captureDateHistory(page, groupId, name) {
+  const api = '/api/boxtrack/v1/groups/' + groupId
+  const boxResponse = await page.request.post(new URL(api + '/containers', base).href, {
+    data: { label: 'Date display sample', locationId: null },
+    headers: { Origin: base.origin, 'X-CSRF': '1', 'Idempotency-Key': 'visual-date-history-' + name },
+  })
+  if (!boxResponse.ok()) throw new Error('Could not create date history fixture box')
+  const box = (await boxResponse.json()).data
+  const itemsResponse = await page.request.get(new URL(api + '/catalogue-items', base).href)
+  if (!itemsResponse.ok()) throw new Error('Could not read date history fixture items')
+  const item = (await itemsResponse.json()).data[0]
+  if (!item) throw new Error('Expected a synthetic item type')
+  const dates = await page.evaluate(() => [0, 1, 3, 8].map(age => {
+    const date = new Date()
+    date.setDate(date.getDate() - age)
+    if (age) date.setHours(14, 5, 0, 0)
+    else date.setHours(0, 0, 0, 0)
+    return date.toISOString()
+  }))
+  const activityURL = new RegExp('/containers/' + box.id + '/activity\\?')
+  const additionsURL = /\/packing-continuation\/[^/]+\/additions\?/
+  const rows = [
+    { kind: 'physical_confirm', occurredAt: dates[0] },
+    { kind: 'move', occurredAt: dates[1] },
+    { kind: 'metadata_changed', occurredAt: dates[2] },
+    { kind: 'created', occurredAt: dates[3] },
+  ]
+  const fixtureRows = rows.map((row, index) => ({
+    id: '018f0000-0000-7000-8000-00000000000' + index,
+    kind: 'acquire', itemId: item.id, itemName: 'Sample cable', itemCategory: item.category ?? null,
+    containerId: box.id, quantity: index + 1, occurredAt: row.occurredAt, undoneAt: index === 1 ? dates[0] : null,
+  }))
+  const intercept = data => async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    const json = await response.json()
+    return route.fulfill({ response, json: { ...json, data, meta: { ...json.meta, totalCount: data.length } } })
+  }
+  await page.route(activityURL, intercept(rows))
+  await page.route(additionsURL, intercept(fixtureRows))
+  try {
+    await page.goto(new URL('/#/groups/' + groupId + '/boxes/' + box.id, base).href)
+    const detail = page.getByRole('region', { name: 'Selected box details' })
+    await detail.getByRole('button', { name: 'Activity', exact: true }).click()
+    const history = page.getByRole('region', { name: 'Box activity' })
+    const recent = history.getByRole('button', { name: /^3 days ago, / })
+    await recent.waitFor({ state: 'visible' })
+    if (await history.locator('time').count() !== 4) throw new Error('Missing box history dates')
+    await history.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await page.screenshot({ path: join(output, 'find-date-box-history-' + name + '.png'), animations: 'disabled' })
+    const label = await recent.getAttribute('aria-label')
+    const actual = label.slice('3 days ago, '.length)
+    if (name === 'desktop') {
+      await recent.hover()
+      await recent.locator('[role="tooltip"]').waitFor({ state: 'visible' })
+      if (await recent.locator('[role="tooltip"]').textContent() !== actual) throw new Error('Incorrect date tooltip')
+      await page.screenshot({ path: join(output, 'find-date-tooltip-desktop.png'), animations: 'disabled' })
+      await page.mouse.move(0, 0)
+      await recent.focus()
+      await recent.locator('[role="tooltip"]').waitFor({ state: 'visible' })
+      await recent.press('Enter')
+    } else {
+      await recent.tap()
+    }
+    const toggled = history.getByRole('button', { name: actual + ', 3 days ago', exact: true })
+    await toggled.waitFor({ state: 'visible' })
+    if (name === 'mobile') {
+      await page.screenshot({ path: join(output, 'find-date-tapped-mobile.png'), animations: 'disabled' })
+      await toggled.tap()
+    } else await toggled.press('Space')
+    await recent.waitFor({ state: 'visible' })
+    await detail.getByRole('button', { name: 'Add items to box', exact: true }).click()
+    const screen = page.getByRole('region', { name: 'Quick packing' })
+    const packingHistory = screen.locator('details[aria-label="Packing additions"]')
+    await packingHistory.locator('summary').click()
+    await packingHistory.getByRole('button', { name: /^3 days ago, / }).waitFor({ state: 'visible' })
+    if (await packingHistory.locator('time').count() !== 5) throw new Error('Missing packing or undo date')
+    await packingHistory.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('Date history overflows: ' + name)
+    await page.screenshot({ path: join(output, 'find-date-packing-session-' + name + '.png'), animations: 'disabled' })
+    // Discard intercepted data before ending the genuine, empty session.
+    await page.unroute(additionsURL)
+    await screen.getByRole('button', { name: 'Finish packing', exact: true }).click()
+    await page.getByRole('checkbox', { name: /^Close these / }).uncheck()
+    await page.getByRole('button', { name: 'Finish session', exact: true }).click()
+    await screen.waitFor({ state: 'hidden' })
+  } finally {
+    await page.unroute(activityURL)
+    await page.unroute(additionsURL)
+  }
 }
 
 // Automated WCAG checks complement rather than replace manual assessment of
@@ -1200,6 +1296,7 @@ try {
   // existing viewport flows. Their extra fixture boxes/items, stock writes
   // and navigation must not influence the packing scenario's starting state.
   if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+    const dateSessions = new Map()
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ignoreHTTPSErrors: true })
       try {
@@ -1216,9 +1313,25 @@ try {
         console.log('Verified purchase and warranty overlay (' + name + ')')
         await captureSettings(page, groupId, name)
         console.log('Verified Settings shell (' + name + ')')
+        // Reuse this disposable authenticated session in memory; extra fresh
+        // sign-ins can exhaust the local authentication rate limit.
+        dateSessions.set(name, await context.storageState())
       } finally {
         await context.close()
       }
+    }
+    for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
+        ignoreHTTPSErrors: true, timezoneId: 'America/Vancouver', hasTouch: name === 'mobile', storageState: dateSessions.get(name) })
+      try {
+        const page = await context.newPage()
+        await page.goto(base.href)
+        await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
+        const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
+        if (!session.ok()) throw new Error('Could not reuse date scenario session')
+        await captureDateHistory(page, (await session.json()).groupId, name)
+        console.log('Verified shared date histories (' + name + ')')
+      } finally { await context.close() }
     }
   }
 } finally {

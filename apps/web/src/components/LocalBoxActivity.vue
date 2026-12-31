@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { InventoryClient } from '../packingQuantity'
@@ -37,9 +38,6 @@ async function load(number = 1) {
     if (active && generation === request) loading.value = false
   }
 }
-function date(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
 onMounted(() => void load())
 onBeforeUnmount(() => { active = false; ++generation })
 </script>
@@ -54,7 +52,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <ol v-else class="local-activity-timeline">
         <li v-for="(event, index) in page.data" :key="event.occurredAt + ':' + index">
           <span class="activity-marker" :class="event.kind" aria-hidden="true">{{ event.kind === 'physical_confirm' ? '✓' : event.kind === 'move' ? '↔' : event.kind === 'created' ? '+' : '·' }}</span>
-          <div><strong>{{ labels[event.kind] }}</strong><time :datetime="event.occurredAt">{{ date(event.occurredAt) }}</time></div>
+          <div><strong>{{ labels[event.kind] }}</strong><DateText :value="event.occurredAt" /></div>
         </li>
       </ol>
       <LocalPageNav :meta="page.meta" label="Activity" @page="load" />

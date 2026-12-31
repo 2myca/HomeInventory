@@ -689,3 +689,6 @@
   .local-modal--fullscreen-on-phone .local-form-actions input,
   .local-modal--fullscreen-on-phone .local-form-actions button { min-height: 44px; }
 }
+
+/* Date tooltips can extend past the edges of their history/result lists. */
+.local-location-contents .results-list, .quick-pack-history .results-list { overflow: visible; }

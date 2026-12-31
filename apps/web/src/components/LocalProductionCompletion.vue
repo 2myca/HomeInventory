@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DateText from './ui/DateText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
@@ -251,7 +252,7 @@ onBeforeUnmount(() => { active = false; emit('editing', false) })
       <h2>Confirm stock changes</h2>
       <p>All inputs and outputs are recorded together, or none are. A recipe does not determine these quantities.</p>
       <ul class="results-list"><li v-for="row in inputs" :key="row.key"><span>{{ row.source?.label }} · {{ row.source?.detail }}</span><strong>{{ inputPreview(row, true) }}</strong></li></ul>
-      <ul class="results-list"><li v-for="row in outputs" :key="row.key"><span>{{ row.itemName }} · {{ row.destination?.label }} · {{ row.purpose }} · {{ row.producedOn }} · {{ row.batchCode || 'No batch code' }} · {{ row.expiresOn || 'No expiry' }}</span><strong>+{{ outputPreview(row) }}</strong></li></ul>
+      <ul class="results-list"><li v-for="row in outputs" :key="row.key"><span>{{ row.itemName }} · {{ row.destination?.label }} · {{ row.purpose }} · <DateText :value="row.producedOn" absolute /> · {{ row.batchCode || 'No batch code' }} · <DateText :value="row.expiresOn" absolute fallback="No expiry" /></span><strong>+{{ outputPreview(row) }}</strong></li></ul>
       <div class="local-form-actions">
         <button v-if="!blocked" type="button" class="local-primary" :disabled="busy" @click="complete">{{ busy ? 'Recording…' : pending ? 'Retry same completion' : 'Complete production' }}</button>
         <button v-if="!pending && !blocked" type="button" class="small-action" @click="reviewed = null">Edit quantities and details</button>
