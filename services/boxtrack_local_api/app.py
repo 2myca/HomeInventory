@@ -79,7 +79,7 @@ def create_local_inventory_app(auth_engine, inventory_engine, *, origin: str, en
             service, authenticate=authenticate, protocol=LocalReadProtocol(),
             local_confirmation=True, local_labels=True, local_location_contents=True,
             local_box_activity=True, local_room_gallery=True, local_item_information=True,
-            local_warranty_policies=True, **common,
+            local_warranty_policies=True, local_store_names=True, **common,
             barcode_lookup=BarcodeLookupService(inventory_engine, reads=service, settings=household_settings,
                                                 online=online)))
         app.register_blueprint(create_local_creation_routes(

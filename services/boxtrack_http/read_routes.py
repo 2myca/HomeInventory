@@ -12,6 +12,7 @@ from werkzeug.exceptions import MethodNotAllowed
 from services.boxtrack_application.inventory_reads import (
     InventoryReadService,
 )
+from services.boxtrack_application.store_names import DEFAULT_STORES, MAX_QUERY, MAX_STORES
 
 PREFIX = "/api/boxtrack/v1"
 V2_PREFIX = "/api/boxtrack/v2"
@@ -59,7 +60,7 @@ def _query(protocol, *, paging: bool, search: bool = False, optional_search: boo
 
 def create_read_routes(service: InventoryReadService, *, authenticate: Authenticate,
                        protocol, local_confirmation: bool = False, local_labels: bool = False,
-                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None, barcode_lookup=None, settings=None) -> Blueprint:
+                       local_location_contents: bool = False, recent_views=None, local_box_activity: bool = False, workspace_preferences=None, packing_continuation=None, local_room_gallery: bool = False, local_item_information: bool = False, shared_media=None, local_warranty_policies: bool = False, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None, barcode_lookup=None, settings=None, local_store_names: bool = False) -> Blueprint:
     """Construct the shared read transport with an explicitly supplied auth boundary.
 
     authenticate must verify the request and return an authenticated account
@@ -394,6 +395,20 @@ def create_read_routes(service: InventoryReadService, *, authenticate: Authentic
         def item_placements(group_id, item_id):
             return list_response(service.item_placements(
                 _path_id(item_id, "itemId", protocol), **list_args(group_id)))
+
+    if local_store_names:
+        @blueprint.get("/groups/<group_id>/stores", provide_automatic_options=False)
+        def store_names(group_id):
+            identity = scope(group_id)
+            _query(protocol, paging=False, extra=("q", "limit"))
+            # Unlike a search, an empty q is a question too: which ones are used most.
+            query, limit = request.args.get("q", ""), request.args.get("limit", str(DEFAULT_STORES))
+            if len(query) > MAX_QUERY:
+                raise protocol.validation("q", f"Search query must contain at most {MAX_QUERY} characters.")
+            if not re.fullmatch(r"[0-9]{1,3}", limit) or not 1 <= int(limit) <= MAX_STORES:
+                raise protocol.validation("limit", f"limit must be between 1 and {MAX_STORES}.")
+            return jsonify(protocol.detail_body(service.store_names(**identity, query=query, limit=int(limit)),
+                                                g.boxtrack_request_id))
 
     if local_room_gallery:
         @blueprint.get("/groups/<group_id>/locations/<location_id>/custom-image", provide_automatic_options=False)

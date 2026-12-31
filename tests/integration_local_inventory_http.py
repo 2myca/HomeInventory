@@ -818,6 +818,66 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
                 session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation.in_(("updateSetting", "updateHouseholdSettings"))))
 
+    def test_store_names_local_contract(self):
+        """Suggestions for the Store field (#272), the same on v1 and v2."""
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import AssetPurchase, IndividualAsset
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        path, marker = "/stores", "Marker-" + uuid7().hex
+        item, theirs, asset = (uuid7() for _ in range(3))
+        with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+            before = session.scalar(select(func.count()).select_from(InventoryActivity).where(InventoryActivity.group_id == GROUP))
+            session.add(CatalogueItem(group_id=GROUP, id=item, name="Store fixture"))
+            session.flush()
+            session.add(IndividualAsset(group_id=GROUP, id=asset, item_id=item))
+            session.flush()
+            session.add(AssetPurchase(group_id=GROUP, id=uuid7(), asset_id=asset, store="costco "))
+            session.add_all([Placement(group_id=GROUP, id=uuid7(), item_id=item, quantity=1, purchase_store=store)
+                             for store in ("Costco", "Costco", "50% Off_Shop", *(f"Fixture {number:02}" for number in range(55)))])
+        with inventory_session(self.inventory, authorized_group_id=OTHER) as session:
+            session.add(CatalogueItem(group_id=OTHER, id=theirs, name="Store fixture"))
+            session.flush()
+            session.add(Placement(group_id=OTHER, id=uuid7(), item_id=theirs, quantity=1, purchase_store="Foreign secret"))
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser = app.test_client()
+                def read(status=200, group=GROUP, **query):
+                    return self.validate(browser.get(f"{prefix}/groups/{group}{path}", base_url=ORIGIN, query_string=query), path, status, candidate=candidate)
+                read(401)
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                                              json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                top = read()["data"]
+                self.assertEqual((top[0], len(top)), ({"name": "Costco", "useCount": 3}, 20))
+                self.assertEqual(read(q="")["data"], top)
+                self.assertEqual(read(q="  ")["data"], top)
+                self.assertEqual(read(q=" OSTC ")["data"], top[:1])
+                self.assertEqual([[row["name"] for row in read(q=q)["data"]] for q in ("%", "_", "foreign", "x" * 200)],
+                                 [["50% Off_Shop"], ["50% Off_Shop"], [], []])
+                self.assertEqual([len(read(limit=limit)["data"]) for limit in (1, 50)], [1, 50])
+                for limit in ("0", "51", "-1", "", "ten", "1.5", "+5", "\u0665", "9" * 200):
+                    self.assertEqual(read(400, limit=limit)["errors"][0]["field"], "limit")
+                self.assertEqual(read(400, q="x" * 201)["errors"][0]["field"], "q")
+                self.assertEqual(read(400, q=["a", "b"])["errors"][0]["field"], "q")
+                read(400, page="1")
+                read(400, group="not-a-uuid")
+                read(404, group=OTHER)
+                self.assertIn(browser.post(f"{prefix}/groups/{GROUP}{path}", base_url=ORIGIN, headers=HEADERS, json={}).status_code, (404, 405))
+                # Neither what was typed nor what was found reaches the log or an error.
+                with patch("services.boxtrack_persistence.inventory.InventoryReader.store_spellings", side_effect=RuntimeError(marker)):
+                    with self.assertLogs(app.logger) as logs:
+                        problem = read(500, q=marker)
+                self.assertNotIn(marker, json.dumps(problem) + "".join(logs.output))
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                self.assertEqual(session.scalar(select(func.count()).select_from(InventoryActivity).where(InventoryActivity.group_id == GROUP)), before)
+        finally:  # the households are shared with the other tests
+            for group, fixture in ((GROUP, item), (OTHER, theirs)):
+                with inventory_session(self.inventory, authorized_group_id=group) as session:
+                    session.execute(delete(Placement).where(Placement.group_id == group, Placement.item_id == fixture))
+                    session.execute(delete(AssetPurchase).where(AssetPurchase.group_id == group, AssetPurchase.asset_id == asset))
+                    session.execute(delete(IndividualAsset).where(IndividualAsset.group_id == group, IndividualAsset.item_id == fixture))
+                    session.execute(delete(CatalogueItem).where(CatalogueItem.group_id == group, CatalogueItem.id == fixture))
+
     def test_barcode_lookup_local_contract(self):
         """#237 on v1 and v2: the steps, the shape of every answer, and the setting that turns providers off."""
         from random import choices
