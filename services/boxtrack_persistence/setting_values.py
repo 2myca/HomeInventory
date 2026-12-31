@@ -23,7 +23,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from .models import HouseholdSettings, SettingTypeRow, SettingValue
-from .setting_types import FIRST_VERSION, JSON_NULL, SETTING_TYPES, Level, SettingKey, StoredValue
+from .setting_types import FIRST_VERSION, JSON_NULL, SETTING_TYPES, Level, SettingKey, StoredValue, UnreadableSetting
 
 NOBODY = UUID(int=0)
 
@@ -181,10 +181,21 @@ def allow_transfer(connection) -> None:
         connection.execute(text("SELECT set_config('boxtrack.settings_transfer', 'on', true)"))
 
 
+def refuse_json_null(connection, group_id: UUID) -> None:
+    """Export and import only, after `allow_transfer`: a stored JSON null reads as
+    None in Python, just like the SQL NULL of a reset. The database refuses it; when
+    it did not, the household must not be exported or compared as if it were a reset."""
+    if None in connection.scalars(select(SettingValue.value).where(
+            SettingValue.group_id == group_id, SettingValue.value.is_not(null()))).all():
+        raise UnreadableSetting("A stored setting is a JSON null")
+
+
 def read_transferred(session: Session) -> dict[tuple[Level, UUID], dict[str, dict]]:
-    """Import only: everything the household and its accounts have stored, by scope and key."""
+    """Import only: everything the household and its accounts have stored, by scope
+    and key. A value None is a reset, never a JSON null."""
     group = household_scope(session)
     allow_transfer(session.connection())
+    refuse_json_null(session.connection(), group)
     result = {}
     for row in session.scalars(select(SettingValue).where(
             SettingValue.group_id == group, SettingValue.level.in_([str(Level.HOUSEHOLD), str(Level.USER)]))):

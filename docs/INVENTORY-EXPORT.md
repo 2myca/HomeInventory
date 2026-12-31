@@ -58,7 +58,8 @@ Media bytes live in database columns, so they are included.
 No exported table has a foreign key into an excluded table (unit-tested), except
 `setting_values` into `setting_types`, which every instance has. `setting_values`
 holds the settings of the household and of its accounts; global values belong to
-the instance and are left out.
+the instance and are left out. A value of null in the archive is a reset. A
+household with a stored JSON null, which the database refuses, is not exported.
 The excluded personal and transient choices beyond decision 5 are
 implementation choices for owner review.
 

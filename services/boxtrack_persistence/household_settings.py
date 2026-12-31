@@ -145,7 +145,8 @@ def restore_household_settings(session: Session, archive) -> bool:
 
 
 def _choices(rows) -> dict:
-    """Without who saved it and when: provisioning again saves the same choice later."""
+    """Without who saved it and when: provisioning again saves the same choice later.
+    None is a reset on both sides; `read_transferred` has refused a JSON null."""
     return {key: (row["value"], row["locked"], row["version"]) for key, row in rows.items()}
 
 

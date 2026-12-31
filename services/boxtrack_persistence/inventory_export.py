@@ -54,7 +54,8 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Engine
 
 from .models import Base, SCHEMA
-from .setting_values import allow_transfer
+from .setting_types import UnreadableSetting
+from .setting_values import allow_transfer, refuse_json_null
 
 FORMAT = "boxtrack-inventory-export-v1"
 URL_VARIABLE = "BOXTRACK_INVENTORY_EXPORT_DATABASE_URL"
@@ -168,6 +169,10 @@ def capture(engine: Engine, group_id: UUID, *, expected_revision: str | None = N
             if revisions != [expected_revision]:
                 raise InventoryExportError(
                     f"Inventory schema must be at {expected_revision}; found {revisions}")
+            try:
+                refuse_json_null(connection, group_id)  # in the same snapshot as the rows
+            except UnreadableSetting as error:
+                raise InventoryExportError(f"{error}; repair it before the export") from None
             tables = {}
             for name in EXPORTED_TABLES:
                 table = Base.metadata.tables[f"{SCHEMA}.{name}"]

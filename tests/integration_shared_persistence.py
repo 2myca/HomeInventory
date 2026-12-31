@@ -8428,6 +8428,70 @@ class PersistenceTests(unittest.TestCase):
                 for name in ("ck_setting_value_lock", "ck_setting_value_json_null"):
                     session.execute(text(f"ALTER TABLE boxtrack_inventory.setting_values VALIDATE CONSTRAINT {name}"))
 
+    def test_a_corrupted_value_is_never_exported_or_restored_as_a_reset(self):
+        """A reset lets the default apply, which asks providers. So a JSON null must not become one."""
+        import tempfile
+        from sqlalchemy import JSON
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_persistence.household_settings import restore_household_settings
+        from services.boxtrack_persistence.inventory_export import InventoryExportError, capture, write_archive
+        from services.boxtrack_persistence.models import SettingValue
+        from services.boxtrack_persistence.setting_types import UnreadableSetting
+        table, key = SettingValue.__table__, "lookup.online"
+        def scope_of(session, f):
+            if self.postgres:
+                for name, value in (("group_id", f.group), ("settings_account_id", f.member)):
+                    session.execute(text("SELECT set_config(:name, :value, true)"), {"name": "boxtrack." + name, "value": str(value)})
+        for level in ("household", "user"):
+            with self.subTest(level=level), self._every_level(), tempfile.TemporaryDirectory() as directory:
+                f = self._settings_household(self._lookup_household(Suggestion("Online")))
+                f.put(key, level, False, 1)
+                f.put(key, level, None, 2)  # a reset, which is SQL NULL
+                where = (table.c.group_id == f.group, table.c.level == level)
+                reset = capture(self.engine, f.group)
+                archive = write_archive(reset, f"{directory}/reset")
+                def restore(path):
+                    with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                        return restore_household_settings(session, path)
+                def stored():
+                    """The row as the database has it: whether it is SQL NULL, and its text."""
+                    with Session(self.engine) as session, session.begin():
+                        scope_of(session, f)
+                        return session.execute(text("SELECT level, value IS NULL, CAST(value AS CHAR(20)), locked, version FROM boxtrack_inventory.setting_values "
+                                                    "WHERE group_id = :group"), {"group": f.group if self.postgres else f.group.hex}).tuples().all()
+                self.assertEqual([row[:2] for row in stored()], [(level, True)])
+                with self._without_setting_checks() as session:
+                    scope_of(session, f)
+                    self.assertEqual(session.execute(table.update().where(*where).values(value=JSON.NULL)).rowcount, 1)
+                corrupted, document = stored(), self._currency_rows(f.group)
+                self.assertEqual([(row[1], row[2].strip()) for row in corrupted], [(False, "null")])
+                # Not exported, so there is no archive that says "reset".
+                with self.assertRaisesRegex(InventoryExportError, "JSON null"):
+                    capture(self.engine, f.group)
+                # Nor taken for the reset of a good archive, though value, lock and version look the same.
+                with self.assertRaises(UnreadableSetting):
+                    restore(archive)
+                self.assertEqual((stored(), self._currency_rows(f.group)), (corrupted, document))
+                with self.assertRaises(UnreadableSetting):
+                    f.look_up(self._new_code())
+                self.assertEqual(f.asked(), [])
+                # Another household is not affected by it.
+                other = self._settings_household()
+                other.put(key, "household", None, 1)
+                self.assertEqual(len(capture(self.engine, other.group)["tables"]["setting_values"]), 1)
+                # The real reset still goes out and comes back as SQL NULL, with its version.
+                with Session(self.engine) as session, session.begin():
+                    scope_of(session, f)
+                    self.assertEqual(session.execute(table.delete().where(*where)).rowcount, 1)
+                self._forget_settings(f.group)
+                self.assertEqual(stored(), [])
+                self.assertTrue(restore(archive))
+                self.assertEqual([(row[0], row[1], row[4]) for row in stored()], [(level, True, 3)])
+                self.assertEqual(capture(self.engine, f.group)["tables"]["setting_values"], reset["tables"]["setting_values"])
+                self.assertTrue(restore(archive))  # again changes nothing
+                self.assertEqual(f.seen(key)[:2], (True, "default"))
+        self._validate_setting_checks()
+
     def test_a_corrupted_lock_never_leads_to_a_provider_call(self):
         """The global lock is "off", and then loses its value. The default is "on"."""
         from sqlalchemy import JSON, null
