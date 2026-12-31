@@ -3051,3 +3051,19 @@ Settings are declared in code, stored per level, and resolved by one rule. The d
 - **Labels.** The registry names the texts by key. The texts themselves come with the generated screen (phase 2).
 
 Existing tests changed: fixtures that wrote the two old columns, or read them; the checks of the dropped columns, now on `setting_values`; the PostgreSQL RLS table count 44 → 45; the head revision; the table sets and the foreign key rule of the export; the path parameters in the HTTP route parity check. The Mac preview's check for an empty database ignores the declared types, and nothing else that is new. No comparison of an answer, receipt or history entry of the household settings changed.
+
+## 2026-12-31 — Store names for suggestions (#272)
+
+`GET /stores` for the Store field. Endpoint: [API-VERSIONING.md](API-VERSIONING.md).
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where the names come from | `asset_purchases.store` and `placements.purchase_store`, read each time | #272. No list of stores to manage, so no table and no migration |
+| Where names are compared | In Python: trimmed, then `casefold`. The database only counts equal texts | One rule for both engines. `LOWER` and equality depend on the engine and its collation. MariaDB's default would make "Café" and "Cafe" one store, PostgreSQL would not |
+| Counting on MariaDB | Grouped by the bytes of the text | For the same reason. The most used spelling could not be told otherwise |
+| What one use is | One record: a purchase, or a stock record. An item with the same store in both counts twice, and splitting stock adds a record | It only orders suggestions |
+| Used-up stock | Counts | The household has used that store |
+| Equal counts | By name; between spellings by the text itself | The list does not change its order between two reads |
+| `stock_acquisitions.store` | Not read | It belongs to the paused costing. To add when costing is activated |
+| Opt-in | `local_store_names` in `create_read_routes`, off by default | The hosted service shares the routes and does not get this one |
+| What was typed | In the address, as in every existing search | An access log would contain it. The Mac preview writes none. Our own log lines contain neither the text nor a store |

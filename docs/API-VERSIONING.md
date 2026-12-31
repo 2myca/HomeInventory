@@ -538,6 +538,24 @@ A household that never changed it has CAD at version 1, so the first change
 sends `If-Match: "1"`. `CurrencyCode` lists the codes that can be chosen. The
 answer allows any three capitals, because a saved code can be withdrawn later.
 
+## Local v1 draft.46 and v2 candidate draft.11 — Store names for suggestions (#272)
+
+Additive, and the same in both versions. The hosted contract stays at draft.8 and
+local auth at draft.1.
+
+| Operation | Who | Request | Answer |
+| --- | --- | --- | --- |
+| `GET /stores` | Any member | `q`, `limit`, both optional | A list of `name` and `useCount`, most used first, then alphabetical. Empty for a household without stores |
+
+| Parameter | Rule |
+| --- | --- |
+| `q` | Up to 200 characters. Trimmed. Matches anywhere in the name, regardless of case; `%` and `_` are ordinary characters. Without it, or blank: the most used names |
+| `limit` | 1 to 50, 20 by default |
+
+- `name` is trimmed, in the spelling used most. Names that differ only in case or outer spaces are one entry.
+- `useCount` counts asset purchases and stock records that have the store, used-up stock included.
+- 400 for anything else, 404 for another household. No pages: a longer `q` finds the rest.
+
 ## Local v1 draft.45 and v2 candidate draft.10 — Settings registry (#274 phase 1)
 
 Additive, and the same in both versions. The hosted contract stays at draft.8 and

@@ -126,6 +126,10 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async updateSetting(settingKey: LocalInventory['SettingKey'], level: LocalInventory['SettingLevel'], body: LocalInventory['SetSetting'], version: number, key: string) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/settings/{settingKey}/{level}', { params: { path: { groupId, settingKey, level }, header: moveHeaders(version, key) }, body }))
         },
+        // Store names this household has used, most used first (#272). Transport only; the Store field follows.
+        async storeNames(query?: InventoryPaths['/groups/{groupId}/stores']['get']['parameters']['query'], signal?: AbortSignal) {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/stores', { params: { path: { groupId }, query }, signal }))
+        },
         async findArtwork() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/find-artwork', { params: { path: { groupId } } }))
         },

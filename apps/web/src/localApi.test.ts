@@ -290,6 +290,18 @@ describe('multi-box transport (Amendment 3)', () => {
     fetcher.mockResolvedValueOnce(json({ code: 'SERVICE_UNAVAILABLE' }, 503))
     await expect(client.lookUpBarcode('036000291452')).rejects.toBeInstanceOf(LocalApiError)
   })
+  it('reads store names for suggestions, with and without a search', async () => {
+    const { fetcher, api, last } = transport()
+    const client = api.forSession(session)
+    const answer: LocalInventory['StoreNameListEnvelope'] = { data: [{ name: 'Costco', useCount: 3 }], meta: { requestId: 'fixture' } }
+    fetcher.mockResolvedValueOnce(json(answer))
+    expect(await client.storeNames()).toEqual(answer)
+    expect([last().method, new URL(last().url).pathname, new URL(last().url).search])
+      .toEqual(['GET', `/api/boxtrack/v1/groups/${session.groupId}/stores`, ''])
+    fetcher.mockResolvedValueOnce(json({ ...answer, data: [] }))
+    expect((await client.storeNames({ q: '50% & more', limit: 5 })).data).toEqual([])
+    expect(Object.fromEntries(new URL(last().url).searchParams)).toEqual({ q: '50% & more', limit: '5' })
+  })
   it('retains stock and per-box state on 304, isolates cache keys, and leaves batch reads unconditional', async () => {
     const { fetcher, api, last } = transport()
     const inventory = api.forSession(session)

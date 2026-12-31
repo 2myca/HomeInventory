@@ -1,5 +1,20 @@
 # BoxTrack — Status
 
+## Server workstream — Store names for suggestions (#272 part 3), 2026-12-31
+
+Branch `store-names-272` on verified main `a88233c` (#278 merged).
+
+| Part | State |
+| --- | --- |
+| `GET /stores`: names from purchases and stock, with a use count and a search | Done |
+| Transport method `storeNames` in `localApi.ts` | Done |
+| The suggestions in the Store field | Not here: ChatGPT, after this is merged |
+
+- Local v1 draft.46, v2 candidate draft.11. No migration: the schema head stays 0042. Hosted draft.8 and auth 0003 unchanged. No new dependency, screen, costing, GroundCore, activation, deployment or production migration.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (201 tests each), local HTTP on MariaDB 10.11 (44), unit (273), web typecheck, tests (637) and builds. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Decisions: "Store names for suggestions" in DECISIONS.md. Entry files: `store_names.py` in `boxtrack_application`, `store_spellings` in `boxtrack_persistence/inventory.py`.
+- Next: review, the owner's merge, then the Store field.
+
 ## Server workstream — Settings registry (#274 phase 1), 2026-12-30
 
 Branch `settings-registry-274` on verified main `5877395` (#270 merged).

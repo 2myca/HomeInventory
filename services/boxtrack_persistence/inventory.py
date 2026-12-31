@@ -11,7 +11,8 @@ from decimal import Decimal
 from typing import Generic, NamedTuple, TypeVar
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, tuple_
+from sqlalchemy import Text, and_, cast, func, or_, select, tuple_
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Session, undefer
 
 from .models import CatalogueItem, Container, Location, Placement, InventoryActivity, MediaAsset, MediaLink, IndividualAsset, AssetPurchase, WarrantyPolicy, PurchaseWarrantySnapshot, StockLot, TypeBarcode, TypeDetailDefinition, PlacementDetailValue
@@ -305,6 +306,19 @@ class InventoryReader:
             AssetPurchase, and_(AssetPurchase.group_id == Placement.group_id,
                                 AssetPurchase.asset_id == Placement.asset_id),
         ).where(Placement.group_id == self._group, Placement.id == placement_id)).one_or_none()
+
+    def store_spellings(self) -> tuple[tuple[str, int], ...]:
+        """Every store text on purchases and on stock, used-up stock included,
+        with how many records have it. A text on both is returned twice."""
+        self._check_scope()
+        found = []
+        for column in (AssetPurchase.store, Placement.purchase_store):
+            # By its bytes: MariaDB's default collation would count "Café",
+            # "CAFE" and "cafe " as one, under any of the three spellings.
+            exact = cast(column, Text().with_variant(mysql.BINARY(), "mysql", "mariadb"))
+            found.extend(self._session.execute(select(func.min(column), func.count()).where(
+                column.class_.group_id == self._group, column.is_not(None)).group_by(exact)).tuples())
+        return tuple(found)
 
     def stock_details(self, placement_id: UUID):
         self._check_scope()

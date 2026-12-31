@@ -16,6 +16,7 @@ from .records import location_record, container_record, catalogue_record, placem
 from .activity import activity_record
 from .label_codes import parse_label_code
 from .shared_media import encoded_image
+from .store_names import DEFAULT_STORES, rank_store_names
 from .type_details import (GROUP_READS, MAX_GROUP_SEGMENTS, definition_state, group_details, group_segments, match_page,
                            match_records, member_page, type_page, type_record)
 
@@ -125,6 +126,12 @@ class InventoryReadService:
                    page: int = 1, page_size: int = 50, query: str | None = None) -> Page[dict]:
         with self._reader(account_id=account_id, group_id=group_id) as reader:
             return _mapped_page(reader.containers(page=page, page_size=page_size, query=query), container_record)
+
+    def store_names(self, *, account_id: UUID, group_id: UUID, query: str = "",
+                    limit: int = DEFAULT_STORES) -> list[dict]:
+        """Store names this household has used, most used first (#272)."""
+        with self._reader(account_id=account_id, group_id=group_id) as reader:
+            return rank_store_names(reader.store_spellings(), query=query, limit=limit)
 
     def location_gallery(self, location_id: UUID, *, account_id: UUID, group_id: UUID) -> dict:
         with self._reader(account_id=account_id, group_id=group_id) as reader:

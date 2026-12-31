@@ -9753,3 +9753,81 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(QuantityContractRequired):
             f.look_up(self._new_code())
         self.assertEqual(f.asked(), [])
+
+    # --- Store names for suggestions (#272) ---------------------------------------
+
+    def _store_household(self, *, purchases=(), stock=(), group=None):
+        """A household with these exact store texts, past every check of the writes. None is not recorded."""
+        from types import SimpleNamespace
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import AssetPurchase, IndividualAsset
+        f = SimpleNamespace(group=group or uuid7(), member=uuid7(), item=uuid7())
+        f.reads = InventoryReadService(self.engine, check_access=lambda a, g: (a, g) == (f.member, f.group))
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.add(CatalogueItem(group_id=f.group, id=f.item, name="Item"))
+            session.flush()
+            assets = [(uuid7(), store) for store in purchases]
+            session.add_all([IndividualAsset(group_id=f.group, id=asset, item_id=f.item) for asset, _ in assets])
+            session.flush()
+            session.add_all([AssetPurchase(group_id=f.group, id=uuid7(), asset_id=asset, store=store) for asset, store in assets])
+            session.add_all([Placement(group_id=f.group, id=uuid7(), item_id=f.item, quantity=1, purchase_store=store) for store in stock])
+        def stores(query="", **options):
+            return [(row["name"], row["useCount"]) for row in f.reads.store_names(
+                **{"account_id": f.member, "group_id": f.group, "query": query, **options})]
+        f.stores = stores
+        return f
+
+    def test_store_names_count_purchases_and_stock_as_one_list(self):
+        f = self._store_household(purchases=["Costco", "costco ", "IKEA", None, "", "  "],
+                                  stock=["Costco", "COSTCO", " Costco", "Zellers", "apple", "Best Buy", "Zellers", "ikea", "ikea", None, " "])
+        self.assertEqual(f.stores(), [("Costco", 5), ("ikea", 3), ("Zellers", 2), ("apple", 1), ("Best Buy", 1)])
+        self.assertEqual(f.stores(limit=2), [("Costco", 5), ("ikea", 3)])
+        # Only what both engines would call the same: MariaDB's collation ignores accents, too.
+        f = self._store_household(purchases=["Café", "CAFÉ"], stock=["Cafe", "café", "café", "Straße", "STRASSE"])
+        self.assertEqual(f.stores(), [("café", 4), ("STRASSE", 2), ("Cafe", 1)])
+        self.assertEqual(f.stores("CAFÉ"), [("café", 4)])
+        self.assertEqual(f.stores("cafe"), [("Cafe", 1)])
+
+    def test_store_names_match_anywhere_and_literally(self):
+        f = self._store_household(purchases=["Home Depot", "Home Depot", "100% Wool", "back\\slash"], stock=["The Depot", "a_b", "acb", "O'Neil", "x!y"])
+        for query, expected in {"DEPOT": ["Home Depot", "The Depot"], " e dep ": ["Home Depot", "The Depot"], "%": ["100% Wool"], "_": ["a_b"],
+                                "\\": ["back\\slash"], "'": ["O'Neil"], "!": ["x!y"], "\x00": [], "Depot%": [], "none": []}.items():
+            with self.subTest(query=query):
+                self.assertEqual([name for name, _ in f.stores(query)], expected)
+        self.assertEqual(f.stores("   "), f.stores())
+        self.assertEqual(len(f.stores()), 8)
+
+    def test_store_names_limit(self):
+        f = self._store_household(stock=[f"Store {number:02}" for number in range(55)])
+        self.assertEqual(f.stores(), [(f"Store {number:02}", 1) for number in range(20)])
+        self.assertEqual((len(f.stores(limit=1)), len(f.stores(limit=50))), (1, 50))
+        for limit in (0, 51):
+            with self.assertRaises(ValueError):
+                f.stores(limit=limit)
+
+    def test_store_names_never_cross_households(self):
+        """The queries themselves: MariaDB has no row-level security to catch a missing scope."""
+        mine = self._store_household(purchases=["Mine"], stock=["Shared"])
+        theirs = self._store_household(purchases=["Their secret", "Shared"], stock=["Their other secret", "Shared"])
+        empty = self._store_household()
+        self.assertEqual(mine.stores(), [("Mine", 1), ("Shared", 1)])
+        self.assertEqual((mine.stores("secret"), empty.stores(), empty.stores("s")), ([], [], []))
+        self.assertEqual(theirs.stores()[0], ("Shared", 2))
+        for scope in ({"group_id": theirs.group}, {"account_id": theirs.member}):
+            with self.assertRaises(InventoryNotFound):
+                mine.stores(**scope)
+
+    def test_store_names_are_only_read_and_include_used_up_stock(self):
+        f = self._store_household(purchases=["Shop"], stock=["Shop"])
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            session.execute(Placement.__table__.update().where(Placement.group_id == f.group).values(quantity=0))
+        statements = []
+        def record(_connection, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+        event.listen(self.engine, "before_cursor_execute", record)
+        try:
+            self.assertEqual(f.stores("sho"), [("Shop", 2)])
+        finally:
+            event.remove(self.engine, "before_cursor_execute", record)
+        self.assertTrue(statements)
+        self.assertEqual({statement.split()[0] for statement in statements}, {"SELECT"})
