@@ -88,6 +88,7 @@ const brackets = computed(() => {
 .scanner-detection polygon { fill: none; stroke-linejoin: round; stroke-dasharray: 6 4; }
 .scanner-outline-edge { stroke: #fff; stroke-width: 5; }
 .scanner-outline-colour { stroke: #a85b00; stroke-width: 3; }
+/* Pending uses the steady amber dashed outline, even with reduced motion. */
 .scanner-detection-accepted polygon { stroke-dasharray: none; }
 .scanner-detection-accepted .scanner-outline-colour { stroke: #087b3d; }
 </style>

@@ -89,3 +89,16 @@ describe('two matching readings', () => {
     expect(lastOf(['overview', [], { small: upc }], ['overview', [upc]])).toBeNull()
   })
 })
+
+describe('high-resolution decode budget', () => {
+  it('requests 1080p first, falls back once above the frame budget, and keeps 720p', async () => {
+    const { cameraResolution, createResolutionFallback } = await import('./scanPasses')
+    expect(cameraResolution(true)).toEqual({ width: { ideal: 1920 }, height: { ideal: 1080 } })
+    expect(cameraResolution(false)).toEqual({ width: { ideal: 1280 }, height: { ideal: 720 } })
+    const fallback = createResolutionFallback()
+    expect(fallback(1920, 1080, 150)).toBe(false)
+    expect(fallback(1280, 720, 200)).toBe(false)
+    expect(fallback(1080, 1920, 151)).toBe(true)
+    expect(fallback(1920, 1080, 200)).toBe(false)
+  })
+})

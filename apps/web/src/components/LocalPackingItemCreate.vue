@@ -82,21 +82,21 @@ async function save() {
 onBeforeUnmount(() => { active = false })
 </script>
 <template>
-  <LocalModal title="Create catalogue item" :close-blocked="locked" @close="cancel">
-    <p class="subtle">Create a definition only. Choose an existing match instead if this item is already defined. No inventory quantity is added by creating a definition.</p>
+  <LocalModal title="Create item type" :close-blocked="locked" @close="cancel">
+    <p class="subtle">Creating an item type does not add stock.</p>
     <form class="quick-pack-create-form" @submit.prevent="save">
       <fieldset :disabled="locked">
-        <label for="pack-create-name">Item name</label>
+        <label for="pack-create-name">Name</label>
         <input id="pack-create-name" v-model="name" maxlength="200" required />
-        <label for="pack-create-upc">UPC / barcode (optional)</label>
+        <label for="pack-create-upc">Barcode</label>
         <input id="pack-create-upc" v-model="upc" :readonly="lockUpc" maxlength="64" autocomplete="off" />
-        <label for="pack-create-category">Category (optional)</label>
+        <label for="pack-create-category">Category</label>
         <input id="pack-create-category" v-model="category" maxlength="200" />
         <LocalQuantityBasis v-if="candidate" v-model="basis" :disabled="locked" />
       </fieldset>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="local-form-actions">
-        <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Creating…' : pending ? 'Retry same creation' : 'Create item' }}</button>
+        <button v-if="!blocked" type="submit" class="local-primary" :disabled="busy">{{ busy ? 'Creating…' : pending ? 'Retry same creation' : 'Create item type' }}</button>
         <button v-if="!pending && !blocked" type="button" class="small-action" :disabled="busy" @click="cancel">Cancel creation</button>
         <button v-else type="button" class="small-action" :disabled="busy" @click="emit('review', name.trim())">Review existing definitions</button>
       </div>

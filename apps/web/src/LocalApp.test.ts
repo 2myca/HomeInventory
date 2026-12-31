@@ -114,6 +114,7 @@ function fixture() {
   let rooms: LocalInventory['Location'][] = [{ ...room }]
   let items: LocalInventory['CatalogueItem'][] = [{ ...item }]
   let secondaryBarcode = ''
+  let productLookup: LocalInventory['BarcodeLookup'] | null = null
   const barcodesFor = (record: LocalInventory['CatalogueItem']) => [
     ...(record.upc && /^[0-9]{1,64}$/.test(record.upc) ? [record.upc] : []),
     ...(record.id === item.id && secondaryBarcode ? [secondaryBarcode] : []),
@@ -282,6 +283,14 @@ function fixture() {
       if (locationLookupResponse) return locationLookupResponse
       const term = url.searchParams.get('q')?.toLowerCase()
       return json(page(rooms.filter(row => !term || row.name.toLowerCase().includes(term)), url))
+    }
+    if (path.startsWith(base + '/barcodes/') && path.endsWith('/lookup')) {
+      const code = path.split('/').at(-2)!
+      return json({ data: productLookup ?? {
+        code: code.length === 12 ? '0' + code : code, source: 'none', cached: false,
+        household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
+        suggestion: null, attribution: null, attempts: [{ provider: 'openfoodfacts', outcome: 'disabled' }],
+      }, meta: { requestId: 'fixture' } })
     }
     if (path === base + '/catalogue-items/by-barcode') {
       return json(page(items.filter(row => barcodesFor(row).includes(url.searchParams.get('q') ?? '')).map(row => ({ ...row, barcodes: barcodesFor(row) })), url))
@@ -667,6 +676,7 @@ function fixture() {
       packing = { boxes: [sessionBox(box)], activeBoxId: box.id, area: null, sessionId: 'fixture-session' }
     },
     showContents: () => { showContents = true },
+    productLookup: (answer: LocalInventory['BarcodeLookup']) => { productLookup = answer },
     secondaryBarcode: () => { items = [{ ...item, upc: '000123' }]; secondaryBarcode = '000456' },
     barcodeItems: () => { items = [{ ...item, upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000994', name: 'Second matching product', upc: '000123' }, { ...item, id: '018f0000-0000-7000-8000-000000000993', name: 'Substring only', upc: '1000123' }] },
     addLooseStock: () => { looseStock = { ...placement, id: '018f0000-0000-7000-8000-000000002001', containerId: null, locationId: room.id, quantity: 5, version: 3 } },
@@ -3933,6 +3943,34 @@ describe('first Mac feedback', () => {
     await wrapper.findAll('button').find(button => button.text() === 'Cancel creation')!.trigger('click')
     await flushPromises()
     expect(window.location.hash).toBe(link)
+    expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('Find shows one attributed suggestion on a local miss and prefills the editable creation flow', async () => {
+    const f = fixture()
+    f.signIn()
+    f.productLookup({
+      code: '000999', source: 'openfoodfacts', cached: false,
+      household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
+      suggestion: { name: 'Sample oats', brand: 'Sample pantry', quantity: '400 g' },
+      attribution: { text: 'Open Food Facts', url: 'https://world.openfoodfacts.org/product/000999', licenseUrl: 'https://opendatacommons.org/licenses/odbl/' },
+      attempts: [{ provider: 'openfoodfacts', outcome: 'hit' }],
+    })
+    const wrapper = mount(LocalApp, { props: { api: f.api } })
+    await flushPromises()
+    await wrapper.get('[aria-label="Scan QR to search"]').trigger('click')
+    await wrapper.get('#local-qr-code').setValue('000999')
+    await wrapper.get('.local-label-lookup form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.barcode-suggestion').text()).toContain('Sample oats · Sample pantry · 400 g')
+    await wrapper.get('.barcode-suggestion button').trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#pack-create-name').element as HTMLInputElement).value).toBe('Sample oats · Sample pantry · 400 g')
+    await wrapper.get('#pack-create-name').setValue('Edited oats')
+    await wrapper.findAll('button').find(button => button.text() === 'Cancel creation')!.trigger('click')
+    expect(wrapper.find('.barcode-suggestion').exists()).toBe(true)
+    expect(f.fetcher.mock.calls.filter(([request]) => (request as Request).url.endsWith('/lookup'))).toHaveLength(1)
     expect(f.fetcher.mock.calls.every(([request]) => (request as Request).method === 'GET')).toBe(true)
     wrapper.unmount()
   })

@@ -739,6 +739,46 @@ async function capturePacking(page) {
   await scanSheet.getByRole('button', { name: 'Close dialog', exact: true }).click()
   await scanSheet.waitFor({ state: 'hidden' })
   console.log('PASS #247: packing scanner stacks above Add item and restores field focus')
+  await page.route('**/barcodes/*/lookup', route => {
+    const code = new URL(route.request().url()).pathname.split('/').at(-2)
+    return route.fulfill({ json: { data: { code, source: 'openfoodfacts', cached: false,
+      household: { types: [], typeCount: 0, stock: [], stockCount: 0 }, global: [],
+      suggestion: { name: 'Sample oats', brand: 'Sample pantry', quantity: '400 g' },
+      attribution: { text: 'Open Food Facts', url: 'https://world.openfoodfacts.org/product/' + code, licenseUrl: 'https://opendatacommons.org/licenses/odbl/' },
+      attempts: [{ provider: 'openfoodfacts', outcome: 'hit' }],
+    }, meta: { requestId: 'synthetic' } } })
+  })
+  for (const [name, width, height] of [['mobile', 390, 844], ['desktop', 1280, 900]]) {
+    await page.setViewportSize({ width, height })
+    await screen.getByRole('button', { name: 'Scan', exact: true }).click()
+    await page.locator('#selector-code').fill('000999')
+    await scanner.getByRole('button', { name: 'Find code' }).click()
+    const card = scanSheet.locator('.barcode-suggestion')
+    await card.waitFor({ state: 'visible' })
+    await waitForStableBox(scanSheet)
+    await card.scrollIntoViewIfNeeded()
+    const create = card.getByRole('button', { name: 'Create item type' })
+    // A visible locator can still be outside the viewport or obscured by a
+    // sheet transition. Require the screenshot's action to be on-screen.
+    await create.click({ trial: true })
+    await waitForStableBox(card)
+    const shown = await card.evaluate(element => {
+      const rect = element.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return rect.top >= 0 && rect.bottom <= innerHeight && !!hit && element.contains(hit)
+    })
+    if (!shown) throw new Error('Packing barcode suggestion must be fully visible')
+    await page.screenshot({ path: join(output, 'find-pack-barcode-suggestion-' + name + '.png'), animations: 'disabled' })
+    await card.getByRole('button', { name: 'Create item type' }).click()
+    const nameInput = scanSheet.locator('#capture-new-name')
+    if (await nameInput.inputValue() !== 'Sample oats · Sample pantry · 400 g') throw new Error('Suggestion not prefilled')
+    if (!(await nameInput.evaluate(el => document.activeElement === el))) throw new Error('Suggestion name must receive focus')
+    await scanSheet.getByRole('button', { name: 'Close dialog', exact: true }).click()
+    await scanSheet.waitFor({ state: 'hidden' })
+  }
+  await page.unroute('**/barcodes/*/lookup')
+  await page.setViewportSize({ width: 390, height: 844 })
+
   await add.click()
   const sheet = page.getByRole('region', { name: 'Quick capture' })
   await sheet.waitFor({ state: 'visible' })

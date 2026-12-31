@@ -8,7 +8,7 @@ export type CandidateInventoryClient = ReturnType<ReturnType<typeof createCandid
 export type InventoryClient = LegacyInventoryClient | CandidateInventoryClient
 type Legacy = LegacyInventoryClient
 type Candidate = CandidateInventoryClient
-type PackingMethods = 'groupId' | 'catalogue' | 'catalogueByBarcode' | 'containerStock' |
+type PackingMethods = 'groupId' | 'catalogue' | 'catalogueByBarcode' | 'lookUpBarcode' | 'containerStock' |
   'itemPlacements' | 'resolveLabel' | 'packingAdditions' | 'undoPackingAddition' |
   'createCatalogueItem' | 'pack' | 'transfer' | 'mediaImage' | 'mediaGallery' | 'changeMedia' | 'mediaLibrary' | 'search' | 'containers' | 'container' | 'packingSession' | 'openPackingSessionBox' | 'setPackingSessionActiveBox' |
   'setPackingSessionArea' | 'closePackingSessionBox' | 'reopenPackingSessionBox' | 'finishPackingSession' |

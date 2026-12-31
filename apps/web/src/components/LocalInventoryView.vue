@@ -13,6 +13,8 @@ import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
 import AppShell from './AppShell.vue'
 import LocalPackingItemCreate from './LocalPackingItemCreate.vue'
+import BarcodeSuggestionCard from './BarcodeSuggestionCard.vue'
+import { lookupMatches, suggestionName, useBarcodeSuggestions, type Suggestion } from '../barcodeSuggestions'
 import { isStoredBarcode, hasTypeBarcode } from '../productBarcode'
 import LocalLabelLookup from './LocalLabelLookup.vue'
 import HomeView from './views/HomeView.vue'
@@ -91,7 +93,8 @@ function submitSearch() {
     const term = packQuery.value.trim()
     if (term.length > 200) { error.value = 'Search must be 200 characters or fewer.'; return }
     if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'pack') workspace('pack'); boxFilter.value = term; void browse()
-  } else if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'find') navigate('search')
+  } else if (isStoredBarcode(query.value.trim())) void searchBarcode(query.value.trim())
+  else if (currentRoute.value?.kind !== 'workspace' || currentRoute.value.page !== 'find') navigate('search')
   else void search()
 }
 const searchScanner = ref(false)
@@ -138,6 +141,18 @@ const submitted = ref('')
 const barcodeCode = ref('')
 const barcodeDefinitions = shallowRef<LocalInventory['CatalogueItemPage'] | V2['CatalogueItemPage'] | null>(null)
 const barcodeCreating = ref(false)
+const barcodeInitialName = ref('')
+const barcodeLookup = useBarcodeSuggestions()
+const { loading: barcodeLookingUp, cards: barcodeCards } = barcodeLookup
+const householdBarcodeTypes = shallowRef<CatalogueItem[]>([])
+const householdBarcodeCount = ref(0)
+function clearBarcodeLookup() {
+  barcodeLookup.cancel()
+  householdBarcodeTypes.value = []
+  householdBarcodeCount.value = 0
+}
+watch(barcodeCode, clearBarcodeLookup, { flush: 'sync' })
+watch(query, value => { if (barcodeCode.value && value !== barcodeCode.value) barcodeLookup.cancel() }, { flush: 'sync' })
 const view = ref<'boxes' | 'search'>('boxes')
 const boxes = shallowRef<LocalInventory['ContainerPage'] | null>(null)
 const matches = shallowRef<LocalInventory['SearchMatchPage'] | V2['SearchMatchPage'] | null>(null)
@@ -994,6 +1009,7 @@ async function search(itemPage = 1, boxPage = 1, term = query.value.trim()) {
 
 async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, create = false) {
   if (!isStoredBarcode(code) || !active) return
+  clearBarcodeLookup()
   closeSearchScanner()
   closeBox()
   task.value = 'find'
@@ -1045,12 +1061,29 @@ async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, cr
       }
       matches.value = stock
       barcodeDefinitions.value = definitions
-      if (create) {
-        if (definitions.meta.totalCount === 0 && stock.meta.totalCount === 0) barcodeCreating.value = true
-        else {
-          setRoute({ kind: 'barcode', groupId: props.groupId, code })
-          routeNotice.value = 'This barcode already has matching records. Choose an existing item.'
+      if (definitions.meta.totalCount === 0 && stock.meta.totalCount === 0) {
+        barcodeInitialName.value = ''
+        loading.value = false
+        if (query.value !== code) return
+        const answer = await barcodeLookup.lookup(props.inventory, code)
+        if (!active || request !== viewGeneration || query.value !== code || barcodeCreating.value) return
+        if (answer && (answer.household.typeCount || answer.household.types.length)) {
+          const found = answer.household.types
+          for (const row of found) {
+            validateItem(row)
+            if (!lookupMatches(row, code)) throw new Error('Unexpected barcode match')
+          }
+          householdBarcodeTypes.value = found
+          householdBarcodeCount.value = Math.max(answer.household.typeCount, found.length)
         }
+        if (create && !householdBarcodeCount.value) {
+          barcodeInitialName.value = barcodeCards.value[0] ? suggestionName(barcodeCards.value[0]) : ''
+          barcodeCreating.value = true
+        }
+      }
+      if (create && (definitions.meta.totalCount || stock.meta.totalCount || householdBarcodeCount.value)) {
+        setRoute({ kind: 'barcode', groupId: props.groupId, code })
+        routeNotice.value = 'This barcode already has matching records. Choose an existing item.'
       }
     }
   } catch (cause) {
@@ -1059,9 +1092,11 @@ async function searchBarcode(code: string, stockPage = 1, definitionPage = 1, cr
     if (active && request === viewGeneration) loading.value = false
   }
 }
-function createBarcodeItem() {
-  if (blockedNavigation() || !barcodeCode.value || barcodeDefinitions.value?.meta.totalCount !== 0 ||
-      matches.value?.meta.totalCount !== 0) return
+function createBarcodeItem(suggestion?: Suggestion) {
+  if (blockedNavigation() || !barcodeCode.value || query.value !== barcodeCode.value || barcodeDefinitions.value?.meta.totalCount !== 0 ||
+      matches.value?.meta.totalCount !== 0 || householdBarcodeCount.value) return
+  barcodeInitialName.value = suggestion ? suggestionName(suggestion) : ''
+  if (barcodeLookingUp.value) barcodeLookup.cancel()
   setRoute({ kind: 'barcode', groupId: props.groupId, code: barcodeCode.value, create: true })
   barcodeCreating.value = true
 }
@@ -1218,9 +1253,9 @@ onBeforeUnmount(() => {
             <LocalPageNav :meta="matches.meta" label="Item results" @page="itemResultsPage" />
           </section>
           <section v-if="barcodeDefinitions" class="local-result-section" aria-label="Exact barcode product matches">
-            <div class="section-heading"><h2>Matching catalogue items</h2><span class="subtle">{{ barcodeDefinitions.meta.totalCount }} matches</span></div>
-            <p class="subtle">These are shared product definitions, including items with no current stock. Open one to see all owned copies.</p>
-            <p v-if="!barcodeDefinitions.data.length" class="empty-note">No catalogue items match this exact barcode.</p>
+            <div class="section-heading"><h2>Matching item types</h2><span class="subtle">{{ householdBarcodeCount || barcodeDefinitions.meta.totalCount }} matches</span></div>
+            <p class="subtle">Includes item types with no stock.</p>
+            <p v-if="!barcodeDefinitions.data.length && !householdBarcodeCount" class="empty-note">No matching item types</p>
             <ul v-else class="results-list">
               <li v-for="record in barcodeDefinitions.data" :key="record.id">
                 <span class="result-symbol"><LocalIcon name="items" /></span>
@@ -1229,8 +1264,20 @@ onBeforeUnmount(() => {
               </li>
             </ul>
             <LocalPageNav :meta="barcodeDefinitions.meta" label="Barcode product results" @page="searchBarcode(barcodeCode, matches?.meta.page ?? 1, $event)" />
-            <button v-if="barcodeDefinitions.meta.totalCount === 0 && matches.meta.totalCount === 0" type="button" class="local-primary" @click="createBarcodeItem">+ New item</button>
-            <LocalPackingItemCreate v-if="barcodeCreating" :inventory="inventory" initial-name="" :initial-upc="barcodeCode" lock-upc
+            <template v-if="householdBarcodeCount">
+              <p class="subtle">{{ householdBarcodeTypes.length }} of {{ householdBarcodeCount }} matching item types</p>
+              <ul class="results-list">
+                <li v-for="record in householdBarcodeTypes" :key="record.id">
+                  <button type="button" class="text-button" @click="openManager('catalogue', record, null, true)">{{ record.name }}</button>
+                </li>
+              </ul>
+            </template>
+            <template v-else-if="barcodeDefinitions.meta.totalCount === 0 && matches.meta.totalCount === 0 && query === barcodeCode">
+              <p v-if="barcodeLookingUp" role="status">Looking up…</p>
+              <BarcodeSuggestionCard v-for="(suggestion, index) in barcodeCards" :key="index" :suggestion="suggestion" @create="createBarcodeItem(suggestion)" />
+              <button type="button" class="local-primary" @click="createBarcodeItem()">Type a name</button>
+            </template>
+            <LocalPackingItemCreate v-if="barcodeCreating" :inventory="inventory" :initial-name="barcodeInitialName" :initial-upc="barcodeCode" lock-upc
               @created="createdBarcodeItem" @cancel="closeBarcodeCreation" @review="reviewBarcodeCreation" @expired="failed(new LocalApiError(401, undefined, null))" />
           </section>
           <section v-if="described" class="local-result-section" aria-label="Descriptive box results">

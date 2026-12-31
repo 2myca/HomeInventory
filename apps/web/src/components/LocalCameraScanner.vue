@@ -13,7 +13,7 @@ import { createCameraScanner } from '../cameraScanner'
 import { isLabelCode } from '../labelCode'
 import { cameraRead, decodeProductBarcode, isStoredBarcode, nativeProductDetector, type CameraRead } from '../productBarcode'
 import { useAppUpdateStore } from '../stores/appUpdate'
-import { centreCrop, createConfirmation, createPassPlanner, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
+import { cameraResolution, centreCrop, createConfirmation, createPassPlanner, createResolutionFallback, FRAME_INTERVAL_MS, onlyCode, OVERVIEW_EDGE, type Region, type ScanPass } from '../scanPasses'
 
 const props = defineProps<{ autoStart?: boolean; productCodes?: boolean; phoneLayout?: boolean }>()
 const emit = defineEmits<{ code: [string] }>()
@@ -94,7 +94,8 @@ async function start(gesture = false) {
   productCameraAvailable.value = software !== null || detector !== null
   const centreContext = software && document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   const planner = createPassPlanner(FRAME_INTERVAL_MS)
-  const confirm = createConfirmation()
+  let confirm = createConfirmation()
+  const shouldFallback = createResolutionFallback()
   function capture(target: CanvasRenderingContext2D, element: HTMLVideoElement, from: Region, scale: number) {
     const width = target.canvas.width = Math.max(1, Math.round(from.width * scale))
     const height = target.canvas.height = Math.max(1, Math.round(from.height * scale))
@@ -127,13 +128,14 @@ async function start(gesture = false) {
   scanner = createCameraScanner(video.value, {
     acceptCode: value => isLabelCode(value) || (!!props.productCodes && isStoredBarcode(value)),
     acquire: () => navigator.mediaDevices.getUserMedia({
-      audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false, video: { facingMode: { ideal: 'environment' }, ...cameraResolution(true) },
     }),
     async decode(element) {
       if (element.readyState < 2 || !element.videoWidth || !element.videoHeight) return null
       const scale = Math.min(1, OVERVIEW_EDGE / Math.max(element.videoWidth, element.videoHeight))
       // The crop only adds detail when the overview had to be downsampled.
       const passes: ScanPass[] = centreContext && scale < 1 ? planner.next() : ['overview']
+      const frameStarted = performance.now()
       let observed: CameraRead | null = null
       for (const pass of passes) {
         const started = performance.now()
@@ -149,10 +151,30 @@ async function start(gesture = false) {
         // Several codes in the overview are ambiguous; do not read this frame's crop.
         if (read.codes.length || read.tooSmall || read.shortSeen) observed = read
         if (read.codes.length > 1) break
+        // Publish the first read before another pass can confirm it.
+        if (read.codes.length === 1) outline.observe(read, null)
       }
       // Publish at most one state per frame. Blank passes do not overwrite a
       // detection immediately (the slow-device planner alternates passes).
       if (observed) outline.observe(observed, null)
+      const frameEnded = performance.now()
+      // Local PerformanceObserver measurements (no barcode, network or
+      // retained buffer). Used by the served-build decode benchmark.
+      if (typeof performance.measure === 'function') {
+        const name = 'comb-scanner-decode'
+        performance.measure(name, { start: frameStarted, end: frameEnded,
+          detail: { width: element.videoWidth, height: element.videoHeight } })
+        performance.clearMeasures(name)
+      }
+      if (shouldFallback(element.videoWidth, element.videoHeight, frameEnded - frameStarted)) {
+        const track = (element.srcObject as MediaStream | null)?.getVideoTracks?.()[0]
+        try {
+          // Preserve the stream, permissions and preview. Some cameras cannot
+          // renegotiate; in that case retain the existing alternating planner.
+          await track?.applyConstraints(cameraResolution(false))
+          if (current === generation) { confirm = createConfirmation(); outline.clear() }
+        } catch { /* Camera refused the ideal resolution; keep scanning. */ }
+      }
       return null
     },
     schedule: callback => window.setTimeout(callback, FRAME_INTERVAL_MS),
