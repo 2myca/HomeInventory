@@ -105,7 +105,7 @@ describe('packing scan selection', () => {
     expect(f.wrapper.get('[aria-label="Stock box filter"]').text()).toContain('Box 17')
     expect(f.wrapper.get('#capture-what').attributes('role')).toBe('combobox')
     expect(f.stockOptions()).toHaveLength(1)
-    expect(f.wrapper.text()).toContain('Cable · Box 17')
+    expect(f.wrapper.text()).toContain('Cable ×5 · Box 17')
     expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     await f.stockOptions()[0]!.trigger('click')
