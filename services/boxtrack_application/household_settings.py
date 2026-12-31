@@ -21,7 +21,7 @@ from services.boxtrack_persistence.creation_receipts import create_once
 from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.household_settings import DOCUMENT, lock_household_settings
 from services.boxtrack_persistence.setting_types import Level, SettingKey, resolve, setting_type
-from services.boxtrack_persistence.setting_values import read_settings
+from services.boxtrack_persistence.setting_values import lock_settings, read_settings
 from .activity import append_activity
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .inventory_updates import InventoryVersionMismatch, require_expected_version
@@ -97,6 +97,8 @@ class HouseholdSettingsService:
             raise ValueError("Receipt key required")
 
         def change():
+            # Both, also for a change of one: the answer has both.
+            lock_settings(session, DOCUMENT.values())
             document = lock_household_settings(session)
             if document.version != expected_version:
                 raise InventoryVersionMismatch("Inventory version changed")

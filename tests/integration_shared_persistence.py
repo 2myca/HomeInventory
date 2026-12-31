@@ -1,8 +1,8 @@
 """Same synthetic inventory contract on real MariaDB and PostgreSQL."""
 import os
 import json
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
-from threading import Barrier
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout, wait
+from threading import Barrier, Event, current_thread
 from unittest.mock import patch
 import unittest
 from contextlib import contextmanager
@@ -8436,6 +8436,198 @@ class PersistenceTests(unittest.TestCase):
             results = [future.result() for future in (pool.submit(older), pool.submit(registry))]
         self.assertEqual(sorted(map(str, results)), ["2", "stale"])
         self.assertEqual(self._currency_rows(f.group), ((None, 2), 1, 1))
+
+    def _overlapping_lock(self, prepare, lower, lock, *, first, lower_level="household"):
+        """Two writes of one setting at different levels that overlap, in a fixed order (second review of #278).
+
+        `first` has read what it checks, and stops there. The other one starts and has to
+        wait, while anyone can still read. Returns what was read meanwhile and both outcomes.
+        """
+        from services.boxtrack_application import settings as module
+        from services.boxtrack_application.settings import SettingLocked
+        f = prepare()
+        read, reached, go_on, admin_rights = module.read_settings, Event(), Event(), []
+        def stop_after_the_check(session, keys, *, account_id=None):
+            result = read(session, keys, account_id=account_id)
+            if current_thread().name.startswith(first):
+                if self.postgres and first == "lower":
+                    admin_rights.append(session.scalar(text("SELECT current_setting('boxtrack.settings_admin', true)")))
+                reached.set()
+                self.assertTrue(go_on.wait(20))
+            return result
+        def outcome(write):
+            try:
+                return write(f)
+            except SettingLocked:
+                return "locked"
+        with patch.object(module, "read_settings", stop_after_the_check), \
+                ThreadPoolExecutor(1, thread_name_prefix="lower") as below, ThreadPoolExecutor(1, thread_name_prefix="lock") as above:
+            jobs = {"lower": (below, lower), "lock": (above, lock)}
+            second = "lock" if first == "lower" else "lower"
+            try:
+                running = {first: jobs[first][0].submit(outcome, jobs[first][1])}
+                self.assertTrue(reached.wait(10))
+                running[second] = jobs[second][0].submit(outcome, jobs[second][1])
+                finished, _ = wait([running[second]], timeout=0.5)
+                meanwhile = f.seen("lookup.online", f.as_owner)[:3]
+            finally:
+                go_on.set()
+            results = {name: job.result(20) for name, job in running.items()}
+        self.assertFalse(finished, "the second write did not wait for the first")
+        self.assertNotIn("on", admin_rights)  # the lower write never had the right to change global rows
+        return f, meanwhile, results["lower"], results["lock"]
+
+    def test_a_lock_and_a_write_below_it_never_overlap(self):
+        """The write below is refused, or done before the lock. Through both contracts,
+        with and without a row above, and with someone reading in between."""
+        from services.boxtrack_persistence.setting_values import NOBODY
+        key = "lookup.online"
+        def existing():
+            f = self._settings_household()
+            f.put(key, "global", False, 1)
+            f.put(key, "household", False, 1)
+            return f, 2
+        def absent():
+            f = self._settings_household()
+            f.put(key, "household", False, 1)
+            return f, 1
+        older = lambda body: lambda f: f.settings.update(body, **f.as_owner, expected_version=2, idempotency_key="lower")
+        contracts = {"registry": lambda f: f.put(key, "household", True, 2, receipt="lower"),
+                     "older": older({"onlineLookup": True}), "older, both": older({"onlineLookup": True, "defaultCurrency": "USD"})}
+        for rows, (name, lower), first in ((rows, contract, first) for rows in (existing, absent) for contract in contracts.items() for first in ("lock", "lower")):
+            with self.subTest(rows=rows.__name__, contract=name, first=first):
+                self._forget_global_settings()
+                before = {}
+                def prepare():
+                    f, f.global_version = rows()
+                    before.update(rows=self._setting_rows(f.group), document=self._currency_rows(f.group))
+                    return f
+                lock = lambda f: f.put(key, "global", False, f.global_version, locked=True, receipt="lock")
+                f, meanwhile, below, above = self._overlapping_lock(prepare, lower, lock, first=first)
+                self.assertEqual(meanwhile, (False, "household", False))  # neither is visible before it is complete
+                self.assertEqual((above["value"], above["locked"], above["version"]), (False, True, f.global_version + 1))
+                self.assertEqual(f.seen(key, f.as_owner)[:3], (False, "global", True))
+                after, (document, events, receipts) = self._setting_rows(f.group), self._currency_rows(f.group)
+                self.assertEqual(after.pop(("global", NOBODY, key)), (False, True, f.global_version + 1))
+                before["rows"].pop(("global", NOBODY, key), None)
+                (currency, version), old_events, old_receipts = before["document"]
+                if first == "lock":  # nothing of the refused write remains, also not of its other setting
+                    self.assertEqual(below, "locked")
+                    self.assertEqual((after, document), (before["rows"], (currency, version)))
+                    self.assertEqual((events, receipts), (old_events + 1, old_receipts + 1))  # the lock's
+                else:
+                    self.assertNotEqual(below, "locked")
+                    self.assertEqual(after["household", f.group, key], (True, False, 3))
+                    self.assertEqual((document[1], events, receipts), (version + 1, old_events + 2, old_receipts + 2))
+                # Whichever came first, no later write gets below the lock.
+                from services.boxtrack_application.settings import SettingLocked
+                with self.assertRaises(SettingLocked):
+                    f.put(key, "household", True, after["household", f.group, key][2])
+
+    def test_a_household_lock_and_an_accounts_own_write_never_overlap(self):
+        key = "lookup.online"
+        with self._every_level():
+            for first in ("lock", "lower"):
+                with self.subTest(first=first):
+                    f, meanwhile, below, above = self._overlapping_lock(
+                        self._settings_household, lambda f: f.put(key, "user", False, 1),
+                        lambda f: f.put(key, "household", True, 1, locked=True), first=first)
+                    self.assertEqual((meanwhile, above["locked"]), ((True, "default", False), True))
+                    self.assertEqual(below == "locked", first == "lock")
+                    self.assertEqual(("user", f.member, key) in self._setting_rows(f.group), first == "lower")
+                    self.assertEqual(f.seen(key)[:3], (True, "household", True))
+
+    def test_every_settings_write_locks_its_settings_first_and_in_order(self):
+        """No value is read or written before that, and on MariaDB no ordinary read at all:
+        it would fix what the check sees to a moment before the wait."""
+        import re
+        from sqlalchemy import event
+        from services.boxtrack_persistence.household_settings import initialize_default_currency, restore_household_settings
+        from services.boxtrack_persistence.inventory_export import capture, write_archive
+        from services.boxtrack_persistence.setting_types import Level, SettingKey
+        from services.boxtrack_persistence.setting_values import lock_setting, lock_settings
+        import tempfile
+        f = self._settings_household()
+        f.put("lookup.online", "household", False, 1)
+        statements = []
+        def record(_connection, _cursor, statement, parameters, *_):
+            values = parameters.values() if isinstance(parameters, dict) else parameters
+            statements.append((statement, [value for value in values if value in list(SettingKey)]))
+        both, online = ["household.currency", "lookup.online"], ["lookup.online"]
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_archive(capture(self.engine, f.group), f"{directory}/out")
+            def in_session(work):
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    work(session)
+            for name, write, locked in (
+                    ("global", lambda: f.put("lookup.online", "global", False, 1), online),
+                    ("household", lambda: f.put("lookup.online", "household", True, 2), online),
+                    ("older", lambda: f.settings.update({"onlineLookup": False}, **f.as_owner, expected_version=3, idempotency_key="one"), both),
+                    ("older, both", lambda: f.settings.update({"onlineLookup": False, "defaultCurrency": "USD"}, **f.as_owner, expected_version=4,
+                                                              idempotency_key="both"), both),
+                    ("provisioning", lambda: in_session(lambda session: initialize_default_currency(session, "USD")), both),
+                    ("import", lambda: (self._forget_settings(f.group), statements.clear(),
+                                        in_session(lambda session: restore_household_settings(session, path))), both)):
+                with self.subTest(write=name):
+                    statements.clear()
+                    event.listen(self.engine, "before_cursor_execute", record)
+                    try:
+                        write()
+                    finally:
+                        event.remove(self.engine, "before_cursor_execute", record)
+                    types = [index for index, (statement, _) in enumerate(statements) if "setting_types" in statement]
+                    self.assertEqual([statements[index][1] for index in types], [[key] for key in locked])
+                    self.assertTrue(all("FOR UPDATE" in statements[index][0] for index in types))
+                    for statement, _ in statements[:types[-1]]:
+                        self.assertNotRegex(statement, "setting_values|household_settings")
+                        if re.match(r"\s*SELECT", statement) and "set_config" not in statement:
+                            self.assertRegex(statement, "FOR (UPDATE|SHARE)|LOCK IN SHARE MODE")
+        # A write that forgets it, forgets one of them, or takes them one after the other does not run.
+        for keys in ((), (SettingKey.HOUSEHOLD_CURRENCY,)):
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                lock_settings(session, keys)
+                with self.assertRaisesRegex(RuntimeError, "without its lock"):
+                    lock_setting(session, SettingKey.LOOKUP_ONLINE, Level.HOUSEHOLD)
+        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+            lock_settings(session, [SettingKey.LOOKUP_ONLINE])
+            lock_settings(session, [SettingKey.LOOKUP_ONLINE])
+            with self.assertRaisesRegex(RuntimeError, "at once"):
+                lock_settings(session, SettingKey)
+        # The lock ends with its transaction, also in the same session.
+        with Session(self.engine) as session:
+            session.info["boxtrack_group_id"] = f.group
+            with session.begin():
+                lock_settings(session, [SettingKey.LOOKUP_ONLINE])
+            with session.begin(), self.assertRaisesRegex(RuntimeError, "without its lock"):
+                lock_setting(session, SettingKey.LOOKUP_ONLINE, Level.HOUSEHOLD)
+
+    def test_many_settings_writes_at_once_never_wait_in_a_circle(self):
+        """Several households, both contracts and the admin, in whatever order they come."""
+        from random import Random
+        from services.boxtrack_application.settings import SettingLocked
+        households = [self._settings_household() for _ in range(3)]
+        def work(seed):
+            random = Random(seed)
+            done = 0
+            for _ in range(12):
+                f, key = random.choice(households), random.choice(("household.currency", "lookup.online"))
+                value = random.choice(("USD", "EUR")) if key == "household.currency" else random.choice((True, False))
+                try:
+                    if random.random() < 0.4:
+                        f.settings.update({"onlineLookup": True, "defaultCurrency": "USD"}, **f.as_owner,
+                                          expected_version=f.settings.get(**f.as_owner)["version"], idempotency_key=str(random.random()))
+                    else:
+                        level = random.choice(("global", "household"))
+                        row, = (row for row in f.registry.list(**f.as_owner)["settings"] if row["key"] == key)
+                        version, = (each["version"] for each in row["levels"] if each["level"] == level)
+                        options = {"locked": random.random() < 0.3} if (key, level) == ("lookup.online", "global") else {}
+                        f.put(key, level, value, version, **options)
+                    done += 1
+                except (InventoryVersionMismatch, SettingLocked):
+                    pass  # a deadlock would be an OperationalError
+            return done
+        with ThreadPoolExecutor(6) as pool:
+            self.assertGreater(sum(pool.map(work, range(6))), 6)
 
     def test_settings_are_isolated_between_households_and_accounts(self):
         from services.boxtrack_persistence.models import SettingValue

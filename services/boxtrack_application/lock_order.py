@@ -15,6 +15,9 @@ or asset makes the database do that by itself, for the foreign key, but only
 after the write has locked its segment. A detail write that holds the Type and
 waits for this segment would then wait forever, so they do it first.
 
+Settings have an order of their own, in setting_values.py, and share nothing with
+this one but the receipt.
+
 Using up stock and undoing a packing action never need the Type. A test runs
 every write against a held Type and fails if it holds a segment while it waits.
 """

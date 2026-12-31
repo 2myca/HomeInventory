@@ -24,7 +24,7 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.household_settings import DOCUMENT, lock_household_settings
 from services.boxtrack_persistence.setting_types import (SETTING_TYPES, Level, SettingKey, SettingType, StoredValue,
                                                          is_locked_above, resolve, setting_type)
-from services.boxtrack_persistence.setting_values import lock_setting, read_settings, store_setting
+from services.boxtrack_persistence.setting_values import lock_setting, lock_settings, read_settings, store_setting
 from .activity import append_activity
 from .inventory_reads import InventoryNotFound, ReadAccessCheck, _require_uuidv7
 from .inventory_updates import MAX_VERSION, InventoryVersionMismatch, require_expected_version
@@ -67,8 +67,8 @@ def change_setting(session: Session, setting: SettingType, level: Level, value: 
     """Save a checked value at one level: what it said before, what it says now,
     and the value that applied before. `locked` None leaves the lock as it is.
 
-    The locks come before the first ordinary read. On MariaDB that read fixes
-    what the rest of the transaction sees.
+    The caller has locked the setting (`lock_settings`), so no level of it can
+    change between the check here and the end of the transaction.
     """
     row = lock_setting(session, setting.key, level, account_id=account_id)
     if expected_version is not None and row.version != expected_version:
@@ -170,6 +170,7 @@ class SettingsService:
             raise ValueError("Receipt key required")
 
         def change():
+            lock_settings(session, [key])
             document = None
             if level is Level.HOUSEHOLD and key in DOCUMENT.values():
                 document = lock_household_settings(session)

@@ -2,8 +2,9 @@
 
 Since 0042 its two settings are values of the settings registry (#274). What is
 stored here is the version of the document, which counts a change of both
-settings once. Every write of one of them locks this row first and advances it,
-whichever way it came in, so an old If-Match never overwrites a newer choice.
+settings once. Every write of one of them locks the settings, then this row, and
+advances it, whichever way it came in. So an old If-Match never overwrites a
+newer choice.
 
 A household without a row is at version 1. So no migration has to find
 households, and creating one needs no write here. The first change stores a row.
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 from .currencies import require_currency
 from .models import HouseholdSettings
 from .setting_types import FIRST_VERSION, SETTING_TYPES, Level, SettingKey, resolve
-from .setting_values import (household_scope, insert_transferred, lock_setting, read_settings,
+from .setting_values import (household_scope, insert_transferred, lock_setting, lock_settings, read_settings,
                              read_transferred, store_setting)
 
 # The settings of the document, by their name in it.
@@ -34,7 +35,7 @@ class HouseholdSettingsConflict(ValueError):
 
 
 def lock_household_settings(session: Session, first_version: int = FIRST_VERSION) -> HouseholdSettings:
-    """The document's row, locked. Without one, it is added at this version.
+    """The document's row, locked, after `lock_settings`. Without one, it is added at this version.
 
     Two first changes at once wait for each other here, so the second one sees
     the version that the first one saved.
@@ -63,6 +64,7 @@ def initialize_default_currency(session: Session, currency: str) -> None:
     instance's own default is no choice of the household, so it does not count.
     """
     require_currency(currency)
+    lock_settings(session, DOCUMENT.values())
     document = lock_household_settings(session)
     _, stored = read_settings(session, DOCUMENT.values())
     if document.version == FIRST_VERSION and not any(Level.HOUSEHOLD in levels for levels in stored.values()):
@@ -117,6 +119,8 @@ def restore_household_settings(session: Session, archive) -> bool:
     except (KeyError, TypeError, ValueError, AttributeError):
         raise InventoryExportError("Invalid household settings in the export") from None
 
+    lock_settings(session, {key for values in archived.values() for key in values}
+                  | (set() if version is None else set(DOCUMENT.values())))
     if version is not None:
         archived.setdefault((Level.HOUSEHOLD, group), {})
         if lock_household_settings(session, version).version != version:

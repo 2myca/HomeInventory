@@ -7,6 +7,9 @@ creating one needs no write here.
 These functions decide no permission. They need an already scoped transaction.
 On PostgreSQL row-level security checks every row again; on MariaDB the explicit
 predicates are the only boundary, so every statement here names its scope.
+
+The order of locks is: the receipt, the settings (`lock_settings`), the household's
+settings document, then values. See "Lock order for settings" in docs/DECISIONS.md.
 """
 from collections.abc import Iterable, Mapping
 from time import time_ns
@@ -90,13 +93,55 @@ def read_settings(session: Session, keys: Iterable[SettingKey], *, account_id: U
     return rows[0][0] or FIRST_VERSION, stored
 
 
-def lock_setting(session: Session, key: SettingKey, level: Level, *, account_id: UUID | None = None) -> SettingValue:
-    """The row of one setting at one level, locked. Without one, it is added.
+_HELD = "boxtrack_locked_settings"
 
-    Two first changes at once wait for each other here, so the second one sees
-    the version that the first one saved. For a global row the caller must have
-    checked that the account administers the instance.
+
+def lock_settings(session: Session, keys: Iterable[SettingKey]) -> None:
+    """Let one transaction at a time write these settings, at whatever level.
+
+    So what a write read about the other levels still holds when it saves:
+    otherwise a higher level could be locked in between. Every write calls this
+    once, for all its settings, before it reads or locks any value.
+
+    It locks the row of the type, which exists also when no level has a row. That
+    needs no right to change global values. The rows are taken one by one, sorted
+    by key, so two writes never wait for each other in a circle. The locks end
+    with the transaction, however it ends.
+
+    On MariaDB the first ordinary read fixes what a transaction sees. After
+    waiting here, a transaction with such a read behind it would check outdated
+    values. So there must be none; the household's contract gate and the receipt
+    are read with locks, which fix nothing.
     """
+    names = sorted({str(key) for key in keys})
+    if names and set(names) <= _held(session):
+        return
+    if _held(session):
+        raise RuntimeError("Lock all settings of a transaction at once, in order")
+    household_scope(session)
+    for name in names:
+        if session.scalar(select(SettingTypeRow.key).where(SettingTypeRow.key == name).with_for_update()) is None:
+            raise RuntimeError("A declared setting is missing in the database; run the upgrade")
+    session.info[_HELD] = session.get_transaction(), frozenset(names)
+
+
+def _held(session: Session) -> frozenset:
+    transaction, names = session.info.get(_HELD, (None, frozenset()))
+    return names if transaction is not None and transaction is session.get_transaction() else frozenset()
+
+
+def _require_lock(session: Session, key: str) -> None:
+    if key not in _held(session):
+        raise RuntimeError("A setting is written without its lock; see lock_settings")
+
+
+def lock_setting(session: Session, key: SettingKey, level: Level, *, account_id: UUID | None = None) -> SettingValue:
+    """The row of one setting at one level, for a change. Without one, it is added.
+
+    Only after `lock_settings`. For a global row the caller must have checked
+    that the account administers the instance.
+    """
+    _require_lock(session, str(key))
     identity = _identity(session, level, account_id)
     if level is Level.GLOBAL:
         _allow(session, "boxtrack.settings_admin", "on")
@@ -153,4 +198,5 @@ def insert_transferred(session: Session, level: Level, scope_id: UUID, rows: Ite
     if level is Level.GLOBAL or identity["scope_id"] != scope_id:
         raise ValueError("Only values of the household and its accounts are transferred")
     for row in rows:
+        _require_lock(session, row["type_key"])
         session.execute(SettingValue.__table__.insert().values(**identity, **row))

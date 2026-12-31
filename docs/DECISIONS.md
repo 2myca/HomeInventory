@@ -2895,6 +2895,28 @@ Owner, 2026-12-29. Every write locks in this order, described in `lock_order.py`
 
 The test `test_every_write_locks_the_type_before_segments` runs each of these writes, except costing, while someone else holds the Type. It fails if one waits for the Type and already holds a segment.
 
+### Lock order for settings (second review of #278)
+
+2026-12-30. Every write of a setting locks in this order, described in `setting_values.py`. It shares nothing with the order for Types above but the receipt.
+
+1. The receipt.
+2. The settings it writes: their rows in `setting_types`, sorted by key, one by one (`lock_settings`).
+3. The household's settings document, when it has one of these settings.
+4. The values.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| What was wrong | A write locked only its own row, and read the other levels without a lock | A higher level could be locked between that check and the save. The value below then changed under a lock, with a receipt and a history entry, and applied after the unlock |
+| Now | One transaction at a time writes a setting, at whatever level | The write below is refused with 409 `setting_locked`, or complete before the lock |
+| Why the row in `setting_types` | It is there for every declared setting, also when no level has a value | A row that does not exist cannot be locked. PostgreSQL would also ask for the right to change a global value before it locks one, which a household must not have |
+| Rights it needs | `UPDATE` on `setting_types`, as `SELECT … FOR UPDATE` asks on PostgreSQL. The server's account has it: it owns the tables, or has all rights on the schema. Nothing is granted, and the table has no row-level security and no household data | An installation that restricts that account must give it this right |
+| Why not an advisory lock | The row lock ends with the transaction on both engines, also after an error | `GET_LOCK` of MariaDB belongs to the connection, not to the transaction. It would have to be released by hand after every commit and rollback, and a pooled connection could keep it |
+| MariaDB | The lock comes before the first ordinary read of the transaction. The contract gate and the receipt before it are locking reads | The first ordinary read fixes what a transaction sees. After waiting, the check would otherwise see the values from before the wait. A test looks at the statements of every write |
+| A write that forgets it | Does not run: `lock_setting` and the import check that the lock is held | So a later write cannot skip it unnoticed. Taking the settings one after the other is refused too, because the order would be lost |
+| Both settings in the older contract | Locked together, also for a change of one | Its answer has both |
+| Provisioning and import | Take the same locks | An import restores what the household had, also below a global lock. There it does not apply until the unlock, as every value below a lock |
+| Cost | Changes of one setting wait for each other across all households. Reads never wait | They are rare and short. If a hosted instance ever needs more, writes at the last level could share the lock |
+
 ## 2026-12-29 — Barcode lookup: household, cache, online providers (#237)
 
 One call per scanned barcode. The steps run in order, and the first hit ends it. The owner decisions in #237 are not repeated here. Endpoint and answer: [API-VERSIONING.md](API-VERSIONING.md). What an operator needs to know: [INTEGRATIONS.md](INTEGRATIONS.md).
