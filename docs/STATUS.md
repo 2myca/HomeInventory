@@ -18,12 +18,13 @@ Branch `settings-registry-274` on verified main `5877395` (#270 merged).
 
 - Local v1 draft.45, v2 candidate draft.10, migration 0042. Hosted draft.8 and auth 0003 unchanged. No new dependency, screen, costing, GroundCore, HA add-on, activation, deployment or production migration.
 - **0042 is not compatible with an older running server.** Back up, stop the server, upgrade, start the new one.
-- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (194 tests each), local HTTP on MariaDB 10.11 (43), local identity (1), unit (267), web typecheck, tests (589) and builds. 76 guards were broken one at a time, and a test failed for 75. The other one, the lock on a value's own row, is a second layer behind the lock on the setting. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
+- Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (196 tests each), local HTTP on MariaDB 10.11 (43), local identity (1), unit (267), web typecheck, tests (589) and builds. 82 guards were broken one at a time, and a test failed for 81. The other one, the lock on a value's own row, is a second layer behind the lock on the setting. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
 - Confirmed by the owner, 2026-12-30: the local owner is the admin of the instance, and user values are per account in a household. See "Settings registry" in DECISIONS.md.
 - Entry files: `setting_types.py`, `setting_values.py` and `household_settings.py` in `boxtrack_persistence`; `settings.py` in `boxtrack_application`.
-- The Claude review approved `e73a75d`. All three findings of ChatGPT's second review are fixed on the branch; see "Review follow-up" in the PR. The first one added an order of locks for settings, in DECISIONS.md.
+- The Claude review approved `e73a75d`. The Claude review approved `2135eab` too. All five findings of ChatGPT's second review and re-check are fixed on the branch; see "Review follow-up" in the PR. The first one added an order of locks for settings, in DECISIONS.md.
 - 0042 was edited in place, because it is not released. **A preview database that this branch created before the second review has to be created again.**
-- Next: ChatGPT's re-check, the owner's merge, then phase 2.
+- For the importer (#261): two rules about locks, in "Lock order for settings" in DECISIONS.md.
+- Next: ChatGPT's look at findings 4 and 5, the owner's merge, then phase 2.
 
 ## Server workstream — Barcode lookup (#237), 2026-12-29
 
