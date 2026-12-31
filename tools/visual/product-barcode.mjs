@@ -411,7 +411,7 @@ try {
   assert.ok(!new URL(page.url()).hash.includes(short), 'The camera accepted a short barcode')
   await typeCode.click()
   await manual.fill(short)
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Find', exact: true }).click()
   await page.waitForURL(url => url.hash.includes(short))
   console.log('PASS: refused synthetic EAN-8 ' + short + ' from the camera with a hint, and accepted it typed')
 
