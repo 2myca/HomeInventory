@@ -1,4 +1,5 @@
 /** Exact entry/display conversion. Never coerce stock amounts to JS Number. */
+import { unitText } from './unitText'
 import type { components } from './generated/local-inventory-v2'
 
 export type QuantityBasis = components['schemas']['CatalogueItem']['quantityUnit']
@@ -77,7 +78,7 @@ export function formatQuantity(value: CanonicalQuantity | TotalQuantity, unit: E
   aggregate = false): string {
   assertUnit(value.unit, unit)
   const amount = decimal(wireTicks(value, aggregate), FACTOR[unit])
-  return unit === 'count' ? amount : amount + ' ' + unit
+  return unit === 'count' ? amount : unitText(amount, unit)
 }
 
 /** Changing entry units preserves the exact amount or rejects the switch.

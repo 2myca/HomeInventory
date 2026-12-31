@@ -3,7 +3,7 @@ import DateText from './ui/DateText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, assertPackingMatch, sameQuantity, positivePackingAmount, stockQuantityText, type InventoryClient } from '../packingQuantity'
+import { isCandidate, assertPackingMatch, sameQuantity, positivePackingAmount, stockQuantitySuffix, type InventoryClient } from '../packingQuantity'
 import type { StockViewRoute } from '../localRoutes'
 import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
@@ -193,7 +193,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration })
       <p v-if="!page.data.length" class="empty-note">No positive stock matches these filters.</p>
       <ul v-else class="stock-view-results">
         <li v-for="row in page.data" :key="row.details.placementId" class="detail stock-view-row">
-          <div class="stock-view-row-title"><strong>{{ row.match.item.name }}</strong><span>{{ stockQuantityText(row.details.quantity) }}</span></div>
+          <div class="stock-view-row-title"><strong>{{ row.match.item.name }}</strong><span>{{ stockQuantitySuffix(row.details.quantity) }}</span></div>
           <p class="subtle">{{ where(row) }}</p>
           <div class="item-field-grid">
             <div v-if="purposeLabel(modules, row.details.purpose)"><span>Intended use</span><strong>{{ purposeLabel(modules, row.details.purpose) }}</strong></div>

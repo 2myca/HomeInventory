@@ -3,7 +3,7 @@ import DateText from './ui/DateText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, catalogueBasis, positivePackingAmount, quantityText, stockQuantityText, sameQuantity, type InventoryClient, type PackingItem, type PackingAmount } from '../packingQuantity'
+import { isCandidate, catalogueBasis, positivePackingAmount, quantityText, stockQuantitySuffix, sameQuantity, type InventoryClient, type PackingItem, type PackingAmount } from '../packingQuantity'
 import { parseQuantityEntry, subtractQuantities, type QuantityBasis, type EntryUnit } from '../quantity'
 import LocalProductionQuantity from './LocalProductionQuantity.vue'
 import type { ProductionRoute } from '../localRoutes'
@@ -283,7 +283,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
           <h2>{{ recipe.name }}</h2><p class="subtle">Revision {{ recipe.version }}{{ route.revision ? ' · Historical snapshot' : ' · Current' }}</p>
           <section v-for="direction in (['inputs', 'outputs'] as const)" :key="direction">
             <h3>{{ direction === 'inputs' ? 'Planned ingredients or materials' : 'Planned outputs' }}</h3>
-            <ul class="results-list"><li v-for="row in recipe[direction]" :key="row.itemId"><span>{{ displayName(row.itemId) }}</span><strong>{{ stockQuantityText(row.quantity) }}</strong></li></ul>
+            <ul class="results-list"><li v-for="row in recipe[direction]" :key="row.itemId"><span>{{ displayName(row.itemId) }}</span><strong>{{ stockQuantitySuffix(row.quantity) }}</strong></li></ul>
           </section>
           <button type="button" class="local-primary" @click="go({ view: 'events', operation: 'new', recipeId: recipe.id, revision: recipe.version })">Record production using revision {{ recipe.version }}</button>
           <button v-if="!route.revision" type="button" class="small-action" @click="go({ view: 'recipes', recipeId: recipe.id, operation: 'edit' })">Edit recipe</button>
@@ -326,7 +326,7 @@ onBeforeUnmount(() => { active = false; ++generation; if (editor.value) emit('ed
           </div>
           <h3>Actual outputs</h3>
           <div v-for="row in event.outputs" :key="row.lotId" class="production-line">
-            <strong>{{ displayName(row.itemId) }} {{ stockQuantityText(row.quantity) }}</strong>
+            <strong>{{ displayName(row.itemId) }} {{ stockQuantitySuffix(row.quantity) }}</strong>
             <p>Batch {{ row.batchCode || 'No code' }} · Produced <DateText :value="row.producedOn" absolute /> · Expiry <DateText :value="row.expiresOn" absolute /></p>
             <p>Initial intended use: {{ row.purpose || 'Unassigned' }}</p>
           </div>

@@ -24,10 +24,10 @@ describe('exact candidate quantity arithmetic', () => {
   })
   it('shows full precision, even beyond JS safe integer range and row bounds', () => {
     const large: CanonicalQuantity = { amount: '999999999999.999999', unit: 'g' }
-    expect(formatQuantity(large, 'kg')).toBe('999999999.999999999 kg')
+    expect(formatQuantity(large, 'kg')).toBe('999999999.999999999kg')
     expect(formatQuantity({ amount: '9007199254740993', unit: 'count' }, 'count', true)).toBe('9007199254740993')
     expect(formatQuantity({ amount: '99999999999999999999999999999999.999999', unit: 'mL' }, 'mL', true))
-      .toBe('99999999999999999999999999999999.999999 mL')
+      .toBe('99999999999999999999999999999999.999999mL')
     expect(() => formatQuantity({ amount: '1.0', unit: 'g' })).toThrow(RangeError)
     expect(() => formatQuantity({ amount: '2147483648', unit: 'count' })).toThrow(RangeError)
   })
@@ -35,7 +35,7 @@ describe('exact candidate quantity arithmetic', () => {
     expect(convertQuantityEntry('0.25', 'g', 'kg', 'g')).toBe('250')
     expect(convertQuantityEntry('250', 'g', 'g', 'kg')).toBe('0.25')
     expect(() => convertQuantityEntry('0.000001', 'g', 'g', 'kg')).toThrow(RangeError)
-    expect(formatQuantity({ amount: '0.000001', unit: 'g' }, 'kg')).toBe('0.000000001 kg')
+    expect(formatQuantity({ amount: '0.000001', unit: 'g' }, 'kg')).toBe('0.000000001kg')
   })
   it('compares exact amounts and steps within explicit source bounds', () => {
     const max: CanonicalQuantity = { amount: '2.250001', unit: 'g' }

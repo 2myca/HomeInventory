@@ -65,7 +65,7 @@ describe('packing scan selection', () => {
     await flushPromises()
     await f.enter('000123')
     expect(f.wrapper.get('[aria-label="Barcode filter"]').text()).toContain('000123')
-    expect(f.wrapper.findAll('[role="option"]').map(option => option.find('span').text())).toEqual(['Cable · Box 17 · Source · Location not recorded (5)', 'Cable · add another'])
+    expect(f.wrapper.findAll('[role="option"]').map(option => option.find('span').text())).toEqual(['Cable ×5 · Box 17 · Source · Location not recorded', 'Cable · add another'])
     expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().some(req => new URL(req.url).pathname.endsWith('/catalogue-items/by-barcode') &&
       new URL(req.url).searchParams.get('q') === '000123')).toBe(true)
@@ -105,7 +105,7 @@ describe('packing scan selection', () => {
     expect(f.wrapper.get('[aria-label="Stock box filter"]').text()).toContain('Box 17')
     expect(f.wrapper.get('#capture-what').attributes('role')).toBe('combobox')
     expect(f.stockOptions()).toHaveLength(1)
-    expect(f.wrapper.text()).toContain('Cable · Box 17')
+    expect(f.wrapper.text()).toContain('Cable ×5 · Box 17')
     expect(f.submit().attributes('disabled')).toBeDefined()
     expect(f.requests().every(req => req.method === 'GET')).toBe(true)
     await f.stockOptions()[0]!.trigger('click')

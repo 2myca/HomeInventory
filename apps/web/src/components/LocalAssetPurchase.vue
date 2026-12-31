@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { durationText } from '../unitText'
 import DateText from './ui/DateText.vue'
 import LocalModal from './LocalModal.vue'
 import LocalNumberStepper from './LocalNumberStepper.vue'
@@ -129,8 +130,8 @@ let submitted = ''
 let lastPage = 1
 
 function policyTerms(row: Policy | SavedPolicy) {
-  const extension = row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + row.fixedDuration + ' ' + (row.fixedDuration === 1 ? row.fixedUnit?.slice(0, -1) : row.fixedUnit)
-  return extension + (row.capBasis ? ' · Maximum ' + row.capDuration + ' ' + (row.capDuration === 1 ? row.capUnit?.slice(0, -1) : row.capUnit) + ' ' + row.capBasis : ' · No cap recorded')
+  const extension = row.mode === 'double' ? 'Double manufacturer warranty' : 'Add ' + durationText(row.fixedDuration, row.fixedUnit)
+  return extension + (row.capBasis ? ' · Maximum ' + durationText(row.capDuration, row.capUnit) + ' ' + row.capBasis : ' · No cap recorded')
 }
 const policyOptions = computed(() => (policyPage.value?.data ?? []).map(row => ({
   id: row.id, label: row.name, detail: policyTerms(row) + ' · v' + row.version,

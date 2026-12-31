@@ -3,8 +3,8 @@ import DateText from './ui/DateText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, assertPackingMatch, positivePackingAmount, packingAmountText, packingItemText, quantityText,
-  sameQuantity, countedOne, type PackingClient, type PackingHistory, type PackingItem, type PackingMatch } from '../packingQuantity'
+import { isCandidate, assertPackingMatch, positivePackingAmount, packingAmountText, packingItemText, stockQuantitySuffix,
+  sameQuantity, type PackingClient, type PackingHistory, type PackingItem, type PackingMatch } from '../packingQuantity'
 import { groupBoxContents, contentsSignature, type CaptureSaved, type CaptureStart, type ContentGroup } from '../packingRows'
 import { locationPath } from '../locationPath'
 import { mediaPreview } from '../mediaPreview'
@@ -224,8 +224,7 @@ function forgetThumb(id: string) {
   thumbs.value = next
 }
 function groupAmount(group: ContentGroup) {
-  const amount = group.quantity
-  return typeof amount === 'number' || amount.unit === 'count' ? '×' + quantityText(amount, true) : quantityText(amount, true)
+  return stockQuantitySuffix(group.quantity, true)
 }
 
 // Confirmed actions of this personal session (existing history + undo).
@@ -260,7 +259,7 @@ async function loadHistory(page = 1) {
   } finally { if (active && request === historyGeneration) historyLoading.value = false }
 }
 function historyText(row: PackingHistory) {
-  return typeof row.quantity === 'number' ? row.itemName + ' × ' + row.quantity : packingItemText(row.quantity, row.itemName)
+  return packingItemText(row.quantity, row.itemName)
 }
 
 // Screen-level writes: guarded undo (from the toast or the session list).
@@ -361,8 +360,7 @@ function itemCreated() {
 }
 
 function saveLabel(saved: CaptureSaved) {
-  const name = typeof saved.amount === 'number' ? (saved.amount === 1 ? saved.item.name : saved.amount + ' × ' + saved.item.name)
-    : countedOne(saved.amount) ? saved.item.name : packingItemText(saved.amount, saved.item.name)
+  const name = packingItemText(saved.amount, saved.item.name)
   return name + ' → Box ' + (openBoxes.value.find(row => row.box.id === saved.boxId)?.box.number ?? box.value.number)
 }
 function newestAddition(before: Set<string>, saved: CaptureSaved): PackingHistory | null {

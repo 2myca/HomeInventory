@@ -7,7 +7,7 @@ import { usePackingFlow } from '../composables/usePackingFlow'
 import { usePackingStore } from '../stores/packing'
 import { LocalApiError, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, quantityText, stockQuantityText,
+import { isCandidate, assertPackingItem, assertPackingMatch, catalogueBasis, quantityText, stockQuantitySuffix,
   positivePackingAmount, type InventoryClient, type PackingItem, type PackingMatch } from '../packingQuantity'
 import LocalPageNav from './LocalPageNav.vue'
 import LocalIcon from './LocalIcon.vue'
@@ -1243,7 +1243,7 @@ onBeforeUnmount(() => {
                 <div class="result-info"><button type="button" class="text-button physical-item-link" @click="viewItem(match.item.id, match.placement.id)">{{ match.item.name }}</button>
                   <span>{{ match.container ? 'Box ' + match.container.number + ' · ' : '' }}{{ locationName(match.effectiveLocationId) }}</span>
                 </div>
-                <span class="quantity">{{ stockQuantityText(match.placement.quantity) }}</span>
+                <span class="quantity">{{ stockQuantitySuffix(match.placement.quantity) }}</span>
                 <button v-if="match.container" type="button" class="small-action" @click="match.container && openBox(match.container.id)">Open box</button>
                 <button v-if="positivePackingAmount(match.placement.quantity)" type="button" class="small-action" @click="startMovement({ kind: 'transfer', placement: match.placement, itemName: match.item.name })">Move items</button>
                 <button type="button" class="small-action" @click="openManager('catalogue', match.item)">Edit shared product details</button>

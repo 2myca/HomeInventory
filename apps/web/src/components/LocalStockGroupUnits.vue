@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId } from 'vue
 import { rowMarkers, useModuleStates } from '../workspaces'
 import { LocalApiError } from '../localApi'
 import { isCounted, quantityText, type InventoryClient, type PackingMatch } from '../packingQuantity'
-import { countAmount, exactAnchor, initialMembers, moreMembers, unitRows, type Member } from '../stockDetailGroups'
+import { displayGroupLabel, countAmount, exactAnchor, initialMembers, moreMembers, unitRows, type Member } from '../stockDetailGroups'
 const props = defineProps<{ row: PackingMatch; inventory: InventoryClient; disabled?: boolean }>()
 const emit = defineEmits<{ edit: [Member, number?]; view: [string]; expired: []; review: [] }>()
 const modules = useModuleStates()
@@ -62,24 +62,24 @@ async function showMore() {
 <template>
   <div class="stock-group-units">
     <button type="button" class="small-action" :aria-expanded="open" :aria-controls="listId"
-      :aria-label="(open ? 'Hide ' : 'Show ') + (counted ? 'units, ' : 'records, ') + row.displayGroup?.label" :disabled="disabled || busy" @click="toggle">
+      :aria-label="(open ? 'Hide ' : 'Show ') + (counted ? 'units, ' : 'records, ') + displayGroupLabel(row)" :disabled="disabled || busy" @click="toggle">
       {{ (open ? 'Hide ' : 'Show ') + (counted ? 'units' : 'records') }}
     </button>
     <div v-show="open" :id="listId">
       <p v-if="busy" role="status">Loading units…</p>
       <p v-if="error" role="alert">{{ error }} <button type="button" class="small-action" @click="emit('review')">Reload</button></p>
-      <ol v-if="units.length" ref="unitList" class="stock-unit-list" :aria-label="(counted ? 'Units, ' : 'Records, ') + row.displayGroup?.label">
+      <ol v-if="units.length" ref="unitList" class="stock-unit-list" :aria-label="(counted ? 'Units, ' : 'Records, ') + displayGroupLabel(row)">
         <li v-for="unit in units" :key="unit.number">
           <span>{{ counted ? 'Unit ' + unit.number : quantityText(unit.member.quantity) }}</span>
           <span v-for="pill in rowMarkers(modules, unit.member)" :key="pill.key" class="item-use-pill" :class="'item-use-' + pill.key">{{ pill.label }}</span>
           <button type="button" class="small-action" :disabled="disabled || !!error"
-            :aria-label="'Edit details, ' + row.displayGroup?.label + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('edit', unit.member, counted ? unit.number : undefined)">Edit details</button>
+            :aria-label="'Edit details, ' + displayGroupLabel(row) + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('edit', unit.member, counted ? unit.number : undefined)">Edit details</button>
           <button type="button" class="small-action" :disabled="disabled || !!error"
-            :aria-label="'View stock record, ' + row.displayGroup?.label + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('view', unit.member.placementId)">View</button>
+            :aria-label="'View stock record, ' + displayGroupLabel(row) + (counted ? ', unit ' : ', record ') + unit.number" @click="emit('view', unit.member.placementId)">View</button>
         </li>
       </ol>
       <button v-if="more && !error" type="button" class="small-action" :disabled="disabled || busy"
-        :aria-label="'Show more, ' + row.displayGroup?.label" @click="showMore">Show more</button>
+        :aria-label="'Show more, ' + displayGroupLabel(row)" @click="showMore">Show more</button>
     </div>
   </div>
 </template>

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { LocalApiError, newActionKey } from '../localApi'
-import { isCandidate, catalogueBasis, packingAmountText, type PackingClient, type PackingAmount } from '../packingQuantity'
+import { isCandidate, catalogueBasis, packingAmountText, packingItemText, type PackingClient, type PackingAmount } from '../packingQuantity'
 import { compareQuantities, parseQuantityEntry } from '../quantity'
 import { locationPath } from '../locationPath'
 import type { ContentGroup, RowSaved } from '../packingRows'
@@ -115,7 +115,8 @@ async function save() {
         historyBoxId: inbound ? destination.value : props.box.id,
         ...(props.mode === 'aside' && remember.value ? { rememberArea: destination.value } : {}),
         ...(reopenedBoxNumber === undefined ? {} : { reopenedBoxNumber }) }
-      const label = props.mode === 'move' ? props.group.item.name + ' → ' + selectedLabel.value : 'Set aside ' + props.group.item.name + ' in ' + selectedLabel.value
+      const itemText = packingItemText(amount, props.group.item.name)
+      const label = props.mode === 'move' ? itemText + ' → ' + selectedLabel.value : 'Set aside ' + itemText + ' in ' + selectedLabel.value
       return { kind: 'transfer', pathIds: [placement.id], body, ifMatch: placement.version, idempotencyKey: newActionKey(), label }
     })
     if (!active) return

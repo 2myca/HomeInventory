@@ -209,7 +209,7 @@ onBeforeUnmount(() => { active = false; ++generation })
       <LocalPageNav :meta="gallery.meta" label="Attached photographs" :busy="busy" @page="load" />
     </template>
     <LocalModal v-if="editing" :title="editing === 'add' ? 'Add photograph' : 'Manage photograph'" :close-blocked="busy" @close="!busy && (editing = null)">
-      <p class="subtle">Take a photo or choose a JPEG or PNG up to 25 MiB. Photos are resized on this device before upload. HEIC is not supported. New uploads appear in your library; household sharing is the default.</p>
+      <p class="subtle">Take a photo or choose a JPEG or PNG up to 25MiB. Photos are resized on this device before upload. HEIC is not supported. New uploads appear in your library; household sharing is the default.</p>
       <template v-if="!showLibrary">
         <label for="media-title">Photo title</label>
         <input id="media-title" v-model="title" maxlength="200" :disabled="busy" />

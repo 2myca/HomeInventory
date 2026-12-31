@@ -108,7 +108,7 @@ describe('quick capture: the tapped row decides the write', () => {
     await f.skip()
     await f.find('blanket')
     expect(f.options().map(option => option.find('span').text())).toEqual([
-      'Wool blanket · Garage (2)', 'Wool blanket · House / Hall closet (4)', 'Wool blanket · add another', '+ New item: blanket'])
+      'Wool blanket ×2 · Garage', 'Wool blanket ×4 · House / Hall closet', 'Wool blanket · add another', '+ New item: blanket'])
     f.wrapper.unmount()
   })
 
@@ -118,7 +118,7 @@ describe('quick capture: the tapped row decides the write', () => {
     await f.skip()
     await f.find('blanket')
     expect(f.options().map(option => option.find('span').text())).toEqual([
-      'Wool blanket · House / Hall closet (4)', 'Wool blanket · Garage (2)', 'Wool blanket · add another', '+ New item: blanket'])
+      'Wool blanket ×4 · House / Hall closet', 'Wool blanket ×2 · Garage', 'Wool blanket · add another', '+ New item: blanket'])
     f.wrapper.unmount()
   })
 
@@ -147,7 +147,7 @@ describe('quick capture: the tapped row decides the write', () => {
     await flushPromises()
     await f.skip()
     await f.find('blanket')
-    await f.pick('Hall closet (4)')
+    await f.pick('Hall closet')
     for (let n = 0; n < 6; n++) await f.wrapper.get('[aria-label="Increase quantity"]').trigger('click')
     expect((f.wrapper.get('#capture-quantity').element as HTMLInputElement).value).toBe('4')
     expect(f.wrapper.get('[aria-label="Increase quantity"]').attributes('disabled')).toBeDefined()

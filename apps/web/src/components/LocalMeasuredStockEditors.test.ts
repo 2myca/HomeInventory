@@ -44,7 +44,7 @@ describe('measured stock movement and allocation', () => {
     await wrapper.get('#movement-location').trigger('focus')
     await wrapper.get('[role="option"]').trigger('click')
     await wrapper.get('#movement-quantity').setValue('250.125')
-    expect(wrapper.text()).toContain('Remaining at source: 750.000001 g')
+    expect(wrapper.text()).toContain('Remaining at source: 750.000001g')
     await wrapper.get('[aria-label="Entry unit"]').findAll('button').find(b => b.text() === 'kg')!.trigger('click')
     expect((wrapper.get('#movement-quantity').element as HTMLInputElement).value).toBe('0.250125')
     expect(fetcher).not.toHaveBeenCalled()
@@ -94,7 +94,7 @@ describe('measured stock movement and allocation', () => {
     await flushPromises()
     expect(fetcher).toHaveBeenCalledTimes(1)
     await form.get('#stock-allocate-quantity').setValue('250.125')
-    expect(wrapper.text()).toContain('Remaining in original allocation: 750.000001 g')
+    expect(wrapper.text()).toContain('Remaining in original allocation: 750.000001g')
     await form.trigger('submit')
     await flushPromises()
     const req = fetcher.mock.calls[1]![0] as Request

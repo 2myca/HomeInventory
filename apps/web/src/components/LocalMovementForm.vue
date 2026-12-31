@@ -14,7 +14,7 @@ import { labelCode } from '../labelCode'
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
-import { isCandidate, catalogueBasis, assertPackingItem, quantityText, positivePackingAmount, sameQuantity, type InventoryClient, type PackingItem } from '../packingQuantity'
+import { isCandidate, catalogueBasis, assertPackingItem, quantityText, packingItemText, positivePackingAmount, sameQuantity, type InventoryClient, type PackingItem } from '../packingQuantity'
 import { entryUnits, parseQuantityEntry, convertQuantityEntry, subtractQuantities, type CanonicalQuantity, type EntryUnit, type QuantityBasis } from '../quantity'
 import LocalQuantityInput from './LocalQuantityInput.vue'
 import { locationPath } from '../locationPath'
@@ -452,7 +452,7 @@ onBeforeUnmount(() => { active = false; ++generation; ++scanGeneration; clearBox
       <p><strong>{{ action.box.locationId ? locationPath(action.box.locationId, props.locations) : 'No location assigned' }}</strong></p>
       <p class="subtle">This records a sighting. It does not move the box or verify its contents.</p>
     </template>
-    <p v-else>{{ action.itemName }} · {{ quantityText(action.placement.quantity) }}{{ typeof action.placement.quantity === 'number' || action.placement.quantity.unit === 'count' ? ' units' : '' }} available. Choose where to move some or all of these items. The total quantity stays the same.</p>
+    <p v-else>{{ packingItemText(action.placement.quantity, action.itemName) }} available. Choose where to move some or all of these items. The total quantity stays the same.</p>
     <p v-if="lookupWarning" class="subtle" role="status">Some location or catalogue choices may be unavailable.</p>
     <form @submit.prevent="save">
       <fieldset :disabled="locked || childOpen">

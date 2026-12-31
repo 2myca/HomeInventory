@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { LocalInventory } from '../../localApi'
 import type { LocalInventory as V2 } from '../../generated/candidate-local-api'
-import { positivePackingAmount, stockQuantityText, type InventoryClient, type PackingItem } from '../../packingQuantity'
+import { positivePackingAmount, stockQuantitySuffix, type InventoryClient, type PackingItem } from '../../packingQuantity'
 import type { BoxAction, ReferenceAction } from '../../localRoutes'
 import LocalIcon from '../LocalIcon.vue'
 import LocalPageNav from '../LocalPageNav.vue'
@@ -166,7 +166,7 @@ async function reopen() {
         <div class="box-content-main">
           <span class="item-mark"><LocalIcon name="items" /></span>
           <div class="item-info"><button type="button" class="text-button physical-item-link" @click="emit('viewItem', placement.itemId, placement.id)">{{ itemName(placement.itemId) }}</button><span v-if="placement.notes">{{ placement.notes }}</span></div>
-          <span class="quantity">{{ stockQuantityText(placement.quantity) }}</span>
+          <span class="quantity">{{ stockQuantitySuffix(placement.quantity) }}</span>
         </div>
         <div class="item-stock-row-actions">
           <button v-if="positivePackingAmount(placement.quantity)" type="button" class="small-action" @click="emit('startMovement', { kind: 'transfer', placement, itemName: itemName(placement.itemId) })">Move items</button>
