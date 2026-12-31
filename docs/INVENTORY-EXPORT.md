@@ -82,7 +82,7 @@ can be written without loss. One part exists, for it to call:
 
 | Function | Restores | Rules |
 |---|---|---|
-| `household_settings.restore_household_settings(session, archive)` | The settings of the household and of its accounts (#251, #237, #274), with their locks and versions | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings, then restores nothing at all. An archive without settings changes nothing, and the household reads as the instance's values or the defaults. Archives made at 0040 or 0041 restore like the migration; one made at 0040 has online lookup on. Account IDs are kept |
+| `household_settings.restore_household_settings(session, archive)` | The settings of the household and of its accounts (#251, #237, #274), with their locks and versions | Verifies the archive first. Only into the household of the archive. Refuses to overwrite other settings, and an archive that has one setting twice; then it restores nothing at all. An archive without settings changes nothing, and the household reads as the instance's values or the defaults. Archives made at 0040 or 0041 restore like the migration; one made at 0040 has online lookup on. Account IDs are kept |
 
 It is not wired to a command or an HTTP route.
 

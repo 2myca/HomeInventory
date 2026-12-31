@@ -8928,6 +8928,50 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual((counts["household_settings"], counts["setting_values"], restore(alone, other.group)), (0, 2, True))
             self.assertEqual(self._currency_rows(other.group)[0], None)
 
+    def test_an_archive_with_the_same_setting_twice_is_refused_as_a_whole(self):
+        """The checksums are right, so only the import can see it. Nothing is restored, not even the first row."""
+        import tempfile
+        from services.boxtrack_persistence.household_settings import restore_household_settings
+        from services.boxtrack_persistence.inventory_export import InventoryExportError, capture, verify_archive, write_archive
+        with self._every_level(), tempfile.TemporaryDirectory() as directory:
+            f = self._settings_household()
+            f.put("lookup.online", "household", False, 1)
+            f.put("lookup.online", "user", False, 1)
+            f.put("household.currency", "user", "JPY", 1)
+            snapshot = capture(self.engine, f.group)
+            rows = snapshot["tables"]["setting_values"]
+            self.assertEqual(len(rows), 3)
+            self._forget_settings(f.group)
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                if self.postgres:
+                    session.execute(text("SELECT set_config('boxtrack.settings_account_id', :account, true)"), {"account": str(f.member)})
+                session.execute(text("DELETE FROM boxtrack_inventory.setting_values WHERE group_id = :group"),
+                                {"group": f.group if self.postgres else f.group.hex})
+            empty = self._setting_rows(f.group), self._currency_rows(f.group)
+            self.assertEqual((empty[0], empty[1][0]), ({}, None))
+            def attempt(name, rows):
+                path = write_archive({**snapshot, "tables": {**snapshot["tables"], "setting_values": rows}}, f"{directory}/{name}")
+                self.assertEqual(verify_archive(path)["tableCounts"]["setting_values"], len(rows))
+                # Its own transaction, committed by whoever catches the error: the import itself must not have begun.
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    with patch.object(session, "execute", side_effect=AssertionError("the database was used")), \
+                            patch.object(session, "scalar", side_effect=AssertionError("the database was used")):
+                        with self.assertRaisesRegex(InventoryExportError, "Invalid household settings"):
+                            restore_household_settings(session, path)
+                self.assertEqual((self._setting_rows(f.group), self._currency_rows(f.group)), empty)
+            for number, row in enumerate(rows):
+                for kind, again in (("other", {**row, "value": "USD" if row["type_key"] == "household.currency" else True, "version": 3}),
+                                    ("identical", dict(row)), ("reset", {**row, "value": None, "version": 7})):
+                    with self.subTest(level=row["level"], key=row["type_key"], again=kind):
+                        attempt(f"after-{number}-{kind}", [*rows, again])
+                        attempt(f"before-{number}-{kind}", [again, *rows])
+            # The same key at another level or for another account is no duplicate.
+            account, = (row for row in rows if row["level"] == "user" and row["type_key"] == "lookup.online")
+            path = write_archive({**snapshot, "tables": {**snapshot["tables"], "setting_values": [*rows, {**account, "scope_id": f.owner}]}}, f"{directory}/good")
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                self.assertTrue(restore_household_settings(session, path))
+            self.assertEqual(len(self._setting_rows(f.group)), 4)
+
     def test_provisioning_a_currency_next_to_a_global_one(self):
         from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, initialize_default_currency
         def provision(f, code):

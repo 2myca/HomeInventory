@@ -115,7 +115,10 @@ def restore_household_settings(session: Session, archive) -> bool:
         archived = {}
         for row in rows:
             level, scope, values = _archived_value(row, group)
-            archived.setdefault((level, scope), {})[values["type_key"]] = values
+            scoped = archived.setdefault((level, scope), {})
+            if values["type_key"] in scoped:
+                raise ValueError("One setting twice at the same level")  # no way to know which one is right
+            scoped[values["type_key"]] = values
     except (KeyError, TypeError, ValueError, AttributeError):
         raise InventoryExportError("Invalid household settings in the export") from None
 
