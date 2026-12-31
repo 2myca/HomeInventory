@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectField from './ui/SelectField.vue'
 import { durationText, detailUnitText } from '../unitText'
 import DateText from './ui/DateText.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
@@ -393,10 +394,10 @@ onMounted(() => load())
           <LocalChoiceButtons v-else-if="field.kind === 'choice_single' && (field.options?.length ?? 0) <= 5" :id="'segment-' + field.id"
             :label="field.label + (mixedPlaceholder(field.id) ? ' — Mixed' : '')" :model-value="textValue(field.id) || (mixed.has(field.id) && !touched.has(field.id) ? '!mixed' : '')"
             :options="singleChoiceOptions(field)" :disabled="saving" @update:model-value="setValue(field.id, $event || null)" />
-          <select v-else-if="field.kind === 'choice_single'" :id="'segment-' + field.id" :value="mixedPlaceholder(field.id) ? '!mixed' : textValue(field.id)" :disabled="saving"
+          <SelectField v-else-if="field.kind === 'choice_single'" :id="'segment-' + field.id" :value="mixedPlaceholder(field.id) ? '!mixed' : textValue(field.id)" :disabled="saving"
             @change="setValue(field.id, ($event.target as HTMLSelectElement).value || null)">
             <option v-if="mixedPlaceholder(field.id)" value="!mixed" disabled>Mixed</option><option value="">Not recorded</option><option v-for="option in field.options" :key="option.key" :value="option.key">{{ option.label }}</option>
-          </select>
+          </SelectField>
           <input v-else :id="'segment-' + field.id" :value="textValue(field.id)" :type="field.kind === 'date' && !mixed.has(field.id) ? 'date' : 'text'" :placeholder="mixedPlaceholder(field.id)"
             :aria-describedby="field.kind === 'date' && mixed.has(field.id) ? 'segment-format-' + field.id : undefined"
             :inputmode="field.kind === 'number' ? 'decimal' : undefined" :maxlength="field.kind === 'short_text' ? 200 : undefined"
