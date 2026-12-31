@@ -1296,6 +1296,7 @@ try {
   // existing viewport flows. Their extra fixture boxes/items, stock writes
   // and navigation must not influence the packing scenario's starting state.
   if (process.env.BOXTRACK_VISUAL_EXERCISE_FIXTURE === '1') {
+    const dateSessions = new Map()
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ignoreHTTPSErrors: true })
       try {
@@ -1312,22 +1313,22 @@ try {
         console.log('Verified purchase and warranty overlay (' + name + ')')
         await captureSettings(page, groupId, name)
         console.log('Verified Settings shell (' + name + ')')
+        // Reuse this disposable authenticated session in memory; extra fresh
+        // sign-ins can exhaust the local authentication rate limit.
+        dateSessions.set(name, await context.storageState())
       } finally {
         await context.close()
       }
     }
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
-        ignoreHTTPSErrors: true, timezoneId: 'America/Vancouver', hasTouch: name === 'mobile' })
+        ignoreHTTPSErrors: true, timezoneId: 'America/Vancouver', hasTouch: name === 'mobile', storageState: dateSessions.get(name) })
       try {
         const page = await context.newPage()
         await page.goto(base.href)
-        await page.getByLabel('Username', { exact: true }).fill(username)
-        await page.getByLabel('Password', { exact: true }).fill(password)
-        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
         await page.getByRole('navigation', { name: 'Main navigation' }).waitFor({ state: 'visible' })
         const session = await page.request.get(new URL('/api/local-auth/v1/session', base).href)
-        if (!session.ok()) throw new Error('Could not read date scenario session')
+        if (!session.ok()) throw new Error('Could not reuse date scenario session')
         await captureDateHistory(page, (await session.json()).groupId, name)
         console.log('Verified shared date histories (' + name + ')')
       } finally { await context.close() }
