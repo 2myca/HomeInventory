@@ -32,10 +32,14 @@ class InventoryExportClassificationTests(unittest.TestCase):
         self.assertLessEqual({"type_detail_definitions", "placement_detail_values", "type_barcodes"}, set(EXPORTED_TABLES))
 
     def test_exported_tables_are_household_scoped_and_self_contained(self):
+        # Every instance has the declared settings (#274), and the import refuses any other.
+        declared = ("setting_values", "setting_types")
         for name in EXPORTED_TABLES:
             table = Base.metadata.tables[f"{SCHEMA}.{name}"]
             self.assertIn("group_id", table.c, name)
             for key in table.foreign_keys:
+                if (name, key.column.table.name) == declared:
+                    continue
                 self.assertNotIn(key.column.table.name, EXCLUDED_TABLES, f"{name} references an excluded table")
 
     def test_unknown_or_missing_tables_fail_closed(self):
@@ -59,8 +63,10 @@ class ArchiveRevisionTests(unittest.TestCase):
     GROUP = "018f0000-0000-7000-8000-000000000001"
     OLD, NEW, SETTINGS = "0037_packing_sessions", "0038_type_details", "0040_household_settings"
     ADDED = {"placement_detail_values", "type_barcodes", "type_detail_definitions"}
-    AT_OLD = set(EXPORTED_TABLES) - ADDED - {"household_settings"}
+    REGISTRY = "0042_settings_registry"
+    AT_OLD = set(EXPORTED_TABLES) - ADDED - {"household_settings", "setting_values"}
     AT_NEW = AT_OLD | ADDED
+    AT_SETTINGS = AT_NEW | {"household_settings"}
 
     def write(self, revision, tables, *, group=None):
         row = {"group_id": {"$type": "uuid", "value": group or self.GROUP}, "quantity": 1}
@@ -71,8 +77,9 @@ class ArchiveRevisionTests(unittest.TestCase):
         return write_archive(snapshot, directory.name)
 
     def test_archives_of_every_table_set_verify(self):
-        self.assertEqual((len(self.AT_OLD), len(self.AT_NEW), len(EXPORTED_TABLES)), (31, 34, 35))
-        for revision, tables in ((self.OLD, self.AT_OLD), (self.NEW, self.AT_NEW), (self.SETTINGS, set(EXPORTED_TABLES))):
+        self.assertEqual((len(self.AT_OLD), len(self.AT_NEW), len(self.AT_SETTINGS), len(EXPORTED_TABLES)), (31, 34, 35, 36))
+        for revision, tables in ((self.OLD, self.AT_OLD), (self.NEW, self.AT_NEW), (self.SETTINGS, self.AT_SETTINGS),
+                                 ("0041_barcode_lookup", self.AT_SETTINGS), (self.REGISTRY, set(EXPORTED_TABLES))):
             with self.subTest(revision=revision):
                 manifest = verify_archive(self.write(revision, tables))
                 self.assertEqual((manifest["schemaRevision"], set(manifest["tableCounts"])), (revision, tables))
@@ -81,7 +88,8 @@ class ArchiveRevisionTests(unittest.TestCase):
         old = self.AT_OLD
         for revision, tables in ((self.OLD, self.AT_NEW), (self.OLD, old | {"type_barcodes"}),
                                  (self.OLD, old - {"placements"}), (self.NEW, old),
-                                 (self.NEW, set(EXPORTED_TABLES)), (self.SETTINGS, self.AT_NEW)):
+                                 (self.NEW, set(EXPORTED_TABLES)), (self.SETTINGS, self.AT_NEW),
+                                 (self.SETTINGS, set(EXPORTED_TABLES)), (self.REGISTRY, self.AT_SETTINGS)):
             with self.subTest(revision=revision, tables=len(tables)), self.assertRaisesRegex(InventoryExportError, "member set mismatch"):
                 self.write(revision, tables)
 
@@ -106,7 +114,7 @@ class ArchiveRevisionTests(unittest.TestCase):
                 verify_archive(path)
 
     def test_the_bytes_of_an_archive_verify_like_its_file(self):
-        path = self.write(self.SETTINGS, set(EXPORTED_TABLES))
+        path = self.write(self.SETTINGS, self.AT_SETTINGS)
         data = path.read_bytes()
         self.assertEqual(verify_archive(data), verify_archive(path))
         path.unlink()  # nothing is read from disk again

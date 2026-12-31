@@ -15,6 +15,7 @@ from services.boxtrack_application.write_validation import normalize_idempotency
 from services.boxtrack_application.stock_transfers import StockTransferService, StockConflict
 from services.boxtrack_application.detail_writes import DetailWriteService
 from services.boxtrack_persistence.creation_receipts import CreationConflict
+from services.boxtrack_persistence.setting_types import Level, SettingKey
 from services.boxtrack_persistence.container_numbers import NumberSequenceExhausted
 from .local_protocol import LocalReadProtocol, LocalValidation
 from .confirmation import confirmation_result
@@ -97,7 +98,7 @@ def _expected_token():
 
 def create_local_creation_routes(service: InventoryCreateService, *, authenticate, origin: str,
                                  updates: InventoryUpdateService | None = None,
-                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None,
+                                 stock: StockTransferService | None = None, recent_views=None, workspace_preferences=None, packing_continuation=None, shared_media=None, production_recipes=None, production_events=None, canonical_quantities=False, packing_session=None, household_settings=None, settings=None,
                                  details: DetailWriteService | None = None):
     if not isinstance(service, InventoryCreateService) or not callable(authenticate):
         raise TypeError("Trusted creation service and authenticator required")
@@ -352,6 +353,16 @@ def create_local_creation_routes(service: InventoryCreateService, *, authenticat
         @blueprint.patch("/groups/<group_id>/household-settings", provide_automatic_options=False)
         def update_household_settings(group_id):
             return move(group_id, None, None, household_settings.update, invalid="Invalid household settings request.")
+
+    if settings is not None:
+        @blueprint.patch("/groups/<group_id>/settings/<setting_key>/<level>", provide_automatic_options=False)
+        def update_setting(group_id, setting_key, level):
+            for field, value, known in (("settingKey", setting_key, SettingKey), ("level", level, Level)):
+                if value not in set(known):
+                    raise LocalValidation(field, "Unknown setting or level.")
+            return move(group_id, None, None,
+                        lambda payload, **scope: settings.update(SettingKey(setting_key), Level(level), payload, **scope),
+                        invalid="Invalid setting request.")
 
     if workspace_preferences is not None:
         @blueprint.post("/groups/<group_id>/workspace-preferences", provide_automatic_options=False)

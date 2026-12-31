@@ -8,8 +8,9 @@ from services.boxtrack_persistence.database import inventory_session
 from services.boxtrack_persistence.container_numbers import initialize_number_sequence
 from services.boxtrack_persistence.models import (
     Base, ContainerNumberSequence, Location, Container, CatalogueItem, Placement, MediaAsset,
-    QuantityContractGate, QuantityHouseholdMode,
+    QuantityContractGate, QuantityHouseholdMode, SettingTypeRow,
 )
+from services.boxtrack_persistence.setting_types import SettingKey
 
 
 def fixture_id(number):
@@ -46,6 +47,10 @@ def seed_once(engine, *, allow_new: bool, measured: bool = False):
                 # not household/private media or any existing associations.
                 statement = statement.where(
                     (table.c.group_id != UUID(int=0)) | (table.c.visibility != "system"))
+            elif table is SettingTypeRow.__table__:
+                # Every upgrade copies the declared settings (#274). Ignore only
+                # those, not a type this version does not know, nor any value.
+                statement = statement.where(table.c.key.not_in([str(key) for key in SettingKey]))
             if session.scalar(statement):
                 raise RuntimeError("Refusing to seed a nonempty inventory database")
         if measured:

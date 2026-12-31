@@ -2895,6 +2895,37 @@ Owner, 2026-12-29. Every write locks in this order, described in `lock_order.py`
 
 The test `test_every_write_locks_the_type_before_segments` runs each of these writes, except costing, while someone else holds the Type. It fails if one waits for the Type and already holds a segment.
 
+### Lock order for settings (second review of #278)
+
+2026-12-30. Every write of a setting locks in this order, described in `setting_values.py`. It shares nothing with the order for Types above but the receipt.
+
+1. The receipt.
+2. The settings it writes: their rows in `setting_types`, sorted by key, one by one (`lock_settings`).
+3. The household's settings document, when it has one of these settings.
+4. The values.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| What was wrong | A write locked only its own row, and read the other levels without a lock | A higher level could be locked between that check and the save. The value below then changed under a lock, with a receipt and a history entry, and applied after the unlock |
+| Now | One transaction at a time writes a setting, at whatever level | The write below is refused with 409 `setting_locked`, or complete before the lock |
+| Why the row in `setting_types` | It is there for every declared setting, also when no level has a value | A row that does not exist cannot be locked. PostgreSQL would also ask for the right to change a global value before it locks one, which a household must not have |
+| Rights it needs | `UPDATE` on `setting_types`, as `SELECT … FOR UPDATE` asks on PostgreSQL. The server's account has it: it owns the tables, or has all rights on the schema. Nothing is granted, and the table has no row-level security and no household data | An installation that restricts that account must give it this right |
+| Why not an advisory lock | The row lock ends with the transaction on both engines, also after an error | `GET_LOCK` of MariaDB belongs to the connection, not to the transaction. It would have to be released by hand after every commit and rollback, and a pooled connection could keep it |
+| MariaDB | The lock comes before the first ordinary read of the transaction. The contract gate and the receipt before it are locking reads | The first ordinary read fixes what a transaction sees. After waiting, the check would otherwise see the values from before the wait. A test looks at the statements of every write |
+| A write that forgets it | Does not run: `lock_setting` and the import check that the lock is held | So a later write cannot skip it unnoticed. Taking the settings one after the other is refused too, because the order would be lost |
+| Both settings in the older contract | Locked together, also for a change of one | Its answer has both |
+| Provisioning | Takes the same locks, for both settings of the document | It reads both |
+| Import | Locks every declared setting, also those that the archive does not have | It restores a scope as a whole, or refuses one with other settings. Whether there are others depends on all of them. With only the archive's settings locked, an account could save another one between that check and the import (re-check of #278, finding 4). An import is rare, so that changes of settings wait for it is acceptable |
+| An import below a global lock | Is possible | It restores what the household had. There it does not apply until the unlock, as every value below a lock |
+| Cost | Changes of one setting wait for each other across all households. Reads never wait | They are rare and short. If a hosted instance ever needs more, writes at the last level could share the lock |
+
+**For the importer of a whole household (#261).** There is none yet. The code notices neither mistake, so both rules have to be kept by hand.
+
+| Rule | Why |
+| --- | --- |
+| Call `lock_settings` with **every declared setting before any ordinary read of any inventory table** in the transaction, not only before the first setting. `restore_household_settings` then finds them locked | On MariaDB the first ordinary read fixes what the whole transaction sees. A lock taken later still waits, but the import would then compare settings from before the wait |
+| Never take these locks **inside a savepoint that can be rolled back** while the transaction goes on | PostgreSQL releases a lock that was taken after a savepoint when that savepoint is rolled back. Which settings are locked is remembered for the outer transaction, so the import would go on as if it still had them |
+
 ## 2026-12-29 — Barcode lookup: household, cache, online providers (#237)
 
 One call per scanned barcode. The steps run in order, and the first hit ends it. The owner decisions in #237 are not repeated here. Endpoint and answer: [API-VERSIONING.md](API-VERSIONING.md). What an operator needs to know: [INTEGRATIONS.md](INTEGRATIONS.md).
@@ -2972,3 +3003,51 @@ Looked into on 2026-12-29 and left for an issue of its own. The arithmetic is sm
 For the issue: the person can see which kind it is, so ask when both are possible, or show both answers. The camera already refuses UPC-E, so this is about typed codes only.
 
 Existing tests changed: the exact comparisons of household settings, which now have `onlineLookup` and `canManage`; the head revision; the excluded tables of the export; the path parameters in the HTTP route parity check; and the fake server in `HouseholdCurrencySettings.test.ts`, because a change may now leave the currency out.
+
+## 2026-12-30 — Settings registry: types, values and levels (#274 phase 1)
+
+Settings are declared in code, stored per level, and resolved by one rule. The design is the owner's, in #274, and is not repeated here. Endpoints: [API-VERSIONING.md](API-VERSIONING.md).
+
+| Level | Who may change it | Where the value is |
+| --- | --- | --- |
+| Global | `boxtrack.instance.manage` | One row for the instance, with the zero UUID as household and scope |
+| Household | `boxtrack.household.manage` | One row per household |
+| User | The account itself | One row per account **in a household** |
+| Device | The browser | Never on the server |
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Where a setting is declared | `setting_types.py`: `SettingKey` names it, `SETTING_TYPES` says the rest | A typo in Python is an AttributeError, and in the web app a type error, because both contracts list the keys. A test walks through the code for keys that are not declared, and another compares the contracts |
+| When `setting_types` is written | By `migrate.upgrade`, after the migrations and also when there was none to run. Never by the API at startup | A new setting needs no migration. That the API writes no schema or catalogue at startup is an existing rule |
+| What reads `setting_types` | Nothing but the foreign key of the values. The declaration in the code counts | A second source could disagree with the first. A type that is no longer declared stays, because values may refer to it |
+| Resolution | Global, household, user: the most specific level with a value wins, up to the first locked one. Without any, the default. A level that the type does not have is ignored | #274 |
+| Lock | Only where the type is lockable, with a value, and with another level below. Values below a lock stay stored, do not count, and cannot be changed or reset: 409 with the reason `setting_locked`. They count again once it is unlocked | An unlock then restores what everyone had |
+| Reset | `value: null`. The row stays, without a value | Its version goes on. If the row were deleted, the version would start again at 1 and an old If-Match could fit |
+| No row | Reads as version 1, so the first change sends `If-Match: "1"` | As in #251: no backfill, and two first changes at once cannot overwrite each other |
+| A stored value that does not fit its type, at any level of the type | An error for reading and for changing, never the default. The same for a lock without a value. A withdrawn currency still fits, as in #251 | The default would, for example, turn online lookups back on. The value has to be repaired in the database |
+| JSON null | Refused by the database, with and without a lock. "Says nothing" is SQL NULL only. If one is stored nevertheless, it reads as a value that does not fit | JSON null is not SQL NULL, so it passed for the value that a lock needs, but read as "says nothing". The lock then did not count, and online lookup was on (second review, finding 2) |
+| JSON null in an export or import | A household that has one stored is not exported, and nothing is imported into it. It has to be repaired first | In Python both nulls are `None`. The archive would say "reset", and the restored household would look up online again (re-check, finding 5) |
+| **Old columns: dropped** | `household_settings` keeps only the household and the version | A second copy would go stale without anyone noticing. An old server that still runs now fails, instead of writing where nobody reads. Every value is read back and compared before the columns go. The way back is the backup, as for every migration |
+| Version of the household settings | Stays in `household_settings`. Every change of one of its two settings advances it, through either contract | A `PATCH` of both settings counts once, which cannot be computed from the versions of the values. It is also the row that such changes lock first |
+| Which households the migration touches | Those with a row in `household_settings`. Both values move, with the version of the row, also when they equal the default | A row without a change is not distinguishable from a choice. Every household keeps its answer, also if a global value is set later. A reset lets it inherit |
+| Household settings and a global value | The older read returns the value that applies. `canManage` still only says who has the permission. A `PATCH` of a setting that is locked for the instance gets the 409 above, and changes nothing else either | Without a global value, nothing differs from before |
+| Who administers an HA-local instance | The local owner, through the new permission `boxtrack.instance.manage` | There is exactly one account, and whoever operates the server created it. It is a permission of its own, never implied by `household.manage`, so that a hosted household owner does not get it. Confirmed by the owner, 2026-12-30 |
+| Row-level security | Forced, with one policy per level. Everyone reads global rows; writing them needs a marker that only the admin's write sets. An account's rows need the household and the account | On MariaDB every statement names its scope. As with `boxtrack.group_id`, the server sets these markers, so they guard against a wrong query, not against a wrong permission check |
+| User values belong to an account in a household | As `workspace_preferences` and `recent_views` | The export of a household can contain them, and no household learns anything about an account elsewhere. In a hosted app with several households, a person would choose for each. Confirmed by the owner, 2026-12-30 |
+| History | Household and global changes: the key, the level, the version and the values. Of free text only the key. Changes of an account's own values: nothing | Every member may read the household's history |
+| Where a global change is recorded | Receipt and history are in the household through which the admin made it. The value itself has the account and the time | Both tables belong to households. With one household this is complete. A hosted instance needs a history of its own first |
+| Export | `setting_values` of the household and its accounts. Not the global ones, and not `setting_types` | They belong to the instance |
+| Import | `restore_household_settings` now restores all of it. It takes older archives as the migration would. Each scope is restored as a whole, or refused when it has other settings | Account IDs are kept. An importer for other accounts has to map them (#261). An archive from before 0042 is refused after provisioning with `--currency`: provision without it before an import. An archive with one setting twice at the same level and scope is refused before the database is used (second review, finding 3) |
+| Foreign key into a table that is not exported | Allowed for this one pair, by name, in the unit test | Every instance has the declared types, and the import refuses a key that is not declared |
+| The two new local endpoints | Under a household, also for a global value | The session, the admission checks, receipts and history all belong to a household |
+
+**Confirmed by the owner, 2026-12-30**
+
+1. The local owner is the admin of an HA-local instance, through `boxtrack.instance.manage`.
+2. A user value belongs to an account in a household, for now. If one value for all households of an account is needed later, that is a new level, not a change of this one.
+
+- **After the upgrade** an older server version no longer works with the database. Stop it first, as for every migration.
+- **Costing.** A household with the paused costing marker refuses these endpoints too, also for a global value.
+- **Labels.** The registry names the texts by key. The texts themselves come with the generated screen (phase 2).
+
+Existing tests changed: fixtures that wrote the two old columns, or read them; the checks of the dropped columns, now on `setting_values`; the PostgreSQL RLS table count 44 → 45; the head revision; the table sets and the foreign key rule of the export; the path parameters in the HTTP route parity check. The Mac preview's check for an empty database ignores the declared types, and nothing else that is new. No comparison of an answer, receipt or history entry of the household settings changed.

@@ -26,11 +26,13 @@ Phase 6a (#178): ``type_detail_definitions``, ``placement_detail_values`` and
 ``segment_detail_changes`` only serves Undo and is excluded: the current values
 are exported, and an archive should not bring back values that were replaced.
 
-``household_settings`` (#251) is exported. No row means that the household never
-changed its settings. ``household_settings.restore_household_settings`` puts them back.
-Its ``online_lookup`` column (0041, #237) is exported with it. ``barcode_lookup_cache``
-is excluded: it belongs to the instance, and an archive of one household must not
-carry what other households looked up.
+``household_settings`` (#251) and ``setting_values`` (0042, #274) are exported: the
+settings of the household and of its accounts, and their versions. No row means that
+nobody ever changed them. ``household_settings.restore_household_settings`` puts them
+back. Global values are the instance's, so they are left out, and ``setting_types`` is
+excluded: it is declared in the code. ``barcode_lookup_cache`` is excluded: it belongs
+to the instance, and an archive of one household must not carry what other households
+looked up.
 
 The database URL comes from the environment, never the command line.
 """
@@ -52,6 +54,8 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Engine
 
 from .models import Base, SCHEMA
+from .setting_types import UnreadableSetting
+from .setting_values import allow_transfer, refuse_json_null
 
 FORMAT = "boxtrack-inventory-export-v1"
 URL_VARIABLE = "BOXTRACK_INVENTORY_EXPORT_DATABASE_URL"
@@ -65,7 +69,7 @@ EXPORTED_TABLES = (
     "placement_detail_values", "placements",
     "production_cost_events", "production_cost_outputs", "production_events", "production_inputs",
     "production_outputs", "production_recipes", "purchase_warranty_snapshots", "quantity_household_modes",
-    "recipe_components", "recipe_revisions", "stock_acquisitions", "stock_lots", "type_barcodes",
+    "recipe_components", "recipe_revisions", "setting_values", "stock_acquisitions", "stock_lots", "type_barcodes",
     "type_detail_definitions", "warranty_policies",
 )
 
@@ -81,6 +85,7 @@ EXCLUDED_TABLES = {
     "creation_receipts": "transient 24-hour idempotency receipts",
     "segment_detail_changes": "Undo state of detail changes (transient; replaced values)",
     "quantity_contract_gate": "global schema marker, not household data",
+    "setting_types": "declared in the code and copied from it, not household data",
     "barcode_lookup_cache": "instance-wide cache of online barcode answers, not household data",
 }
 MIGRATION_TABLE = "alembic_version"
@@ -92,6 +97,7 @@ FIRST_EXPORT_REVISION = "0037_packing_sessions"
 TABLES_ADDED_AT = {
     "0038_type_details": frozenset({"placement_detail_values", "type_barcodes", "type_detail_definitions"}),
     "0040_household_settings": frozenset({"household_settings"}),
+    "0042_settings_registry": frozenset({"setting_values"}),
 }
 
 
@@ -153,6 +159,7 @@ def capture(engine: Engine, group_id: UUID, *, expected_revision: str | None = N
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
             connection.execute(text("SELECT set_config('boxtrack.group_id', :group, true)"),
                                {"group": str(group_id)})
+            allow_transfer(connection)
         else:
             connection.exec_driver_sql("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
         try:
@@ -162,6 +169,10 @@ def capture(engine: Engine, group_id: UUID, *, expected_revision: str | None = N
             if revisions != [expected_revision]:
                 raise InventoryExportError(
                     f"Inventory schema must be at {expected_revision}; found {revisions}")
+            try:
+                refuse_json_null(connection, group_id)  # in the same snapshot as the rows
+            except UnreadableSetting as error:
+                raise InventoryExportError(f"{error}; repair it before the export") from None
             tables = {}
             for name in EXPORTED_TABLES:
                 table = Base.metadata.tables[f"{SCHEMA}.{name}"]

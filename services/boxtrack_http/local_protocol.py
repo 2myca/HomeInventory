@@ -13,6 +13,7 @@ from services.boxtrack_application.inventory_updates import (
 )
 from services.boxtrack_application.stock_transfers import StockConflict
 from services.boxtrack_application.packing_states import PackingSessionConflict
+from services.boxtrack_application.settings import SettingLocked
 from services.boxtrack_application.type_detail_rules import DetailConflict
 from services.boxtrack_persistence.creation_receipts import CreationConflict
 from services.boxtrack_persistence.database import QuantityAdmissionUnavailable, QuantityContractRequired
@@ -127,6 +128,14 @@ class LocalReadProtocol:
             # The message is one of the class's fixed texts, never input (#178).
             body = problem(409, "CONFLICT", str(error) + ".").get_json()
             response = jsonify({**body, "reason": error.reason})
+            response.status_code = 409
+            response.content_type = "application/problem+json"
+            return response
+
+        @blueprint.errorhandler(SettingLocked)
+        def setting_locked(_error):
+            body = problem(409, "CONFLICT", "The setting is locked at a higher level.").get_json()
+            response = jsonify({**body, "reason": "setting_locked"})
             response.status_code = 409
             response.content_type = "application/problem+json"
             return response

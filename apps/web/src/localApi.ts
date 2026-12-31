@@ -118,6 +118,14 @@ export function createLocalApi(fetcher?: typeof fetch) {
         async updateHouseholdSettings(body: LocalInventory['SetHouseholdSettings'], version: number, key: string) {
           return requireSuccess(await inventory.PATCH('/groups/{groupId}/household-settings', { params: { path: { groupId }, header: moveHeaders(version, key) }, body }))
         },
+        // Every setting with what applies to this account (#274). Transport only; the generated screen follows.
+        async settings() {
+          return requireSuccess(await inventory.GET('/groups/{groupId}/settings', { params: { path: { groupId } } }))
+        },
+        // `version` is that of the changed level. The value null resets it.
+        async updateSetting(settingKey: LocalInventory['SettingKey'], level: LocalInventory['SettingLevel'], body: LocalInventory['SetSetting'], version: number, key: string) {
+          return requireSuccess(await inventory.PATCH('/groups/{groupId}/settings/{settingKey}/{level}', { params: { path: { groupId, settingKey, level }, header: moveHeaders(version, key) }, body }))
+        },
         async findArtwork() {
           return requireSuccess(await inventory.GET('/groups/{groupId}/find-artwork', { params: { path: { groupId } } }))
         },

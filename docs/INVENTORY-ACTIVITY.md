@@ -187,3 +187,17 @@ the version. No HTTP read returns it yet.
 
 Turning online barcode lookup on or off (#237, local draft.44) is the same kind of
 event, with the old and the new choice. Looking up a barcode is not recorded.
+
+## Settings registry (#274, local draft.45)
+
+A change through `PATCH /settings/{settingKey}/{level}` is the same kind of event on
+the same subject.
+
+| Level | Recorded |
+| --- | --- |
+| Household | `fields` (the key), `level`, `version`, `previousValue`, `value`, and `previousLocked` and `locked` when there is or was a lock. Null: the level says nothing |
+| Global | The same, in the household through which the admin made the change |
+| User | Nothing: every member may read the household's history |
+
+Of a setting with free text, only the key and the version are recorded. A change
+through `PATCH /household-settings` keeps its event from above.

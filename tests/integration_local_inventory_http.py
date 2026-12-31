@@ -344,15 +344,15 @@ class LocalInventoryHttpTests(unittest.TestCase):
         browser = self.app.test_client()
         get = lambda suffix, **kwargs: browser.get(BASE + suffix, base_url=ORIGIN, **kwargs)
         # Exact route parity; auth endpoints are separately documented.
-        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id|code)>",
+        actual = {re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id|code|setting_key|level)>",
                          lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}", "code": "{code}"}[m[1]],
+                                    "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}", "code": "{code}", "setting_key": "{settingKey}", "level": "{level}"}[m[1]],
                          rule.rule.removeprefix(PREFIX))
                   for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)}
         self.assertEqual(actual, set(self.spec["paths"]))
-        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id|code)>",
+        methods = {(re.sub(r"<(group_id|container_id|location_id|item_id|placement_id|slot|kind|resource_id|media_id|session_id|addition_id|policy_id|recipe_id|revision|event_id|lot_id|definition_id|change_id|code|setting_key|level)>",
                            lambda m: {"group_id": "{groupId}", "container_id": "{containerId}",
-                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}", "code": "{code}"}[m[1]],
+                                      "location_id": "{locationId}", "item_id": "{itemId}", "placement_id": "{placementId}", "slot": "{slot}", "kind": "{kind}", "resource_id": "{resourceId}", "media_id": "{mediaId}", "session_id": "{sessionId}", "addition_id": "{additionId}", "policy_id": "{policyId}", "recipe_id": "{recipeId}", "revision": "{revision}", "event_id": "{eventId}", "lot_id": "{lotId}", "definition_id": "{definitionId}", "change_id": "{changeId}", "code": "{code}", "setting_key": "{settingKey}", "level": "{level}"}[m[1]],
                            rule.rule.removeprefix(PREFIX)), method.lower())
                    for rule in self.app.url_map.iter_rules() if rule.rule.startswith(PREFIX)
                    for method in rule.methods if method != "HEAD"}
@@ -638,7 +638,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
         """The default currency (#251) on v1 and v2: one stored setting, one receipt namespace."""
         from sqlalchemy import delete
         from uuid6 import uuid7
-        from services.boxtrack_persistence.models import CreationReceipt, HouseholdSettings
+        from services.boxtrack_persistence.models import CreationReceipt, HouseholdSettings, SettingValue
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         path, granted = "/household-settings", "services.boxtrack_local_auth.identity.OWNER_PERMISSIONS"
         version = 1
@@ -709,9 +709,114 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 self.assertIsNone(session.get(HouseholdSettings, OTHER))
         finally:  # the household is shared with the other tests
             with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(SettingValue).where(SettingValue.group_id == GROUP))
                 session.execute(delete(HouseholdSettings).where(HouseholdSettings.group_id == GROUP))
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
                 session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation == "updateHouseholdSettings"))
+
+    def test_settings_local_contract(self):
+        """The settings registry (#274) on v1 and v2: the same values, and one receipt namespace."""
+        from sqlalchemy import delete
+        from uuid6 import uuid7
+        from services.boxtrack_persistence.models import CreationReceipt, HouseholdSettings, SettingValue
+        manage_owner_sessions(self.auth, enabled=True, environ=MODE)
+        path, one = "/settings", "/settings/{settingKey}/{level}"
+        granted, versions = "services.boxtrack_local_auth.identity.OWNER_PERMISSIONS", {"global": 1, "household": 1}
+        try:
+            for app, prefix, candidate in ((self.app, PREFIX, False), (self.candidate_app, V2_PREFIX, True)):
+                browser = app.test_client()
+                uri, registry = ((self.candidate_uri, self.candidate_registry) if candidate else (self.spec_uri, self.registry))
+                accepts = Draft202012Validator({"$ref": uri + "#/components/schemas/SetSetting"}, registry=registry).is_valid
+                def read(status=200, group=GROUP, query=""):
+                    return self.validate(browser.get(f"{prefix}/groups/{group}{path}{query}", base_url=ORIGIN), path, status, candidate=candidate)
+                def online():
+                    row, = (row for row in read()["data"]["settings"] if row["key"] == "lookup.online")
+                    return row["value"], row["source"], row["locked"], [level["level"] for level in row["levels"] if level["canChange"]]
+                def save(body, status=200, *, key="lookup.online", level="household", expected="current", receipt="new", headers=HEADERS,
+                         group=GROUP, media=None, query="", valid=True):
+                    self.assertEqual(accepts(body), valid, body)
+                    headers = dict(headers)
+                    if receipt is not None:
+                        headers["Idempotency-Key"] = uuid7().hex if receipt == "new" else receipt
+                    if expected is not None:
+                        expected = versions.get(level, 1) if expected == "current" else expected
+                        headers["If-Match"] = expected if isinstance(expected, str) else f'"{expected}"'
+                    answer = self.validate(browser.patch(f"{prefix}/groups/{group}{path}/{key}/{level}{query}", base_url=ORIGIN, headers=headers, json=body),
+                                           one, status, media, method="patch", candidate=candidate)
+                    if status == 200:
+                        versions[level] = max(versions[level], answer["data"]["version"])
+                    return answer
+                off = {"value": False}
+                read(401)
+                save(off, 401)
+                self.assertEqual(browser.post(AUTH + "/login", base_url=ORIGIN, headers=HEADERS,
+                                              json={"username": "owner", "password": PASSWORD}).status_code, 200)
+                start = read()["data"]
+                self.assertEqual([row["key"] for row in start["settings"]], ["household.currency", "lookup.online"])
+                self.assertEqual(start["settings"][1], {
+                    "key": "lookup.online", "valueType": "bool", "constraints": {}, "default": True, "lockable": True, "tab": "household",
+                    "group": "barcodes", "order": 20, "labelKey": "settings.lookup.online.label", "descriptionKey": "settings.lookup.online.description",
+                    "value": True, "source": "default", "locked": False,
+                    "levels": [{"level": level, "value": None, "locked": False, "version": versions[level], "canChange": True} for level in ("global", "household")]})
+                read(404, group=OTHER)
+                read(400, query="?level=global")
+                # Every refusal, and that none of them changed anything.
+                for headers in ({"Origin": ORIGIN}, {"X-CSRF": "1"}, {**HEADERS, "Origin": "https://evil.example.test"}):
+                    save(off, 403, headers=headers, media="application/json")
+                ordinary = {"boxtrack.inventory.add", "boxtrack.inventory.update"}
+                for permissions, allowed in ((ordinary, []), (ordinary | {"boxtrack.household.manage"}, ["household"]),
+                                             (ordinary | {"boxtrack.instance.manage"}, ["global"])):
+                    with patch(granted, frozenset(permissions)):
+                        self.assertEqual(online(), (True, "default", False, allowed))
+                        for level in {"global", "household"} - set(allowed):
+                            save(off, 403, level=level)
+                save(off, 404, group=OTHER)
+                save(off, 428, expected=None)
+                save(off, 412, expected=versions["household"] + 1)
+                for tag in ("1", 'W/"1"', "*", '"0"', '"1","2"'):
+                    save(off, 400, expected=tag)
+                save(off, 400, receipt=None)
+                save(off, 400, query="?accountId=x")
+                for key, level, field in (("lookup.offline", "household", "settingKey"), ("Lookup.online", "household", "settingKey"),
+                                          ("lookup.online", "device", "level"), ("lookup.online", "user", "body")):  # it has no user level
+                    self.assertEqual(save(off, 400, key=key, level=level)["errors"][0]["field"], field)
+                for body, valid in (({"value": "off"}, True), ({"value": 0}, True), ({"value": False, "locked": True}, True), ({"value": []}, False),
+                                    ({}, False), ({"locked": True}, False), ({**off, "locked": None}, False), ({**off, "accountId": str(GROUP)}, False)):
+                    save(body, 400, valid=valid)
+                self.assertEqual(read()["data"], start)
+
+                receipt = uuid7().hex
+                version = versions["household"]
+                saved = save(off, receipt=receipt)["data"]
+                self.assertEqual(saved, {"key": "lookup.online", "level": "household", "value": False, "locked": False, "version": version + 1})
+                self.assertEqual(online(), (False, "household", False, ["global", "household"]))
+                self.assertEqual(save(off, expected=version, receipt=receipt)["data"], saved)
+                save({"value": True}, 409, expected=version, receipt=receipt)
+                save(off, 409, level="global", expected=version, receipt=receipt)  # one receipt, one change
+                # The older contract reads the same value.
+                settings = "/household-settings"
+                document = self.validate(browser.get(f"{prefix}/groups/{GROUP}{settings}", base_url=ORIGIN), settings, candidate=candidate)["data"]
+                self.assertEqual((document["onlineLookup"], document["defaultCurrency"]), (False, "CAD"))
+                # Locked for the instance, so neither contract can change it for the household, and both say why.
+                save({"value": True, "locked": True}, level="global")
+                self.assertEqual(online(), (True, "global", True, ["global"]))
+                refused = save(off, 409)
+                older = self.validate(browser.patch(f"{prefix}/groups/{GROUP}{settings}", base_url=ORIGIN, json={"onlineLookup": True}, headers={
+                    **HEADERS, "Idempotency-Key": uuid7().hex, "If-Match": f'"{document["version"]}"'}), settings, 409, method="patch", candidate=candidate)
+                self.assertEqual([(problem["code"], problem["reason"]) for problem in (refused, older)], [("CONFLICT", "setting_locked")] * 2)
+                # Both levels say nothing again.
+                save({"value": None}, level="global")
+                self.assertEqual(online(), (False, "household", False, ["global", "household"]))
+                save({"value": None})
+                self.assertEqual(online(), (True, "default", False, ["global", "household"]))
+            with inventory_session(self.inventory, authorized_group_id=OTHER) as session:
+                self.assertEqual(session.scalars(select(SettingValue).where(SettingValue.group_id == OTHER)).all(), [])
+        finally:  # the household is shared with the other tests
+            with inventory_session(self.inventory, authorized_group_id=GROUP) as session:
+                session.execute(delete(SettingValue))
+                session.execute(delete(HouseholdSettings).where(HouseholdSettings.group_id == GROUP))
+                session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
+                session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation.in_(("updateSetting", "updateHouseholdSettings"))))
 
     def test_barcode_lookup_local_contract(self):
         """#237 on v1 and v2: the steps, the shape of every answer, and the setting that turns providers off."""
@@ -720,7 +825,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
         from uuid6 import uuid7
         from services.boxtrack_application.barcode_codes import is_product_code
         from services.boxtrack_application.barcode_providers import OpenFoodFacts, ProviderTimeout, Suggestion
-        from services.boxtrack_persistence.models import BarcodeLookupCache, CreationReceipt, HouseholdSettings
+        from services.boxtrack_persistence.models import BarcodeLookupCache, CreationReceipt, HouseholdSettings, SettingValue
         from test_barcode_lookup import FakeProvider
         manage_owner_sessions(self.auth, enabled=True, environ=MODE)
         def new_code(start="4", length=13):
@@ -825,6 +930,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
                 session.flush()
                 session.delete(session.get(CatalogueItem, (GROUP, item)))
                 session.execute(delete(BarcodeLookupCache))
+                session.execute(delete(SettingValue).where(SettingValue.group_id == GROUP))
                 session.execute(delete(HouseholdSettings).where(HouseholdSettings.group_id == GROUP))
                 session.execute(delete(InventoryActivity).where(InventoryActivity.group_id == GROUP, InventoryActivity.subject_type == "household"))
                 session.execute(delete(CreationReceipt).where(CreationReceipt.group_id == GROUP, CreationReceipt.operation == "updateHouseholdSettings"))
@@ -836,8 +942,8 @@ class LocalInventoryHttpTests(unittest.TestCase):
         from services.boxtrack_application.household_settings import HouseholdSettingsService
         from services.boxtrack_local_auth.identity import AlreadyProvisioned, LocalIdentityStore
         from services.boxtrack_local_auth.models import LocalOwner
-        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict
-        from services.boxtrack_persistence.models import HouseholdSettings
+        from services.boxtrack_persistence.household_settings import HouseholdSettingsConflict, initialize_default_currency
+        from services.boxtrack_persistence.models import HouseholdSettings, SettingValue
         table = LocalOwner.__table__
         def owners():
             with self.auth.connect() as connection:
@@ -848,7 +954,8 @@ class LocalInventoryHttpTests(unittest.TestCase):
         def stored(group):
             with inventory_session(self.inventory, authorized_group_id=group) as session:
                 row = session.get(HouseholdSettings, group)
-                return row and (row.default_currency, row.version)
+                return row and (session.scalar(select(SettingValue.value).where(
+                    SettingValue.group_id == group, SettingValue.type_key == "household.currency")), row.version)
         original, = owners()
         def restore():
             remove()
@@ -905,7 +1012,7 @@ class LocalInventoryHttpTests(unittest.TestCase):
         self.assertEqual((owners(), stored(failed)), ([], None))
         # When only the owner could not be saved, running it again completes it.
         with inventory_session(self.inventory, authorized_group_id=failed) as session:
-            session.add(HouseholdSettings(group_id=failed, default_currency="USD"))
+            initialize_default_currency(session, "USD")
         provision(failed, "USD")
         self.assertEqual((len(owners()), stored(failed)), (1, ("USD", 1)))
 
