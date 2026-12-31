@@ -173,7 +173,7 @@ describe('scan placement', () => {
     const { wrapper, pick, writes } = fixture('location')
     await pick({ kind: 'location', location: room })
     await pick({ kind: 'container', container: box })
-    expect(wrapper.text()).toContain('already at this location')
+    expect(wrapper.text()).toContain('already at this place')
     expect(wrapper.findComponent(LocalMovementForm).exists()).toBe(false)
     expect(writes()).toHaveLength(0)
     wrapper.unmount()
