@@ -2914,8 +2914,17 @@ The test `test_every_write_locks_the_type_before_segments` runs each of these wr
 | MariaDB | The lock comes before the first ordinary read of the transaction. The contract gate and the receipt before it are locking reads | The first ordinary read fixes what a transaction sees. After waiting, the check would otherwise see the values from before the wait. A test looks at the statements of every write |
 | A write that forgets it | Does not run: `lock_setting` and the import check that the lock is held | So a later write cannot skip it unnoticed. Taking the settings one after the other is refused too, because the order would be lost |
 | Both settings in the older contract | Locked together, also for a change of one | Its answer has both |
-| Provisioning and import | Take the same locks | An import restores what the household had, also below a global lock. There it does not apply until the unlock, as every value below a lock |
+| Provisioning | Takes the same locks, for both settings of the document | It reads both |
+| Import | Locks every declared setting, also those that the archive does not have | It restores a scope as a whole, or refuses one with other settings. Whether there are others depends on all of them. With only the archive's settings locked, an account could save another one between that check and the import (re-check of #278, finding 4). An import is rare, so that changes of settings wait for it is acceptable |
+| An import below a global lock | Is possible | It restores what the household had. There it does not apply until the unlock, as every value below a lock |
 | Cost | Changes of one setting wait for each other across all households. Reads never wait | They are rare and short. If a hosted instance ever needs more, writes at the last level could share the lock |
+
+**For the importer of a whole household (#261).** There is none yet. The code notices neither mistake, so both rules have to be kept by hand.
+
+| Rule | Why |
+| --- | --- |
+| Call `lock_settings` with **every declared setting before any ordinary read of any inventory table** in the transaction, not only before the first setting. `restore_household_settings` then finds them locked | On MariaDB the first ordinary read fixes what the whole transaction sees. A lock taken later still waits, but the import would then compare settings from before the wait |
+| Never take these locks **inside a savepoint that can be rolled back** while the transaction goes on | PostgreSQL releases a lock that was taken after a savepoint when that savepoint is rolled back. Which settings are locked is remembered for the outer transaction, so the import would go on as if it still had them |
 
 ## 2026-12-29 — Barcode lookup: household, cache, online providers (#237)
 

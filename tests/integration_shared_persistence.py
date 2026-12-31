@@ -8421,6 +8421,13 @@ class PersistenceTests(unittest.TestCase):
                 for name, definition in definitions.items():  # the rows that broke them stay until the end of the test
                     session.execute(text(f"ALTER TABLE {table} ADD CONSTRAINT {name} {definition} NOT VALID"))
 
+    def _validate_setting_checks(self):
+        """Valid again for every row, as the migration made them. The corrupted ones must be gone."""
+        if self.postgres:
+            with Session(self.engine) as session, session.begin():
+                for name in ("ck_setting_value_lock", "ck_setting_value_json_null"):
+                    session.execute(text(f"ALTER TABLE boxtrack_inventory.setting_values VALIDATE CONSTRAINT {name}"))
+
     def test_a_corrupted_lock_never_leads_to_a_provider_call(self):
         """The global lock is "off", and then loses its value. The default is "on"."""
         from sqlalchemy import JSON, null
@@ -8448,10 +8455,7 @@ class PersistenceTests(unittest.TestCase):
                     self.assertEqual(f.asked(), [])
                     self.assertEqual((self._setting_rows(f.group), self._currency_rows(f.group)), before)
         self._forget_global_settings()
-        if self.postgres:  # valid again for every row, as the migration made them
-            with Session(self.engine) as session, session.begin():
-                for name in ("ck_setting_value_lock", "ck_setting_value_json_null"):
-                    session.execute(text(f"ALTER TABLE boxtrack_inventory.setting_values VALIDATE CONSTRAINT {name}"))
+        self._validate_setting_checks()
 
     def test_nothing_writes_a_json_null(self):
         """Not a reset, a claimed row, provisioning or an import: "says nothing" is SQL NULL."""
@@ -8618,6 +8622,68 @@ class PersistenceTests(unittest.TestCase):
                     self.assertEqual(below == "locked", first == "lock")
                     self.assertEqual(("user", f.member, key) in self._setting_rows(f.group), first == "lower")
                     self.assertEqual(f.seen(key)[:3], (True, "household", True))
+
+    def test_an_import_and_a_change_of_another_setting_in_its_scope_never_overlap(self):
+        """The archive has one setting of one account, and no document. The account changes
+        another one meanwhile. An import restores a whole scope, so it refuses that, or was
+        complete before (re-check of #278)."""
+        import tempfile
+        from services.boxtrack_application import settings as writes
+        from services.boxtrack_persistence import household_settings as imports
+        from services.boxtrack_persistence.inventory_export import capture, verify_archive, write_archive
+        from services.boxtrack_persistence.models import SettingValue
+        archived, other = "household.currency", "lookup.online"
+        for first in ("import", "change"):
+            with self.subTest(first=first), self._every_level(), tempfile.TemporaryDirectory() as directory:
+                f = self._settings_household()
+                f.put(archived, "user", "JPY", 1)
+                path = write_archive(capture(self.engine, f.group), f"{directory}/out")
+                counts = verify_archive(path)["tableCounts"]
+                self.assertEqual((counts["household_settings"], counts["setting_values"]), (0, 1))
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    if self.postgres:
+                        session.execute(text("SELECT set_config('boxtrack.settings_account_id', :account, true)"), {"account": str(f.member)})
+                    self.assertEqual(session.execute(SettingValue.__table__.delete().where(SettingValue.group_id == f.group)).rowcount, 1)
+                reached, go_on = Event(), Event()
+                def pausing(read, name):
+                    def paused(*args, **kwargs):
+                        result = read(*args, **kwargs)
+                        if first == name and current_thread().name.startswith(name):
+                            reached.set()
+                            self.assertTrue(go_on.wait(20))
+                        return result
+                    return paused
+                def restore():
+                    try:
+                        with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                            return imports.restore_household_settings(session, path)
+                    except imports.HouseholdSettingsConflict:
+                        return "refused"
+                jobs = {"import": restore, "change": lambda: f.put(other, "user", False, 1)["version"]}
+                second = "change" if first == "import" else "import"
+                with patch.object(imports, "read_transferred", pausing(imports.read_transferred, "import")), \
+                        patch.object(writes, "read_settings", pausing(writes.read_settings, "change")), \
+                        ThreadPoolExecutor(1, thread_name_prefix="import") as importing, ThreadPoolExecutor(1, thread_name_prefix="change") as changing:
+                    pools = {"import": importing, "change": changing}
+                    try:
+                        running = {first: pools[first].submit(jobs[first])}
+                        self.assertTrue(reached.wait(10))
+                        running[second] = pools[second].submit(jobs[second])
+                        finished, _ = wait([running[second]], timeout=0.5)
+                        meanwhile = f.seen(archived)[:2], f.seen(other)[:2]
+                    finally:
+                        go_on.set()
+                    results = {name: job.result(20) for name, job in running.items()}
+                self.assertFalse(finished, "the second one did not wait for the first")
+                self.assertEqual(meanwhile, (("CAD", "default"), (True, "default")))  # neither is visible before it is complete
+                changed = {("user", f.member, other): (False, False, 2)}
+                if first == "import":
+                    self.assertEqual(results, {"import": True, "change": 2})
+                    self.assertEqual(self._setting_rows(f.group), {("user", f.member, archived): ("JPY", False, 2), **changed})
+                else:
+                    self.assertEqual(results, {"import": "refused", "change": 2})
+                    self.assertEqual(self._setting_rows(f.group), changed)
+                self.assertEqual(self._currency_rows(f.group)[0], None)
 
     def test_every_settings_write_locks_its_settings_first_and_in_order(self):
         """No value is read or written before that, and on MariaDB no ordinary read at all:

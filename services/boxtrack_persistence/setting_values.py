@@ -110,8 +110,11 @@ def lock_settings(session: Session, keys: Iterable[SettingKey]) -> None:
 
     On MariaDB the first ordinary read fixes what a transaction sees. After
     waiting here, a transaction with such a read behind it would check outdated
-    values. So there must be none; the household's contract gate and the receipt
-    are read with locks, which fix nothing.
+    values. So there must be none, of any table; the household's contract gate and
+    the receipt are read with locks, which fix nothing.
+
+    Never inside a savepoint: rolling it back can release the locks, while this
+    session still counts them as held until the transaction ends.
     """
     names = sorted({str(key) for key in keys})
     if names and set(names) <= _held(session):

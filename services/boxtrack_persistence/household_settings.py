@@ -90,6 +90,9 @@ def restore_household_settings(session: Session, archive) -> bool:
     ``archive`` is a path or the archive's bytes. A file is read once: what is
     verified is what is restored, also when the file is replaced meanwhile. An
     importer with more steps should read the file itself and pass every step the bytes.
+    It must also call ``lock_settings`` with every declared setting before its first
+    ordinary read of any table, and outside a savepoint; see "Lock order for settings"
+    in docs/DECISIONS.md.
     """
     from .inventory_export import InventoryExportError, open_archive, verify_archive
     data = archive if isinstance(archive, bytes) else Path(archive).read_bytes()
@@ -122,8 +125,11 @@ def restore_household_settings(session: Session, archive) -> bool:
     except (KeyError, TypeError, ValueError, AttributeError):
         raise InventoryExportError("Invalid household settings in the export") from None
 
-    lock_settings(session, {key for values in archived.values() for key in values}
-                  | (set() if version is None else set(DOCUMENT.values())))
+    if not archived and version is None:
+        return False
+    # Every declared setting, not only those of the archive: whether a scope is
+    # empty or the same depends on all of them.
+    lock_settings(session, SETTING_TYPES)
     if version is not None:
         archived.setdefault((Level.HOUSEHOLD, group), {})
         if lock_household_settings(session, version).version != version:
@@ -135,7 +141,7 @@ def restore_household_settings(session: Session, archive) -> bool:
             insert_transferred(session, level, scope, values.values())
         elif _choices(existing) != _choices(values):
             raise HouseholdSettingsConflict("The household already has other settings")
-    return bool(archived)
+    return True
 
 
 def _choices(rows) -> dict:
