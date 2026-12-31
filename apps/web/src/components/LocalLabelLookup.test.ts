@@ -148,7 +148,7 @@ describe('label previews and manual lookup', () => {
     await wrapper.get('input').setValue('https://legacy.invalid/?box=42')
     await wrapper.get('form').trigger('submit')
     expect(fetcher).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Legacy URLs')
+    expect(wrapper.text()).toContain('Not a Comb label. Scan a box or place label.')
     const data: LocalInventory['LabelResolution'] = { kind: 'location', location: shelf }
     fetcher.mockResolvedValueOnce(json({ data, meta: { requestId: 'fixture' } }))
     await wrapper.get('input').setValue(labelCode('location', shelf))
@@ -166,7 +166,7 @@ describe('label previews and manual lookup', () => {
     fetcher.mockResolvedValueOnce(json({ code: 'NOT_FOUND', message: 'Not found' }, 404))
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Label not found in this inventory')
+    expect(wrapper.text()).toContain('Label not found. Try another.')
     expect(wrapper.find('.local-label-result').exists()).toBe(false)
     fetcher.mockResolvedValueOnce(json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401))
     await wrapper.get('form').trigger('submit')

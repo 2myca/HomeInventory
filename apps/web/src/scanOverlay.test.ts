@@ -53,7 +53,7 @@ describe('scanner outline state', () => {
     expect(outline.symbols.value).toEqual([symbols[0]])
     outline.observe({ codes: [a], tooSmall: null, shortSeen: false, symbols }, a)
     expect(outline.state.value).toBe('accepted')
-    expect(outline.message.value).toBe('Barcode found')
+    expect(outline.message.value).toBe('Code found')
     outline.clear()
     expect(outline.message.value).toBe('')
   })

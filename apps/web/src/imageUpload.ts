@@ -9,7 +9,7 @@ const JPEG_QUALITIES = [0.85, 0.7, 0.55, 0.4]
 export const PACKING_PHOTO = { edges: [2048, 1600, 1280], qualities: [0.85, 0.75, 0.65, 0.55] } as const
 export const photoDecodeError = "This photo couldn't be read (HEIC from the photo library isn't supported). Continuing without a photo."
 
-export const photoInputError = 'Choose a JPEG or PNG up to 25MiB. HEIC is not supported; use a JPEG camera setting or export a JPEG.'
+export const photoInputError = 'Choose a JPEG or PNG up to 25MB. HEIC is not supported; use a JPEG camera setting or export a JPEG.'
 export const photoPreparationError = 'Could not prepare photo. Choose a readable JPEG or PNG, up to 60 megapixels.'
 
 export function validPhoto(file: File) {

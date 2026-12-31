@@ -5,12 +5,13 @@ const emit = defineEmits<{ create: [] }>()
 </script>
 <template>
   <div class="barcode-suggestion">
+    <span class="subtle">Suggested item type</span>
     <strong>{{ [suggestion.name, suggestion.brand, suggestion.quantity].filter(Boolean).join(' · ') }}</strong>
     <p v-if="suggestion.attribution" class="subtle">
       <a v-if="suggestion.attribution.url" :href="suggestion.attribution.url" target="_blank" rel="noopener noreferrer">{{ suggestion.attribution.text }}</a>
       <span v-else>{{ suggestion.attribution.text }}</span>
     </p>
-    <button type="button" class="local-primary" :disabled="disabled" @click="emit('create')">Create item type</button>
+    <button type="button" class="local-primary" :disabled="disabled" @click="emit('create')" :aria-label="'Create item type: ' + suggestion.name">Create</button>
   </div>
 </template>
 <style scoped>

@@ -52,7 +52,7 @@ async function start(gesture = false) {
   stop()
   error.value = ''
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-    error.value = 'Camera access requires a supported browser and HTTPS. Enter the label code manually instead.'
+    error.value = props.productCodes ? 'Camera unavailable. Enter a label code or barcode instead.' : 'Camera unavailable. Enter the label code instead.'
     return
   }
   const current = generation
@@ -66,7 +66,7 @@ async function start(gesture = false) {
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) {
     stop()
-    error.value = 'Camera decoding is unavailable. Enter the label code manually instead.'
+    error.value = props.productCodes ? 'Camera unavailable. Enter a label code or barcode instead.' : 'Camera unavailable. Enter the label code instead.'
     return
   }
   let software: ((pixels: ImageData) => Promise<CameraRead>) | null = null
@@ -184,7 +184,7 @@ async function start(gesture = false) {
     emit('code', code)
   }, () => {
     stop()
-    error.value = 'Unable to use the camera. Check camera permissions or enter the label code manually.'
+    error.value = props.productCodes ? "Couldn't use camera. Check permissions or enter a label code or barcode." : "Couldn't use camera. Check permissions or enter the label code."
   })
   await scanner.start()
 }
@@ -210,15 +210,15 @@ onBeforeUnmount(() => {
     <button v-if="!active" ref="action" type="button" class="local-scan-action" @click="start(true)">Scan with camera</button>
     <template v-else>
       <!-- Only the Stop control changes position; keep the video and status mounted on resize. -->
-      <button v-if="!phoneLayout" ref="action" type="button" class="small-action" @click="stop">Stop camera</button>
+      <button v-if="!phoneLayout" ref="action" type="button" class="small-action" aria-label="Stop camera" @click="stop">Stop</button>
       <div class="scanner-preview">
-        <video ref="video" autoplay muted playsinline aria-label="Live code scanner camera preview" />
+        <video ref="video" autoplay muted playsinline aria-label="Camera preview" />
         <ScannerOverlay :video="video" :guide="productCameraAvailable" :state="state" :symbols="symbols" />
       </div>
-      <p>{{ productCameraAvailable ? 'Line the barcode up inside the box or point at a Comb QR label.' : 'Point the camera at a Comb QR label.' }} The camera stops after one valid code.</p>
+      <p>{{ productCameraAvailable ? 'Aim at a barcode or Comb label.' : 'Aim at a Comb label.' }}</p>
       <p role="status" aria-live="polite" aria-atomic="true">{{ message }}</p>
-      <p v-if="productCodes && !productCameraAvailable" class="subtle">Product barcode camera decoding is not available in this browser. Enter the barcode or use a keyboard scanner below.</p>
-      <button v-if="phoneLayout" ref="action" type="button" class="small-action" @click="stop">Stop camera</button>
+      <p v-if="productCodes && !productCameraAvailable" class="subtle">Barcode scanning unavailable. Enter a barcode or use a keyboard scanner.</p>
+      <button v-if="phoneLayout" ref="action" type="button" class="small-action" aria-label="Stop camera" @click="stop">Stop</button>
     </template>
     <p v-if="!phoneLayout && error" role="alert" class="alert">{{ error }}</p>
   </div>

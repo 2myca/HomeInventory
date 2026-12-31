@@ -18,7 +18,7 @@ function fixture(order: 'box' | 'location') {
   const writes = () => requests().filter(request => request.method !== 'GET')
   const pick = async (value: LocalInventory['LabelResolution']) => {
     const row = value.kind === 'container' ? value.container : value.location
-    await wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
+    await wrapper.get('[aria-label="Scan barcode or box label"]').trigger('click')
     expect(wrapper.getComponent(LocalCameraScanner).props('productCodes')).toBe(false)
     fetcher.mockResolvedValueOnce(response(value))
     await wrapper.get('#selector-code').setValue(labelCode(value.kind, row))
@@ -96,23 +96,23 @@ describe('scan placement', () => {
 
   it('rejects wrong-type, mismatched and foreign QR results before selection', async () => {
     const { wrapper, fetcher, writes } = fixture('location')
-    await wrapper.get('[aria-label="Scan item or box code"]').trigger('click')
+    await wrapper.get('[aria-label="Scan barcode or box label"]').trigger('click')
     await wrapper.get('#selector-code').setValue(labelCode('location', shelf))
     const submit = () => wrapper.get('form:has(#selector-code)').trigger('submit')
     fetcher.mockResolvedValueOnce(response({ kind: 'container', container: box }))
     await submit()
     await flushPromises()
-    expect(wrapper.text()).toContain('Scan a matching location label')
+    expect(wrapper.text()).toContain('Scan a matching place label')
     fetcher.mockResolvedValueOnce(response({ kind: 'location', location: room }))
     await submit()
     await flushPromises()
-    expect(wrapper.text()).toContain('Scan a matching location label')
+    expect(wrapper.text()).toContain('Scan a matching place label')
     const foreign = { ...shelf, groupId: box.id }
     fetcher.mockResolvedValueOnce(response({ kind: 'location', location: foreign }))
     await wrapper.get('#selector-code').setValue(labelCode('location', foreign))
     await submit()
     await flushPromises()
-    expect(wrapper.text()).toContain('Scan a matching location label')
+    expect(wrapper.text()).toContain('Scan a matching place label')
     expect(wrapper.find('#scan-placement-box-query').exists()).toBe(false)
     expect(writes()).toHaveLength(0)
     wrapper.unmount()

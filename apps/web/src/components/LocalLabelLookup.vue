@@ -66,8 +66,8 @@ async function lookup() {
   }
   if (!isLabelCode(code)) {
     error.value = props.productCodes && !props.selectionKind
-      ? 'Enter a Comb QR code or numeric product barcode. Legacy URLs and other labels are not supported.'
-      : 'Enter a Comb QR code. Legacy URLs, UPCs and other labels are not supported here.'
+      ? 'Not a Comb label or barcode. Scan a label or barcode.'
+      : 'Not a Comb label. Scan a box or place label.'
     return
   }
   const request = generation
@@ -76,7 +76,7 @@ async function lookup() {
     const response = await props.inventory.resolveLabel(code)
     if (request === generation) {
       if (props.selectionKind && response.data.kind !== props.selectionKind) {
-        error.value = props.selectionKind === 'container' ? 'Scan a box label.' : 'Scan a location label.'
+        error.value = props.selectionKind === 'container' ? 'Scan a box label.' : 'Scan a place label.'
       } else if (props.selectionKind || props.searchMode) emit('selected', response.data)
       else result.value = response.data
     }
@@ -84,7 +84,7 @@ async function lookup() {
     if (request !== generation) return
     if (cause instanceof LocalApiError && cause.status === 401) emit('expired')
     else error.value = cause instanceof LocalApiError && cause.status === 404
-      ? 'Label not found in this inventory.' : 'Unable to resolve label. Try again.'
+      ? 'Label not found. Try another.' : "Couldn't read label. Try again."
   } finally {
     if (request === generation) busy.value = false
   }
@@ -93,22 +93,22 @@ onMounted(() => window.addEventListener('resize', resize))
 onBeforeUnmount(() => { ++generation; window.removeEventListener('resize', resize) })
 </script>
 <template>
-  <section class="local-label-lookup" aria-label="Find by QR code">
+  <section class="local-label-lookup" aria-label="Find by label">
     <button v-if="searchMode && !hideClose" type="button" class="small-action" @click="emit('close')">Close scanner</button>
-    <button v-else-if="!searchMode" type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close QR lookup' : 'Find by QR code' }}</button>
+    <button v-else-if="!searchMode" type="button" class="small-action" :aria-expanded="expanded" @click="toggle">{{ expanded ? 'Close lookup' : 'Find by label' }}</button>
     <template v-if="expanded">
       <form v-if="!phoneScanner || manual" class="local-form-actions" @submit.prevent="lookup">
-        <label for="local-qr-code">{{ productCodes && !selectionKind ? 'Paste or scan a QR code or product barcode' : 'Paste or scan a Comb label code' }}</label>
+        <label for="local-qr-code">{{ productCodes && !selectionKind ? 'Paste or scan a label or barcode' : 'Paste or scan a Comb label code' }}</label>
         <input ref="manualInput" id="local-qr-code" v-model="input" maxlength="100" autocomplete="off" @input="clear" required />
-        <button type="submit" class="small-action" :disabled="busy">Find label</button>
+        <button type="submit" class="small-action" :disabled="busy">Find</button>
       </form>
       <LocalCameraScanner v-if="!busy && (!phoneScanner || !manual)" ref="camera" :phone-layout="phoneScanner" :auto-start="autoCamera" :product-codes="productCodes && !selectionKind" @code="scanned" />
       <template v-if="phoneScanner">
         <button v-if="!manual" type="button" class="text-button scanner-mode-action" :disabled="busy" @click="typeCode">Type a code instead</button>
         <button v-else type="button" class="small-action scanner-mode-action" :disabled="busy" @click="useCamera">Use camera</button>
       </template>
-      <p class="subtle">Camera, manual entry or keyboard scanner. Lookup never moves or confirms anything.</p>
-      <p v-if="busy" role="status">Finding label…</p>
+      <p class="subtle">{{ productCodes && !selectionKind ? 'Scan or enter a label code or barcode.' : 'Scan or enter a label code.' }}</p>
+      <p v-if="busy" role="status">Looking up…</p>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <div v-if="result" class="local-label-result">
         <template v-if="result.kind === 'container'">
@@ -118,7 +118,7 @@ onBeforeUnmount(() => { ++generation; window.removeEventListener('resize', resiz
         <template v-else>
           <strong>{{ result.location.name }}</strong>
           <p class="subtle">{{ resultPath }}</p>
-          <button v-if="!selectionKind && openLocations" type="button" class="small-action" @click="result && result.kind === 'location' && emit('location', result.location)">Open location</button>
+          <button v-if="!selectionKind && openLocations" type="button" class="small-action" @click="result && result.kind === 'location' && emit('location', result.location)">Open place</button>
         </template>
         <ModuleScanActions v-if="!selectionKind" :resolution="result" :disabled="busy" />
       </div>
