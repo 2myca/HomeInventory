@@ -130,6 +130,10 @@ class StoredValue(NamedTuple):
     version: int = FIRST_VERSION
 
 
+# What a stored JSON null reads as. It is no value of any type, and not "says nothing" either.
+JSON_NULL = object()
+
+
 class Effective(NamedTuple):
     value: Any
     source: Level | None  # None: the type's default
@@ -137,17 +141,26 @@ class Effective(NamedTuple):
 
 
 class UnreadableSetting(RuntimeError):
-    """A stored value does not fit its type. Never replaced by a default: that
-    could, for example, turn online lookups back on."""
+    """A stored value does not fit its type, or a lock has none. Never replaced by
+    a default: that could, for example, turn online lookups back on."""
+
+
+def _require_usable(setting: SettingType, stored: Mapping[Level, StoredValue]) -> None:
+    """All levels of the type, also below a lock. The database refuses a lock
+    without a value and a JSON null; this is for when it did not."""
+    for level in setting.levels:
+        value, locked, _ = stored.get(level, StoredValue())
+        if locked if value is None else not setting.is_readable(value):
+            raise UnreadableSetting(f"Unreadable stored value of {setting.key}")
 
 
 def _lock(setting: SettingType, level: Level, stored: StoredValue) -> bool:
-    # The database refuses a lock without a value.
     return stored.locked and setting.can_lock_at(level)
 
 
 def is_locked_above(setting: SettingType, stored: Mapping[Level, StoredValue], level: Level) -> bool:
     """Whether a less specific level forbids a value at this one."""
+    _require_usable(setting, stored)
     for higher in Level:
         if higher is level:
             return False
@@ -159,13 +172,12 @@ def is_locked_above(setting: SettingType, stored: Mapping[Level, StoredValue], l
 def resolve(setting: SettingType, stored: Mapping[Level, StoredValue]) -> Effective:
     """Global, household, user: the most specific level with a value wins, up to
     the first locked one. A value at a level that the type does not allow is ignored."""
+    _require_usable(setting, stored)
     result = Effective(setting.default, None, False)
     for level in setting.levels:
         row = stored.get(level, StoredValue())
         if row.value is None:
             continue
-        if not setting.is_readable(row.value):
-            raise UnreadableSetting(f"Unreadable stored value of {setting.key}")
         result = Effective(row.value, level, _lock(setting, level, row))
         if result.locked:
             break

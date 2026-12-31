@@ -85,8 +85,9 @@ class SettingValue(Base):
     """One setting at one level (0042, #274). Read and write it with setting_values.py.
 
     Global rows have the zero UUID as household and scope, household rows the
-    household twice, user rows the household and the account. The check of that
-    is in the migration, because the zero UUID is written differently on each engine.
+    household twice, user rows the household and the account. The checks of that,
+    and against a JSON null, are in the migration, because each engine writes them
+    differently. Python's None is SQL NULL here: this level says nothing.
     """
     __tablename__ = "setting_values"
     group_id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True)

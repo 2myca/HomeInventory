@@ -16,14 +16,14 @@ from time import time_ns
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, literal, or_, select, text
+from sqlalchemy import and_, literal, null, or_, select, text
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from .models import HouseholdSettings, SettingTypeRow, SettingValue
-from .setting_types import FIRST_VERSION, SETTING_TYPES, Level, SettingKey, StoredValue
+from .setting_types import FIRST_VERSION, JSON_NULL, SETTING_TYPES, Level, SettingKey, StoredValue
 
 NOBODY = UUID(int=0)
 
@@ -84,12 +84,12 @@ def read_settings(session: Session, keys: Iterable[SettingKey], *, account_id: U
         HouseholdSettings.group_id == household_scope(session)).scalar_subquery()
     one = select(literal(1).label("one")).subquery()  # a row for the version when there are no values
     rows = session.execute(select(document, SettingValue.type_key, SettingValue.level, SettingValue.value,
-                                  SettingValue.locked, SettingValue.version).select_from(one.outerjoin(
+                                  SettingValue.value.is_not(null()), SettingValue.locked, SettingValue.version).select_from(one.outerjoin(
         SettingValue, and_(SettingValue.type_key.in_(sorted(keys)), or_(*map(_matches, scopes)))))).all()
     stored = {key: {} for key in keys.values()}
-    for _, key, level, value, locked, version in rows:
+    for _, key, level, value, exists, locked, version in rows:
         if key is not None:
-            stored[keys[key]][Level(level)] = StoredValue(value, locked, version)
+            stored[keys[key]][Level(level)] = StoredValue(JSON_NULL if exists and value is None else value, locked, version)
     return rows[0][0] or FIRST_VERSION, stored
 
 

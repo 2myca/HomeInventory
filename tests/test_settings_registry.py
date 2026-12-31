@@ -17,7 +17,7 @@ from services.boxtrack_application.inventory_reads import InventoryNotFound
 from services.boxtrack_application.settings import INSTANCE_PERMISSION, MANAGE_PERMISSION, SettingsService
 from services.boxtrack_local_auth.identity import OWNER_PERMISSIONS
 from services.boxtrack_persistence.household_settings import DOCUMENT
-from services.boxtrack_persistence.setting_types import (SETTING_TYPES, VALUE_TYPES, Level, SettingKey, SettingType, StoredValue,
+from services.boxtrack_persistence.setting_types import (JSON_NULL, SETTING_TYPES, VALUE_TYPES, Level, SettingKey, SettingType, StoredValue,
                                                          UnreadableSetting, is_locked_above, resolve, setting_type)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,6 +137,19 @@ class ResolutionTests(unittest.TestCase):
         with self.assertRaises(UnreadableSetting) as caught:
             resolve(SETTING_TYPES[SettingKey.LOOKUP_ONLINE], {HOUSEHOLD: StoredValue("off", False, 2)})
         self.assertNotIn("off", str(caught.exception))  # it may be personal, and errors are logged
+
+    def test_a_lock_without_a_usable_value_is_an_error_everywhere(self):
+        """Wherever it is, for reading and for changing, also below another lock."""
+        good = {level: StoredValue(str(level), level is not USER, 2) for level in Level}
+        for level, broken in product(Level, (StoredValue(None, True, 2), StoredValue(JSON_NULL, True, 2), StoredValue(JSON_NULL, False, 2), StoredValue(1, False, 2))):
+            for stored in ({level: broken}, {**good, level: broken}):
+                for lockable in (True, False):
+                    with self.subTest(level=level, broken=broken, lockable=lockable):
+                        setting = declare(lockable=lockable)
+                        for call in (lambda: resolve(setting, stored), lambda: is_locked_above(setting, stored, USER), lambda: is_locked_above(setting, stored, GLOBAL)):
+                            with self.assertRaises(UnreadableSetting):
+                                call()
+        resolve(declare(levels=(HOUSEHOLD,)), {GLOBAL: StoredValue(None, True, 2)})  # not a level of this type
 
 
 class PermissionTests(unittest.TestCase):

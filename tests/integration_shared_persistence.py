@@ -8395,6 +8395,88 @@ class PersistenceTests(unittest.TestCase):
                 call()
         self.assertEqual(f.asked(), [])
 
+    @contextmanager
+    def _without_setting_checks(self):
+        """A session in which the database does not check values, as after a restored or repaired table."""
+        table, names = "boxtrack_inventory.setting_values", ("ck_setting_value_lock", "ck_setting_value_json_null")
+        definitions = {}
+        with Session(self.engine) as session, session.begin():
+            if self.postgres:
+                for name in names:
+                    definitions[name] = session.scalar(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = :name"), {"name": name})
+                    session.execute(text(f"ALTER TABLE {table} DROP CONSTRAINT {name}"))
+        try:
+            with Session(self.engine) as session, session.begin():
+                if self.postgres:
+                    session.execute(text("SELECT set_config('boxtrack.settings_admin', 'on', true)"))
+                else:
+                    session.execute(text("SET SESSION check_constraint_checks = 0"))
+                try:
+                    yield session
+                finally:
+                    if not self.postgres:
+                        session.execute(text("SET SESSION check_constraint_checks = 1"))
+        finally:
+            with Session(self.engine) as session, session.begin():
+                for name, definition in definitions.items():  # the rows that broke them stay until the end of the test
+                    session.execute(text(f"ALTER TABLE {table} ADD CONSTRAINT {name} {definition} NOT VALID"))
+
+    def test_a_corrupted_lock_never_leads_to_a_provider_call(self):
+        """The global lock is "off", and then loses its value. The default is "on"."""
+        from sqlalchemy import JSON, null
+        from services.boxtrack_application.barcode_providers import Suggestion
+        from services.boxtrack_persistence.models import SettingValue
+        from services.boxtrack_persistence.setting_types import UnreadableSetting
+        for corrupt, locked in ((JSON.NULL, True), (null(), True), (JSON.NULL, False), ("off", True)):
+            for own in (None, True, False):
+                with self.subTest(corrupt=str(corrupt), locked=locked, own=own):
+                    self._forget_global_settings()
+                    f = self._settings_household(self._lookup_household(Suggestion("Online")))
+                    if own is not None:
+                        f.put("lookup.online", "household", own, 1)
+                    f.put("lookup.online", "global", False, 1, locked=True)
+                    with self._without_setting_checks() as session:
+                        self.assertEqual(session.execute(SettingValue.__table__.update().where(
+                            SettingValue.level == "global").values(value=corrupt, locked=locked)).rowcount, 1)
+                    before = self._setting_rows(f.group), self._currency_rows(f.group)
+                    for call in (lambda: f.look_up(self._new_code()), lambda: f.settings.online_lookup(**f.as_member),
+                                 lambda: f.settings.get(**f.as_member), lambda: f.registry.list(**f.as_admin),
+                                 lambda: f.put("lookup.online", "household", True, 1 if own is None else 2),
+                                 lambda: f.settings.update({"onlineLookup": True}, **f.as_owner, expected_version=1 if own is None else 2, idempotency_key="k")):
+                        with self.assertRaises(UnreadableSetting):
+                            call()
+                    self.assertEqual(f.asked(), [])
+                    self.assertEqual((self._setting_rows(f.group), self._currency_rows(f.group)), before)
+        self._forget_global_settings()
+        if self.postgres:  # valid again for every row, as the migration made them
+            with Session(self.engine) as session, session.begin():
+                for name in ("ck_setting_value_lock", "ck_setting_value_json_null"):
+                    session.execute(text(f"ALTER TABLE boxtrack_inventory.setting_values VALIDATE CONSTRAINT {name}"))
+
+    def test_nothing_writes_a_json_null(self):
+        """Not a reset, a claimed row, provisioning or an import: "says nothing" is SQL NULL."""
+        import tempfile
+        from services.boxtrack_persistence.household_settings import restore_household_settings
+        from services.boxtrack_persistence.inventory_export import capture, write_archive
+        from services.boxtrack_persistence.setting_values import allow_transfer
+        with self._every_level(), tempfile.TemporaryDirectory() as directory:
+            f = self._settings_household()
+            for level in ("household", "user", "global"):
+                f.put("household.currency", level, "USD", 1)
+                f.put("household.currency", level, None, 2)
+            def kinds():
+                with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                    allow_transfer(session.connection())
+                    return set(session.execute(text("SELECT level, value IS NULL FROM boxtrack_inventory.setting_values "
+                                                    "WHERE group_id = :group OR level = 'global'"),
+                                               {"group": f.group if self.postgres else f.group.hex}).tuples())
+            self.assertEqual(kinds(), {("household", True), ("user", True), ("global", True)})
+            path = write_archive(capture(self.engine, f.group), f"{directory}/out")
+            self._forget_settings(f.group)
+            with inventory_session(self.engine, authorized_group_id=f.group) as session:
+                self.assertTrue(restore_household_settings(session, path))
+            self.assertEqual(kinds(), {("household", True), ("user", True), ("global", True)})
+
     def test_setting_changes_at_once(self):
         """At every level, also the first change, when there is no row to lock yet."""
         key = "household.currency"
@@ -8697,6 +8779,7 @@ class PersistenceTests(unittest.TestCase):
                 write(table.insert().values(group_id=group, scope_id=scope, level=level, type_key="lookup.online", value=False), **config)
 
     def test_setting_value_checks(self):
+        from sqlalchemy import JSON, null
         from uuid6 import uuid7
         from services.boxtrack_persistence.models import SettingValue
         from services.boxtrack_persistence.setting_values import NOBODY
@@ -8714,15 +8797,27 @@ class PersistenceTests(unittest.TestCase):
                        dict(level="user", household=NOBODY, scope=account), dict(version=0), dict(locked=True, value=None)):
             with self.subTest(values=values):
                 self.assert_constraint_violation(lambda: insert(**values), kind="check")
+        # JSON has a null of its own, which SQL does not take for NULL. Neither with a lock nor without one.
+        levels = (dict(), dict(level="user", scope=account), dict(level="global", household=NOBODY, scope=NOBODY))
+        for where in levels:
+            for locked in (True, False):
+                with self.subTest(where=where, locked=locked):
+                    self.assert_constraint_violation(lambda: insert(**where, locked=locked, value=JSON.NULL), kind="check")
         for values in (dict(type_key="lookup.offline"), dict(type_key="Lookup.Online")):  # not declared
             with self.subTest(values=values):
                 self.assert_constraint_violation(lambda: insert(**values), kind="foreign_key")
         for level in ("device", "HOUSEHOLD"):  # PostgreSQL has no policy for these, so that refuses first
             with self.subTest(level=level), self.assertRaisesRegex(DBAPIError, "row-level security|ck_setting_value_scope"):
                 insert(level=level)
-        for values in (dict(), dict(level="user", scope=account), dict(level="global", household=NOBODY, scope=NOBODY)):
+        for values in levels:
             insert(**values)
             self.assert_constraint_violation(lambda: insert(**values), kind="unique")
+        def update(**values):
+            with inventory_session(self.engine, authorized_group_id=group) as session:
+                session.execute(SettingValue.__table__.update().where(SettingValue.scope_id == group).values(**values))
+        self.assert_constraint_violation(lambda: update(value=JSON.NULL), kind="check")
+        self.assert_constraint_violation(lambda: update(value=null(), locked=True), kind="check")
+        update(value=null())  # a reset
 
     def test_settings_migration_moves_every_value(self):
         from services.boxtrack_persistence.models import HouseholdSettings, SettingTypeRow, SettingValue

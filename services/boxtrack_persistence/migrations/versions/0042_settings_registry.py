@@ -7,7 +7,8 @@ nothing about anyone, so it has no group_id and no row-level security.
 setting_values holds one setting at one level. A global row has the zero UUID as
 household and scope, as the system artwork of 0015. A household row has the
 household twice, a user row the household and the account. A row whose value is
-null says nothing; it only keeps its version.
+SQL NULL says nothing; it only keeps its version. JSON has a null of its own, which
+is not SQL NULL and would pass for a value. No setting can hold it, so it is refused.
 
 The two settings of household_settings (0040, 0041) move here, with the version
 that their row had. The columns are then dropped: a second copy would go stale
@@ -78,6 +79,7 @@ def upgrade():
     uuid_type = sa.Uuid().with_variant(sa.Uuid(native_uuid=False), "mysql", "mariadb")
     postgres = op.get_bind().dialect.name == "postgresql"
     nobody = f"'{NOBODY}'" if postgres else f"'{NOBODY.hex}'"
+    no_json_null = "json_typeof(value) <> 'null'" if postgres else "JSON_TYPE(value) <> 'NULL'"
     types = op.create_table("setting_types",
         sa.Column("key", _ascii(64), primary_key=True),
         sa.Column("value_type", _ascii(16), nullable=False),
@@ -110,6 +112,7 @@ def upgrade():
                            name="ck_setting_value_scope"),
         sa.CheckConstraint("version > 0", name="ck_setting_value_version"),
         sa.CheckConstraint("NOT locked OR value IS NOT NULL", name="ck_setting_value_lock"),
+        sa.CheckConstraint(no_json_null, name="ck_setting_value_json_null"),  # unknown, so allowed, for SQL NULL
         schema=SCHEMA)
     _move_household_settings(types, values, sa.table("household_settings",
         sa.column("group_id", uuid_type), sa.column("version", sa.Integer()),
