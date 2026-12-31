@@ -19,7 +19,7 @@ Branch `settings-registry-274` on verified main `5877395` (#270 merged).
 - Local v1 draft.45, v2 candidate draft.10, migration 0042. Hosted draft.8 and auth 0003 unchanged. No new dependency, screen, costing, GroundCore, HA add-on, activation, deployment or production migration.
 - **0042 is not compatible with an older running server.** Back up, stop the server, upgrade, start the new one.
 - Run locally: shared persistence on PostgreSQL 16 and MariaDB 10.11 (187 tests each), local HTTP on MariaDB 10.11 (43), local identity (1), unit (266), web typecheck, tests (589) and builds. 58 guards were broken one at a time, and a test failed for each. CI uses PostgreSQL 17 and MariaDB 11.4; its results are in the PR.
-- To confirm by the owner: the local owner as admin of the instance, and user values per household. See "Settings registry" in DECISIONS.md.
+- Confirmed by the owner, 2026-12-30: the local owner is the admin of the instance, and user values are per account in a household. See "Settings registry" in DECISIONS.md.
 - Entry files: `setting_types.py`, `setting_values.py` and `household_settings.py` in `boxtrack_persistence`; `settings.py` in `boxtrack_application`.
 - Next: the Claude review, ChatGPT's second review, the owner's merge, then phase 2.
 

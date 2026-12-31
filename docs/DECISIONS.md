@@ -2998,9 +2998,9 @@ Settings are declared in code, stored per level, and resolved by one rule. The d
 | Version of the household settings | Stays in `household_settings`. Every change of one of its two settings advances it, through either contract | A `PATCH` of both settings counts once, which cannot be computed from the versions of the values. It is also the row that such changes lock first |
 | Which households the migration touches | Those with a row in `household_settings`. Both values move, with the version of the row, also when they equal the default | A row without a change is not distinguishable from a choice. Every household keeps its answer, also if a global value is set later. A reset lets it inherit |
 | Household settings and a global value | The older read returns the value that applies. `canManage` still only says who has the permission. A `PATCH` of a setting that is locked for the instance gets the 409 above, and changes nothing else either | Without a global value, nothing differs from before |
-| Who administers an HA-local instance | Proposal: the local owner, through the new permission `boxtrack.instance.manage` | There is exactly one account, and whoever operates the server created it. It is a permission of its own, never implied by `household.manage`, so that a hosted household owner does not get it. To confirm, see below |
+| Who administers an HA-local instance | The local owner, through the new permission `boxtrack.instance.manage` | There is exactly one account, and whoever operates the server created it. It is a permission of its own, never implied by `household.manage`, so that a hosted household owner does not get it. Confirmed by the owner, 2026-12-30 |
 | Row-level security | Forced, with one policy per level. Everyone reads global rows; writing them needs a marker that only the admin's write sets. An account's rows need the household and the account | On MariaDB every statement names its scope. As with `boxtrack.group_id`, the server sets these markers, so they guard against a wrong query, not against a wrong permission check |
-| User values belong to an account in a household | As `workspace_preferences` and `recent_views` | The export of a household can contain them, and no household learns anything about an account elsewhere. In a hosted app with several households, a person would choose for each. To confirm, see below |
+| User values belong to an account in a household | As `workspace_preferences` and `recent_views` | The export of a household can contain them, and no household learns anything about an account elsewhere. In a hosted app with several households, a person would choose for each. Confirmed by the owner, 2026-12-30 |
 | History | Household and global changes: the key, the level, the version and the values. Of free text only the key. Changes of an account's own values: nothing | Every member may read the household's history |
 | Where a global change is recorded | Receipt and history are in the household through which the admin made it. The value itself has the account and the time | Both tables belong to households. With one household this is complete. A hosted instance needs a history of its own first |
 | Export | `setting_values` of the household and its accounts. Not the global ones, and not `setting_types` | They belong to the instance |
@@ -3008,10 +3008,10 @@ Settings are declared in code, stored per level, and resolved by one rule. The d
 | Foreign key into a table that is not exported | Allowed for this one pair, by name, in the unit test | Every instance has the declared types, and the import refuses a key that is not declared |
 | The two new local endpoints | Under a household, also for a global value | The session, the admission checks, receipts and history all belong to a household |
 
-**To confirm by the owner**
+**Confirmed by the owner, 2026-12-30**
 
-1. The local owner is the admin of an HA-local instance.
-2. A user value belongs to an account in a household, not to the account everywhere.
+1. The local owner is the admin of an HA-local instance, through `boxtrack.instance.manage`.
+2. A user value belongs to an account in a household, for now. If one value for all households of an account is needed later, that is a new level, not a change of this one.
 
 - **After the upgrade** an older server version no longer works with the database. Stop it first, as for every migration.
 - **Costing.** A household with the paused costing marker refuses these endpoints too, also for a global value.
