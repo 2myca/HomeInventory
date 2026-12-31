@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectField from './ui/SelectField.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { itemStockFilters, type ItemStockFilters } from '../localRoutes'
 import { useFilterValues, useModuleStates } from '../workspaces'
@@ -122,13 +123,13 @@ onBeforeUnmount(() => {
           :id="panelId" @close="close">
           <div v-if="open" class="item-filter-fields">
             <label :for="useIdLabel">Use</label>
-            <select :id="useIdLabel" :value="filters.purpose ?? ''" @change="change({ purpose: (value($event) || undefined) as ItemStockFilters['purpose'] })">
+            <SelectField :id="useIdLabel" :value="filters.purpose ?? ''" @change="change({ purpose: (value($event) || undefined) as ItemStockFilters['purpose'] })">
               <option value="">All uses</option><option v-for="option in useOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-            </select>
+            </SelectField>
             <label :for="expiryId">Expiry</label>
-            <select :id="expiryId" :value="expiryMode" @change="chooseExpiry(value($event))">
+            <SelectField :id="expiryId" :value="expiryMode" @change="chooseExpiry(value($event))">
               <option value="">Any expiry</option><option value="before">Expires by</option><option value="unknown">No expiry recorded</option>
-            </select>
+            </SelectField>
             <template v-if="expiryMode === 'before'">
               <label :for="dateId">Expires by</label>
               <input :id="dateId" type="date" min="1000-01-01" max="9999-12-31" :value="filters.expiresBy" @change="updateDate" />
@@ -136,11 +137,11 @@ onBeforeUnmount(() => {
             <label :for="searchId">Search batch or box</label>
             <input :id="searchId" type="search" maxlength="200" :value="search" @input="updateSearch" />
             <label :for="boxId">Box</label>
-            <select :id="boxId" :value="filters.containerId ?? ''" @change="change({ containerId: value($event) || undefined })">
+            <SelectField :id="boxId" :value="filters.containerId ?? ''" @change="change({ containerId: value($event) || undefined })">
               <option value="">All boxes and loose places</option>
               <option v-if="filters.containerId && !boxes.some(box => box.id === filters.containerId)" :value="filters.containerId">Selected box</option>
               <option v-for="box in boxes" :key="box.id" :value="box.id">{{ box.number }}{{ box.label ? ' · ' + box.label : '' }}</option>
-            </select>
+            </SelectField>
             <p v-if="boxesLoading" role="status" class="subtle">Loading boxes…</p>
             <p v-else-if="boxesError" role="status" class="subtle">Boxes unavailable <button type="button" class="small-action" @click="emit('open')">Retry</button></p>
             <button type="button" class="local-primary" @click="close">Done</button>
@@ -168,7 +169,7 @@ onBeforeUnmount(() => {
 .item-filter-popover.item-filter-above { inset: auto 0 calc(100% + 6px) auto; }
 .item-filter-fields { display: grid; gap: 7px; }
 .item-filter-fields label { font-weight: 600; margin-top: 5px; }
-.item-filter-fields :is(select, input) { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; border: 1px solid var(--color-secondary); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--color-card); color: var(--color-ink); font: inherit; }
+.item-filter-fields input { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--color-card); color: var(--color-ink); font: inherit; }
 .item-filter-fields .local-primary { margin-top: 8px; min-height: 44px; }
 .item-filter-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .item-filter-pill { border-radius: 999px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }

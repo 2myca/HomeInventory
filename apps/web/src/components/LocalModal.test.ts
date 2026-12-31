@@ -92,3 +92,31 @@ it('does not open a modal that unmounts before the deferred open', async () => {
     mock.restore()
   }
 })
+
+it('only closes on a complete outside click when the modal opts in', async () => {
+  const wrapper = mount(LocalModal, { props: { title: 'Edit purchase', closeOnBackdrop: true } })
+  try {
+    await nextTick()
+    const dialog = wrapper.get('dialog')
+    vi.spyOn(dialog.element, 'getBoundingClientRect').mockReturnValue({
+      x: 20, y: 20, top: 20, left: 20, bottom: 100, right: 100, width: 80, height: 80, toJSON: () => ({}),
+    })
+    await dialog.trigger('pointerdown', { clientX: 25, clientY: 25 })
+    await dialog.trigger('click', { clientX: 5, clientY: 5 })
+    expect(wrapper.emitted('close')).toBeUndefined()
+    await dialog.trigger('pointerdown', { clientX: 5, clientY: 5 })
+    await dialog.trigger('click', { clientX: 25, clientY: 25 })
+    expect(wrapper.emitted('close')).toBeUndefined()
+    await dialog.trigger('pointerdown', { clientX: 5, clientY: 5 })
+    await dialog.trigger('click', { clientX: 5, clientY: 5 })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    await wrapper.setProps({ closeBlocked: true })
+    await dialog.trigger('pointerdown', { clientX: 5, clientY: 5 })
+    await dialog.trigger('click', { clientX: 5, clientY: 5 })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    await wrapper.setProps({ closeBlocked: false, closeOnBackdrop: false })
+    await dialog.trigger('pointerdown', { clientX: 5, clientY: 5 })
+    await dialog.trigger('click', { clientX: 5, clientY: 5 })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  } finally { wrapper.unmount() }
+})

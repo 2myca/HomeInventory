@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import SelectField from './SelectField.vue'
 import SearchField from './SearchField.vue'
 
 const props = defineProps<{
@@ -10,7 +11,7 @@ const props = defineProps<{
   active?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
-const select = ref<HTMLSelectElement | null>(null)
+const select = ref<InstanceType<typeof SelectField> | null>(null)
 const picker = ref<InstanceType<typeof SearchField> | null>(null)
 const more = ref(false)
 const query = ref('')
@@ -52,10 +53,10 @@ watch(() => props.active, value => { if (value === false) close(false) })
 <template>
   <div class="currency-field">
     <label :for="id">Currency</label>
-    <select :id="id" ref="select" :value="modelValue" @change="change">
+    <SelectField :id="id" ref="select" :value="modelValue" @change="change">
       <option v-for="code in options" :key="code" :value="code">{{ code }}</option>
       <option value="more">More currencies…</option>
-    </select>
+    </SelectField>
   </div>
   <div v-if="more" class="currency-search">
     <SearchField :id="id + '-search'" ref="picker" label="Search currencies" :query="query" :options="moreOptions"
@@ -66,7 +67,6 @@ watch(() => props.active, value => { if (value === false) close(false) })
 
 <style scoped>
 .currency-field { display: grid; gap: 6px; min-width: 0; }
-.currency-field select { box-sizing: border-box; min-height: 44px; }
 .currency-search { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .currency-search > button { min-height: 44px; }
 </style>
