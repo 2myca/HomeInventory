@@ -67,6 +67,7 @@ guess private repository state.
 
 | Concern | Read |
 | --- | --- |
+| Binding architecture and directory rules (read first) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Current state, next step, blockers | [STATUS.md](STATUS.md), live PRs and CI |
 | Working rules and decisions | [PLAYBOOK.md](PLAYBOOK.md), [DECISIONS.md](DECISIONS.md) |
 | Product and UX | [DESIGN.md](DESIGN.md), [REQUIREMENTS.md](REQUIREMENTS.md), [UX.md](UX.md), [DESCRIPTIVE-CONTAINERS.md](DESCRIPTIVE-CONTAINERS.md) |

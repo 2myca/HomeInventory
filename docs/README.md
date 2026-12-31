@@ -7,6 +7,7 @@ BoxTrack is the next evolution of the HomeInventory / Box Inventory Tracker repo
 | File | Purpose |
 | --- | --- |
 | [RESUME.md](RESUME.md) | Stable new-chat prompt and verified continuation procedure |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | **Binding** system boundaries, data flow, API contracts and directory rules for AI workers |
 | [DESIGN.md](DESIGN.md) | Current architectural direction, data model and boundaries |
 | [DECISIONS.md](DECISIONS.md) | Decisions, rationale, and clearly marked proposals |
 | [STATUS.md](STATUS.md) | What exists, next work, risks, and verification |
