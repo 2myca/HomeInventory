@@ -109,7 +109,7 @@ function fixture(quantities = [3, 1]) {
       }
       if (path.endsWith('/stock-details')) return json(stock(segment))
       if (path.endsWith('/asset')) return json({ placementId: segment.placement.id, version: 4, quantity: 1,
-        asset: serials.has(segment.placement.id) ? { id: id(900), version: 1, serialNumber: serials.get(segment.placement.id), modelNumber: null } : null })
+        asset: serials.has(segment.placement.id) ? { id: id(900), serialNumber: serials.get(segment.placement.id), modelNumber: null } : null })
       if (path.endsWith('/warranty-policy')) return json({ placementId: segment.placement.id, version: 4, assetId: null, purchase: null, policy: null, estimatedExtendedExpiry: null })
       return json({ ...segment, displayGroup: { ...group, members: members.slice(0, 50), memberCount: members.length, membersTruncated: members.length > 50 } })
     }
@@ -119,7 +119,7 @@ function fixture(quantities = [3, 1]) {
     refuse: (status: number, code?: string) => { refuse = status; reason = code },
     refuseRead: () => { readRefusal = true }, loseResponse: () => { unknown = true } }
 }
-async function selectMenu(row: DOMWrapper<Element>, name: string) {
+async function selectMenu(row: Pick<DOMWrapper<Element>, 'get' | 'findAll'>, name: string) {
   await row.get('button[aria-haspopup="menu"]').trigger('click')
   await flushPromises()
   await row.findAll('[role="menuitem"]').find(item => item.text() === name)!.trigger('click')

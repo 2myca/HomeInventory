@@ -156,7 +156,7 @@ function summarizeStock(rows: Match[]) {
   const recorded = information.value?.recordedQuantity
   return { amount: amount ?? (recorded && typeof recorded !== 'number' ? { ...recorded, amount: recorded.unit === 'count' ? '0' : '0.000000' } : 0), places: places.size }
 }
-async function readStockPage(page: number, scope: ItemStockFilters) {
+async function readStockPage(page: number, scope: ItemStockFilters, rememberRequest?: number) {
   if (Object.keys(scope).length) {
     const response = await props.inventory.stockView({ itemId: props.itemId, ...scope, page, pageSize: 24 })
     for (const { match, details } of response.data) {
@@ -173,6 +173,8 @@ async function readStockPage(page: number, scope: ItemStockFilters) {
   }
   const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
   for (const row of response.data) validateMatch(row)
+  if (rememberRequest !== undefined && active && rememberRequest === generation && item.value)
+    artwork?.rememberItemPlace(item.value, response)
   return response
 }
 async function loadSummary(request: number, response: NonNullable<typeof placements.value>, scope: ItemStockFilters) {
@@ -230,10 +232,9 @@ async function loadPage(page = 1) {
   resetCount()
   try {
     if (scope.containerId) void loadBoxes()
-    const response = await readStockPage(page, scope)
+    const response = await readStockPage(page, scope, request)
     if (!active || request !== generation) return
     placements.value = response
-    if (!isFiltered && item.value) artwork?.rememberItemPlace(item.value, response)
     void loadSummary(request, response, scope)
   } catch (cause) {
     if (active && !expired(cause) && request === generation) pageError.value = 'Stock places could not be loaded.'
