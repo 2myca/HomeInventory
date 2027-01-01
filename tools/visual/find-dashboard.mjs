@@ -413,7 +413,7 @@ async function captureStockDetails(page, groupId, name) {
   await show.focus()
   await page.keyboard.press('Enter')
   await row.locator('.stock-unit-list li').nth(3).locator('.stock-primary').waitFor()
-  if (await show.getAttribute('aria-expanded') !== 'true') throw new Error('Group chevron did not expand')
+  if (await row.getByRole('button', { name: /^Collapse / }).getAttribute('aria-expanded') !== 'true') throw new Error('Group chevron did not expand')
   await row.locator('.stock-unit-list').scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-expanded-' + name + '.png'), animations: 'disabled' })
   const edit = row.getByRole('button', { name: /^More actions for / }).first()
