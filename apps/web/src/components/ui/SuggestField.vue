@@ -24,7 +24,7 @@ let debounce: ReturnType<typeof setTimeout> | undefined
 let timeout: ReturnType<typeof setTimeout> | undefined
 let request: AbortController | undefined
 let pendingArrow: 'ArrowDown' | 'ArrowUp' | undefined
-let composing = false
+const composing = ref(false)
 let currentValue = props.modelValue
 
 const overlayStyle = ref({ left: '0px', top: '0px', width: '0px', maxHeight: '0px', transform: 'none' })
@@ -95,7 +95,7 @@ function focus() {
   schedule(props.modelValue, 0)
 }
 function reopen() {
-  if (focused.value && !expanded.value && !request && debounce === undefined && !composing)
+  if (focused.value && !expanded.value && !request && debounce === undefined && !composing.value)
     schedule(props.modelValue, 0)
 }
 function blur() {
@@ -103,7 +103,7 @@ function blur() {
   close()
 }
 function change(event: Event) {
-  if (!enabled.value || composing || (event as InputEvent).isComposing) return
+  if (!enabled.value || composing.value || (event as InputEvent).isComposing) return
   const value = (event.target as HTMLInputElement).value
   currentValue = value
   emit('update:modelValue', value)
@@ -117,7 +117,7 @@ function choose(index: number) {
   close()
 }
 function key(event: KeyboardEvent) {
-  if (!enabled.value || event.isComposing || composing) return
+  if (!enabled.value || event.isComposing || composing.value) return
   if (event.key === 'Escape' && (expanded.value || request || debounce !== undefined)) {
     event.preventDefault()
     event.stopPropagation()
