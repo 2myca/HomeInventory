@@ -352,6 +352,27 @@ async function captureTypeEditors(page, groupId, name) {
     throw new Error('Type edit did not preserve stable keys, legacy text and leading zeros')
 }
 
+// #286: open a real household Store read against the disposable synthetic fixture.
+async function captureStoreSuggestions(page, store, name, area) {
+  await store.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await store.fill('Sample')
+  const list = page.locator('[id="' + await store.getAttribute('aria-controls') + '"]')
+  const match = list.getByRole('option', { name: 'Sample store', exact: true })
+  await match.waitFor({ state: 'visible' })
+  await list.getByRole('option', { name: 'Use "Sample"', exact: true }).waitFor()
+  // Playwright visibility alone does not prove that a dialog's scroll area
+  // or another control did not clip or cover the fixed-position list.
+  if (!await match.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    return rect.height >= 44 && el.contains(hit)
+  })) throw new Error('Store suggestions are not accessible in ' + area + ' (' + name + ')')
+  await page.screenshot({ path: join(output, area + '-store-suggestions-' + name + '.png'), animations: 'disabled' })
+  await match.click()
+  if (await store.inputValue() !== 'Sample store' || await store.getAttribute('aria-expanded') !== 'false')
+    throw new Error('Store suggestion did not fill the field and close the list')
+}
+
 // Phase 6c-2: synthetic Type and two segments, same server display group
 // but different intended uses and record-only purchase data.
 async function captureStockDetails(page, groupId, name) {
@@ -415,6 +436,7 @@ async function captureStockDetails(page, groupId, name) {
   // Bring the actual mixed field and its explicit Clear into both viewports.
   await store.locator('..').scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-edit-' + name + '.png'), animations: 'disabled' })
+  await captureStoreSuggestions(page, store, name, 'stock-details')
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   if (!await edit.evaluate(el => document.activeElement === el)) throw new Error('Stock details focus not restored')
@@ -546,7 +568,10 @@ async function capturePurchaseOverlay(page, groupId, name) {
   await purchase.getByLabel('Purchase date').fill('2026-12-28')
   await currency.selectOption('CAD')
   await purchase.getByLabel('Unit purchase price').fill('129.99')
-  await purchase.getByLabel('Store', { exact: true }).fill('Sample hardware')
+  const store = purchase.getByLabel('Store', { exact: true })
+  await captureStoreSuggestions(page, store, name, 'purchase')
+  await store.fill('Sample hardware')
+  await store.press('Tab')
   await page.screenshot({ path: join(output, 'find-purchase-' + name + '.png'), animations: 'disabled' })
   await currency.selectOption('more')
   const picker = purchase.getByRole('combobox', { name: 'Search currencies' })
