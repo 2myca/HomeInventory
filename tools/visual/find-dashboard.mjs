@@ -446,14 +446,14 @@ async function captureSettings(page, groupId, name) {
   const nav = page.getByRole('navigation', { name: 'Settings tabs' })
   const section = page.getByRole('region', { name: 'Settings', exact: true })
   await page.goto(new URL('/#/settings', base).href)
-  await section.getByLabel('Default currency', { exact: true }).waitFor()
-  if (!await section.getByLabel('Default currency', { exact: true }).evaluate(el =>
+  await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
+  if (!await section.getByRole('combobox', { name: 'Default currency', exact: true }).evaluate(el =>
     el instanceof HTMLSelectElement && el.classList.contains('select-field') &&
     el.getBoundingClientRect().height >= 44 && getComputedStyle(el).appearance === 'none'))
     throw new Error('Household currency does not use the shared native select')
   if (!page.url().endsWith(root + '/household')) throw new Error('Legacy Settings did not redirect to Household')
   await page.goto(new URL('/' + root + '/account', base).href)
-  await section.getByLabel('Default currency', { exact: true }).waitFor()
+  await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
   if (!page.url().endsWith(root + '/household')) throw new Error('Hidden Account URL did not redirect to Household')
   const mainNav = page.getByRole('navigation', { name: 'Main navigation' })
   await mainNav.getByRole('button', { name: 'Home', exact: true }).click()
@@ -464,7 +464,7 @@ async function captureSettings(page, groupId, name) {
   } else {
     await mainNav.getByRole('button', { name: 'Settings', exact: true }).click()
   }
-  await section.getByLabel('Default currency', { exact: true }).waitFor()
+  await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
   if (!page.url().endsWith(root + '/household')) throw new Error('Settings entry did not open Household')
   await page.screenshot({ path: join(output, 'find-settings-default-' + name + '.png'), animations: 'disabled' })
   if (mobile) {
@@ -482,10 +482,10 @@ async function captureSettings(page, groupId, name) {
     if (!page.url().endsWith(root + '/' + tab.toLowerCase())) throw new Error('Wrong Settings URL for ' + tab)
     if (mobile) await nav.waitFor({ state: 'hidden' })
     if (tab === 'Household') {
-      await section.getByLabel('Default currency', { exact: true }).waitFor()
+      await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
       await section.getByRole('switch', { name: 'Online barcode lookup', exact: true }).waitFor()
       await section.getByRole('region', { name: 'Purchases & warranties' }).getByRole('button', { name: 'Manage' }).waitFor()
-      await section.getByLabel('Default currency', { exact: true }).selectOption('more')
+      await section.getByRole('combobox', { name: 'Default currency', exact: true }).selectOption('more')
       await section.getByRole('combobox', { name: 'Search currencies', exact: true }).waitFor()
       await section.getByRole('combobox', { name: 'Search currencies', exact: true }).fill('Swedish krona')
       await section.getByRole('option', { name: /SEK/ }).waitFor()
