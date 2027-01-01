@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import SelectField from './ui/SelectField.vue'
+import SuggestField from './ui/SuggestField.vue'
+import { useStoreSuggestions } from '../stores/storeSuggestions'
 import { durationText, detailUnitText } from '../unitText'
 import DateText from './ui/DateText.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
@@ -17,6 +19,11 @@ type Definition = V1['TypeDetailRecord']
 type Field = { id: string; label: string; kind: V1['DetailKind']; unit?: string | null; options?: Definition['options']; archived?: boolean }
 const props = defineProps<{ row: PackingMatch; inventory: InventoryClient; member?: Member; unit?: number; filtered?: boolean; segmentOnly?: boolean }>()
 const emit = defineEmits<{ close: []; expired: []; completed: [changeId: string | null, message: string]; review: []; reloaded: [] }>()
+const storeSuggestions = useStoreSuggestions()
+const suggestStores = computed(() => {
+  const inventory = props.inventory
+  return (query: string, signal: AbortSignal) => storeSuggestions.suggest(inventory, query, signal)
+})
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
@@ -398,6 +405,9 @@ onMounted(() => load())
             @change="setValue(field.id, ($event.target as HTMLSelectElement).value || null)">
             <option v-if="mixedPlaceholder(field.id)" value="!mixed" disabled>Mixed</option><option value="">Not recorded</option><option v-for="option in field.options" :key="option.key" :value="option.key">{{ option.label }}</option>
           </SelectField>
+          <SuggestField v-else-if="field.id === 'purchaseStore'" :id="'segment-' + field.id" :model-value="textValue(field.id)"
+            :suggest="suggestStores" :placeholder="mixedPlaceholder(field.id)" maxlength="200" :disabled="saving"
+            @update:model-value="setValue(field.id, $event || null)" />
           <input v-else :id="'segment-' + field.id" :value="textValue(field.id)" :type="field.kind === 'date' && !mixed.has(field.id) ? 'date' : 'text'" :placeholder="mixedPlaceholder(field.id)"
             :aria-describedby="field.kind === 'date' && mixed.has(field.id) ? 'segment-format-' + field.id : undefined"
             :inputmode="field.kind === 'number' ? 'decimal' : undefined" :maxlength="field.kind === 'short_text' ? 200 : undefined"

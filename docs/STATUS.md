@@ -1,5 +1,9 @@
 # BoxTrack — Status
 
+## UI workstream — Store suggestions (#286, #272 part 3), 2027-01-01
+
+Shared free-text SuggestField for purchase and stock details, including group and individual edits. The existing session-bound `storeNames` read supplies up to eight names in server order via a Pinia action; no client cache or separate store list. Debounced abortable reads, keyboard and pointer selection, a new-name option and silent text fallback. Existing trimmed purchase and stock writes, versions, and receipts unchanged. Unit and integration regressions plus desktop/phone synthetic visual scenarios in `tools/visual/find-dashboard.mjs`. No server, spec, generated types, migration, dependency or deployment change. CI evidence tracked on the PR.
+
 ## Server workstream — Store names for suggestions (#272 part 3), 2026-12-31
 
 Branch `store-names-272` on verified main `a88233c` (#278 merged).

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import SelectField from './ui/SelectField.vue'
+import SuggestField from './ui/SuggestField.vue'
+import { useStoreSuggestions } from '../stores/storeSuggestions'
 import { durationText } from '../unitText'
 import DateText from './ui/DateText.vue'
 import LocalModal from './LocalModal.vue'
@@ -21,6 +23,11 @@ const props = defineProps<{
   defaultWarrantyUnit?: LocalInventory['AssetPurchase']['warrantyUnit']
 }>()
 const emit = defineEmits<{ saved: []; review: []; cancel: []; expired: [] }>()
+const storeSuggestions = useStoreSuggestions()
+const suggestStores = computed(() => {
+  const inventory = props.inventory
+  return (query: string, signal: AbortSignal) => storeSuggestions.suggest(inventory, query, signal)
+})
 type Policy = LocalInventory['WarrantyPolicy']
 type SavedPolicy = LocalInventory['PurchaseWarrantyPolicy']
 type WarrantyState = LocalInventory['PurchaseWarrantyState']
@@ -491,7 +498,7 @@ onBeforeUnmount(() => { active = false; invalidatePolicySearch() })
               </div>
               <div class="purchase-field">
                 <label for="purchase-store">Store</label>
-                <input id="purchase-store" maxlength="200" v-model="store" :aria-invalid="!!storeError" :aria-describedby="storeError ? 'purchase-store-error purchase-store-hints' : 'purchase-store-hints'" />
+                <SuggestField id="purchase-store" maxlength="200" v-model="store" :suggest="suggestStores" :active="tab === 'purchase'" :disabled="busy || blocked || creatingPolicy" :aria-invalid="!!storeError" :aria-describedby="storeError ? 'purchase-store-error purchase-store-hints' : 'purchase-store-hints'" />
                 <p v-if="storeError" id="purchase-store-error" class="purchase-field-error" role="alert">{{ storeError }}</p>
                 <div id="purchase-store-hints" class="subtle purchase-hints">
                   <p>Saved for this one item.</p>

@@ -88,6 +88,9 @@ function fixture(quantities = [3, 1]) {
         quantity: quantity < original ? original - quantity : original },
         created: quantity < original ? { placementId: id(500 + writes.length), version: 1, quantity } : null })
     }
+    if (path.endsWith('/stores')) return json(url.searchParams.get('q') ? [] : [
+      { name: 'Fictional Market', useCount: 4 }, { name: 'Sample Goods', useCount: 2 },
+    ])
     if (path.endsWith('/catalogue-items/' + item.id)) return json({ item, recordedQuantity: group.quantity, placementCount: rows.length, description: null, notes: null })
     if (path.endsWith('/catalogue-items/' + item.id + '/details')) return page(defs)
     if (path.endsWith('/placements')) return page(rows)
@@ -114,6 +117,42 @@ function fixture(quantities = [3, 1]) {
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('stock rows and details', () => {
+  for (const segmentOnly of [false, true]) for (const chooseExisting of [false, true])
+    it('saves free text or a suggestion in the existing detail write (segment: ' + segmentOnly + ', suggestion: ' + chooseExisting + ')', async () => {
+      const f = fixture()
+      const wrapper = mount(LocalSegmentDetails, { attachTo: document.body, props: { row: f.rows[0]!, inventory: f.inventory, segmentOnly } })
+      try {
+        await flushPromises()
+        const store = wrapper.get<HTMLInputElement>('#segment-purchaseStore')
+        // A segment can have an existing store. Clear the text first to browse the most used names.
+        await store.setValue('')
+        store.element.focus()
+        await flushPromises()
+        expect(wrapper.findAll('.suggest-field-list [role="option"]').map(option => option.text())).toEqual(['Fictional Market', 'Sample Goods'])
+        const read = f.fetcher.mock.calls.map(([req]) => new URL((req as Request).url)).find(url => url.pathname.endsWith('/stores'))!
+        expect(read.pathname).toContain('/groups/' + session.groupId + '/stores')
+        expect(Object.fromEntries(read.searchParams)).toEqual({ q: '', limit: '8' })
+        if (chooseExisting) {
+          await wrapper.get('.suggest-field-list [role="option"]').trigger('click')
+          expect(store.element.value).toBe('Fictional Market')
+        } else {
+          await store.setValue('  New Market  ')
+          await vi.waitFor(() => expect(wrapper.get('.suggest-field-list [role="option"]').text()).toBe('Use "New Market"'))
+          await store.trigger('blur')
+        }
+        expect(f.writes).toHaveLength(0)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(f.writes).toHaveLength(1)
+        expect(f.writes[0]).toMatchObject({
+          path: expect.stringMatching(segmentOnly ? /\/details$/ : /\/group-details$/),
+          body: { purchaseStore: chooseExisting ? 'Fictional Market' : 'New Market' },
+          version: segmentOnly ? '"4"' : '"' + f.groupData.token + '"',
+          key: expect.any(String),
+        })
+      } finally { wrapper.unmount() }
+    })
+
   it('uses the server label and purpose counts even when filtered, expands actual units, preserves the existing filter', async () => {
     const f = fixture()
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false, stockFilters: { purpose: 'sale' } },
