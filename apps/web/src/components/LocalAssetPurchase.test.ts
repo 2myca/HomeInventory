@@ -26,7 +26,11 @@ function editor(initial: InitialPurchase = null, defaultCurrency: string | null 
   let failPolicy: number | null = null
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async request => {
     const req = request as Request
-    const path = new URL(req.url).pathname
+    const url = new URL(req.url)
+    const path = url.pathname
+    if (path.endsWith('/stores')) return envelope(url.searchParams.get('q') ? [] : [
+      { name: 'Fictional Market', useCount: 4 }, { name: 'Sample Goods', useCount: 2 },
+    ])
     if (path.endsWith('/household-settings')) {
       if (defaultCurrency === null) return new Response(null, { status: 503 })
       return envelope({ defaultCurrency, version: 1 })
@@ -65,6 +69,36 @@ function editor(initial: InitialPurchase = null, defaultCurrency: string | null 
 }
 
 describe('Purchase & warranty overlay (#250)', () => {
+  it.each([true, false])('saves the chosen or newly typed Store through the existing purchase write (suggestion: %s)', async chooseExisting => {
+    const { wrapper, writes, fetcher } = editor()
+    try {
+      await flushPromises()
+      const store = wrapper.get<HTMLInputElement>('#purchase-store')
+      store.element.focus()
+      await flushPromises()
+      expect(wrapper.findAll('[role="option"]').map(option => option.text())).toEqual(['Fictional Market', 'Sample Goods'])
+      const read = fetcher.mock.calls.map(([req]) => new URL((req as Request).url)).find(url => url.pathname.endsWith('/stores'))!
+      expect(read.pathname).toContain('/groups/' + session.groupId + '/stores')
+      expect(Object.fromEntries(read.searchParams)).toEqual({ q: '', limit: '8' })
+      if (chooseExisting) {
+        await store.trigger('keydown', { key: 'ArrowDown' })
+        await store.trigger('keydown', { key: 'Enter' })
+        expect(store.element.value).toBe('Fictional Market')
+      } else {
+        await store.setValue('  New Market  ')
+        await vi.waitFor(() => expect(wrapper.get('[role="option"]').text()).toBe('Use "New Market"'))
+        // A person can leave the list without selecting and still save free text.
+        await store.trigger('blur')
+        expect(store.element.value).toBe('  New Market  ')
+      }
+      expect(writes).toHaveLength(0)
+      await wrapper.get('form[aria-label="Purchase and warranty"]').trigger('submit')
+      await flushPromises()
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toMatchObject({ version: '"7"', body: { store: chooseExisting ? 'Fictional Market' : 'New Market' } })
+    } finally { wrapper.unmount() }
+  })
+
   it.each(['CAD', 'SEK', null])('defaults new price to household currency %s, with silent CAD fallback', async code => {
     const { wrapper, writes } = editor(null, code)
     try {
