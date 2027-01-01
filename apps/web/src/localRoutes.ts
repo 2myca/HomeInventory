@@ -17,7 +17,7 @@ export type LocalTaskRoute =
   | { kind: 'task'; action: 'location-action'; operation: LocationAction; groupId: string; id: string }
   | { kind: 'task'; action: 'item-action'; operation: ItemAction; groupId: string; id: string }
   | { kind: 'task'; action: PlacementTask; groupId: string }
-export const settingsTabs = ['account', 'household', 'workspaces', 'scanner'] as const
+export const settingsTabs = ['household', 'workspaces', 'scanner'] as const
 export type SettingsTab = typeof settingsTabs[number]
 export type SettingsRoute = { kind: 'settings'; groupId: string; tab?: SettingsTab }
 // Entry preference is independent of the visible navigation order.
@@ -126,6 +126,8 @@ export function parseLocalRoute(hash: string): LocalRoute | null {
   if (events) return { kind: 'production', groupId: events[1]!, view: 'events', ...(events[2] ? { eventId: events[2] } : {}) }
   const producer = new RegExp('^#/groups/(' + uuid7 + ')/production/lots/(' + uuid7 + ')$').exec(hash)
   if (producer) return { kind: 'production', groupId: producer[1]!, view: 'events', lotId: producer[2]! }
+  const oldAccount = new RegExp('^#/groups/(' + uuid7 + ')/settings/account$').exec(hash)
+  if (oldAccount) return { kind: 'settings', groupId: oldAccount[1]!, tab: 'household' }
   const settings = new RegExp('^#/groups/(' + uuid7 + ')/settings(?:/(' + settingsTabs.join('|') + '))?$').exec(hash)
   if (settings) return { kind: 'settings', groupId: settings[1]!, ...(settings[2] ? { tab: settings[2] as SettingsTab } : {}) }
   const warranty = warrantyPolicyPattern.exec(hash)

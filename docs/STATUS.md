@@ -1,5 +1,15 @@
 # BoxTrack — Status
 
+## UI workstream — Generated settings screen (#287), 2027-01-01
+
+Branch `generated-settings-287`, based on verified main `9a89e0e`. Settings
+rows use the registry read and versioned per-level writes, one layout and
+shared controls. Labels and hints are checked against declared copy keys.
+Account is hidden, warranty policies are under Household, and existing
+workspace slots and local scanner feedback are preserved. Synthetic phone
+and desktop Settings checks updated. Front end only; no API, generated type,
+schema, dependency or deployment change. CI and visual evidence in the PR.
+
 ## UI workstream — Store suggestions (#286, #272 part 3), 2027-01-01
 
 Shared free-text SuggestField for purchase and stock details, including group and individual edits. The existing session-bound `storeNames` read supplies up to eight names in server order via a Pinia action; no client cache or separate store list. Debounced abortable reads, keyboard and pointer selection, a new-name option and silent text fallback. Existing trimmed purchase and stock writes, versions, and receipts unchanged. Unit and integration regressions plus desktop/phone synthetic visual scenarios in `tools/visual/find-dashboard.mjs`. No server, spec, generated types, migration, dependency or deployment change. CI evidence tracked on the PR.
