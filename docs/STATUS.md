@@ -1,5 +1,13 @@
 # BoxTrack — Status
 
+## Item page — Stock & places rows (#290), 2027-01-01
+
+Candidate branch `stock-places-290`, merged main `c13237a` (#288 store suggestions). Front end only, awaiting review and CI.
+
+- One shared row and ActionMenu for all stock and expanded items, a chevron for groups, exact box/place routes, intended-use markers and item/places totals across stock pages. Filtered totals count matching quantities, not the whole represented group; the existing whole-group notice remains.
+- Existing exact member paging and group/segment details, stock edits, movement and Undo remain authoritative. Multi-segment Move and Intended use & batch explicitly expand for an item choice rather than applying a write to an arbitrary member. No new persistence, route grammar, dependency, API or generated types.
+- Component/integration regressions and synthetic desktop/mobile collapsed, expanded and menu visual checks updated. CI pending; no local npm build or real-device validation claimed. Next: Claude review and owner merge, then the separately approved single Details sheet.
+
 ## UI workstream — Store suggestions (#286, #272 part 3), 2027-01-01
 
 Shared free-text SuggestField for purchase and stock details, including group and individual edits. The existing session-bound `storeNames` read supplies up to eight names in server order via a Pinia action; no client cache or separate store list. Debounced abortable reads, keyboard and pointer selection, a new-name option and silent text fallback. Existing trimmed purchase and stock writes, versions, and receipts unchanged. Unit and integration regressions plus desktop/phone synthetic visual scenarios in `tools/visual/find-dashboard.mjs`. No server, spec, generated types, migration, dependency or deployment change. CI evidence tracked on the PR.

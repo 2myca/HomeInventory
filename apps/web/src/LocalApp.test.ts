@@ -1973,7 +1973,7 @@ describe('first Mac feedback', () => {
     window.history.replaceState(null, '', parent)
     const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
     await flushPromises()
-    await wrapper.get('.item-stock-row button[aria-label="View stock record"]').trigger('click')
+    await wrapper.get('.item-stock-row .stock-primary').trigger('click')
     await flushPromises()
     expect(window.location.hash).toBe(link)
     const assertStock = (view: typeof wrapper) => {
@@ -1996,7 +1996,7 @@ describe('first Mac feedback', () => {
     await reload.get('[aria-label="Selected stock record"] button[aria-label="Back to all stock"]').trigger('click')
     await flushPromises()
     expect(window.location.hash).toBe(parent)
-    expect(reload.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+    expect(reload.get('[aria-label="Item stock places"]').isVisible()).toBe(true)
     reload.unmount()
     window.history.replaceState(null, '', parent + '/stock/' + room.id)
     const missing = mount(LocalApp, { props: { api: f.api } })
@@ -2027,7 +2027,7 @@ describe('first Mac feedback', () => {
     expect(overview().get('h1').text()).toContain('2 recorded')
     expect(overview().find('[aria-label="Stock actions"]').exists()).toBe(false)
     f.exactStockQuantity(1)
-    await wrapper.get('.item-stock-row button[aria-label="View stock record"]').trigger('click')
+    await wrapper.get('.item-stock-row .stock-primary').trigger('click')
     await flushPromises()
     const selected = () => overview().get('[aria-label="Selected stock record"]')
     expect(selected().isVisible()).toBe(true)
@@ -2086,7 +2086,7 @@ describe('first Mac feedback', () => {
       expect(heading.isVisible()).toBe(true)
       expect(heading.text()).toContain('Lantern')
       expect(heading.text()).toContain('2 recorded')
-      expect(detail.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+      expect(detail.get('[aria-label="Item stock places"]').isVisible()).toBe(true)
       expect(detail.get('.item-stock-row').isVisible()).toBe(true)
     }
     assertRendered(wrapper)
@@ -2130,7 +2130,8 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(detail().text()).toContain('New lantern name')
     expect(detail().text()).toContain('2 recorded')
-    await detail().findAll('button').find(button => button.text() === 'Move items')!.trigger('click')
+    await detail().get('.item-stock-row button[aria-haspopup="menu"]').trigger('click')
+    await detail().findAll('[role="menuitem"]').find(button => button.text() === 'Move')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('#movement-quantity').exists()).toBe(true)
     await detail().findAll('button').find(button => button.text() === 'Cancel')!.trigger('click')
@@ -2667,7 +2668,8 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const detail = () => wrapper.get('[aria-label="Item information"]')
     const open = async (name: string) => {
-      await detail().findAll('button').find(button => button.text() === name)!.trigger('click')
+      await detail().get('.item-stock-row button[aria-haspopup="menu"]').trigger('click')
+      await detail().findAll('[role="menuitem"]').find(button => button.text() === name)!.trigger('click')
       await flushPromises()
     }
     const parent = '#/groups/' + session.groupId + '/items/' + item.id
@@ -2854,7 +2856,8 @@ describe('first Mac feedback', () => {
     await flushPromises()
     const detail = () => wrapper.get('[aria-label="Item information"]')
     const open = async () => {
-      await detail().findAll('button').find(button => button.text() === 'Serial & model')!.trigger('click')
+      await detail().get('.item-stock-row button[aria-haspopup="menu"]').trigger('click')
+      await detail().findAll('[role="menuitem"]').find(button => button.text() === 'Serial & model')!.trigger('click')
       await flushPromises()
     }
     const form = () => detail().get('form[aria-label="Individual asset details"]')
@@ -2958,9 +2961,9 @@ describe('first Mac feedback', () => {
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
     expect(reload.get('[aria-label="Catalogue notes and history"]').isVisible()).toBe(true)
-    await reload.findAll('button').find(button => button.text() === 'Stock & locations')!.trigger('click')
+    await reload.findAll('button').find(button => button.text() === 'Stock & places')!.trigger('click')
     expect(window.location.hash).toBe(parent)
-    expect(reload.get('[aria-label="Item stock locations"]').isVisible()).toBe(true)
+    expect(reload.get('[aria-label="Item stock places"]').isVisible()).toBe(true)
     reload.unmount()
   })
 
@@ -2991,7 +2994,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(timeline().text()).toContain('Item created')
     expect(timeline().text()).not.toContain('Stock moved')
-    await detail().findAll('button').find(button => button.text() === 'Stock & locations')!.trigger('click')
+    await detail().findAll('button').find(button => button.text() === 'Stock & places')!.trigger('click')
     expect(detail().find('[aria-label="Item activity"]').exists()).toBe(false)
     wrapper.unmount()
   })

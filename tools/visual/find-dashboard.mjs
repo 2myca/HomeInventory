@@ -401,7 +401,7 @@ async function captureStockDetails(page, groupId, name) {
   await write('patch', '/placements/' + first.id + '/stock-details', { action: 'allocate', quantity: 3, purpose: 'household' }, null, split.source.version)
   await write('patch', '/placements/' + split.created.placementId + '/stock-details', { action: 'allocate', quantity: 1, purpose: 'sale' }, null, split.created.version)
   await page.goto(new URL('/#/groups/' + groupId + '/items/' + item.id, base).href)
-  const stock = page.getByRole('region', { name: 'Item stock locations' })
+  const stock = page.getByRole('region', { name: 'Item stock places' })
   const row = stock.locator('.item-stock-row')
   await row.getByText('×4', { exact: true }).waitFor()
   await row.getByText('For sale · 1', { exact: true }).waitFor()
@@ -409,21 +409,35 @@ async function captureStockDetails(page, groupId, name) {
   if (await row.count() !== 1) throw new Error('Server group repeated on same page')
   await row.scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-group-' + name + '.png'), animations: 'disabled' })
-  const show = row.getByRole('button', { name: /^Show units,/ })
+  const show = row.getByRole('button', { name: /^Expand / })
   await show.focus()
   await page.keyboard.press('Enter')
-  await row.getByText('Unit 4', { exact: true }).waitFor()
+  await row.locator('.stock-unit-list li').nth(3).locator('.stock-primary').waitFor()
+  if (await show.getAttribute('aria-expanded') !== 'true') throw new Error('Group chevron did not expand')
   await row.locator('.stock-unit-list').scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-expanded-' + name + '.png'), animations: 'disabled' })
-  const edit = row.getByRole('button', { name: /^Edit details,/ }).first()
+  const edit = row.getByRole('button', { name: /^More actions for / }).first()
+  await edit.scrollIntoViewIfNeeded()
+  await edit.click()
+  const menu = page.getByRole('menu', { name: /^More actions for / })
+  await menu.waitFor()
+  const expectedActions = ['View', 'Go to box', 'Move', 'Details', 'Intended use & batch']
+  if (JSON.stringify(await menu.getByRole('menuitem').allTextContents()) !== JSON.stringify(expectedActions))
+    throw new Error('Group menu order or visibility changed')
+  await page.screenshot({ path: join(output, 'stock-details-menu-' + name + '.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'hidden' })
+  const openDetails = async () => {
+    await edit.click()
+    await page.getByRole('menuitem', { name: 'Details', exact: true }).click()
+  }
   const requests = []
   const recordRequest = request => {
     const path = new URL(request.url()).pathname
     if (path.startsWith(root + '/placements/') || path === root + typePath + '/details') requests.push({ method: request.method(), path })
   }
   page.on('request', recordRequest)
-  await edit.focus()
-  await page.keyboard.press('Enter')
+  await openDetails()
   const dialog = page.getByRole('dialog', { name: 'Edit details', exact: true })
   await dialog.getByLabel('Apply to how many?', { exact: true }).waitFor()
   if (await dialog.getByLabel('Apply to how many?', { exact: true }).inputValue() !== '4') throw new Error('Group editor did not default to all')
@@ -441,7 +455,7 @@ async function captureStockDetails(page, groupId, name) {
   await dialog.waitFor({ state: 'hidden' })
   if (!await edit.evaluate(el => document.activeElement === el)) throw new Error('Stock details focus not restored')
   requests.length = 0
-  await edit.click()
+  await openDetails()
   await dialog.getByLabel('Apply to how many?', { exact: true }).fill('2')
   await dialog.getByLabel('Store', { exact: true }).fill('New store')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
@@ -1296,7 +1310,7 @@ try {
         const placementRows = (await placementResponse.json()).data
         if (placementRows.find(row => row.placement.id === sample.details.placementId)?.purpose !== purpose)
           throw new Error('Item placement response missing top-level purpose')
-        const itemStock = page.getByRole('region', { name: 'Item stock locations' })
+        const itemStock = page.getByRole('region', { name: 'Item stock places' })
         const filter = itemStock.getByRole('button', { name: 'Filter', exact: true })
         await itemStock.locator('.item-use-pill').filter({ hasText: useName }).first().waitFor()
         await itemStock.getByRole('heading', { name: 'Where it is stored' }).evaluate(el => el.scrollIntoView({ block: 'start' }))

@@ -1,10 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLocalApi, type LocalInventory as V1, type LocalSession } from '../localApi'
 import { createCandidateV2Api, type LocalInventory as V2 } from '../generated/candidate-local-api'
 import LocalItemInformation from './LocalItemInformation.vue'
 import LocalSegmentDetails from './LocalSegmentDetails.vue'
-import LocalStockGroupUnits from './LocalStockGroupUnits.vue'
 import { useToastStore } from '../stores/toasts'
 
 const id = (n: number) => '018f0000-0000-7000-8000-' + String(n).padStart(12, '0')
@@ -43,6 +42,7 @@ function fixture(quantities = [3, 1]) {
   const members = rows.map(row => ({ placementId: row.placement.id, quantity: row.placement.quantity, purpose: row.purpose ?? null }))
   for (const row of rows) row.displayGroup = group
   const writes: { id: string; path: string; body: unknown; version: string | null; key: string | null }[] = []
+  const serials = new Map<string, string>()
   let refuse = 0
   let reason: string | undefined
   let readRefusal = false
@@ -93,7 +93,11 @@ function fixture(quantities = [3, 1]) {
     ])
     if (path.endsWith('/catalogue-items/' + item.id)) return json({ item, recordedQuantity: group.quantity, placementCount: rows.length, description: null, notes: null })
     if (path.endsWith('/catalogue-items/' + item.id + '/details')) return page(defs)
-    if (path.endsWith('/placements')) return page(rows)
+    if (path.endsWith('/placements')) {
+      const size = Number(url.searchParams.get('pageSize') ?? 24)
+      const start = (Number(url.searchParams.get('page') ?? 1) - 1) * size
+      return page(rows.slice(start, start + size), rows.length)
+    }
     const stock = (row: V1['SearchMatch']) => ({ placementId: row.placement.id, itemId: item.id, version: row.placement.version,
       quantity: row.placement.quantity, purpose: row.purpose, lot: null, assetId: null })
     if (path.endsWith('/stock')) return page(rows.filter(row => !url.searchParams.has('purpose') || row.purpose === url.searchParams.get('purpose')).map(match => ({ match, details: stock(match) })))
@@ -104,15 +108,22 @@ function fixture(quantities = [3, 1]) {
         return page(members.slice(start, start + 50).map(member => ({ ...member, version: 4 })), members.length)
       }
       if (path.endsWith('/stock-details')) return json(stock(segment))
-      if (path.endsWith('/asset')) return json({ placementId: segment.placement.id, version: 4, quantity: 1, asset: null })
+      if (path.endsWith('/asset')) return json({ placementId: segment.placement.id, version: 4, quantity: 1,
+        asset: serials.has(segment.placement.id) ? { id: id(900), version: 1, serialNumber: serials.get(segment.placement.id), modelNumber: null } : null })
       if (path.endsWith('/warranty-policy')) return json({ placementId: segment.placement.id, version: 4, assetId: null, purchase: null, policy: null, estimatedExtendedExpiry: null })
       return json({ ...segment, displayGroup: { ...group, members: members.slice(0, 50), memberCount: members.length, membersTruncated: members.length > 50 } })
     }
     throw Error('Unexpected request ' + path)
   })
-  return { inventory: createLocalApi(fetcher).forSession(session), rows, writes, fetcher, members, groupData,
+  return { inventory: createLocalApi(fetcher).forSession(session), rows, writes, fetcher, members, groupData, serials,
     refuse: (status: number, code?: string) => { refuse = status; reason = code },
     refuseRead: () => { readRefusal = true }, loseResponse: () => { unknown = true } }
+}
+async function selectMenu(row: DOMWrapper<Element>, name: string) {
+  await row.get('button[aria-haspopup="menu"]').trigger('click')
+  await flushPromises()
+  await row.findAll('[role="menuitem"]').find(item => item.text() === name)!.trigger('click')
+  await flushPromises()
 }
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -160,18 +171,27 @@ describe('stock rows and details', () => {
     await flushPromises()
     const row = wrapper.get('.item-stock-row')
     expect(wrapper.findAll('.item-stock-row')).toHaveLength(1)
-    expect(row.text()).toContain("USB-C cable (3', White, Braided)")
+    expect(row.text()).toContain("USB-C cable")
+    expect(row.text()).toContain("3', White, Braided")
     expect(row.text()).toContain('×4')
     expect(row.findAll('.item-use-pill').map(p => p.text())).toEqual(['For sale · 3', 'Household · 1'])
+    const groupMenu = row.get('button[aria-haspopup="menu"]')
+    await groupMenu.trigger('click')
+    expect(row.findAll('[role="menuitem"]').map(b => b.text())).toEqual(['View', 'Go to place', 'Move', 'Details', 'Intended use & batch'])
+    expect(row.findAll('[role="menuitem"]')[1]!.attributes('disabled')).toBeDefined()
+    await row.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
     expect(f.fetcher.mock.calls.some(([req]) => (req as Request).url.endsWith('/stock-details'))).toBe(false)
-    await row.get('[aria-label^="Show units,"]').trigger('click')
+    await row.get('button.stock-chevron').trigger('click')
     await flushPromises()
     expect(row.findAll('.stock-unit-list li').map(n => n.text())).toHaveLength(4)
-    expect(row.get('.stock-unit-list').text()).toContain('Unit 3')
-    const button = row.get('[aria-label="Edit details, ' + f.rows[0]!.displayGroup!.label + ', unit 2"]')
-    ;(button.element as HTMLElement).focus()
-    await button.trigger('click')
-    await flushPromises()
+    expect(row.get('.stock-unit-list').text()).toContain("3' · White · Braided")
+    expect(row.get('button.stock-chevron').attributes('aria-expanded')).toBe('true')
+    expect(row.findAll('.stock-place-line')).toHaveLength(5)
+    const singleMember = row.findAll('.stock-unit-list li')[3]!
+    await singleMember.get('button[aria-haspopup="menu"]').trigger('click')
+    expect(singleMember.findAll('[role="menuitem"]').map(b => b.text())).toEqual(['View', 'Go to place', 'Move', 'Details', 'Intended use & batch', 'Serial & model', 'Purchase & warranty'])
+    await singleMember.get('[role="menu"]').trigger('keydown', { key: 'Escape' })
+    await selectMenu(row.findAll('.stock-unit-list li')[1]!, 'Details')
     const dialog = wrapper.get('dialog')
     expect(dialog.text()).toContain('Unit 2')
     expect(dialog.find('#apply-detail-count').exists()).toBe(false)
@@ -188,17 +208,89 @@ describe('stock rows and details', () => {
     wrapper.unmount()
   })
 
+  it('names expanded items by serial, recorded purchase date, then a fallback ordinal', async () => {
+    const f = fixture([1, 1, 1])
+    for (const row of f.rows) { row.details = []; row.displayGroup!.label = item.name }
+    f.serials.set(f.rows[0]!.placement.id, 'A1B2-77')
+    f.rows[1]!.purchasedOn = '2026-12-28'
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
+      global: { stubs: { LocalMediaGallery: true } } })
+    await flushPromises()
+    await wrapper.get('.stock-chevron').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.stock-unit-list .stock-primary').map(button => button.attributes('aria-label')))
+      .toEqual(['View Serial A1B2-77 ×1', 'View 28 Dec 2026 ×1', 'View Item 3 ×1'])
+    wrapper.unmount()
+  })
+
   it('uses the first 50 exact members then requests the next anchored member page', async () => {
     const f = fixture(Array.from({ length: 52 }, () => 1))
-    const wrapper = mount(LocalStockGroupUnits, { props: { row: f.rows[0]!, inventory: f.inventory } })
-    await wrapper.get('[aria-label^="Show units,"]').trigger('click')
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false }, global: { stubs: { LocalMediaGallery: true } } })
     await flushPromises()
-    expect(wrapper.findAll('li')).toHaveLength(50)
+    await wrapper.get('button.stock-chevron').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.stock-unit-list li')).toHaveLength(50)
     await wrapper.get('[aria-label^="Show more,"]').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('li')).toHaveLength(52)
+    expect(wrapper.findAll('.stock-unit-list li')).toHaveLength(52)
     expect(wrapper.find('[aria-label^="Show more,"]').exists()).toBe(false)
     expect(f.fetcher.mock.calls.some(([req]) => (req as Request).url.includes('/group-members?page=2&pageSize=50'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps one menu on a single item, links a real place, and uses the exact stock route for View', async () => {
+    const f = fixture([1])
+    const placeId = id(70)
+    f.rows[0]!.placement.locationId = placeId
+    f.rows[0]!.effectiveLocationId = placeId
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
+      global: { stubs: { LocalMediaGallery: true } } })
+    await flushPromises()
+    const row = wrapper.get('.item-stock-row')
+    expect(row.find('.stock-chevron').exists()).toBe(false)
+    expect(row.findAll('button[aria-haspopup="menu"]')).toHaveLength(1)
+    expect(row.get('.stock-place-link').attributes('href')).toBe('#/groups/' + session.groupId + '/locations/' + placeId)
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe('1 item in 1 place')
+    await row.get('button[aria-haspopup="menu"]').trigger('click')
+    expect(row.findAll('[role="menuitem"]').map(b => b.text())).toEqual(['View', 'Go to place', 'Move', 'Details', 'Intended use & batch', 'Serial & model', 'Purchase & warranty'])
+    expect(row.findAll('[role="menuitem"]')[1]!.attributes('disabled')).toBeUndefined()
+    await row.get('[role="menuitem"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('stockSelection')).toEqual([[f.rows[0]!.placement.id]])
+    wrapper.unmount()
+  })
+
+  it('shows the boxed group menu and the box link without per-unit actions', async () => {
+    const f = fixture()
+    const box: V1['Container'] = { id: id(70), groupId: item.groupId, version: 1, number: 14, label: 'Cables',
+      description: null, locationId: null, moveStatus: null, containerType: null, size: null, bodyColor: null,
+      lidColor: null, storedFor: null, qrStatus: 'unlabelled', contentsStatus: 'unknown' }
+    for (const match of f.rows) { match.container = box; match.placement.containerId = box.id }
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
+      global: { stubs: { LocalMediaGallery: true } } })
+    await flushPromises()
+    const row = wrapper.get('.item-stock-row')
+    expect(row.get('.stock-box-link').attributes('href')).toBe('#/groups/' + session.groupId + '/boxes/' + box.id)
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe('4 items in 1 place')
+    await row.get('button[aria-haspopup="menu"]').trigger('click')
+    expect(row.findAll('[role="menuitem"]').map(b => b.text())).toEqual(['View', 'Go to box', 'Move', 'Details', 'Intended use & batch'])
+    await row.findAll('[role="menuitem"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('box')).toEqual([[box.id]])
+    wrapper.unmount()
+  })
+
+  it('opens the group for choosing an exact item rather than moving an arbitrary member', async () => {
+    const f = fixture()
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
+      global: { stubs: { LocalMediaGallery: true } } })
+    await flushPromises()
+    const row = wrapper.get('.item-stock-row')
+    await selectMenu(row, 'Move')
+    expect(row.get('.stock-chevron').attributes('aria-expanded')).toBe('true')
+    expect(row.text()).toContain('Choose an item to move')
+    expect(wrapper.emitted('stockAction')).toBeUndefined()
+    expect(f.writes).toHaveLength(0)
     wrapper.unmount()
   })
 
@@ -254,15 +346,14 @@ describe('stock rows and details', () => {
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
       global: { stubs: { LocalMediaGallery: true } }, attachTo: document.body })
     await flushPromises()
-    const button = wrapper.get('[aria-label^="Edit details, USB-C cable"]')
+    const row = wrapper.get('.item-stock-row')
+    const button = row.get('button[aria-haspopup="menu"]')
     ;(button.element as HTMLElement).focus()
-    await button.trigger('click')
-    await flushPromises()
+    await selectMenu(row, 'Details')
     await wrapper.get('dialog').findAll('button').find(b => b.text() === 'Cancel')!.trigger('click')
     await flushPromises()
     expect(document.activeElement).toBe(button.element)
-    await button.trigger('click')
-    await flushPromises()
+    await selectMenu(row, 'Details')
     await wrapper.get('#segment-purchaseStore').setValue('Shop')
     expect(wrapper.get('dialog button[type="submit"]').attributes('disabled')).toBeDefined()
     await wrapper.get('#segment-purchaseStore').setValue('New shop')
@@ -291,7 +382,7 @@ describe('stock rows and details', () => {
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
       global: { stubs: { LocalMediaGallery: true } } })
     await flushPromises()
-    await wrapper.get('[aria-label^="Edit details, USB-C cable"]').trigger('click')
+    await selectMenu(wrapper.get('.item-stock-row'), 'Details')
     await flushPromises()
     await wrapper.get('#segment-purchaseStore').setValue('New shop')
     await wrapper.get('dialog form').trigger('submit')
@@ -391,7 +482,7 @@ describe('stock rows and details', () => {
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
       global: { stubs: { LocalMediaGallery: true } } })
     await flushPromises()
-    await wrapper.get('[aria-label^="Edit details, USB-C cable"]').trigger('click')
+    await selectMenu(wrapper.get('.item-stock-row'), 'Details')
     await flushPromises()
     await wrapper.get('#segment-purchaseStore').setValue('New shop')
     f.loseResponse()
