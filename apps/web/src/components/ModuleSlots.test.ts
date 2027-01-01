@@ -44,7 +44,7 @@ describe('module slots', () => {
       h(ModuleItemSlots, { place: 'sections', item, context }),
       h(ModuleScanActions, { resolution }),
       h(ModuleSettingsGroups, { tab: 'workspaces', inventory, groupId }),
-      h(ModuleSettingsGroups, { tab: 'account', inventory, groupId }),
+      h(ModuleSettingsGroups, { tab: 'scanner', inventory, groupId }),
     ]) }), { global: f.global })
     try {
       expect(w.text()).toContain('Fixture section')

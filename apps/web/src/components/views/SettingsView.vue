@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import type { LocalInventory } from '../../localApi'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { LocalApiError, newActionKey, type LocalInventory } from '../../localApi'
 import type { InventoryClient } from '../../packingQuantity'
 import { defaultSettingsTab, localRouteHash, settingsTabs, type SettingsRoute, type SettingsTab, type WarrantyPolicyRoute } from '../../localRoutes'
 import { useRouteStore } from '../../stores/route'
@@ -8,7 +8,8 @@ import ModuleSettingsGroups from '../ModuleSettingsGroups.vue'
 import LocalWorkspaceSettings from '../LocalWorkspaceSettings.vue'
 import LocalWarrantyPolicies from '../LocalWarrantyPolicies.vue'
 import ScannerSettings from '../ScannerSettings.vue'
-import HouseholdCurrencySettings from '../HouseholdCurrencySettings.vue'
+import SettingRow from '../SettingRow.vue'
+import { groupSettings, knownSetting, settingLevel, settingText } from '../../settingsCopy'
 
 const props = defineProps<{
   inventory: InventoryClient
@@ -24,20 +25,100 @@ const emit = defineEmits<{
   retry: []
   editing: [boolean]
   expired: []
-  signOut: []
 }>()
 const routeStore = useRouteStore()
 const phone = ref(window.innerWidth <= 700)
 const title = ref<HTMLElement | null>(null)
 const nav = ref<HTMLElement | null>(null)
-const activeTab = computed(() => props.route.kind === 'warranty-policy' ? 'workspaces' : props.route.tab)
-const labels: Record<SettingsTab, string> = { account: 'Account', household: 'Household', workspaces: 'Workspaces', scanner: 'Scanner' }
+const activeTab = computed(() => props.route.kind === 'warranty-policy' ? 'household' : props.route.tab)
+type Setting = LocalInventory['Setting']
+type Value = LocalInventory['SetSetting']['value']
+const records = shallowRef<Setting[]>([])
+const registryLoading = ref(false)
+const registrySaving = ref(false)
+const registryError = ref('')
+const registryNotice = ref('')
+const retries = ref<Partial<Record<Setting['key'], { value: Value }>>>({})
+let alive = true
+
+// Keep the existing device and non-setting groups; the registry determines
+// the rest of the group and row structure. Account/Admin are not available.
+const nonSettingGroups = { policies: 'household', workspaces: 'workspaces', deviceFeedback: 'scanner' } as const
+const visibleTabs = computed(() => {
+  const tabs = new Set<string>([...records.value.map(setting => setting.tab), ...Object.values(nonSettingGroups)])
+  return settingsTabs.filter(tab => tabs.has(tab))
+})
+const groups = computed(() => activeTab.value ? groupSettings(records.value, activeTab.value) : [])
+const tabLabel = (tab: SettingsTab) => settingText('tab.' + tab)
+function expired(cause: unknown) {
+  if (cause instanceof LocalApiError && cause.status === 401) {
+    emit('expired')
+    return true
+  }
+  return false
+}
+async function loadRegistry(message = '') {
+  registryLoading.value = true
+  registryError.value = ''
+  registryNotice.value = ''
+  try {
+    const result = await props.inventory.settings()
+    if (!alive) return
+    records.value = result.data.settings.filter(knownSetting)
+    registryNotice.value = message
+    // If the refreshed value already matches the attempt, no write is needed.
+    for (const row of records.value) {
+      const retry = retries.value[row.key]
+      if (retry && (retry.value === row.value || (retry.value === null && settingLevel(row)?.value === null)))
+        delete retries.value[row.key]
+    }
+  } catch (cause) {
+    if (!alive || expired(cause)) return
+    // Never offer a write against versions that could not be refreshed.
+    records.value = []
+    registryError.value = 'Couldn’t load settings. Retry.'
+  } finally {
+    if (alive) registryLoading.value = false
+  }
+}
+async function changeSetting(setting: Setting, value: Value) {
+  if (registryLoading.value || registrySaving.value) return
+  const current = records.value.find(row => row.key === setting.key)
+  if (current !== setting) return
+  const level = settingLevel(current)
+  if (!level?.canChange) return
+  registrySaving.value = true
+  emit('editing', true)
+  registryNotice.value = ''
+  registryError.value = ''
+  delete retries.value[setting.key]
+  try {
+    await props.inventory.updateSetting(setting.key, level.level, { value }, level.version, newActionKey())
+    if (alive) await loadRegistry('Saved')
+  } catch (cause) {
+    if (!alive || expired(cause)) return
+    if (cause instanceof LocalApiError && cause.status === 412) {
+      // Retain the attempted choice, not the old version or idempotency key.
+      retries.value[setting.key] = { value }
+      await loadRegistry('Changed elsewhere. Reloaded.')
+    } else {
+      // An uncertain outcome is reviewed by reading, never by replay.
+      await loadRegistry('Couldn’t confirm the change. Reloaded.')
+    }
+  } finally {
+    if (alive) { registrySaving.value = false; emit('editing', false) }
+  }
+}
 function resize() {
   phone.value = window.innerWidth <= 700
-  if (!phone.value && !activeTab.value) routeStore.setRoute(tabRoute(defaultSettingsTab()), true)
+  if (!phone.value && !activeTab.value) routeStore.setRoute(tabRoute(defaultSettingsTab(visibleTabs.value)), true)
 }
-onMounted(() => window.addEventListener('resize', resize))
-onBeforeUnmount(() => window.removeEventListener('resize', resize))
+onMounted(() => { window.addEventListener('resize', resize); void loadRegistry() })
+onBeforeUnmount(() => {
+  alive = false
+  window.removeEventListener('resize', resize)
+  if (registrySaving.value) emit('editing', false)
+})
 function tabRoute(tab?: SettingsTab): SettingsRoute {
   return { kind: 'settings', groupId: props.groupId, ...(tab ? { tab } : {}) }
 }
@@ -60,33 +141,38 @@ function openWarrantyPolicies(policyId?: string, operation?: 'new' | 'edit') {
 
 <template>
   <section class="local-settings settings-shell" aria-label="Settings">
-    <h1 v-if="route.kind !== 'warranty-policy'" ref="title" tabindex="-1">{{ phone && activeTab ? labels[activeTab] : 'Settings' }}</h1>
+    <h1 v-if="route.kind !== 'warranty-policy'" ref="title" tabindex="-1">{{ phone && activeTab ? tabLabel(activeTab) : 'Settings' }}</h1>
     <div class="settings-layout">
       <nav v-if="!phone || !activeTab" ref="nav" class="settings-nav" aria-label="Settings tabs">
-        <button v-for="tab in settingsTabs" :key="tab" type="button" :data-tab="tab"
+        <button v-for="tab in visibleTabs" :key="tab" type="button" :data-tab="tab"
           :aria-current="activeTab === tab ? 'page' : undefined" :disabled="routeStore.navigationLocked"
-          @click="selectTab(tab)">{{ labels[tab] }} <span v-if="phone" aria-hidden="true">›</span></button>
+          @click="selectTab(tab)">{{ tabLabel(tab) }} <span v-if="phone" aria-hidden="true">›</span></button>
       </nav>
       <div v-if="activeTab" class="settings-groups">
         <button v-if="phone && route.kind !== 'warranty-policy'" class="small-action settings-back" type="button" :disabled="routeStore.navigationLocked" @click="back">Back</button>
         <LocalWarrantyPolicies v-if="route.kind === 'warranty-policy'" :key="localRouteHash(route)" :route="route" :inventory="inventory"
-          @navigate="openWarrantyPolicies" @back="selectTab('workspaces')" @editing="emit('editing', $event)" @expired="emit('expired')" />
-        <section v-else-if="activeTab === 'account'" class="detail" aria-label="Sign out">
-          <h2>Sign out</h2>
-          <p class="subtle">Your account</p>
-          <button class="small-action settings-action" type="button" :disabled="routeStore.navigationLocked" @click="emit('signOut')">Sign out</button>
-        </section>
-        <HouseholdCurrencySettings v-else-if="activeTab === 'household'" :inventory="inventory" @editing="emit('editing', $event)" @expired="emit('expired')" />
-        <template v-else-if="activeTab === 'workspaces'">
-          <LocalWorkspaceSettings :preferences="preferences" :loading="loading" :saving="saving" :error="error" @save="emit('save', $event)" @retry="emit('retry')" />
-          <section class="detail" aria-label="Warranty policies">
-            <h2>Warranty policies</h2>
-            <p class="subtle">This household</p>
-            <p>Manage reusable warranty extension definitions shared by your household.</p>
-            <button class="small-action settings-action" type="button" :disabled="saving" @click="openWarrantyPolicies()">Manage</button>
+          @navigate="openWarrantyPolicies" @back="selectTab('household')" @editing="emit('editing', $event)" @expired="emit('expired')" />
+        <template v-else>
+          <p v-if="registryLoading" role="status">Loading settings…</p>
+          <p v-if="registryNotice" role="status">{{ registryNotice }}</p>
+          <div v-if="registryError" role="alert">{{ registryError }}
+            <button type="button" class="small-action" :disabled="registrySaving" @click="loadRegistry()">Retry</button>
+          </div>
+          <section v-for="group in groups" :key="group.key" class="detail" :aria-label="group.label">
+            <h2>{{ group.label }}</h2>
+            <SettingRow v-for="setting in group.rows" :key="setting.key" :setting="setting"
+              :busy="registryLoading || registrySaving" :retry="retries[setting.key]" @save="changeSetting(setting, $event)" />
           </section>
+          <section v-if="activeTab === nonSettingGroups.policies" class="detail" aria-label="Purchases &amp; warranties">
+            <h2>Purchases &amp; warranties</h2>
+            <div class="workspace-setting-row">
+              <span><strong>Warranty policies</strong><small>Manage shared extended warranty policies.</small></span>
+              <button class="small-action settings-action" type="button" :disabled="routeStore.navigationLocked" @click="openWarrantyPolicies()">Manage</button>
+            </div>
+          </section>
+          <LocalWorkspaceSettings v-if="activeTab === nonSettingGroups.workspaces" :preferences="preferences" :loading="loading" :saving="saving" :error="error" @save="emit('save', $event)" @retry="emit('retry')" />
+          <ScannerSettings v-if="activeTab === nonSettingGroups.deviceFeedback" />
         </template>
-        <ScannerSettings v-else-if="activeTab === 'scanner'" />
         <ModuleSettingsGroups v-if="route.kind === 'settings'" :tab="activeTab" :inventory="inventory" :group-id="groupId" />
       </div>
     </div>

@@ -3067,3 +3067,16 @@ Existing tests changed: fixtures that wrote the two old columns, or read them; t
 | `stock_acquisitions.store` | Not read | It belongs to the paused costing. To add when costing is activated |
 | Opt-in | `local_store_names` in `create_read_routes`, off by default | The hosted service shares the routes and does not get this one |
 | What was typed | In the address, as in every existing search | An access log would contain it. The Mac preview writes none. Our own log lines contain neither the text nor a store |
+
+## 2027-01-01 — Generated settings screen (#287, #274 phase 2)
+
+The settings screen consumes the generated Settings read and writes one setting
+at one level with its current version. Global changes remain Administration's
+scope. Household rows edit the household level, and other rows use their most
+specific non-global level. The existing Scanner device preferences stay local.
+The server remains authoritative for authorization and effective values.
+A stale write refreshes the effective values and retains the attempted choice
+for an explicit retry with a new key; uncertain writes refresh without replay.
+The existing Account URL redirects to Household; sign out stays in the avatar.
+Warranty policies retain their original URLs and return to Household; workspace
+module groups continue through the existing slot.

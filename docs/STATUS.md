@@ -1,5 +1,15 @@
 # BoxTrack — Status
 
+## UI workstream — Generated settings screen (#287), 2027-01-01
+
+Branch `generated-settings-287`, based on verified main `9a89e0e`. Settings
+rows use the registry read and versioned per-level writes, one layout and
+shared controls. Labels and hints are checked against declared copy keys.
+Account is hidden, warranty policies are under Household, and existing
+workspace slots and local scanner feedback are preserved. Synthetic phone
+and desktop Settings checks updated. Front end only; no API, generated type,
+schema, dependency or deployment change. CI and visual evidence in the PR.
+
 ## Server workstream — Store names for suggestions (#272 part 3), 2026-12-31
 
 Branch `store-names-272` on verified main `a88233c` (#278 merged).

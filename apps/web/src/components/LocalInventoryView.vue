@@ -456,6 +456,8 @@ async function applyRoute(route: LocalRoute | null, request: number, hash: strin
   }
   if (route.kind === 'settings' || route.kind === 'warranty-policy') {
     task.value = 'settings'
+    if (route.kind === 'settings' && route.tab && localRouteHash(route) !== window.location.hash)
+      setRoute(route, true)
     if (route.kind === 'settings' && !route.tab && window.innerWidth > 700)
       setRoute({ ...route, tab: defaultSettingsTab() }, true)
     if (route.kind === 'settings' && route.tab === 'workspaces') void loadPreferences()
@@ -1207,7 +1209,7 @@ onBeforeUnmount(() => {
       <SettingsView v-else-if="currentRoute?.kind === 'warranty-policy' || currentRoute?.kind === 'settings'"
         :route="currentRoute" :inventory="inventory" :group-id="groupId"
         :preferences="preferences" :loading="preferencesLoading" :saving="preferencesSaving" :error="preferencesError"
-        @save="savePreferences" @retry="loadPreferences" @sign-out="emit('signOut')" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
+        @save="savePreferences" @retry="loadPreferences" @editing="managerEditing = $event" @expired="failed(new LocalApiError(401, undefined, null))" />
       <LabelsView v-else-if="currentRoute?.kind === 'workspace' && currentRoute.page === 'labels'" :inventory="inventory" :locations="locations"
         @box="openLabelBox" @location="openManager('locations', null, $event)" @expired="failed(new LocalApiError(401, undefined, null))" />
       <template v-else>
