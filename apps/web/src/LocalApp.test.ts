@@ -2501,7 +2501,7 @@ describe('first Mac feedback', () => {
     await flushPromises()
     expect(window.location.hash).toBe(parent + '?purpose=household&expiresBy=2027-06-01')
     const detail = wrapper.get('[aria-label="Item information"]')
-    expect(detail.text()).toContain('1 of 1')
+    expect(detail.text()).toContain('2 of 2 items in 1 place')
     expect(detail.text()).toContain('Current stock only')
     expect(detail.get('.item-use-pill').text()).toBe('Household')
     const original = detail.element
@@ -2512,12 +2512,12 @@ describe('first Mac feedback', () => {
     expect(f.fetcher.mock.calls.filter(([r]) => {
       const url = new URL((r as Request).url)
       return url.pathname === base + '/stock' && url.searchParams.get('itemId') === item.id && !url.searchParams.has('purpose')
-    })).toHaveLength(1)
+    })).toHaveLength(0)
     window.history.replaceState(null, '', parent + '?purpose=sale')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
     expect(wrapper.get('[aria-label="Item information"]').element).toBe(original)
-    expect(detail.text()).toContain('0 of 1')
+    expect(detail.text()).toContain('0 of 2 items in 0 places')
     expect(detail.text()).toContain('No stock matches')
     await detail.findAll('button').find(b => b.text() === 'Clear filters')!.trigger('click')
     await flushPromises()

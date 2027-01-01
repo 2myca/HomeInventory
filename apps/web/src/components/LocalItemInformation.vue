@@ -790,8 +790,8 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++boxes
                 @toggle="toggle" @view="selectStock(row.placement.id)" />
               <p v-if="filtered && groupFor(row) && !wholeSegment(row)" class="subtle stock-group-filter-note">Whole group · not just filter matches</p>
             </template>
-            <template #member="{ member, number, name, exact, disabled }">
-              <StockPlaceRow :name="name" :quantity="number !== undefined ? '×1' : stockQuantitySuffix(member.quantity)"
+            <template #member="{ member, number, label, exact, disabled }">
+              <StockPlaceRow :name="label" :quantity="number !== undefined ? '×1' : stockQuantitySuffix(member.quantity)"
                 :box-name="boxName(exact)" :box-href="boxHref(exact)" :place-name="stockPlaceName(exact)" :place-href="placeHref(exact)"
                 :pills="rowMarkers(modules, member)" :actions="stockActions(row, () => {}, member, number, exact, disabled)"
                 :disabled="disabled" @view="selectStock(member.placementId)" />

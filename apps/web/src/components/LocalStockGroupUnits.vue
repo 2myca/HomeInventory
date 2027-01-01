@@ -120,7 +120,7 @@ async function showMore() {
       <ol v-if="units.length" ref="unitList" class="stock-unit-list" :aria-label="'Items, ' + displayGroupLabel(row)">
         <li v-for="unit in units" :key="unit.number">
           <slot v-if="exactRows.has(unit.member.placementId)" name="member" :member="unit.member" :number="counted ? unit.number : undefined"
-            :name="memberName(unit)" :exact="exactRows.get(unit.member.placementId)!.row" :disabled="disabled || !!error" />
+            :label="memberName(unit)" :exact="exactRows.get(unit.member.placementId)!.row" :disabled="disabled || !!error" />
         </li>
       </ol>
       <button v-if="more && !error" type="button" class="small-action" :disabled="disabled || busy"

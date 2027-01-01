@@ -417,7 +417,7 @@ async function captureStockDetails(page, groupId, name) {
   await row.locator('.stock-unit-list').scrollIntoViewIfNeeded()
   await page.screenshot({ path: join(output, 'stock-details-expanded-' + name + '.png'), animations: 'disabled' })
   const edit = row.getByRole('button', { name: /^More actions for / }).first()
-  await edit.scrollIntoViewIfNeeded()
+  await edit.evaluate(el => el.scrollIntoView({ block: 'center' }))
   await edit.click()
   const menu = page.getByRole('menu', { name: /^More actions for / })
   await menu.waitFor()
