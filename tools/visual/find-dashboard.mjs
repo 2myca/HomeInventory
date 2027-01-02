@@ -482,12 +482,15 @@ async function captureSettings(page, groupId, name) {
   const nav = page.getByRole('navigation', { name: 'Settings tabs' })
   const section = page.getByRole('region', { name: 'Settings', exact: true })
   await page.goto(new URL('/#/settings', base).href)
-  await section.getByLabel('Currency', { exact: true }).waitFor()
-  if (!await section.getByLabel('Currency', { exact: true }).evaluate(el =>
+  await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
+  if (!await section.getByRole('combobox', { name: 'Default currency', exact: true }).evaluate(el =>
     el instanceof HTMLSelectElement && el.classList.contains('select-field') &&
     el.getBoundingClientRect().height >= 44 && getComputedStyle(el).appearance === 'none'))
     throw new Error('Household currency does not use the shared native select')
   if (!page.url().endsWith(root + '/household')) throw new Error('Legacy Settings did not redirect to Household')
+  await page.goto(new URL('/' + root + '/account', base).href)
+  await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
+  if (!page.url().endsWith(root + '/household')) throw new Error('Hidden Account URL did not redirect to Household')
   const mainNav = page.getByRole('navigation', { name: 'Main navigation' })
   await mainNav.getByRole('button', { name: 'Home', exact: true }).click()
   await page.getByRole('heading', { level: 1, name: 'Home', exact: true }).waitFor()
@@ -497,7 +500,7 @@ async function captureSettings(page, groupId, name) {
   } else {
     await mainNav.getByRole('button', { name: 'Settings', exact: true }).click()
   }
-  await section.getByLabel('Currency', { exact: true }).waitFor()
+  await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
   if (!page.url().endsWith(root + '/household')) throw new Error('Settings entry did not open Household')
   await page.screenshot({ path: join(output, 'find-settings-default-' + name + '.png'), animations: 'disabled' })
   if (mobile) {
@@ -507,7 +510,7 @@ async function captureSettings(page, groupId, name) {
     if (!page.url().endsWith(root) || await section.locator('.settings-groups').count()) throw new Error('Phone Settings Back did not open the list')
     await page.screenshot({ path: join(output, 'find-settings-list-mobile.png'), animations: 'disabled' })
   } else if ((await nav.locator('[aria-current="page"]').innerText()).trim() !== 'Household') throw new Error('Household is not the selected Settings tab')
-  const names = ['Account', 'Household', 'Workspaces', 'Scanner']
+  const names = ['Household', 'Workspaces', 'Scanner']
   if (JSON.stringify(await nav.getByRole('button').evaluateAll(buttons => buttons.map(button => button.textContent.replace('›', '').trim()))) !== JSON.stringify(names))
     throw new Error('Unexpected visible Settings tabs')
   for (const tab of names) {
@@ -515,8 +518,10 @@ async function captureSettings(page, groupId, name) {
     if (!page.url().endsWith(root + '/' + tab.toLowerCase())) throw new Error('Wrong Settings URL for ' + tab)
     if (mobile) await nav.waitFor({ state: 'hidden' })
     if (tab === 'Household') {
-      await section.getByLabel('Currency', { exact: true }).waitFor()
-      await section.getByLabel('Currency', { exact: true }).selectOption('more')
+      await section.getByRole('combobox', { name: 'Default currency', exact: true }).waitFor()
+      await section.getByRole('switch', { name: 'Online barcode lookup', exact: true }).waitFor()
+      await section.getByRole('region', { name: 'Purchases & warranties' }).getByRole('button', { name: 'Manage' }).waitFor()
+      await section.getByRole('combobox', { name: 'Default currency', exact: true }).selectOption('more')
       await section.getByRole('combobox', { name: 'Search currencies', exact: true }).waitFor()
       await section.getByRole('combobox', { name: 'Search currencies', exact: true }).fill('Swedish krona')
       await section.getByRole('option', { name: /SEK/ }).waitFor()
@@ -524,7 +529,7 @@ async function captureSettings(page, groupId, name) {
       await section.getByRole('button', { name: 'Cancel currency search' }).click()
     } else if (tab === 'Workspaces') {
       await section.getByRole('region', { name: 'Visible workspaces' }).getByRole('switch').first().waitFor()
-      await section.getByRole('region', { name: 'Warranty policies' }).getByRole('button', { name: 'Manage' }).waitFor()
+      if (await section.getByRole('region', { name: 'Purchases & warranties' }).count()) throw new Error('Warranty policies remain in Workspaces')
     } else if (tab === 'Scanner') {
       await section.getByRole('switch', { name: 'Beep when a code is scanned' }).waitFor()
     }
@@ -532,9 +537,9 @@ async function captureSettings(page, groupId, name) {
       throw new Error('Settings horizontal overflow: ' + tab + ' ' + name)
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.screenshot({ path: join(output, 'find-settings-' + tab.toLowerCase() + '-' + name + '.png'), animations: 'disabled' })
-    if (tab === 'Workspaces' && mobile) {
-      await section.getByRole('region', { name: 'Warranty policies' }).scrollIntoViewIfNeeded()
-      await page.screenshot({ path: join(output, 'find-settings-workspaces-mobile-bottom.png'), animations: 'disabled' })
+    if (tab === 'Household' && mobile) {
+      await section.getByRole('region', { name: 'Purchases & warranties' }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(output, 'find-settings-household-mobile-bottom.png'), animations: 'disabled' })
     }
     if (mobile) {
       await section.getByRole('button', { name: 'Back', exact: true }).click()

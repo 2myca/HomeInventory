@@ -62,10 +62,10 @@ describe('local shareable routes', () => {
       expect(parseLocalRoute(root + bad)).toBeNull()
   })
   it('prefers Household without changing tab order and falls back to the first visible tab', () => {
-    expect(settingsTabs).toEqual(['account', 'household', 'workspaces', 'scanner'])
+    expect(settingsTabs).toEqual(['household', 'workspaces', 'scanner'])
     expect(defaultSettingsTab()).toBe('household')
     expect(defaultSettingsTab(['workspaces', 'household', 'scanner'])).toBe('household')
-    expect(defaultSettingsTab(['account', 'workspaces', 'scanner'])).toBe('account')
+    expect(defaultSettingsTab(['workspaces', 'scanner'])).toBe('workspaces')
     expect(defaultSettingsTab(['scanner', 'workspaces'])).toBe('scanner')
     expect(defaultSettingsTab([])).toBeUndefined()
   })
@@ -73,11 +73,12 @@ describe('local shareable routes', () => {
     const root = '#/groups/' + groupId + '/settings'
     expect(parseLocalRoute(root)).toEqual({ kind: 'settings', groupId })
     expect(localRouteHash({ kind: 'settings', groupId })).toBe(root)
-    for (const tab of ['account', 'household', 'workspaces', 'scanner'] as const) {
+    for (const tab of ['household', 'workspaces', 'scanner'] as const) {
       const route = { kind: 'settings', groupId, tab } as const
       expect(parseLocalRoute(root + '/' + tab)).toEqual(route)
       expect(localRouteHash(route)).toBe(root + '/' + tab)
     }
+    expect(parseLocalRoute(root + '/account')).toEqual({ kind: 'settings', groupId, tab: 'household' })
     for (const suffix of ['/billing', '/administration', '/general', '/pack', '/labels', '/Account', '/scanner/', '/account?save=true'])
       expect(parseLocalRoute(root + suffix)).toBeNull()
   })

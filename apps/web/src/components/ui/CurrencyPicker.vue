@@ -9,6 +9,9 @@ const props = defineProps<{
   defaultCurrency?: string
   allowedCodes?: readonly string[]
   active?: boolean
+  externalLabel?: boolean
+  describedBy?: string
+  disabled?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 const select = ref<InstanceType<typeof SelectField> | null>(null)
@@ -34,11 +37,13 @@ function close(restoreFocus = true) {
   if (restoreFocus) void nextTick(() => select.value?.focus())
 }
 function choose(code: string) {
+  if (props.disabled) return
   if (!options.value.includes(code) && !available.value.includes(code)) return
   emit('update:modelValue', code)
   close()
 }
 function change(event: Event) {
+  if (props.disabled) return
   const element = event.target as HTMLSelectElement
   if (element.value === 'more') {
     element.value = props.modelValue
@@ -48,12 +53,13 @@ function change(event: Event) {
   } else choose(element.value)
 }
 watch(() => props.active, value => { if (value === false) close(false) })
+watch(() => props.disabled, value => { if (value) close(false) })
 </script>
 
 <template>
   <div class="currency-field">
-    <label :for="id">Currency</label>
-    <SelectField :id="id" ref="select" :value="modelValue" @change="change">
+    <label v-if="!externalLabel" :for="id">Currency</label>
+    <SelectField :id="id" ref="select" :value="modelValue" :disabled="disabled" :aria-describedby="describedBy" @change="change">
       <option v-for="code in options" :key="code" :value="code">{{ code }}</option>
       <option value="more">More currencies…</option>
     </SelectField>

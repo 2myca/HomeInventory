@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import LocalApp from './LocalApp.vue'
 import LocalCameraScanner from './components/LocalCameraScanner.vue'
+import { settingsFixture } from './settingsFixtures'
 import { labelCode } from './labelCode'
 import { roomGallery, rankedRoomGallery } from './roomGallery'
 import { createLocalApi, type LocalInventory, type LocalSession } from './localApi'
@@ -152,6 +153,7 @@ function fixture() {
       return new Response(null, { status: 204 })
     }
     if (!signedIn) return json({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)
+    if (path === base + '/settings') return json({ data: { settings: settingsFixture() }, meta: { requestId: 'fixture' } })
     if (path === base + '/household-settings') return json({ data: { version: 1, defaultCurrency: 'CAD' }, meta: { requestId: 'fixture' } })
     if (path === base + '/packing-session' || path.startsWith(base + '/packing-session/')) {
       if (request.method === 'POST') {
@@ -715,7 +717,7 @@ beforeEach(() => { window.history.replaceState(null, '', window.location.pathnam
 afterEach(() => { window.history.replaceState(null, '', window.location.pathname + window.location.search) })
 
 describe('modern authenticated Vue entry', () => {
-  it.each(['#/settings', settingsRoot])('redirects %s to Household, shows working tabs in order and routes to their groups', async hash => {
+  it.each(['#/settings', settingsRoot, settingsRoot + '/account'])('redirects %s to Household, shows working tabs in order and routes to their groups', async hash => {
     const f = fixture()
     f.signIn()
     window.history.replaceState(null, '', hash)
@@ -724,18 +726,16 @@ describe('modern authenticated Vue entry', () => {
       await flushPromises()
       expect(window.location.hash).toBe(settingsRoot + '/household')
       const tabs = wrapper.get('nav[aria-label="Settings tabs"]')
-      expect(tabs.findAll('button').map(button => button.text())).toEqual(['Account', 'Household', 'Workspaces', 'Scanner'])
+      expect(tabs.findAll('button').map(button => button.text())).toEqual(['Household', 'Workspaces', 'Scanner'])
       expect(tabs.get('[aria-current="page"]').text()).toBe('Household')
-      expect(wrapper.get('[aria-label="Default currency"]').text()).toContain('This household')
-      expect(wrapper.get<HTMLSelectElement>('#household-currency').element.value).toBe('CAD')
-      await tabs.get('[data-tab=account]').trigger('click')
-      await flushPromises()
-      expect(window.location.hash).toBe(settingsRoot + '/account')
-      expect(wrapper.get('[aria-label="Sign out"]').text()).toContain('Your account')
+      expect(wrapper.get('[aria-label="Default currency"]').text()).toContain('Instance default: CAD')
+      expect(wrapper.get('[aria-label="Purchases & warranties"]').text()).toContain('Warranty policies')
+      expect(wrapper.get<HTMLSelectElement>('#setting-household\\.currency').element.value).toBe('CAD')
+      expect(wrapper.find('[data-tab=account]').exists()).toBe(false)
       await tabs.get('[data-tab=workspaces]').trigger('click')
       await flushPromises()
       expect(wrapper.get('[aria-label="Visible workspaces"]').text()).toContain('Your account')
-      expect(wrapper.get('[aria-label="Warranty policies"]').text()).toContain('This household')
+      expect(wrapper.find('[aria-label="Purchases & warranties"]').exists()).toBe(false)
       expect(wrapper.find('.scanner-settings').exists()).toBe(false)
       await tabs.get('[data-tab=scanner]').trigger('click')
       await flushPromises()
@@ -745,12 +745,13 @@ describe('modern authenticated Vue entry', () => {
       const beep = wrapper.get('.scanner-settings input')
       const initial = (beep.element as HTMLInputElement).checked
       await beep.setValue(!initial)
-      await tabs.get('[data-tab=account]').trigger('click')
+      await tabs.get('[data-tab=household]').trigger('click')
       await tabs.get('[data-tab=scanner]').trigger('click')
       expect((wrapper.get('.scanner-settings input').element as HTMLInputElement).checked).toBe(!initial)
       await wrapper.get('.scanner-settings input').setValue(initial)
-      await tabs.get('[data-tab=account]').trigger('click')
-      await wrapper.get('[aria-label="Sign out"] button').trigger('click')
+      await tabs.get('[data-tab=household]').trigger('click')
+      await wrapper.get('[aria-label="Account options"]').trigger('click')
+      await wrapper.get('.local-signout').trigger('click')
       await flushPromises()
       expect(wrapper.get('h1').text()).toBe('Welcome to Comb.')
     } finally { wrapper.unmount() }
@@ -774,7 +775,7 @@ describe('modern authenticated Vue entry', () => {
       expect(document.activeElement).toBe(wrapper.get('[data-tab=household]').element)
       expect(wrapper.get('h1').text()).toBe('Settings')
       expect(wrapper.find('.settings-groups').exists()).toBe(false)
-      expect(wrapper.findAll('nav[aria-label="Settings tabs"] button').map(button => button.attributes('data-tab'))).toEqual(['account', 'household', 'workspaces', 'scanner'])
+      expect(wrapper.findAll('nav[aria-label="Settings tabs"] button').map(button => button.attributes('data-tab'))).toEqual(['household', 'workspaces', 'scanner'])
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
       window.dispatchEvent(new Event('resize'))
       await flushPromises()
@@ -785,10 +786,10 @@ describe('modern authenticated Vue entry', () => {
       await flushPromises()
       await wrapper.get('.settings-back').trigger('click')
       await flushPromises()
-      await wrapper.get('[data-tab=account]').trigger('click')
+      await wrapper.get('[data-tab=household]').trigger('click')
       await flushPromises()
-      expect(window.location.hash).toBe(settingsRoot + '/account')
-      expect(wrapper.get('h1').text()).toBe('Account')
+      expect(window.location.hash).toBe(settingsRoot + '/household')
+      expect(wrapper.get('h1').text()).toBe('Household')
       window.history.replaceState(null, '', settingsRoot + '/scanner')
       window.dispatchEvent(new PopStateEvent('popstate'))
       await flushPromises()
@@ -798,7 +799,7 @@ describe('modern authenticated Vue entry', () => {
       window.dispatchEvent(new PopStateEvent('popstate'))
       await flushPromises()
       expect(wrapper.text()).toContain('This link belongs to a different household.')
-      expect(wrapper.find('#household-currency').exists()).toBe(false)
+      expect(wrapper.find('#setting-household\\.currency').exists()).toBe(false)
     } finally { wrapper.unmount(); Object.defineProperty(window, 'innerWidth', width) }
   })
 
@@ -866,7 +867,8 @@ describe('modern authenticated Vue entry', () => {
       await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
       await flushPromises()
       expect(window.location.hash).toBe(settingsRoot + '/household')
-      expect(wrapper.get('[aria-label="Default currency"]').text()).toContain('This household')
+      expect(wrapper.get('[aria-label="Default currency"]').text()).toContain('Instance default: CAD')
+      expect(wrapper.get('[aria-label="Purchases & warranties"]').text()).toContain('Warranty policies')
       release()
       await flushPromises()
       await wrapper.findAll('.nav-link').find(button => button.text() === 'Labels')!.trigger('click')
@@ -2601,9 +2603,9 @@ describe('first Mac feedback', () => {
     const wrapper = mount(LocalApp, { props: { api: f.api }, attachTo: document.body })
     await flushPromises()
     await wrapper.findAll('.nav-link').find(button => button.text() === 'Settings')!.trigger('click')
-    await wrapper.get('[data-tab=workspaces]').trigger('click')
+    await wrapper.get('[data-tab=household]').trigger('click')
     await flushPromises()
-    await wrapper.get('[aria-label="Warranty policies"] button').trigger('click')
+    await wrapper.get('[aria-label="Purchases & warranties"] button').trigger('click')
     await flushPromises()
     const parent = '#/groups/' + session.groupId + '/settings/warranty-policies'
     expect(window.location.hash).toBe(parent)

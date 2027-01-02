@@ -2,11 +2,21 @@
 
 ## Item page — Stock & places rows (#290), 2027-01-01
 
-Candidate branch `stock-places-290`, merged main `c13237a` (#288 store suggestions). Front end only, awaiting review and CI.
+Candidate branch `stock-places-290`, merged main `2a3b4f4` (#289 generated settings, after #288 store suggestions). Front end only. Claude approved `809910f` with CI green; CI reruns after the main merge.
 
 - One shared row and ActionMenu for all stock and expanded items, a chevron for groups, exact box/place routes, intended-use markers and item/places totals across stock pages. Filtered totals count matching quantities, not the whole represented group; the existing whole-group notice remains.
 - Existing exact member paging and group/segment details, stock edits, movement and Undo remain authoritative. Multi-segment Move and Intended use & batch explicitly expand for an item choice rather than applying a write to an arbitrary member. No new persistence, route grammar, dependency, API or generated types.
-- Component/integration regressions and synthetic desktop/mobile collapsed, expanded and menu visual checks updated. CI pending; no local npm build or real-device validation claimed. Next: Claude review and owner merge, then the separately approved single Details sheet.
+- Component/integration regressions and synthetic desktop/mobile collapsed, expanded and menu visual checks updated. Previous head `809910f` passed CI and all six synthetic visual states; merge-head validation is tracked in PR #292. No local npm build or real-device validation claimed. Next: post-merge CI/review and owner merge, then the separately approved single Details sheet.
+
+## UI workstream — Generated settings screen (#287), 2027-01-01
+
+Branch `generated-settings-287`, based on verified main `9a89e0e`. Settings
+rows use the registry read and versioned per-level writes, one layout and
+shared controls. Labels and hints are checked against declared copy keys.
+Account is hidden, warranty policies are under Household, and existing
+workspace slots and local scanner feedback are preserved. Synthetic phone
+and desktop Settings checks updated. Front end only; no API, generated type,
+schema, dependency or deployment change. CI and visual evidence in the PR.
 
 ## UI workstream — Store suggestions (#286, #272 part 3), 2027-01-01
 
