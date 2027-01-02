@@ -77,7 +77,7 @@ describe('candidate catalogue and stock views', () => {
     expect(wrapper.get('.item-stock-row-quantity').text()).toBe('· 1g')
     expect(wrapper.get('.item-use-pill').text()).toBe('Household')
     expect(fetcher.mock.calls.filter(([req]) => new URL((req as Request).url).pathname.endsWith('/stock-details'))).toHaveLength(0)
-    await wrapper.get('[aria-label="View stock record"]').trigger('click')
+    await wrapper.get('.stock-primary').trigger('click')
     await flushPromises()
     expect(wrapper.get('h1').text()).toContain('1g recorded')
     expect(fetcher.mock.calls.filter(([req]) => new URL((req as Request).url).pathname.endsWith('/stock-details'))).toHaveLength(1)

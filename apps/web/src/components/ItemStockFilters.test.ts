@@ -77,7 +77,7 @@ describe('item stock filters', () => {
     const f = fixture()
     const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [], locationWarning: false },
       global: { stubs: { LocalMediaGallery: true } }, attachTo: document.body })
-    const stock = () => wrapper.get('[aria-label="Item stock locations"]')
+    const stock = () => wrapper.get('[aria-label="Item stock places"]')
     const requests = () => f.fetcher.mock.calls.map(([request]) => new URL((request as Request).url))
     const urls = () => requests().filter(url => url.pathname.endsWith('/stock'))
     const detailReads = () => requests().filter(url => url.pathname.endsWith('/stock-details'))
@@ -89,7 +89,7 @@ describe('item stock filters', () => {
     expect(stock().findAll('.item-stock-row').map(row => row.find('.item-use-pill').exists())).toEqual([true, true, false, false])
     expect(detailReads()).toHaveLength(0)
     await apply({ purpose: 'sale' })
-    expect(stock().text()).toContain('1 of 3')
+    expect(stock().text()).toContain('2 of 6 items in 1 place')
     expect(stock().text()).toContain('Current stock only')
     expect(stock().findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale'])
     await apply({ purpose: 'household' })
@@ -98,9 +98,9 @@ describe('item stock filters', () => {
     expect(stock().findAll('.item-stock-row')).toHaveLength(1)
     expect(stock().find('.item-use-pill').exists()).toBe(false)
     await apply({ expiry: 'unknown' })
-    expect(stock().text()).toContain('2 of 3')
+    expect(stock().text()).toContain('4 of 6 items in 1 place')
     await apply({ expiresBy: '2027-03-01', q: 'A12', containerId: box.id })
-    expect(stock().text()).toContain('1 of 3')
+    expect(stock().text()).toContain('2 of 6 items in 1 place')
     const query = urls().at(-1)!.searchParams
     expect(query.get('itemId')).toBe(item.id)
     expect(query.get('expiresBy')).toBe('2027-03-01')
@@ -112,12 +112,12 @@ describe('item stock filters', () => {
     await stock().findAll('button').find(b => b.text() === 'Clear all')!.trigger('click')
     expect(wrapper.emitted('stockFilters')?.at(-1)).toEqual([{}])
     await apply({ q: 'missing' })
-    expect(stock().text()).toContain('0 of 3')
+    expect(stock().text()).toContain('0 of 6 items in 0 places')
     expect(stock().text()).toContain('No stock matches')
-    expect(stock().get('[aria-live="polite"]').text()).toBe('0 of 3')
+    expect(stock().get('[aria-live="polite"]').text()).toBe('0 of 6 items in 0 places')
     await stock().findAll('button').find(b => b.text() === 'Clear filters')!.trigger('click')
     expect(wrapper.emitted('stockFilters')?.at(-1)).toEqual([{}])
-    expect(urls().filter(url => !['purpose', 'expiresBy', 'expiry', 'q', 'containerId'].some(key => url.searchParams.has(key)))).toHaveLength(1)
+    expect(urls().filter(url => !['purpose', 'expiresBy', 'expiry', 'q', 'containerId'].some(key => url.searchParams.has(key)))).toHaveLength(0)
     await apply({})
     expect(stock().findAll('.item-stock-row')).toHaveLength(4)
     expect(stock().findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale', 'Household'])
@@ -125,28 +125,17 @@ describe('item stock filters', () => {
     wrapper.unmount()
   })
 
-  for (const read of ['filtered', 'total'] as const) {
-    it('rejects a purpose mismatch in the ' + read + ' stock read even when details agree with the filter', async () => {
-      const f = fixture((data, params) => {
-        const isTotal = params.get('pageSize') === '1'
-        if (isTotal !== (read === 'total')) return data
-        return data.map(row => ({ ...row, match: { ...row.match, purpose: row.details.purpose === 'sale' ? null : 'sale' } }))
-      })
-      const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [],
-        locationWarning: false, stockFilters: { purpose: 'sale' } }, global: { stubs: { LocalMediaGallery: true } } })
-      await flushPromises()
-      const stock = wrapper.get('[aria-label="Item stock locations"]')
-      if (read === 'filtered') {
-        expect(stock.get('[role="alert"]').text()).toContain('Stock locations could not be loaded.')
-        expect(stock.find('.item-stock-row').exists()).toBe(false)
-      } else {
-        expect(stock.text()).toContain('Total unavailable')
-        expect(stock.get('[aria-live="polite"]').text()).toContain('1')
-        expect(stock.findAll('.item-use-pill').map(pill => pill.text())).toEqual(['For sale'])
-      }
-      wrapper.unmount()
-    })
-  }
+  it('rejects a purpose mismatch even when the detail response matches the filter', async () => {
+    const f = fixture(data => data.map(row => ({ ...row, match: { ...row.match, purpose: row.details.purpose === 'sale' ? null : 'sale' } })))
+    const wrapper = mount(LocalItemInformation, { props: { itemId: item.id, inventory: f.inventory, locations: [],
+      locationWarning: false, stockFilters: { purpose: 'sale' } }, global: { stubs: { LocalMediaGallery: true } } })
+    await flushPromises()
+    const stock = wrapper.get('[aria-label="Item stock places"]')
+    expect(stock.get('[role="alert"]').text()).toContain('Stock places could not be loaded.')
+    expect(stock.find('.item-stock-row').exists()).toBe(false)
+    expect(stock.get('[aria-live="polite"]').text()).toBe('')
+    wrapper.unmount()
+  })
 
   for (const phone of [false, true]) {
     it('opens the ' + (phone ? 'phone sheet' : 'desktop popover') + ', applies controls immediately and restores focus', async () => {

@@ -8,6 +8,8 @@ import ModuleItemSlots from './ModuleItemSlots.vue'
 import LocalIcon from './LocalIcon.vue'
 import LocalSegmentDetails from './LocalSegmentDetails.vue'
 import LocalStockGroupUnits from './LocalStockGroupUnits.vue'
+import StockPlaceRow from './StockPlaceRow.vue'
+import { addQuantities, type TotalQuantity } from '../quantity'
 import { displayGroupLabel, groupRows, type Member } from '../stockDetailGroups'
 import { useToastStore } from '../stores/toasts'
 import ItemStockFilterPanel from './ItemStockFilters.vue'
@@ -23,7 +25,7 @@ import LocalMovementForm from './LocalMovementForm.vue'
 import { isStoredBarcode } from '../productBarcode'
 import { locationPath } from '../locationPath'
 import { findArtworkKey } from '../findArtwork'
-import { itemStockFilters, itemStockFilterKeys, type ItemStockFilters, type ItemAction, type ItemSection, type StockAction } from '../localRoutes'
+import { localRouteHash, itemStockFilters, itemStockFilterKeys, type ItemStockFilters, type ItemAction, type ItemSection, type StockAction } from '../localRoutes'
 import { LocalApiError, newActionKey, type LocalInventory } from '../localApi'
 import type { LocalInventory as V2 } from '../generated/candidate-local-api'
 import { isCandidate, assertItemInformation, assertPackingMatch, catalogueBasis, quantityText, stockQuantitySuffix,
@@ -50,10 +52,18 @@ let detailToast: number | undefined
 let detailOpener: HTMLElement | null = null
 let detailPlacementId = ''
 const filtered = computed(() => Object.keys(filters.value).length > 0)
-const currentStockTotal = ref<number | null>(null)
+const stockSummary = shallowRef<{ amount: number | TotalQuantity; places: number } | null>(null)
 const countError = ref(false)
-let countGeneration = 0
-let countPending = false
+const stockCountText = computed(() => {
+  const summary = stockSummary.value
+  if (!summary) return ''
+  const amount = quantityText(summary.amount, true)
+  const count = typeof summary.amount === 'number' || summary.amount.unit === 'count'
+  const total = information.value?.recordedQuantity
+  const prefix = filtered.value && count && total !== undefined ? amount + ' of ' + quantityText(total, true) : amount
+  const itemWord = count ? (amount === '1' && !filtered.value ? ' item' : ' items') : ''
+  return prefix + itemWord + ' in ' + summary.places + (summary.places === 1 ? ' place' : ' places')
+})
 const boxes = shallowRef<{ id: string; number: number; label?: string | null }[]>([])
 const boxesLoading = ref(false)
 const boxesError = ref(false)
@@ -125,25 +135,66 @@ function validateDetails(row: Match, details: StockDetails) {
       ![null, 'household', 'sale'].includes(details.purpose) || row.purpose !== details.purpose) throw new Error('Unexpected stock details')
 }
 function resetCount() {
-  ++countGeneration
-  countPending = false
-  currentStockTotal.value = null
+  stockSummary.value = null
   countError.value = false
 }
-async function loadTotal() {
-  if (!filtered.value || currentStockTotal.value !== null || countPending) return
-  const request = ++countGeneration
-  countPending = true
-  countError.value = false
+function summarizeStock(rows: Match[]) {
+  const places = new Set<string>()
+  let amount: number | TotalQuantity | undefined
+  for (const row of rows) {
+    const quantity = row.placement.quantity
+    if (!positivePackingAmount(quantity)) continue
+    if (row.container) places.add('box:' + row.container.id)
+    else if (row.effectiveLocationId) places.add('place:' + row.effectiveLocationId)
+    if (amount === undefined) amount = quantity
+    else if (typeof amount === 'number' && typeof quantity === 'number') {
+      amount += quantity
+      if (!Number.isSafeInteger(amount)) throw new Error('Stock count unavailable')
+    } else if (typeof amount !== 'number' && typeof quantity !== 'number') amount = addQuantities(amount, quantity)
+    else throw new Error('Unexpected stock basis')
+  }
+  const recorded = information.value?.recordedQuantity
+  return { amount: amount ?? (recorded && typeof recorded !== 'number' ? { ...recorded, amount: recorded.unit === 'count' ? '0' : '0.000000' } : 0), places: places.size }
+}
+async function readStockPage(page: number, scope: ItemStockFilters, rememberRequest?: number) {
+  if (Object.keys(scope).length) {
+    const response = await props.inventory.stockView({ itemId: props.itemId, ...scope, page, pageSize: 24 })
+    for (const { match, details } of response.data) {
+      validateMatch(match)
+      validateDetails(match, details)
+      if (!positivePackingAmount(details.quantity) ||
+          (scope.containerId && match.placement.containerId !== scope.containerId) ||
+          (scope.purpose && details.purpose !== (scope.purpose === 'unassigned' ? null : scope.purpose)) ||
+          (scope.expiry && details.lot?.expiresOn != null) ||
+          (scope.expiresBy && (!details.lot?.expiresOn || details.lot.expiresOn > scope.expiresBy)))
+        throw new Error('Unexpected filtered stock response')
+    }
+    return { data: response.data.map(row => row.match), meta: response.meta }
+  }
+  const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
+  for (const row of response.data) validateMatch(row)
+  if (rememberRequest !== undefined && active && rememberRequest === generation && item.value)
+    artwork?.rememberItemPlace(item.value, response)
+  return response
+}
+async function loadSummary(request: number, response: NonNullable<typeof placements.value>, scope: ItemStockFilters) {
   try {
-    const result = await props.inventory.stockView({ itemId: props.itemId, page: 1, pageSize: 1 })
-    if (!active || request !== countGeneration) return
-    for (const row of result.data) { validateMatch(row.match); validateDetails(row.match, row.details) }
-    currentStockTotal.value = result.meta.totalCount
+    const rows = [...response.data]
+    const pages = Math.ceil(response.meta.totalCount / response.meta.pageSize)
+    for (let page = 1; page <= pages; page++) {
+      if (page === response.meta.page) continue
+      const other = await readStockPage(page, scope)
+      if (!active || request !== generation) return
+      if (other.meta.page !== page || other.meta.totalCount !== response.meta.totalCount ||
+          other.meta.pageSize !== response.meta.pageSize) throw new Error('Stock changed')
+      rows.push(...other.data)
+    }
+    if (!active || request !== generation) return
+    if (rows.length !== response.meta.totalCount || new Set(rows.map(row => row.placement.id)).size !== rows.length)
+      throw new Error('Stock changed')
+    stockSummary.value = summarizeStock(rows)
   } catch (cause) {
-    if (active && request === countGeneration && !expired(cause)) countError.value = true
-  } finally {
-    if (request === countGeneration) countPending = false
+    if (active && request === generation && !expired(cause)) countError.value = true
   }
 }
 async function loadBoxes() {
@@ -178,32 +229,15 @@ async function loadPage(page = 1) {
   const isFiltered = filtered.value
   if (!isFiltered) artwork?.forgetItemPlace(props.itemId)
   pageError.value = ''
+  resetCount()
   try {
-    if (isFiltered) {
-      void loadTotal()
-      if (scope.containerId) void loadBoxes()
-      const response = await props.inventory.stockView({ itemId: props.itemId, ...scope, page, pageSize: 24 })
-      if (!active || request !== generation) return
-      for (const { match, details } of response.data) {
-        validateMatch(match)
-        validateDetails(match, details)
-        if (!positivePackingAmount(details.quantity) ||
-            (scope.containerId && match.placement.containerId !== scope.containerId) ||
-            (scope.purpose && details.purpose !== (scope.purpose === 'unassigned' ? null : scope.purpose)) ||
-            (scope.expiry && details.lot?.expiresOn != null) ||
-            (scope.expiresBy && (!details.lot?.expiresOn || details.lot.expiresOn > scope.expiresBy)))
-          throw new Error('Unexpected filtered stock response')
-      }
-      placements.value = { data: response.data.map(row => row.match), meta: response.meta }
-    } else {
-      const response = await props.inventory.itemPlacements(props.itemId, { page, pageSize: 24 })
-      if (!active || request !== generation) return
-      for (const row of response.data) validateMatch(row)
-      placements.value = response
-      if (item.value) artwork?.rememberItemPlace(item.value, response)
-    }
+    if (scope.containerId) void loadBoxes()
+    const response = await readStockPage(page, scope, request)
+    if (!active || request !== generation) return
+    placements.value = response
+    void loadSummary(request, response, scope)
   } catch (cause) {
-    if (active && !expired(cause) && request === generation) pageError.value = 'Stock locations could not be loaded.'
+    if (active && !expired(cause) && request === generation) pageError.value = 'Stock places could not be loaded.'
   } finally {
     if (active && request === generation) pageLoading.value = false
   }
@@ -342,6 +376,12 @@ function expandable(row: Match) {
   return countedMultiple(row.placement.quantity)
 }
 function groupLabel(row: Match) { return groupFor(row) ? displayGroupLabel(row) : row.item.name }
+function rowDescription(row: Match) {
+  const label = groupLabel(row)
+  const split = label.startsWith(row.item.name + ' (') && label.endsWith(')')
+    ? label.slice(row.item.name.length + 2, -1) : label === row.item.name ? '' : label
+  return [split, wholeSegment(row) ? row.placement.notes : null].filter(Boolean).join(' · ') || undefined
+}
 function wholeSegment(row: Match) {
   const total = groupQuantity(row)
   const quantity = row.placement.quantity
@@ -351,6 +391,44 @@ function wholeSegment(row: Match) {
 const modules = useModuleStates()
 function usePills(row: Match) {
   return rowMarkers(modules.value, { purpose: row.purpose, byPurpose: groupFor(row)?.byPurpose })
+}
+function boxName(row: Match) {
+  return row.container ? 'Box ' + row.container.number + (row.container.label ? ' · ' + row.container.label : '') : undefined
+}
+function stockPlaceName(row: Match) {
+  return row.effectiveLocationId ? locationPath(row.effectiveLocationId, props.locations) : 'No recorded place'
+}
+function boxHref(row: Match) {
+  return row.container ? localRouteHash({ kind: 'resource', resource: 'boxes', groupId: props.inventory.groupId, id: row.container.id }) : undefined
+}
+function placeHref(row: Match) {
+  return row.effectiveLocationId ? localRouteHash({ kind: 'resource', resource: 'locations', groupId: props.inventory.groupId, id: row.effectiveLocationId }) : undefined
+}
+function goToPlace(row: Match) {
+  const href = placeHref(row)
+  if (href) window.location.hash = href
+}
+function stockActions(row: Match, choose: (action: string) => void, member?: Member, unit?: number, exact?: Match, disabled = false) {
+  const target = exact ?? row
+  const multipleSegments = !member && !wholeSegment(row)
+  const group = !member && expandable(row)
+  const unavailable = disabled || undoBusy.value
+  const positive = positivePackingAmount(target.placement.quantity)
+  const action = (label: string, onSelect: () => void, disabled = false) => ({ label, onSelect, disabled: unavailable || disabled })
+  return [
+    action('View', () => selectStock(target.placement.id)),
+    action(target.container ? 'Go to box' : 'Go to place', () => {
+      if (target.container) emit('box', target.container.id)
+      else goToPlace(target)
+    }, !target.container && !target.effectiveLocationId),
+    action('Move', () => multipleSegments ? choose('move') : move(target), !positive),
+    action('Details', () => groupFor(row) ? editDetails(row, member, unit, !group && !member) : selectStock(target.placement.id)),
+    action('Intended use & batch', () => multipleSegments ? choose('edit intended use & batch') : openLot(target), !positive),
+    ...(!group && assetAllowed(target) ? [
+      action(countedMultiple(target.placement.quantity) ? 'Identify one item' : 'Serial & model', () => openAsset(target)),
+      ...(countedOne(target.placement.quantity) ? [action('Purchase & warranty', () => openPurchase(target))] : []),
+    ] : []),
+  ]
 }
 function editDetails(row: Match, member?: Member, unit?: number, segmentOnly = false) {
   if (detailTarget.value || undoBusy.value || !groupFor(row)) return
@@ -367,7 +445,7 @@ async function restoreDetailFocus() {
   if (detailOpener?.isConnected && !detailOpener.matches(':disabled')) detailOpener.focus()
   else if (stockSection.value) {
     const row = [...stockSection.value.querySelectorAll<HTMLElement>('[data-stock-placement]')].find(node => node.dataset.stockPlacement === detailPlacementId)
-    ;(row?.querySelector<HTMLElement>('.stock-edit-action') ?? stockSection.value).focus()
+    ;(row?.querySelector<HTMLElement>('button[aria-haspopup=menu]') ?? stockSection.value).focus()
   }
   else document.querySelector<HTMLElement>('.item-information h1')?.focus()
   detailOpener = null
@@ -552,7 +630,7 @@ watch(filterKey, () => {
 })
 watch(() => props.refreshKey, () => void load())
 onMounted(() => void load(true))
-onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++countGeneration; ++boxesGeneration; if (detailToast !== undefined) toasts.dismiss(detailToast) })
+onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++boxesGeneration; if (detailToast !== undefined) toasts.dismiss(detailToast) })
 </script>
 <template>
   <section class="item-information" aria-label="Item information">
@@ -682,55 +760,45 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
       </div>
       <ModuleItemSlots place="sections" :item="item" :context="{ inventory, stock: selectedStock, disabled: loading || undoBusy }" />
       <div class="item-tab-bar" aria-label="Item information sections">
-        <button type="button" :aria-pressed="tab === 'stock'" @click="selectSection('stock')">Stock & locations</button>
+        <button type="button" :aria-pressed="tab === 'stock'" @click="selectSection('stock')">Stock & places</button>
         <button type="button" :aria-pressed="tab === 'history'" @click="selectSection('history')">Notes &amp; history</button>
         <button type="button" :aria-pressed="tab === 'details'" @click="selectSection('details')">Details</button>
       </div>
-      <section v-if="tab === 'stock' && !selectedStockId" ref="stockSection" tabindex="-1" aria-label="Item stock locations" class="item-detail-section">
+      <section v-if="tab === 'stock' && !selectedStockId" ref="stockSection" tabindex="-1" aria-label="Item stock places" class="item-detail-section">
         <ItemStockFilterPanel :filters="filters" :boxes="boxes" :boxes-loading="boxesLoading" :boxes-error="boxesError"
           @open="loadBoxes" @change="changeFilters">
           <template #count>
-            <span class="subtle" aria-live="polite" aria-atomic="true">{{ placements ? filtered
-              ? currentStockTotal !== null ? placements.meta.totalCount + ' of ' + currentStockTotal : placements.meta.totalCount + ' matches'
-              : placements.meta.totalCount + (placements.meta.totalCount === 1 ? ' record' : ' records') : '' }}</span>
+            <span class="subtle" aria-live="polite" aria-atomic="true">{{ stockCountText || (placements && !countError ? 'Counting stock…' : '') }}</span>
           </template>
         </ItemStockFilterPanel>
-        <p v-if="filtered && countError" role="status" class="subtle">Total unavailable <button type="button" class="small-action" @click="loadTotal">Retry</button></p>
-        <p v-if="pageLoading" role="status">Loading stock locations…</p>
+        <p v-if="countError" role="status" class="subtle">Total unavailable <button type="button" class="small-action" @click="loadPage(placements?.meta.page ?? 1)">Retry</button></p>
+        <p v-if="pageLoading" role="status">Loading stock places…</p>
         <p v-if="pageError" role="alert">{{ pageError }} <button type="button" class="small-action" @click="loadPage()">Retry</button></p>
         <div v-if="filtered && placements && !placements.meta.totalCount" class="empty-note">
           <p>No stock matches</p><button type="button" class="small-action" @click="changeFilters({})">Clear filters</button>
         </div>
-        <p v-else-if="placements && !placements.data.length" class="subtle">No recorded placements on this page.</p>
+        <p v-else-if="placements && !placements.data.length" class="subtle">No items on this page.</p>
         <div v-for="row in stockRows" :key="row.placement.id" class="item-stock-row" :data-stock-placement="row.placement.id">
-          <div class="item-stock-row-main">
-            <div class="item-stock-icon"><LocalIcon :name="row.container ? 'box' : 'location'" /></div>
-            <div class="item-stock-context">
-              <strong v-if="groupFor(row)" class="stock-group-label">{{ groupLabel(row) }} <span class="item-stock-row-quantity">{{ stockQuantitySuffix(groupQuantity(row), true) }}</span></strong>
-              <strong v-else>{{ placeName(row) }}</strong>
-              <small v-if="groupFor(row)">{{ placeName(row) }}</small>
-              <small v-if="wholeSegment(row) && row.placement.notes">{{ row.placement.notes }}</small>
-            </div>
-            <strong v-if="!groupFor(row)" class="item-stock-row-quantity">{{ stockQuantitySuffix(row.placement.quantity) }}</strong>
-            <span v-for="pill in usePills(row)" :key="pill.key" class="item-use-pill" :class="'item-use-' + pill.key">{{ pill.label }}</span>
-            <button v-if="wholeSegment(row)" type="button" class="small-action" aria-label="View stock record" @click="selectStock(row.placement.id)">View</button>
-            <button v-if="groupFor(row)" type="button" class="small-action stock-edit-action" :disabled="undoBusy"
-              :aria-label="'Edit details, ' + groupLabel(row)" @click="editDetails(row)">Edit details</button>
-          </div>
-          <p v-if="filtered && groupFor(row) && !wholeSegment(row)" class="subtle stock-group-filter-note">Whole group · not just filter matches</p>
-          <div class="item-stock-row-actions">
-            <button v-if="row.container" type="button" class="small-action" @click="emit('box', row.container.id)">Open box</button>
-            <template v-if="wholeSegment(row)">
-              <button v-if="assetAllowed(row)" type="button" class="small-action" @click="openAsset(row)">{{ countedMultiple(row.placement.quantity) ? 'Identify one item' : 'Serial & model' }}</button>
-              <button v-if="assetAllowed(row) && countedOne(row.placement.quantity)" type="button" class="small-action" @click="openPurchase(row)">Purchase &amp; warranty</button>
-              <button v-if="positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="openLot(row)">Batch &amp; intended use</button>
-              <button v-if="positivePackingAmount(row.placement.quantity)" type="button" class="small-action" @click="move(row)">Move items</button>
+          <LocalStockGroupUnits :row="row" :inventory="inventory" :expandable="expandable(row)" :disabled="undoBusy"
+            @expired="emit('expired')" @review="completeDetails(null, 'Changed elsewhere. Reloaded.')">
+            <template #default="{ open, toggle, controls, choose, busy }">
+              <StockPlaceRow :name="row.item.name" :quantity="stockQuantitySuffix(groupQuantity(row), true)"
+                :detail="rowDescription(row)"
+                :box-name="boxName(row)" :box-href="boxHref(row)" :place-name="stockPlaceName(row)" :place-href="placeHref(row)"
+                :pills="usePills(row)" :actions="stockActions(row, choose)" :expandable="expandable(row)"
+                :expanded="open" :controls="controls" :disabled="undoBusy || busy"
+                @toggle="toggle" @view="selectStock(row.placement.id)" />
+              <p v-if="filtered && groupFor(row) && !wholeSegment(row)" class="subtle stock-group-filter-note">Whole group · not just filter matches</p>
             </template>
-          </div>
-          <LocalStockGroupUnits v-if="expandable(row)" :row="row" :inventory="inventory" :disabled="undoBusy"
-            @edit="(member, unit) => editDetails(row, member, unit)" @view="selectStock" @expired="emit('expired')" @review="completeDetails(null, 'Changed elsewhere. Reloaded.')" />
+            <template #member="{ member, number, label, exact, disabled }">
+              <StockPlaceRow :name="label" :quantity="number !== undefined ? '×1' : stockQuantitySuffix(member.quantity)"
+                :box-name="boxName(exact)" :box-href="boxHref(exact)" :place-name="stockPlaceName(exact)" :place-href="placeHref(exact)"
+                :pills="rowMarkers(modules, member)" :actions="stockActions(row, () => {}, member, number, exact, disabled)"
+                :disabled="disabled" @view="selectStock(member.placementId)" />
+            </template>
+          </LocalStockGroupUnits>
         </div>
-        <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock records" @page="loadPage" />
+        <LocalPageNav v-if="placements" :meta="placements.meta" label="Stock items" :show-total="false" @page="loadPage" />
       </section>
       <section v-else-if="tab === 'history'" aria-label="Catalogue notes and history" class="item-detail-section">
         <h2>Catalogue notes</h2>
@@ -749,12 +817,6 @@ onBeforeUnmount(() => { active = false; ++generation; ++stockGeneration; ++count
 
 <style scoped>
 .type-page-barcode { overflow-wrap: anywhere; }
-.item-use-pill { display: inline-flex; border-radius: 999px; padding: 4px 10px; font-size: .85rem; font-weight: 600; color: var(--color-ink); white-space: nowrap; }
-.item-use-sale { background: var(--color-pack); }
-.item-use-household { background: var(--color-scan); }
-.item-use-unassigned { background: var(--color-border); }
-.stock-edit-action { min-height: 44px; }
-.stock-group-label { overflow-wrap: anywhere; }
 .stock-group-filter-note { margin: 6px 0 0; }
 .item-detail-section:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
 .item-catalogue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
