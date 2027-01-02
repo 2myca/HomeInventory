@@ -1,5 +1,13 @@
 # BoxTrack — Decisions
 
+## 2027-01-02 — The PM agent may route issues; workers may only suggest (owner decision)
+
+The PM agent sits outside the workers, so it may choose the worker for a `status:ready` issue that has no `worker:*` label. A worker never decides routing from inside its own session. It may suggest another worker, and the owner or the Architect must agree before the issue moves. This replaces the rule in `docs/ARCHITECTURE.md` §8 that a model never decides routing. Only the owner or the Architect adds `status:ready`.
+
+Workers and architects stay in their own project. The GroundCore architect doesn't change AI-PM-Engine, for example. They may request a change in another repo, and only the owner can approve an exception.
+
+§8 now also records cross-review: Claude reviews ChatGPT's work and ChatGPT reviews Claude's. `high-stakes` needs both on the same commit. `review:codex` replaces `review:second`.
+
 ## 2026-12-12 — Phase 0a-1: Pinia route state (#185)
 
 Adopt Pinia 3.0.4, exactly pinned and compatible with the existing Vue 3.5 line. Library-first evaluation: MIT licence; official Vue ecosystem store, active upstream maintenance and published security policy (3.0.x remains supported); small, tree-shakable client state library with no new network or persistence requirement. Upstream lists no published advisories at review; this is not a transitive dependency audit. Actual application bundle impact is unmeasured until CI build output is available. The maintained 3.x line avoids the additional explicit devtools peer setup of 4.x for this minimal extraction. References: [package](https://www.npmjs.com/package/pinia/v/3.0.4), [releases](https://github.com/vuejs/pinia/releases), [security policy](https://github.com/vuejs/pinia/security), [installation](https://pinia.vuejs.org/getting-started.html).
