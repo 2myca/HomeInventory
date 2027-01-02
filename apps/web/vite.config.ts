@@ -14,5 +14,7 @@ export default defineConfig({
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.ts'],
     clearMocks: true,
+    // Node 25 and later define their own localStorage, which hides the one from jsdom.
+    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
   },
 })
